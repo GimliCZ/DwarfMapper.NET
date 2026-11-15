@@ -64,10 +64,12 @@ namespace DwarfMapper.Gallery.Ex27
         {
             var mapper = new Mapper();
 
-            // The caller is renaming the owner and says nothing about the rest.
+            // The caller is renaming the owner and says nothing about the rest - and "nothing" is a null.
             var patch = new AnvilPatchDto
             {
-                Owner = "Durin"
+                Owner = "Durin",
+                Inscription = null,
+                Weight = null
             };
 
             var patched = Stored();
@@ -79,7 +81,7 @@ namespace DwarfMapper.Gallery.Ex27
             // Same mapper, same input, opposite intent — and both are stated in the code rather than implied.
             // Note "cleared" means DEFAULT: default(string) is null, not "".
             Console.WriteLine(
-                $"27 Patch-merge        -> patch keeps \"{patched.Inscription}\" ({patched.Weight}kg); " + $"replace clears it to {Show(replaced.Inscription)} ({replaced.Weight}kg)");
+                $"27 Patch-merge        -> both renamed to {patched.Owner}/{replaced.Owner}; " + $"patch keeps \"{patched.Inscription}\" ({patched.Weight}kg); " + $"replace clears it to {Show(replaced.Inscription)} ({replaced.Weight}kg)");
         }
 
         private static Anvil Stored()

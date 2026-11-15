@@ -84,8 +84,10 @@ namespace DwarfMapper.Gallery.Ex16
                 Keeper = "Durin"
             };
 
+            var gateDto = gate.ToGateDto();
+            var summary = gate.ToGateSummary();
             Console.WriteLine(
-                $"16 [MapTo] registry   -> #{dto.Id} {dto.Name}; " + $"{gate.ToGateDto().Name}/{gate.ToGateDto().Warden} vs {gate.ToGateSummary().Title}");
+                $"16 [MapTo] registry   -> #{dto.Id} {dto.Name}; " + $"#{gateDto.Id} {gateDto.Name}/{gateDto.Warden} vs #{summary.Id} {summary.Title}");
         }
     }
 }

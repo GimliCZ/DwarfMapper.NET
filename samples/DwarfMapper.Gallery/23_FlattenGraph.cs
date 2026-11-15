@@ -92,7 +92,19 @@ namespace DwarfMapper.Gallery.Ex23
             });
 
             Console.WriteLine(
-                $"23 [FlattenGraph]     -> {dto.Label}: {dto.Nodes.Count} nodes " + $"[{string.Join(", ", dto.Nodes.Select(n => n.Name))}]");
+                $"23 [FlattenGraph]     -> {dto.Label}: {dto.Nodes.Count} nodes " + $"[{string.Join(", ", dto.Nodes.Select(Describe))}]");
+        }
+
+        // Each node arrives as its own DTO type. The edge that made the graph a tree, Hall.Children, arrives as null:
+        // that degradation is what flattening means.
+        private static string Describe(ChamberDto node)
+        {
+            return node switch
+            {
+                HallDto hall => $"{hall.Name} (children edge {(hall.Children is null ? "cut" : "kept")})",
+                VaultDto vault => $"{vault.Name} ({vault.Depth} ft down)",
+                _ => node.Name
+            };
         }
     }
 }

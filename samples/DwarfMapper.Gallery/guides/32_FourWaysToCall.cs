@@ -45,7 +45,7 @@ namespace DwarfMapper.Gallery.Guides.G32
             // </snippet>
 
             Console.WriteLine(
-                $"32 Ways to call       -> {byInstance.FullName} / {byExtension.FullName} / {byDi.FullName}");
+                $"32 Ways to call       -> #{byInstance.Id} {byInstance.FullName} ({byInstance.Total}) / {byExtension.FullName} / {byDi.FullName}");
         }
     }
 }

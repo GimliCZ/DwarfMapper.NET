@@ -70,7 +70,7 @@ namespace DwarfMapper.Gallery.Ex24
             });
 
             Console.WriteLine(
-                $"24 [MapDerivedType]   -> {axe.GetType().Name}({((AxeDto)axe).Weight}), " + $"{pick.GetType().Name}({((PickDto)pick).Reach})");
+                $"24 [MapDerivedType]   -> {axe.Owner}'s {axe.GetType().Name}({((AxeDto)axe).Weight}), " + $"{pick.Owner}'s {pick.GetType().Name}({((PickDto)pick).Reach})");
         }
     }
 }

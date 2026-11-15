@@ -55,7 +55,7 @@ namespace DwarfMapper.Gallery.Ex11
 
             var projected = new Mapper().Project(orders).ToList();
             Console.WriteLine(
-                $"11 Projection         -> {projected.Count} rows: {string.Join(", ", projected.Select(o => o.Code))}");
+                $"11 Projection         -> {projected.Count} rows: {string.Join(", ", projected.Select(o => $"{o.Id}:{o.Code}"))}");
         }
     }
 }

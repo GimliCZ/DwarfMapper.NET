@@ -43,7 +43,8 @@ namespace DwarfMapper.Gallery.Guides.G31
                 Total = 9m
             });
 
-            Console.WriteLine($"31 GenerateMap pairs  -> {order.FullName} ({order.Total}), {customer.FullName}");
+            Console.WriteLine(
+                $"31 GenerateMap pairs  -> #{order.Id} {order.FullName} ({order.Total}), " + $"#{customer.Id} {customer.FullName} ({customer.Total})");
         }
     }
 }

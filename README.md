@@ -961,7 +961,7 @@ is a single runnable app that asserts the core features at run time — flat/ren
 nested/collections, projection, all three cycle strategies, `[MapTo]`, `[Flatten]`/`[FlattenGraph]`, `[Reinterpret]`,
 hooks, `[ReverseMap]`, ambient registry, `[RoundTrip]` — plus adversarial "dirty paths" (null source →
 `ArgumentNullException`, narrowing overflow → `OverflowException` with no silent truncation, bad parse →
-`FormatException`, unguarded cycle → throw), with **78 runtime assertions** (a test keeps that figure equal to the
+`FormatException`, unguarded cycle → throw), with **85 runtime assertions** (a test keeps that figure equal to the
 sample). CI runs it and fails if any assertion fails or the count drops.
 
 ---

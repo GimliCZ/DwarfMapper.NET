@@ -109,7 +109,7 @@ namespace DwarfMapper.Gallery.Guides.G34
             });
 
             Console.WriteLine(
-                $"34 Reverse/ctor/hook  -> round-trip {back.FullName}, rated {rated.Total}, {stamped.Source} {stamped.Checksum}");
+                $"34 Reverse/ctor/hook  -> round-trip {back.FullName}, rated {rated.Total}, #{stamped.Id} {stamped.Source} {stamped.Checksum}");
         }
     }
 }

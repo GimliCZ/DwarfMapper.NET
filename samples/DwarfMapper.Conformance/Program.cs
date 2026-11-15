@@ -145,7 +145,7 @@ var d13 = new F13M().Map(new F13S
 {
     Id = 1
 });
-R.Check("F13 MapValue const", d13.Tier == "guild");
+R.Check("F13 MapValue const", d13 is { Id: 1, Tier: "guild" });
 R.Check("F13 MapValue computed", d13.Stamp == "v1");
 
 // F14 record ctor
@@ -162,8 +162,7 @@ R.Check("F15 AfterMap hook",
     new F15M().Map(new F15S
     {
         Id = 1
-    }).Touched ==
-    99);
+    }) is { Id: 1, Touched: 99 });
 
 // F16 reverse map
 R.Check("F16 ReverseMap fwd",
@@ -184,7 +183,7 @@ R.Check("F17 MapIgnore",
     new F17M().Map(new F17S
     {
         Id = 1
-    }).Secret is null);
+    }) is { Id: 1, Secret: null });
 
 // F18 [MapTo] registry extension
 R.Check("F18 [MapTo] extension",
@@ -200,7 +199,7 @@ Animal19 a19 = new Dog19
     Id = 1,
     Breed = "Lab"
 };
-R.Check("F19 polymorphism", new F19M().Map(a19) is Dog19D { Breed: "Lab" });
+R.Check("F19 polymorphism", new F19M().Map(a19) is Dog19D { Id: 1, Breed: "Lab" });
 
 // F20 IQueryable projection
 var d20 = new F20M().Project(new[]
@@ -225,7 +224,7 @@ var n2 = new Node21
 n1.Next = n2;
 n2.Next = n1; // 2-node cycle
 var dtoN = new F21M().Map(n1);
-R.Check("F21 cycle identity (Preserve)", ReferenceEquals(dtoN.Next!.Next, dtoN));
+R.Check("F21 cycle identity (Preserve)", dtoN is { Id: 1, Next: { Id: 2, Next: var back } } && ReferenceEquals(back, dtoN));
 
 // F22 NameConvention.Flexible
 R.Check("F22 NameConvention flexible",
@@ -290,9 +289,14 @@ var tree = new Tree
     }
 };
 var td = new F26M().Map(tree);
+// Breadth-first, every node once, each as its own DTO type - and the edge that made it a tree is cut to null on every
+// folder: the degradation is the documented contract (docs/diagnostics.md, the [FlattenGraph] leaf entry).
 R.Check("F26 FlattenGraph",
-    td.Label == "T" && td.Nodes.Count >= 3 && td.Nodes.OfType<FileNDto>().Any(n => n.Size == 2),
-    $"nodes={td.Nodes.Count}");
+    td.Label == "T" &&
+    td.Nodes.Select(n => n.Name).SequenceEqual(["root", "a", "sub", "b"], StringComparer.Ordinal) &&
+    td.Nodes.OfType<FileNDto>().Any(n => n.Size == 2) &&
+    td.Nodes.OfType<FolderDto>().All(f => f.Children is null),
+    $"nodes={string.Join(",", td.Nodes.Select(n => n.Name))}");
 
 // F27 Reinterpret array blit (Px[]->Qx[] by layout: A->X, B->Y)
 var rd = new F27M().Map(new ReSrc
@@ -348,6 +352,12 @@ R.Check("D2 narrowing overflow",
     {
         V = long.MaxValue
     })));
+R.Check("D2 control: an in-range value converts",
+    new DovM().Map(new OvS
+    {
+        V = 42
+    }).V ==
+    42);
 
 // D3 unparseable string->int -> FormatException
 R.Check("D3 bad parse throws",
@@ -355,6 +365,12 @@ R.Check("D3 bad parse throws",
     {
         V = "abc"
     })));
+R.Check("D3 control: a parsable string converts",
+    new DpsM().Map(new PsS
+    {
+        V = "42"
+    }).V ==
+    42);
 
 // D4 cycle with OnCycle=Throw -> throws
 var ct = new CtA
@@ -363,6 +379,15 @@ var ct = new CtA
 };
 ct.Next = ct;
 R.Check("D4 cycle -> throw", R.Throws<Exception>(() => new DctM().Map(ct)));
+R.Check("D4 control: an acyclic chain maps",
+    new DctM().Map(new CtA
+    {
+        Id = 1,
+        Next = new CtA
+        {
+            Id = 2
+        }
+    }) is { Id: 1, Next: { Id: 2, Next: null } });
 
 // D5 nested source null -> nested dest null
 R.Check("D5 nested null -> null",
@@ -370,6 +395,14 @@ R.Check("D5 nested null -> null",
     {
         Inner = null
     }).Inner is null);
+R.Check("D5 control: a present nested source maps",
+    new DnnM().Map(new NnS
+    {
+        Inner = new NnInner
+        {
+            V = 5
+        }
+    }).Inner is { V: 5 });
 
 // D6 default null-collection -> empty (AsEmpty)
 R.Check("D6 null coll -> empty",
@@ -423,12 +456,25 @@ new F31M().Replace(new F31S
         Name = "new"
     },
     f31Replaced);
+// A patch writes what IS sent: [MapNullSkip] skips nulls, not values.
+var f31Sent = new F31D
+{
+    Name = "kept",
+    Note = "kept"
+};
+new F31M().Patch(new F31S
+    {
+        Name = "new",
+        Note = "sent"
+    },
+    f31Sent);
 
 // CA1508 fires because the analyzer can see INTO the generated method bodies and prove these hold — which
 // is a compliment to the generator, not dead code. The assertion is the point of the conformance run.
 #pragma warning disable CA1508
 R.Check("F31 [MapNullSkip] patch keeps", f31Patched is { Name: "new", Note: "kept" });
 R.Check("F31 replace clears", f31Replaced is { Name: "new", Note: null });
+R.Check("F31 [MapNullSkip] patch writes a sent value", f31Sent is { Name: "new", Note: "sent" });
 #pragma warning restore CA1508
 
 // F32 AllowNonPublic reaches an internal constructor
@@ -440,13 +486,15 @@ R.Check("F32 AllowNonPublic ctor",
     11);
 
 // F33 AutoMatchMembers = false — nothing is wired by name
-var f33 = new F33M().Map(new F33S
+var f33Source = new F33S
 {
     Name = "n",
     IsAdmin = true
-});
+};
+var f33 = new F33M().Map(f33Source);
 R.Check("F33 explicit-only maps named", f33.Name == "n");
-R.Check("F33 explicit-only drops unnamed", !f33.IsAdmin);
+// The over-posting case: the source DID say admin, and the same-named destination member still did not get it.
+R.Check("F33 explicit-only drops unnamed", f33Source.IsAdmin && !f33.IsAdmin);
 
 // F34 IgnoreObsoleteMembers — the obsolete destination needs no [MapIgnore]
 // Reading the obsolete member is exactly what the assertion is for: proving it was LEFT at its default.
@@ -456,6 +504,17 @@ R.Check("F34 obsolete member skipped",
     {
         Id = 4
     }) is { Id: 4, LegacyId: 0 });
+var f34Existing = new F34D
+{
+    Id = 1,
+    LegacyId = 99
+};
+new F34M().Update(new F34S
+    {
+        Id = 4
+    },
+    f34Existing);
+R.Check("F34 obsolete member left alone by update-into", f34Existing is { Id: 4, LegacyId: 99 });
 #pragma warning restore CS0618, CA1508
 
 // F35 [MapConstructor<S,D>] pair-scoped factory owns construction
@@ -684,10 +743,22 @@ new F47M().Patch(new F47S
         Name = "new"
     },
     f47);
+var f47Sent = new F47D
+{
+    Name = "kept",
+    Note = "kept"
+};
+new F47M().Patch(new F47S
+    {
+        Name = "new",
+        Note = "sent"
+    },
+    f47Sent);
 // CA1508: as for F34 above, the analyzer sees into the generated Patch body and proves the two values; the check is
 // what the conformance run is for, not dead code.
 #pragma warning disable CA1508
 R.Check("F47 class-scoped patch keeps", f47 is { Name: "new", Note: "kept" });
+R.Check("F47 class-scoped patch writes a sent value", f47Sent is { Name: "new", Note: "sent" });
 #pragma warning restore CA1508
 
 // F48 RegisterCollectionShapes = false — the element map is registered, the collection shapes are not. Both

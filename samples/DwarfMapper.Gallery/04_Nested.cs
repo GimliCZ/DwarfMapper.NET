@@ -59,7 +59,7 @@ namespace DwarfMapper.Gallery.Ex04
                     Country = "Under the Mountain"
                 }
             });
-            Console.WriteLine($"04 Nested object      -> order {dto.Id}, ships to {dto.ShipTo.City}");
+            Console.WriteLine($"04 Nested object      -> order {dto.Id}, ships to {dto.ShipTo.City}, {dto.ShipTo.Country}");
         }
     }
 }

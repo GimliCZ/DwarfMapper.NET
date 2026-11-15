@@ -67,7 +67,7 @@ namespace DwarfMapper.Gallery.Ex41
 
             var full = mapper.ToDto(forge);
             var summary = mapper.ToSummary(forge);
-            Console.WriteLine($"41 Auto-nest override -> full anvil {full.Anvil?.Mass}, summary '{summary.Name}'");
+            Console.WriteLine($"41 Auto-nest override -> full '{full.Name}' with anvil {full.Anvil?.Mass}, summary '{summary.Name}'");
         }
     }
 }

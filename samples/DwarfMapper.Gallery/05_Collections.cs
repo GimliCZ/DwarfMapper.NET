@@ -70,7 +70,8 @@ namespace DwarfMapper.Gallery.Ex05
                     "forged", "stout"
                 }
             });
-            Console.WriteLine($"05 Collections        -> {dto.Lines.Count} lines, tags: {string.Join(", ", dto.Tags)}");
+            Console.WriteLine(
+                $"05 Collections        -> {string.Join(", ", dto.Lines.Select(l => $"{l.Qty}x {l.Sku}"))}; " + $"tags: {string.Join(", ", dto.Tags)}");
         }
     }
 }

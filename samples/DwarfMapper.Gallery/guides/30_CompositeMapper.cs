@@ -45,7 +45,7 @@ namespace DwarfMapper.Gallery.Guides.G30
                 }
             });
 
-            Console.WriteLine($"30 Composite mapper   -> {dto.Name}, {dto.Total}, {dto.City} {dto.Zip}");
+            Console.WriteLine($"30 Composite mapper   -> #{dto.Id} {dto.Name}, {dto.Total}, {dto.City} {dto.Zip}");
         }
     }
 }

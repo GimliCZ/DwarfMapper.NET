@@ -38,7 +38,7 @@ namespace DwarfMapper.Gallery.Ex10
                 Id = 3,
                 Name = "Fíli"
             });
-            Console.WriteLine($"10 Record/immutable   -> {dto} (immutable)");
+            Console.WriteLine($"10 Record/immutable   -> #{dto.Id} {dto.Name}, bound through the constructor: {dto}");
         }
     }
 }

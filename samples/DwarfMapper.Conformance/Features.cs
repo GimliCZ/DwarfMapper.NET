@@ -1031,6 +1031,9 @@ namespace DwarfMapper.Conformance
         // Without the option this is DWARF001: LegacyId has no source. With it, the obsolete member is neither
         // required nor populated — and needs no [MapIgnore] to say so.
         public partial F34D Map(F34S s);
+
+        // The update-into form: the obsolete member is neither written nor required here either.
+        public partial void Update(F34S s, F34D d);
     }
 
 // ── F35 [MapConstructor<S,T>] pair-scoped factory ────────────────────────────
