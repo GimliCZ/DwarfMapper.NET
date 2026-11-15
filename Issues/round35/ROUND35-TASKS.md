@@ -649,7 +649,8 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
     rendered, and `docs/generated/*` is rebuilt by `GeneratedDocsAreCurrentTests`. A wrong code block or table is
     fixed in its sample, renderer or XML doc - never in the Markdown. Only prose outside the markers is hand-written.
   - **README.md is packed into both packages**, and the package-size ceilings are exact KB: re-measure and re-pin in
-    the same commit as any README change (`readme-moves-package-size`).
+    the same commit as any README change (`readme-moves-package-size`). *Superseded 2026-11-15: the owner removed the
+    size restriction; see "Inspection round" below.*
   - **Published facts** (api.nuget.org, 2026-11-15): DwarfMapper 1.0.0-rc.1, 1.0.1-rc.1, 1.0.2-rc.1, all pushed by
     hand (no tag, no GitHub Release, no SBOM or attestation); DwarfMapper.Testing never. 1.0.2-rc.1 was packed from
     `fed98c4c` (2026-08-03): one generator in `analyzers/dotnet/cs`, 82 diagnostic ids (DWARF001-077 live, DWARFR01-09).
@@ -891,3 +892,27 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
     measurements moved to `Issues/round34/measurements/`; the owner's app named only in Issues/ (it remains in git
     history and in ~90 ledger lines - owner's call whether to scrub).
   - Mutation-scope audit re-measured (DocTooling 56.2 % -> 54.0 %: the renderer growth is outside the leg's globs).
+- **Inspection round (2026-11-15), Rider/ReSharper findings, on `feat/round35-inspections` (stacked on t25).**
+  - **Owner rulings that day.** Unused fixture and sample members are made USED (read in an assertion, a check or the
+    sample's own output), never suppressed in .DotSettings. Null flow is obvious and enforced, never forgiven with `!`;
+    "if any generics or polyfills can simplify the code, testing or improve readability, I am ok with it". And
+    "Size of the library should not be restriction ... I meant removing size restrictions of project entirely".
+  - **Done.** Round 1 (`72177416`: redundant usings, qualifiers, `!`, unused locals, invalid XML docs; 1,225 -> 991
+    warnings) and the AotSample pilot (`ca3b73bb`). The nullable work (`65be4e5a`): measured first - the generator
+    compiled against net10.0's annotated BCL has ONE real nullable warning (CS8601, a refused `[MapValue]` target's
+    type behind `= null!`), fixed by type; netstandard2.0 polyfills (NotNullWhen, RequiredMember,
+    CompilerFeatureRequired) as the second sanctioned coverage-exclusion category (R3 pin 9 -> 12); generator `!`
+    71 -> 20. The package-size gate removed (the commit carrying this note): the CI job is `package-consumer` now and
+    keeps its two steps that were never about size (pack; the pinned SDK loads only the Roslyn 5.0 generator build),
+    `Assert-PackageSizeWithinCeiling` and its 700-line measurement history leave `scripts/gate-checks.ps1` (git keeps
+    them), CiGateScanTests names the renamed job.
+  - **Owner decisions open.** (1) The ~380 ReSharper null-flow warnings in the netstandard2.0 projects are guesses
+    about the unannotated BCL (the net10 compile disagrees with all of them): a net10 "nullability twin" project in
+    the solution would make the compiler enforce null flow against the annotated BCL on every build; the IDE noise
+    would remain. (2) `Dwarf.Map`'s `source!` follows the registry's `Func<object, object>` delegate type (shipped
+    API); every probed path already throws ArgumentNullException for a `[GenerateMap]` pair. (3) The package-size
+    gate also caught "something unintended started shipping"; an exact entry-list check would keep that without any
+    size restriction - proposed, not built.
+  - **Next.** The ~400 unused-member warnings, samples first (Gallery, Conformance, AotBench), then the test projects
+    and benchmarks; then the residual classes (InconsistentNaming, ConditionIsAlways..., UnusedParameterInPartialMethod
+    and the rest).

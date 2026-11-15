@@ -1097,33 +1097,20 @@ jobs:
             ${{ runner.temp }}/pack-a
             ${{ runner.temp }}/pack-b
 
-  # ── Package-size ceiling (round-23 S6) ────────────────────────────────────────────────────────────────
-  # `dotnet pack` the two SHIPPED packages and fail if either is over its measured KB ceiling. The check
-  # itself, its measurement provenance and its failure message live in scripts/gate-checks.ps1
-  # (Assert-PackageSizeWithinCeiling) — dot-sourced here rather than re-implemented, the same reason the
-  # mutation matrix dot-sources Assert-NoMutatedProductBinaries: a CI copy of a gate is a gate that can
-  # drift from the one a maintainer runs locally.
+  # ── The packed package, consumed (round 35 T23) ─────────────────────────────────────────────────────────
+  # `dotnet pack` the two SHIPPED packages, then restore a throwaway consumer from them. The package carries the
+  # generator twice (analyzers/dotnet/roslyn5.0/cs and roslyn5.12/cs) and the SDK must load exactly one; no other
+  # job consumes the PACKAGE - every project here references the generator directly.
   #
-  # Ceiling = the measurement truncated to whole KB, raise-only-with-re-measure (invariant R1). It is a
-  # SECONDARY signal on purpose: ApiCompat package validation and PublicAPI.Shipped/Unshipped already
-  # guard the public surface, and size catches the class they structurally cannot — an embedded resource
-  # nobody meant to ship, a dependency that started landing in lib/, a duplicated analyzer.
-  #
-  # Its own job rather than a step inside `reproducible-build`, which already packs: a size red and a
-  # reproducibility red mean completely different things, and one job cannot report two verdicts. The
-  # cost of that choice is one extra nightly runner and one extra pack (~5 min estimated).
+  # This job was `package-size` until 2026-11-15: a measured KB ceiling on each package (round-23 S6), re-pinned
+  # by hand whenever anything shipped grew. The owner removed size restrictions from the project that day - the
+  # size of the library is not a restriction on an improvement. The two steps that were never about size stay.
   #
   # -p:EnablePackageValidation=false for the same reasons spelled out on the reproducible-build job:
-  # validation is a separate gate with an external nuget.org input, and one job cannot report two
-  # verdicts. (It was ALSO broken when this job was written; I15 fixed that in round 23, so the flag no
-  # longer masks anything.)
-  package-size:
+  # validation is a separate gate with an external nuget.org input, and one job cannot report two verdicts.
+  package-consumer:
     runs-on: ubuntu-26.04
-    # On EVERY event since round 35. It was nightly-only as "the expensive tier", and it is not expensive: 0.7 min
-    # on a runner (PR #11's run 43389928831). What nightly-only cost instead: the ceiling was missed five times by
-    # changes that looked harmless on their pull request - the fifth a README edit, which is packed into both
-    # packages - and each showed up as a red nightly on master. On a pull request it is a red check on the change
-    # that causes it.
+    # On EVERY event, as package-size was since round 35: 0.7 min on a runner (PR #11's run 43389928831).
     timeout-minutes: 15
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -1144,24 +1131,18 @@ jobs:
           for proj in src/DwarfMapper/DwarfMapper.csproj src/DwarfMapper.Testing/DwarfMapper.Testing.csproj; do
             dotnet pack "$proj" -c Release -o "$RUNNER_TEMP/pack" -p:EnablePackageValidation=false
           done
-      - name: Check the package-size ceilings
-        shell: pwsh
-        run: |
-          . ./scripts/gate-checks.ps1
-          Assert-PackageSizeWithinCeiling -PackageDir "$env:RUNNER_TEMP/pack"
       # Round 35 T23: the package carries the generator twice (analyzers/dotnet/roslyn5.0/cs and roslyn5.12/cs) and
-      # the SDK must load exactly one. No other job consumes the PACKAGE - every project here references the
-      # generator directly - so this restores a throwaway consumer from the pack just made, with the pinned SDK
-      # (10.0.404, whose Roslyn 5.9 is above 5.0 and below 5.12), and requires the roslyn5.0 build, alone, to load and
-      # map. The net11 job asks the same of SDK 11.
+      # the SDK must load exactly one. This restores a throwaway consumer from the pack just made, with the pinned
+      # SDK (10.0.404, whose Roslyn 5.9 is above 5.0 and below 5.12), and requires the roslyn5.0 build, alone, to
+      # load and map. The net11 job asks the same of SDK 11.
       - name: The pinned SDK loads the Roslyn 5.0 build of the generator, and only that one
         run: bash scripts/analyzer-selection-check.sh "$RUNNER_TEMP/pack" roslyn5.0
-      # Kept on failure only: a ceiling red is a claim about a specific package's bytes, and diagnosing it
-      # means opening that package and finding what started shipping.
+      # Kept on failure only: a red here - a pack that failed, or a consumer that loaded the wrong generator build -
+      # is diagnosed by opening the packages that were made.
       - if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: package-size-packages
+          name: packed-packages
           path: ${{ runner.temp }}/pack
 
   # ── Cross-platform nightly legs: windows-latest and macos-latest (round-23 S5) ────────────────────────
@@ -1471,7 +1452,7 @@ jobs:
           ./aot-out/DwarfMapper.AotSample
       # Round 35 T23: the PACKAGE, the way a consumer gets it. scripts/analyzer-selection-check.sh restores a throwaway
       # consumer from the pack and requires SDK 11 to load the Roslyn 5.12 build of the generator, alone; the
-      # package-size job asks the same of the pinned SDK and the Roslyn 5.0 build.
+      # package-consumer job asks the same of the pinned SDK and the Roslyn 5.0 build.
       - name: Pack, and prove SDK 11 loads the Roslyn 5.12 build of the generator, and only that one
         run: |
           set -euo pipefail
