@@ -647,13 +647,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // The settings' values under the names this body has always used (round 31 T08).
             var compilation = settings.Compilation;
-            var enumPolicy = settings.EnumPolicy;
-            var nullStrategy = settings.NullStrategy;
-            var autoNest = settings.Options.AutoNest;
-            var nullAsNull = settings.Options.NullAsNull;
             var isPreserve = settings.Options.IsPreserve;
-            var isSetNull = settings.Options.IsSetNull;
-            var implicitConversions = settings.Options.ImplicitConversions;
             var allowNonPublic = settings.Options.AllowNonPublic;
             // Constructor parameters are matched case-insensitively by default. C# convention is camelCase
             // parameters (`name`) binding PascalCase source/target members (`Name`) — the dominant record /

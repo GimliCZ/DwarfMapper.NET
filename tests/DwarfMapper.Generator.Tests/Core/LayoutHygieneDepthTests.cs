@@ -47,7 +47,7 @@ namespace DwarfMapper.Generator.Tests.Core
                 [CSharpSyntaxTree.ParseText(source)]);
             var t = c.GetTypeByMetadataName(metadataName);
             Assert.True(t is not null, $"fixture type {metadataName} not found");
-            return t!;
+            return t;
         }
 
         /// <summary>
@@ -60,7 +60,7 @@ namespace DwarfMapper.Generator.Tests.Core
             var measured = LayoutHygiene.Measure(Type(NestedStructs(3), "T.S0"));
 
             Assert.True(measured is not null, "a three-deep unmanaged nest should measure");
-            Assert.True(measured!.Value.Size > 0, "a measured layout must have a positive size");
+            Assert.True(measured.Value.Size > 0, "a measured layout must have a positive size");
         }
 
         /// <summary>
@@ -94,7 +94,7 @@ namespace DwarfMapper.Generator.Tests.Core
             var measured = LayoutHygiene.MeasureMember(intType);
 
             Assert.True(measured is not null, "an int must measure at depth 0");
-            Assert.Equal(4, measured!.Value.Size);
+            Assert.Equal(4, measured.Value.Size);
             Assert.Equal(4, measured.Value.Align);
         }
     }

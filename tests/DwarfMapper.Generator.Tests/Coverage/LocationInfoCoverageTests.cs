@@ -151,7 +151,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var info = LocationInfo.From(location);
 
             Assert.NotNull(info);
-            Assert.Equal(0, info!.TextSpan.Length);
+            Assert.Equal(0, info.TextSpan.Length);
             Assert.Equal(0, info.LineSpan.Start.Character);
         }
 
@@ -168,7 +168,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             // guard above exists for. Every field is pinned instead, including the LINE position, which is the one
             // From() computes rather than copies.
             Assert.NotNull(info);
-            Assert.Equal("EndOfFile.cs", info!.FilePath);
+            Assert.Equal("EndOfFile.cs", info.FilePath);
             Assert.Equal(source.Length - 1, info.TextSpan.Start);
             Assert.Equal(source.Length, info.TextSpan.End);
             Assert.Equal(0, info.LineSpan.Start.Line);

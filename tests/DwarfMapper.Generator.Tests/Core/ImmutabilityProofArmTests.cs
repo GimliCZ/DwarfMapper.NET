@@ -1,7 +1,6 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
 using DwarfMapper.Generator.Pipeline;
-using DwarfMapper.Generator.Tests.Framework;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -35,7 +34,7 @@ namespace DwarfMapper.Generator.Tests.Core
         {
             var t = c.GetTypeByMetadataName(typeName)!;
             Assert.True(t is not null, $"fixture type {typeName} not found");
-            var m = t!.GetMembers(member).Single();
+            var m = t.GetMembers(member).Single();
             return m switch
             {
                 IPropertySymbol p => p.Type,

@@ -1,11 +1,6 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
-using System;
 using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
-using DwarfMapper;
-using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Round31
 {
@@ -194,7 +189,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         {
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(Src);
             Assert.True(asm is not null, "emit failed: " + string.Join(",", errors.Select(e => e.Id)));
-            var s = asm!.GetType("T09.S", true)!;
+            var s = asm.GetType("T09.S", true)!;
             var d = asm.GetType("T09.D", true)!;
             System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(asm.ManifestModule.ModuleHandle);
 

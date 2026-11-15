@@ -1424,7 +1424,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The <see cref="DeclKey" /> of the one overload <paramref name="edge" />'s converter was adopted from, when
+        ///     The <c>DeclKey</c> of the one overload <c>edge</c>'s converter was adopted from, when
         ///     resolution recorded it and the name is overloaded; otherwise <see langword="null" />, and the caller
         ///     falls back to the bare-name treatment.
         /// </summary>
@@ -3867,12 +3867,10 @@ namespace DwarfMapper.Generator.Pipeline
         // We also track dependency edges (nestedRegistry.SetCurrentPair) so that after the
         // drain we can compute which pairs are recursion-capable (Plan 19 C1).
         // Temporary list: collect models before we know their IsRecursionCapable flag.
-        /// <remarks>
-        ///     <paramref name="pendingNestedModels" /> is owned by the caller: this phase FILLS it and the
-        ///     recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
-        ///     anything moved, which is the check this round added after three boundary bugs found the other
-        ///     way round.
-        /// </remarks>
+        // pendingNestedModels is owned by the caller: this phase FILLS it and the
+        // recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
+        // anything moved, which is the check this round added after three boundary bugs found the other
+        // way round.
         /// <summary>
         ///     The partial mapping method this class declares for exactly <paramref name="src" /> →
         ///     <paramref name="tgt" /> - one source parameter, that return type - or <see langword="null" /> when there

@@ -853,11 +853,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
         ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        /// <param name="compilation">
-        ///     The compilation every type question is asked against — implicit conversions,
-        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// <param name="req">
+        ///     The projection request bundle. <c>compilation</c>: The compilation every type question is asked
+        ///     against — implicit conversions, <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
         /// </param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
+        /// <para><c>location</c>: The declaration site every diagnostic raised here is reported at.</para>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
@@ -868,28 +868,29 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>DWARF028</c> raised beneath it, so a refusal deep inside a nested object still names the member
         ///     the reader actually wrote.
         /// </param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a switch, and a
-        ///     switch is not something a query provider can translate.
-        /// </param>
-        /// <param name="comparer">
-        ///     C4: the case-sensitivity comparer for member name matching; passed recursively into
+        /// <para>
+        ///     <c>enumPolicy</c>: The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a
+        ///     switch, and a switch is not something a query provider can translate.
+        /// </para>
+        /// <para>
+        ///     <c>comparer</c>: C4: the case-sensitivity comparer for member name matching; passed recursively into
         ///     nested object and ctor resolvers so CaseInsensitive propagates to all depths.
-        /// </param>
-        /// <param name="autoNest">
-        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
-        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting
-        ///     off means one thing at both endpoints.
-        /// </param>
-        /// <param name="nullAsNull">
-        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually
-        ///     hold a null — a null source collection projects to <see langword="null" /> rather than to an empty
-        ///     one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
-        /// </param>
-        /// <param name="implicitConversions">
-        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
-        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
-        /// </param>
+        /// </para>
+        /// <para>
+        ///     <c>autoNest</c>: <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an
+        ///     unrequested nested pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so
+        ///     turning auto-nesting off means one thing at both endpoints.
+        /// </para>
+        /// <para>
+        ///     <c>nullAsNull</c>: The mapper's <c>NullCollections</c> setting. When true — and only where the target
+        ///     can actually hold a null — a null source collection projects to <see langword="null" /> rather than
+        ///     to an empty one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
+        /// </para>
+        /// <para>
+        ///     <c>implicitConversions</c>: <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the
+        ///     <c>DWARF038</c> report for a cross-category numeric pair: an Info suggestion when true, a build Error
+        ///     when false.
+        /// </para>
         private static string? ResolveProjectionExpr(
             ITypeSymbol srcType,
             ITypeSymbol tgtType,
@@ -1599,11 +1600,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
         ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        /// <param name="compilation">
-        ///     The compilation every type question is asked against — implicit conversions,
-        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// <param name="req">
+        ///     The projection request bundle. <c>compilation</c>: The compilation every type question is asked
+        ///     against — implicit conversions, <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
         /// </param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
+        /// <para><c>location</c>: The declaration site every diagnostic raised here is reported at.</para>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
@@ -1614,28 +1615,29 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>DWARF028</c> raised beneath it, so a refusal deep inside a nested object still names the member
         ///     the reader actually wrote.
         /// </param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a switch, and a
-        ///     switch is not something a query provider can translate.
-        /// </param>
-        /// <param name="comparer">
-        ///     C4: the case-sensitivity comparer for member name matching, propagated from the top-level
-        ///     call site so CaseInsensitive works at all nesting depths.
-        /// </param>
-        /// <param name="autoNest">
-        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
-        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting
-        ///     off means one thing at both endpoints.
-        /// </param>
-        /// <param name="nullAsNull">
-        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually
-        ///     hold a null — a null source collection projects to <see langword="null" /> rather than to an empty
-        ///     one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
-        /// </param>
-        /// <param name="implicitConversions">
-        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
-        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
-        /// </param>
+        /// <para>
+        ///     <c>enumPolicy</c>: The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a
+        ///     switch, and a switch is not something a query provider can translate.
+        /// </para>
+        /// <para>
+        ///     <c>comparer</c>: C4: the case-sensitivity comparer for member name matching, propagated from the
+        ///     top-level call site so CaseInsensitive works at all nesting depths.
+        /// </para>
+        /// <para>
+        ///     <c>autoNest</c>: <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an
+        ///     unrequested nested pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so
+        ///     turning auto-nesting off means one thing at both endpoints.
+        /// </para>
+        /// <para>
+        ///     <c>nullAsNull</c>: The mapper's <c>NullCollections</c> setting. When true — and only where the target
+        ///     can actually hold a null — a null source collection projects to <see langword="null" /> rather than
+        ///     to an empty one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
+        /// </para>
+        /// <para>
+        ///     <c>implicitConversions</c>: <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the
+        ///     <c>DWARF038</c> report for a cross-category numeric pair: an Info suggestion when true, a build Error
+        ///     when false.
+        /// </para>
         private static string? ResolveProjectionNestedObjectExpr(
             INamedTypeSymbol srcType,
             INamedTypeSymbol tgtType,
@@ -1827,39 +1829,40 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
         ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        /// <param name="compilation">
-        ///     The compilation every type question is asked against — implicit conversions,
-        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// <param name="req">
+        ///     The projection request bundle. <c>compilation</c>: The compilation every type question is asked
+        ///     against — implicit conversions, <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
         /// </param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
+        /// <para><c>location</c>: The declaration site every diagnostic raised here is reported at.</para>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
         ///     than emit a projection missing a member.
         /// </param>
         /// <param name="tgtType">The type being constructed; its fully-qualified name is what <c>new</c> names.</param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a switch, and a
-        ///     switch is not something a query provider can translate.
-        /// </param>
-        /// <param name="comparer">
-        ///     The member-name comparer in force (<c>CaseInsensitive</c> / <c>NameConvention</c>), used to match a
-        ///     constructor parameter to the source member that feeds it.
-        /// </param>
-        /// <param name="autoNest">
-        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
-        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting
-        ///     off means one thing at both endpoints.
-        /// </param>
-        /// <param name="nullAsNull">
-        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually
-        ///     hold a null — a null source collection projects to <see langword="null" /> rather than to an empty
-        ///     one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
-        /// </param>
-        /// <param name="implicitConversions">
-        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
-        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
-        /// </param>
+        /// <para>
+        ///     <c>enumPolicy</c>: The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a
+        ///     switch, and a switch is not something a query provider can translate.
+        /// </para>
+        /// <para>
+        ///     <c>comparer</c>: The member-name comparer in force (<c>CaseInsensitive</c> / <c>NameConvention</c>),
+        ///     used to match a constructor parameter to the source member that feeds it.
+        /// </para>
+        /// <para>
+        ///     <c>autoNest</c>: <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an
+        ///     unrequested nested pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so
+        ///     turning auto-nesting off means one thing at both endpoints.
+        /// </para>
+        /// <para>
+        ///     <c>nullAsNull</c>: The mapper's <c>NullCollections</c> setting. When true — and only where the target
+        ///     can actually hold a null — a null source collection projects to <see langword="null" /> rather than
+        ///     to an empty one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
+        /// </para>
+        /// <para>
+        ///     <c>implicitConversions</c>: <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the
+        ///     <c>DWARF038</c> report for a cross-category numeric pair: an Info suggestion when true, a build Error
+        ///     when false.
+        /// </para>
         /// <param name="explicitArgExprs">
         ///     Argument expressions already resolved from a <c>[MapProperty]</c> whose target names a parameter,
         ///     keyed by parameter name (ordinal, matching <c>ResolveConstructorArguments</c>). Empty for the

@@ -49,7 +49,7 @@ namespace DwarfMapper.Generator.Tests
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(Source);
             Assert.True(asm is not null, "expected the fallback to compile clean; errors: " + string.Join("; ", errors));
 
-            var nodeType = asm!.GetType("Demo.Node")!;
+            var nodeType = asm.GetType("Demo.Node")!;
             var dtoType = asm.GetType("Demo.NodeDto")!;
             var mapperType = asm.GetType("Demo.M")!;
             var mapper = Activator.CreateInstance(mapperType)!;

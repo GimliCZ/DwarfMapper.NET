@@ -1129,7 +1129,7 @@ namespace DwarfMapper.Generator.Tests
             var target = compilation.GetTypeByMetadataName("Demo.OrderDto");
             Assert.NotNull(target);
 
-            var verdict = TransferModelShape.Classify(target!, compilation);
+            var verdict = TransferModelShape.Classify(target, compilation);
 
             Assert.False(verdict.IsShaped);
             Assert.Equal(

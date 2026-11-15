@@ -2,7 +2,6 @@
 
 // Covers: DenseEnumProof.TryValueOf — non-integer and floating-point constants report no value (+1 more)
 using DwarfMapper.Generator.Pipeline;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 // Unit tests for DenseEnumProof answers no compilation reaches (per-branch rule: expose and test directly):

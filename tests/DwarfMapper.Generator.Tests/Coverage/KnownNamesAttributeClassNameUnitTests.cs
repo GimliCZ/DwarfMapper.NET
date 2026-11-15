@@ -2,7 +2,6 @@
 
 // Covers: KnownNames.AttributeClassName — null-AttributeClass arm no compilation reaches
 using DwarfMapper.Generator.Pipeline;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 // KnownNames.AttributeClassName replaces the five inline `attr.AttributeClass?.ToDisplayString()` reads that hand the

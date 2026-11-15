@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-using System;
 using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
 using System.Linq.Expressions;
-using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Round31
 {
@@ -81,7 +77,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         {
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(source);
             Assert.True(asm is not null, "emit failed: " + string.Join(",", errors.Select(e => e.Id)));
-            var s = asm!.GetType(ns + ".S", true)!;
+            var s = asm.GetType(ns + ".S", true)!;
             var m = asm.GetType(ns + ".M", true)!;
             var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(s))!;
             // Not list.AsQueryable(): since round 31 T13 an EnumerableQuery takes the compiled route and carries no

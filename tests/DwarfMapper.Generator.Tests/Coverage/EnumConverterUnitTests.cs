@@ -2,7 +2,6 @@
 
 // Covers: EnumConverter.DistinctValuedMembers — skips a valueless constant and dedupes an aliased value (+1 more)
 using DwarfMapper.Generator.Pipeline;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 // Unit tests for EnumConverter answers no enum reaches (per-branch rule: extract or expose, test directly):

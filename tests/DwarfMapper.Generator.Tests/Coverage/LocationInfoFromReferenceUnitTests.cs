@@ -2,7 +2,6 @@
 
 // Covers: LocationInfo.FromReference — null syntax-reference arm and its fallback overload
 using DwarfMapper.Generator.Diagnostics;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 

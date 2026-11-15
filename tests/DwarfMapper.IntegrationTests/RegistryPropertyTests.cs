@@ -186,7 +186,7 @@ namespace DwarfMapper.IntegrationTests
                     Assert.True(DwarfMapperRegistry.IsProvided(source, destination));
 
                     Assert.True(DwarfMapperRegistry.TryGet(source, destination, out var got));
-                    Assert.Equal(marker, MarkerOf(got!(instance())));
+                    Assert.Equal(marker, MarkerOf(got(instance())));
 
                     Assert.Equal(marker, MarkerOf(DwarfMapperRegistry.Map(instance(), destination)));
                 },

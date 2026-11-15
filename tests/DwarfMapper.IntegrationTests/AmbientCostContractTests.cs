@@ -28,7 +28,7 @@ namespace DwarfMapper.IntegrationTests
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         These are the tests <see cref="SelfValidation" />'s cost-contract scan requires. The scan
+    ///         These are the tests <c>SelfValidation</c>'s cost-contract scan requires. The scan
     ///         enumerates the runtime's per-call surface and fails the build when a member has no entry here
     ///         and no exemption — so a new public entry point cannot ship without someone stating what its
     ///         cost is allowed to do.

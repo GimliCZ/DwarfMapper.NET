@@ -361,6 +361,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Searches the mapper's declared methods for the conversion the auto-candidate arm would adopt for
         ///     <c>req.SrcType → req.TgtType</c>.
         /// </summary>
+        /// <param name="req">the conversion request describing the source and target types and the candidates.</param>
+        /// <param name="foundParamType">the matching method's parameter type, or <see langword="null" /> when none matched.</param>
         /// <param name="found">the single matching method's name, or <see langword="null" /> when none matched.</param>
         /// <param name="ambiguous">
         ///     <see langword="true" /> when more than one matched — the arm's DWARF013 refusal, reported by the

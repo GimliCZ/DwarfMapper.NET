@@ -2,7 +2,6 @@
 
 using System.Collections.Immutable;
 using System.Text;
-using System.Threading;
 using DwarfMapper.Generator.Collections;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

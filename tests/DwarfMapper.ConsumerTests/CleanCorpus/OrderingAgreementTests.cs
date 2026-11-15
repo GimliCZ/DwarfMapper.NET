@@ -4,7 +4,6 @@ using CleanCorpus.Ordering;
 using CleanCorpus.Ordering.Contracts;
 using CleanCorpus.Ordering.Legacy;
 using CleanCorpus.Ordering.Mapping;
-using System.ComponentModel.DataAnnotations;
 using CleanCorpus.Ordering.Persistence;
 using CleanCorpus.Ordering.Presentation;
 

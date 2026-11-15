@@ -2,7 +2,6 @@
 
 using System.Runtime.Loader;
 using System.Text;
-using DwarfMapper;
 using DwarfMapper.DocTooling;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

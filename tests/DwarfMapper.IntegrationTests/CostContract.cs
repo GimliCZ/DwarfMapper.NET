@@ -159,6 +159,8 @@ namespace DwarfMapper.IntegrationTests
         ///     Given a scale, returns the operation to measure. Responsible for establishing ambient state of
         ///     that size; invoked once per scale, outside the measured window.
         /// </param>
+        /// <param name="smallScale">The smaller of the two scales to measure.</param>
+        /// <param name="largeScale">The larger of the two scales to measure.</param>
         internal static (double AtSmall, double AtLarge) MeasureAgainstScale(
             Func<int, Action> operationAtScale,
             int smallScale,

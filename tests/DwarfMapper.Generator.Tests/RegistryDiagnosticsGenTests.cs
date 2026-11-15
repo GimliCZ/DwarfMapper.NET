@@ -852,7 +852,7 @@ namespace DwarfMapper.Generator.Tests
                 compilation = compilation.AddReferences(MetadataReference.CreateFromImage(image.ToArray()));
             }
 
-            Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new DwarfMapper.Generator.Registry.MapToGenerator())
+            Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new MapToGenerator())
                                  .RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
 
             var r17 = Assert.Single(diagnostics, d => d.Id == "DWARFR17");

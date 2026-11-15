@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-using System.Collections.Generic;
 using System.Globalization;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Model;
@@ -220,8 +219,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return name;
             }
 
-            var len = plan.Length.ToString(CultureInfo.InvariantCulture);
-            var off = offset.ToString(CultureInfo.InvariantCulture);
+            var off =offset.ToString(CultureInfo.InvariantCulture);
             var upper = ((long)offset + plan.Length).ToString(CultureInfo.InvariantCulture);
             // A NULLABLE parameter for a reference source, on the collection/dictionary helpers' precedent and
             // for their reason: this helper answers null itself, so it must be callable with a

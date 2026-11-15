@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-using System;
-using System.Linq;
 using System.Linq.Expressions;
-using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Round31
 {
@@ -36,7 +33,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         {
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(Src);
             Assert.True(asm is not null, "emit failed: " + string.Join(",", errors.Select(e => e.Id)));
-            var m = asm!.GetType("T16.M", true)!;
+            var m = asm.GetType("T16.M", true)!;
             var s = asm.GetType("T16.S", true)!;
             var exposed = m.GetProperty("ProjectExpression")!.GetValue(null);
             Assert.NotNull(exposed);
@@ -44,7 +41,7 @@ namespace DwarfMapper.Generator.Tests.Round31
 
             // The tree Project() hands a provider, from the SAME assembly: TreeOnlyQueryable always takes the tree path.
             var queryable = Activator.CreateInstance(typeof(TreeOnlyQueryable<>).MakeGenericType(s),
-                Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(s)))!;
+                Activator.CreateInstance(typeof(List<>).MakeGenericType(s)))!;
             var result = (IQueryable)m.GetMethod("Project")!.Invoke(Activator.CreateInstance(m), new[] { queryable })!;
             var applied = ((UnaryExpression)((MethodCallExpression)result.Expression).Arguments[1]).Operand;
             Assert.Same(exposed, applied);
@@ -55,7 +52,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         {
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(Src);
             Assert.True(asm is not null, "emit failed: " + string.Join(",", errors.Select(e => e.Id)));
-            var composed = (string)asm!.GetType("T16.Probe", true)!.GetMethod("Composed")!.Invoke(null, null)!;
+            var composed = (string)asm.GetType("T16.Probe", true)!.GetMethod("Composed")!.Invoke(null, null)!;
             Assert.Equal("c,b", composed);
         }
 

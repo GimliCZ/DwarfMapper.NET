@@ -272,6 +272,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     When true, the element converter requires <c>(ctx, depth+1)</c> extra arguments.
         ///     This is true when the element itself is a recursion-capable synthesized object mapper.
         /// </param>
+        /// <param name="elemConverterParamIsNonNullableRef">
+        ///     True when the element converter is a user-declared method whose parameter is a non-nullable reference.
+        /// </param>
+        /// <param name="elemConverterReturnIsNullableRef">
+        ///     True when the element converter is a user-declared method declared to return a nullable reference.
+        /// </param>
         public static string Synthesize(
             Dictionary<string, SynthesizedMethod> synth,
             ITypeSymbol srcType,
@@ -1397,6 +1403,19 @@ namespace DwarfMapper.Generator.Pipeline
         ///         NullStrategy rule.
         ///     </para>
         /// </summary>
+        /// <param name="item">The source-side expression naming the element being converted.</param>
+        /// <param name="conv">
+        ///     Name of the helper the element is passed through, or <see langword="null" /> when the element is
+        ///     copied directly.
+        /// </param>
+        /// <param name="nh">What the emitted expression does about a null element.</param>
+        /// <param name="elemFq">The fully-qualified destination element type.</param>
+        /// <param name="needsCtx">
+        ///     When true, the converter requires the <paramref name="ctxDepthArgs" /> tail as extra arguments.
+        /// </param>
+        /// <param name="srcElemIsNullableRef">
+        ///     True when the source element type is a nullable reference type.
+        /// </param>
         /// <param name="ctxDepthArgs">
         ///     The literal <c>(ctx, depth)</c> tail appended when <paramref name="needsCtx" /> is true. Defaults to
         ///     the synthesized-helper-body spelling (<c>", ctx, depth + 1"</c> — the local parameter names

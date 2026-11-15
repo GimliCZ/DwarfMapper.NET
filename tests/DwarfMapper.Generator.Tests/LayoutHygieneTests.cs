@@ -70,7 +70,7 @@ namespace DwarfMapper.Generator.Tests
             var (_, types) = Compile(source, allowUnsafe);
             var measured = LayoutHygiene.Measure(types[typeName]);
             Assert.NotNull(measured);
-            return measured!.Value;
+            return measured.Value;
         }
 
         private static LayoutHygiene.Layout? TryMeasureType(string source, string typeName, bool allowUnsafe = false)
@@ -156,7 +156,7 @@ namespace DwarfMapper.Generator.Tests
             var layout = LayoutHygiene.Measure(nullable);
 
             Assert.NotNull(layout);
-            Assert.Equal(20, layout!.Value.Size);
+            Assert.Equal(20, layout.Value.Size);
             Assert.Equal(4, layout.Value.Alignment);
             Assert.Equal(3, layout.Value.Padding);
             Assert.Equal(20, layout.Value.PackedSize);
@@ -220,7 +220,7 @@ namespace DwarfMapper.Generator.Tests
             var layout = LayoutHygiene.Measure(type);
 
             Assert.NotNull(layout);
-            Assert.Equal(size, layout!.Value.Size);
+            Assert.Equal(size, layout.Value.Size);
             Assert.Equal(align, layout.Value.Alignment);
             // They carry no field order of their own: the fields are the runtime's, in the runtime's order, so
             // there is no remedy to print — the same contract Nullable<T> has.
@@ -450,7 +450,7 @@ namespace DwarfMapper.Generator.Tests
             var layout = LayoutHygiene.Measure(nullable);
 
             Assert.NotNull(layout);
-            Assert.Equal(size, layout!.Value.Size);
+            Assert.Equal(size, layout.Value.Size);
             Assert.Equal(align, layout.Value.Alignment);
             Assert.Empty(layout.Value.PackedOrder);
         }

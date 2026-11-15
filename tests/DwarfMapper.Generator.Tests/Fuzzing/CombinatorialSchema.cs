@@ -53,7 +53,7 @@ internal static class CombinatorialSchema
         ///     Directory.Build.props sets it alongside TreatWarningsAsErrors).
         ///     <para>
         ///         Without this the whole combinatorial tier ran in the OBLIVIOUS world:
-        ///         <see cref="GeneratorTestHarness" /> defaults to <c>NullableContextOptions.Disable</c>, so every
+        ///         <c>GeneratorTestHarness</c> defaults to <c>NullableContextOptions.Disable</c>, so every
         ///         reference member came back with <c>NullableAnnotation.None</c> rather than Annotated/NotAnnotated.
         ///         That is not a cosmetic difference — the generator branches on the annotation
         ///         (<c>SourceMayBeNullRef</c>, the null-forgiving <c>!</c>, DWARF070), so the matrix was exercising code

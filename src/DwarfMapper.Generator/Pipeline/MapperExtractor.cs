@@ -675,12 +675,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The type that stops code at namespace scope in the same assembly from naming <paramref name="type" />:
-        ///     the first of <paramref name="type" /> and the types it is nested in, innermost first, whose
-        ///     accessibility is not <c>public</c>, <c>internal</c> or <c>protected internal</c>. <see langword="null" />
-        ///     when every link is reachable, so the assembly's top-level generated classes can name it.
-        /// </summary>
-        /// <summary>
         ///     A nested type's name qualified by its CONTAINING types and nothing else — <c>Outer.Inner.M</c> — which is
         ///     how a reader finds it in their own file. <see cref="SymbolDisplayFormat.MinimallyQualifiedFormat" />
         ///     prints a nested type as its bare name, which names the wrong thing when two types nest an <c>M</c>.
@@ -689,6 +683,12 @@ namespace DwarfMapper.Generator.Pipeline
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypes,
             genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters);
 
+        /// <summary>
+        ///     The type that stops code at namespace scope in the same assembly from naming <paramref name="type" />:
+        ///     the first of <paramref name="type" /> and the types it is nested in, innermost first, whose
+        ///     accessibility is not <c>public</c>, <c>internal</c> or <c>protected internal</c>. <see langword="null" />
+        ///     when every link is reachable, so the assembly's top-level generated classes can name it.
+        /// </summary>
         internal static INamedTypeSymbol? FirstUnnameableLink(INamedTypeSymbol type)
         {
             for (var current = type; current is not null; current = current.ContainingType)
