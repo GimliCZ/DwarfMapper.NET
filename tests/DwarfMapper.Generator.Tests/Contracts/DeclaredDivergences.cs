@@ -242,7 +242,7 @@ namespace DwarfMapper.Generator.Tests.Contracts
             // so the object-initializer argument that makes SkipNullSourceMembers untranslatable here (D6/D7)
             // never reached it. NOT structurally inapplicable, and the entry always said so.
             //
-            // The validation is the create map's own, HOISTED rather than copied: TryValidateMapValueTarget is
+            // The validation is the create map's own, HOISTED rather than copied: ValidateMapValueTarget is
             // one statement of the sequence (collision, ignore, constructor parameter, dotted path, unwritable
             // target, and the DWARF064 shadow report) that both resolvers call. A second copy bolted onto the
             // projection path would have closed the finding and left the shape.

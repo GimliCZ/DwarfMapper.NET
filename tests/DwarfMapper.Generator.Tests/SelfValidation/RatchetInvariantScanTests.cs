@@ -402,7 +402,12 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // MapValue<> (51 by-design-dead lines out of the denominator). The tenth, MapToAttribute, STAYS
             // at 0/4: its ctor's `targets ?? Array.Empty<Type>()` is a defensive arm — research Q3's example
             // of a category that needs a maintainer ruling first, a hole by definition until ruled.
-            const int pinnedExclusionCount = 9;
+            // The SECOND sanctioned category, ruled by the owner on 2026-11-15: compile-time-only attributes the
+            // COMPILER reads — the netstandard2.0 polyfills in src/DwarfMapper.Generator/Compatibility
+            // (NotNullWhenAttribute, RequiredMemberAttribute, CompilerFeatureRequiredAttribute). netstandard2.0's
+            // attribute has no Justification property, so those carry the same `Justification = "…"` text as a
+            // comment on the attribute's line, which this scan reads.
+            const int pinnedExclusionCount = 12;
 
             var occurrences = new List<string>();
             foreach (var file in RepoPaths.SourceFiles(RepoPaths.Src))
@@ -415,14 +420,14 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                     var relative = Path.GetRelativePath(RepoPaths.Root, file).Replace('\\', '/');
                     occurrences.Add(relative);
 
-                    // The justification obligation, live from the first occurrence: non-empty and naming the
-                    // one sanctioned category (research Q3 — further categories need a maintainer ruling and
-                    // get added HERE when ruled).
+                    // The justification obligation, live from the first occurrence: non-empty and naming a
+                    // sanctioned category — both say "compile-time-only" (research Q3 — further categories need a
+                    // maintainer ruling and get added HERE when ruled).
                     var window = text.Substring(i, Math.Min(400, text.Length - i));
                     Assert.True(Regex.IsMatch(window, @"Justification\s*=\s*""[^""]+"""),
                         $"{relative}: an [ExcludeFromCodeCoverage] without a non-empty Justification — an " + "unexplained exclusion is an allowlist (invariant R3).");
                     Assert.True(window.Contains("compile-time-only", StringComparison.Ordinal),
-                        $"{relative}: [ExcludeFromCodeCoverage] justification does not name a sanctioned " + "category (the only pre-approved one is 'compile-time-only attribute, consumed by " + "the generator' — research Q3; further categories need a maintainer ruling first).");
+                        $"{relative}: [ExcludeFromCodeCoverage] justification does not name a sanctioned " + "category (the two ruled are 'compile-time-only attribute, consumed by the generator' " + "and 'compile-time-only attribute, consumed by the compiler' — research Q3; further " + "categories need a maintainer ruling first).");
                 }
             }
 

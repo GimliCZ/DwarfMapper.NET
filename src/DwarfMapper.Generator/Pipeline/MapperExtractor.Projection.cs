@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Diagnostics.CodeAnalysis;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
@@ -294,7 +295,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         /// <param name="mapValues">
         ///     The <c>[MapValue]</c> directives — a rendered constant, or a <c>Use=</c> provider call, per target.
-        ///     Validated through the same <c>TryValidateMapValueTarget</c> the create map runs, so the rule is one
+        ///     Validated through the same <c>ValidateMapValueTarget</c> the create map runs, so the rule is one
         ///     statement rather than two that can drift.
         /// </param>
         /// <param name="ignoredSourceMembers">
@@ -326,7 +327,7 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)>
                 mapValues,
             // Source members disowned by [MapIgnoreSource], by real name. Read by the DWARF064 shadow rule, which
-            // this endpoint shares with the create map through TryValidateMapValueTarget — and which reached
+            // this endpoint shares with the create map through ValidateMapValueTarget — and which reached
             // the create map's [MapIgnoreSource] set first and this one not at all, the "fixed at 1 of N sites"
             // shape. Empty means "none declared".
             HashSet<string> ignoredSourceMembers)
@@ -598,12 +599,12 @@ namespace DwarfMapper.Generator.Pipeline
             // and suppresses DWARF001 at both endpoints, and a [MapValue] that outranked a [MapProperty] at one
             // endpoint and not the other would make .Project disagree with .Map about which directive wins.
             //
-            // The validation is the create map's own, hoisted rather than copied — see TryValidateMapValueTarget.
+            // The validation is the create map's own, hoisted rather than copied — see ValidateMapValueTarget.
             // What differs here is only what this endpoint can SEE: the public-only writable set, the projection
             // source lookup, and the constructor the projection actually calls.
             foreach (var mv in mapValues)
             {
-                if (!TryValidateMapValueTarget(mv.Target,
+                if (ValidateMapValueTarget(mv.Target,
                         handled,
                         ignores,
                         ctorParamTypes.ContainsKey,
@@ -615,8 +616,7 @@ namespace DwarfMapper.Generator.Pipeline
                             ? shadowed.Name
                             : null,
                         location,
-                        diagnostics,
-                        out var mvTgtType))
+                        diagnostics) is not { } mvTgtType)
                 {
                     continue;
                 }
@@ -2085,9 +2085,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Recognises <c>System.Span&lt;T&gt;</c> / <c>System.ReadOnlySpan&lt;T&gt;</c>, returning the element
         ///     type and whether it is the read-only form. Used to detect zero-alloc span map methods.
         /// </summary>
-        private static bool TryGetSpanElement(ITypeSymbol t, out ITypeSymbol element, out bool isReadOnly)
+        private static bool TryGetSpanElement(ITypeSymbol t, [NotNullWhen(true)] out ITypeSymbol? element, out bool isReadOnly)
         {
-            element = null!;
+            element = null;
             isReadOnly = false;
             if (t is INamedTypeSymbol n && n.TypeArguments.Length == 1 && KnownNames.IsNamespace(n.ContainingNamespace, "System") && (string.Equals(n.Name, "Span", StringComparison.Ordinal) || string.Equals(n.Name, "ReadOnlySpan", StringComparison.Ordinal)))
             {
@@ -2103,9 +2103,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Recognises <c>System.Collections.Generic.IAsyncEnumerable&lt;T&gt;</c>, returning the element type.
         ///     Used to detect async streaming map methods.
         /// </summary>
-        private static bool TryGetAsyncEnumerableElement(ITypeSymbol t, out ITypeSymbol element)
+        private static bool TryGetAsyncEnumerableElement(ITypeSymbol t, [NotNullWhen(true)] out ITypeSymbol? element)
         {
-            element = null!;
+            element = null;
             if (t is INamedTypeSymbol n && n.TypeArguments.Length == 1 && string.Equals(n.Name, "IAsyncEnumerable", StringComparison.Ordinal) && n.ContainingNamespace is { Name: "Generic" } g && g.ContainingNamespace is { Name: "Collections" } c && c.ContainingNamespace is { Name: "System" } s && s.ContainingNamespace.IsGlobalNamespace)
             {
                 element = n.TypeArguments[0];

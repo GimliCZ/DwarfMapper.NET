@@ -1583,9 +1583,35 @@ function Invoke-DecontaminatedMutationLeg {
 #
 # Headroom to the first red byte on ubuntu (the container has read ~17 B under the runner): DwarfMapper
 # (635 KB = 650,240 B) ~600 B, DwarfMapper.Testing (56 KB = 57,344 B) ~890 B.
+#
+# RE-MEASURED 2026-11-15 (the inspection round's nullable polyfills, the commit that carries this note): DwarfMapper
+# 634 -> 635; DwarfMapper.Testing stays 55. The owner's ruling the same day: package size is not a restriction on an
+# improvement - the ceiling records intended growth, it does not ration it.
+#
+#   sdk:10.0.404 container; the package-size job, rehearsed on this commit's content before the ceiling moved (rig
+#   snapshot t35i), went red at 634 (650,526 B is 635 KB). Every entry's compressed bytes, against the last
+#   measurement (8375af88) and this commit's parent (6c67e687):
+#                                                              8375af88->6c67e687   6c67e687->this commit
+#     analyzers/dotnet/roslyn5.0/cs/DwarfMapper.Generator.dll         -29                 +518
+#     analyzers/dotnet/roslyn5.12/cs/DwarfMapper.Generator.dll        -46                 +476
+#     lib/net10.0/DwarfMapper.dll                                     -11                   +7
+#     analyzers/dotnet/cs/DwarfMapper.CodeFixes.dll                    -9                   +1
+#     DwarfMapper.nuspec                                               -1                   -1
+#   The generator grew by the polyfills it now carries (NotNullWhenAttribute, RequiredMemberAttribute,
+#   CompilerFeatureRequiredAttribute) and the metadata they put on the code - the [NotNullWhen] parameters, the
+#   `required` members of the pair-config classes and the constructor markers the compiler adds for them - in both
+#   builds; the runtime by TryGetReference's [NotNullWhen(true)]. The first column is the inspection round's earlier
+#   edits (unused usings and locals), which shrank everything slightly.
+#     DwarfMapper.1.1.0-rc.1.nupkg           650,526 B -> floor(650526/1024) = 635 KB
+#     DwarfMapper.Testing.1.1.0-rc.1.nupkg    56,431 B -> floor( 56431/1024) =  55 KB
+#
+# Intended content; nothing started shipping that should not.
+#
+# Headroom to the first red byte on ubuntu (the container has read ~17 B under the runner): DwarfMapper
+# (636 KB = 651,264 B) ~720 B, DwarfMapper.Testing (56 KB = 57,344 B) ~895 B.
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────
 $script:PackageSizeCeilingsKb = [ordered]@{
-    'DwarfMapper'         = 634
+    'DwarfMapper'         = 635
     'DwarfMapper.Testing' = 55
 }
 

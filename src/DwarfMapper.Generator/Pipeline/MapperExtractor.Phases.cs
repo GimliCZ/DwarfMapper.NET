@@ -4024,27 +4024,11 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                 }
 
-                // Choose construction strategy for the nested target type.
-                IMethodSymbol? nestedCtor = null;
-                var nestedObjInitOnly = false;
-                if (nestedFactory is null)
-                {
-                    nestedCtor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
-                        nestedTgt,
-                        acc.Diagnostics,
-                        nestedLocation,
-                        out nestedObjInitOnly,
-                        policy.AllowNonPublic,
-                        nestedSrc,
-                        nestedExplicit);
-                    if (nestedCtor is null)
-                    {
-                        // DWARF025/026 already reported; skip body emission for this pair.
-                        acc.NestedRegistry.ClearCurrentPair();
-                        continue;
-                    }
-                }
-
+                // Choose construction strategy for the nested target type — the generic path's shape: a factory
+                // builds the object, otherwise the selected constructor does. Whether that constructor already
+                // satisfies every `required` member is tracked as a flag, as there, because the constructor is
+                // scoped to the pattern below.
+                var nestedCtorSetsRequired = false;
                 MemberMap[] nestedCtorArgs;
                 HashSet<string> nestedConsumed;
                 HashSet<string> nestedRequiredMustInit;
@@ -4059,8 +4043,22 @@ namespace DwarfMapper.Generator.Pipeline
                     nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     nestedFactoryExcluded = nestedConsumed;
                 }
+                else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
+                             nestedTgt,
+                             acc.Diagnostics,
+                             nestedLocation,
+                             out var nestedObjInitOnly,
+                             policy.AllowNonPublic,
+                             nestedSrc,
+                             nestedExplicit) is not { } nestedCtor)
+                {
+                    // DWARF025/026 already reported; skip body emission for this pair.
+                    acc.NestedRegistry.ClearCurrentPair();
+                    continue;
+                }
                 else if (nestedObjInitOnly)
                 {
+                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                     nestedCtorArgs = Array.Empty<MemberMap>();
                     nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -4068,7 +4066,7 @@ namespace DwarfMapper.Generator.Pipeline
                 else
                 {
                     // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
-                    if (!ResolveConstructorArguments(nestedCtor!,
+                    if (!ResolveConstructorArguments(nestedCtor,
                             nestedSrc,
                             PolicySettings(policy, ctx.SemanticModel.Compilation, pairAutoNest),
                             nestedLocation,
@@ -4085,7 +4083,8 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor!, nestedTgt, nestedConsumed);
+                    nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
+                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                 }
 
                 // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
@@ -4137,7 +4136,7 @@ namespace DwarfMapper.Generator.Pipeline
                     decls.ValueProviders,
                     mapPropertyExtras: nestedExtras,
                     stringFormats: nestedStringFormats,
-                    requiredMembersAlreadySatisfied: nestedCtor is not null && CtorSetsRequiredMembers(nestedCtor),
+                    requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
                     factoryExcludedMembers: nestedFactoryExcluded,
                     ignoredSourceMembers: nestedIgnoredSources,
                     shareMembers: nestedShare,

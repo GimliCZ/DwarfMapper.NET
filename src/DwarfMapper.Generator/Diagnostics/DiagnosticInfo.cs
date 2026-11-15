@@ -119,17 +119,14 @@ namespace DwarfMapper.Generator.Diagnostics
                 properties = properties.Add(TransferModelSizePropertyKey, TransferModelSize);
             }
 
-            if (properties.Count == 0)
-            {
-                properties = null!;
-            }
-
+            // No properties travel as null, which Diagnostic.Create accepts, rather than as an empty dictionary.
+            var carried = properties.Count == 0 ? null : properties;
             var messageArgs = MessageArg2 is null
                 ? new object[] { MessageArg }
                 : new object[] { MessageArg, MessageArg2 };
             return SeverityOverride is { } sev
-                ? Diagnostic.Create(Descriptor, location, sev, null, properties, messageArgs)
-                : Diagnostic.Create(Descriptor, location, properties, messageArgs);
+                ? Diagnostic.Create(Descriptor, location, sev, null, carried, messageArgs)
+                : Diagnostic.Create(Descriptor, location, carried, messageArgs);
         }
     }
 }

@@ -486,7 +486,7 @@ namespace DwarfMapper.Generator.Pipeline
                               sourceType.IsReferenceType &&
                               member.SourceName.Length > 0 &&
                               TryResolveSourcePath(sourceType, member.SourceName, compilation, allowNonPublic, out var sourceMemberType, out _, out _) &&
-                              SourceMemberReachesType(sourceMemberType!, sourceType, compilation, allowNonPublic);
+                              SourceMemberReachesType(sourceMemberType, sourceType, compilation, allowNonPublic);
                 members[i] = member with
                 {
                     MustInitialize = true,
@@ -551,11 +551,13 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Diagnostic sink; a failing rule appends one entry naming it — <c>MapValueInvalid</c> for the
         ///     placement rules, <c>MapValueShadowsSource</c> for the auto-match one.
         /// </param>
-        /// <param name="targetType">
-        ///     On success, the destination member's type — what the caller renders or converts the value against.
-        ///     Meaningless when this returns <see langword="false" />.
-        /// </param>
-        private static bool TryValidateMapValueTarget(
+        /// <returns>
+        ///     The destination member's type — what the caller renders or converts the value against — or
+        ///     <see langword="null" /> when a rule refused the target (its diagnostic is already in
+        ///     <paramref name="diagnostics" />). Nullable rather than a <c>bool</c> with an <c>out</c> so the
+        ///     compiler, not a comment, keeps a refused target's type from being read.
+        /// </returns>
+        private static ITypeSymbol? ValidateMapValueTarget(
             string target,
             HashSet<string> handledTargets,
             HashSet<string> ignores,
@@ -563,17 +565,14 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, ITypeSymbol> writableByName,
             Func<string, string?> shadowedSourceMember,
             LocationInfo? location,
-            List<DiagnosticInfo> diagnostics,
-            out ITypeSymbol targetType)
+            List<DiagnosticInfo> diagnostics)
         {
-            targetType = null!;
-
             if (!handledTargets.Add(target))
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] target '{target}' conflicts with another mapping for the same member"));
-                return false;
+                return null;
             }
 
             if (ignores.Contains(target))
@@ -581,7 +580,7 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] target '{target}' is also [MapIgnore]d"));
-                return false;
+                return null;
             }
 
             if (isConstructorParameter(target))
@@ -589,7 +588,7 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] cannot target constructor parameter '{target}' yet (object-initialized members only)"));
-                return false;
+                return null;
             }
 
             if (target.IndexOf('.') >= 0)
@@ -597,15 +596,15 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] does not support a dotted target path '{target}'; assign the leaf member directly or use [MapProperty] for unflattening"));
-                return false;
+                return null;
             }
 
-            if (!writableByName.TryGetValue(target, out targetType))
+            if (!writableByName.TryGetValue(target, out var targetType))
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] target '{target}' is not a writable destination member"));
-                return false;
+                return null;
             }
 
             // Item 12 (DWARF064): the [MapValue] shadows a real source member that would have auto-matched.
@@ -624,7 +623,7 @@ namespace DwarfMapper.Generator.Pipeline
                     MessageArg2: shadowed));
             }
 
-            return true;
+            return targetType;
         }
 
         /// <summary>

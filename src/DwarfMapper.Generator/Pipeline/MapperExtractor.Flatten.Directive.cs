@@ -139,7 +139,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (IsExactNamedTypeHelper(tgtCollType, "List", "System.Collections.Generic", 1, out var listElem))
             {
-                nodeDtoType = listElem!;
+                nodeDtoType = listElem;
                 needsToArray = false;
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -148,7 +148,7 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var rlElem))
             {
-                nodeDtoType = rlElem!;
+                nodeDtoType = rlElem;
                 needsToArray = false; // List<T> implements IReadOnlyList<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -157,7 +157,7 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var icElem))
             {
-                nodeDtoType = icElem!;
+                nodeDtoType = icElem;
                 needsToArray = false; // List<T> implements ICollection<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -166,12 +166,12 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var ircElem))
             {
-                nodeDtoType = ircElem!;
+                nodeDtoType = ircElem;
                 needsToArray = false; // List<T> implements IReadOnlyCollection<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType, "IList", "System.Collections.Generic", 1, out var ilElem))
             {
-                nodeDtoType = ilElem!;
+                nodeDtoType = ilElem;
                 needsToArray = false; // List<T> implements IList<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -180,7 +180,7 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var ieElem))
             {
-                nodeDtoType = ieElem!;
+                nodeDtoType = ieElem;
                 needsToArray = false; // List<T> implements IEnumerable<T>
             }
             else

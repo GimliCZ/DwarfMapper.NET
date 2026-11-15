@@ -367,10 +367,10 @@ namespace DwarfMapper.Generator.Pipeline
             public LocationInfo? Loc;
             public TypedConstant NullSub;
             public string? NullSubLiteral; // pre-rendered literal when the null-substitute came from MapConfig
-            public ITypeSymbol Source = null!;
-            public string SrcMember = "";
-            public ITypeSymbol Target = null!;
-            public string TgtMember = "";
+            public required ITypeSymbol Source;
+            public required string SrcMember;
+            public required ITypeSymbol Target;
+            public required string TgtMember;
             public string? Use;
             public string? When;
         }
@@ -379,17 +379,17 @@ namespace DwarfMapper.Generator.Pipeline
         {
             public bool Consumed;
             public LocationInfo? Loc;
-            public string Member = "";
-            public ITypeSymbol Target = null!;
+            public required string Member;
+            public required ITypeSymbol Target;
         }
 
         private sealed class PairConstructor
         {
             public bool Consumed;
             public LocationInfo? Loc;
-            public string Method = "";
-            public ITypeSymbol Source = null!;
-            public ITypeSymbol Target = null!;
+            public required string Method;
+            public required ITypeSymbol Source;
+            public required ITypeSymbol Target;
         }
 
         private sealed class PairValue
@@ -398,8 +398,8 @@ namespace DwarfMapper.Generator.Pipeline
             public bool Consumed;
             public bool IsConstant;
             public LocationInfo? Loc;
-            public string Member = "";
-            public ITypeSymbol Target = null!;
+            public required string Member;
+            public required ITypeSymbol Target;
             public string? Use;
             public TypedConstant Value;
         }

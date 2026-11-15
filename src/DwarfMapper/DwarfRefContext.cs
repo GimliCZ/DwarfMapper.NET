@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace DwarfMapper
 {
     /// <summary>
@@ -138,15 +140,15 @@ namespace DwarfMapper
         /// <param name="src">The source object reference. Must not be <c>null</c>.</param>
         /// <param name="existing">When found, the previously registered target object; otherwise <c>null</c>.</param>
         /// <returns><c>true</c> if the source was already mapped; <c>false</c> otherwise.</returns>
-        public bool TryGetReference(object src, out object existing)
+        public bool TryGetReference(object src, [NotNullWhen(true)] out object? existing)
         {
             if (_identity is null)
             {
-                existing = null!;
+                existing = null;
                 return false;
             }
 
-            return _identity.TryGetValue(src, out existing!);
+            return _identity.TryGetValue(src, out existing);
         }
 
         /// <summary>

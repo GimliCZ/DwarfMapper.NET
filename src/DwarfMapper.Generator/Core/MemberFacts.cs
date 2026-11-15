@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Core
@@ -175,7 +176,7 @@ namespace DwarfMapper.Generator.Core
             string dottedPath,
             Compilation? compilation,
             bool allowNonPublic,
-            out ITypeSymbol? leafType,
+            [NotNullWhen(true)] out ITypeSymbol? leafType,
             out bool nullableHop,
             out string badSegment)
         {

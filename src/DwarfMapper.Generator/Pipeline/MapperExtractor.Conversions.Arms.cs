@@ -359,8 +359,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Ambiguity counts as "the user wrote a conversion for this pair": the resolver refuses it with
             // DWARF013, and a block copy that quietly resolved the ambiguity by ignoring both candidates would
             // be the loudest possible bypass.
-            FindUserDeclaredConversion(elemReq, out var found, out var foundParamType, out var ambiguous);
-            if (ambiguous || (found is not null && !PrefersSynthesizedObjectMap(elemReq, found, foundParamType!)))
+            FindUserDeclaredConversion(elemReq, out var found, out var ambiguous);
+            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit.Name, hit.ParamType)))
             {
                 return true;
             }
@@ -425,9 +425,9 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // Name the thing that is not being called. A declared method is named directly; an operator has
                 // no name a user could grep for, so it is described by the pair it converts between.
-                FindUserDeclaredConversion(probe, out var found, out _, out _);
-                bypassed = found is not null
-                    ? $"the declared conversion method '{found}'"
+                FindUserDeclaredConversion(probe, out var found, out _);
+                bypassed = found is { } hit
+                    ? $"the declared conversion method '{hit.Name}'"
                     : $"the user-defined conversion operator from '{srcElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' to '{tgtElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
                 verb = "calling";
             }
@@ -1594,28 +1594,34 @@ namespace DwarfMapper.Generator.Pipeline
                 // any other public method only without reference handling and for a mappable object pair.
                 {
                     var noReferenceHandling = !req.IsPreserve && !req.IsSetNull;
-                    var keyIsPublicObj = keyConv is not null &&
-                                         !keyNeedsCtx &&
-                                         tgtKey is INamedTypeSymbol tk &&
-                                         (IsDeclaredMapperMethod(req, keyConv) ||
-                                          (noReferenceHandling && !GeneratedNames.IsAnySynthesized(keyConv) && IsMappableObjectPair(req.Compilation, srcKey, tk)));
-                    var valIsPublicObj = valConv is not null &&
-                                         !valNeedsCtx &&
-                                         tgtVal is INamedTypeSymbol tv &&
-                                         (IsDeclaredMapperMethod(req, valConv) ||
-                                          (noReferenceHandling && !GeneratedNames.IsAnySynthesized(valConv) && IsMappableObjectPair(req.Compilation, srcVal, tv)));
-                    if (keyIsPublicObj || valIsPublicObj)
+
+                    // The key's or the value's converter when it is such a public method, else null — one rule
+                    // for both sides, so the name travels with the verdict.
+                    string? PublicObjectConverter(string? conv, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
+                    {
+                        return conv is not null &&
+                               !needsCtx &&
+                               tgt is INamedTypeSymbol named &&
+                               (IsDeclaredMapperMethod(req, conv) ||
+                                (noReferenceHandling && !GeneratedNames.IsAnySynthesized(conv) && IsMappableObjectPair(req.Compilation, src, named)))
+                            ? conv
+                            : null;
+                    }
+
+                    var keyPublicObj = PublicObjectConverter(keyConv, keyNeedsCtx, srcKey, tgtKey);
+                    var valPublicObj = PublicObjectConverter(valConv, valNeedsCtx, srcVal, tgtVal);
+                    if (keyPublicObj is not null || valPublicObj is not null)
                     {
                         var hName = converterMethod;
                         var elems = new List<string>();
-                        if (keyIsPublicObj)
+                        if (keyPublicObj is not null)
                         {
-                            elems.Add(keyConv!);
+                            elems.Add(keyPublicObj);
                         }
 
-                        if (valIsPublicObj)
+                        if (valPublicObj is not null)
                         {
-                            elems.Add(valConv!);
+                            elems.Add(valPublicObj);
                         }
 
                         var cSrc = req.SrcType;
@@ -1638,9 +1644,9 @@ namespace DwarfMapper.Generator.Pipeline
                             {
                                 var nk = cKeyConv;
                                 var nkCtx = false;
-                                if (keyIsPublicObj)
+                                if (keyPublicObj is not null)
                                 {
-                                    var r = resolve(cKeyConv!);
+                                    var r = resolve(keyPublicObj);
                                     if (!string.Equals(r, cKeyConv, StringComparison.Ordinal))
                                     {
                                         nk = r;
@@ -1650,9 +1656,9 @@ namespace DwarfMapper.Generator.Pipeline
 
                                 var nv = cValConv;
                                 var nvCtx = false;
-                                if (valIsPublicObj)
+                                if (valPublicObj is not null)
                                 {
-                                    var r = resolve(cValConv!);
+                                    var r = resolve(valPublicObj);
                                     if (!string.Equals(r, cValConv, StringComparison.Ordinal))
                                     {
                                         nv = r;

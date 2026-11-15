@@ -322,7 +322,7 @@ namespace DwarfMapper.Generator.Tests.Contracts
         ///         4 → <b>3</b> when <c>D9</c> closed, the third and last entry parked on the same instrument
         ///         defect. <c>[MapValue]</c> was threaded into the projection resolver in the position
         ///         <c>ResolveMembers</c> reads it, through the create map's OWN validation sequence rather than a
-        ///         copy of it (<c>TryValidateMapValueTarget</c>). <c>Use=</c> is refused there as
+        ///         copy of it (<c>ValidateMapValueTarget</c>). <c>Use=</c> is refused there as
         ///         <c>DWARF028</c> — a query provider cannot call back into managed code from inside an
         ///         expression tree, the treatment <c>[MapProperty(Use=)]</c> already gets — and a constant simply
         ///         becomes a literal in the <c>SELECT</c>.

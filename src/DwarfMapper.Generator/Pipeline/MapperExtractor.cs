@@ -899,9 +899,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return symbol.GetAttributes()
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreFqn))
-                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value as string : null)
-                .Where(s => s is not null)
-                .Select(s => s!);
+                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
+                .OfType<string>();
         }
 
         /// <summary>
@@ -912,9 +911,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return symbol.GetAttributes()
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreSourceFqn))
-                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value as string : null)
-                .Where(s => s is not null)
-                .Select(s => s!);
+                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
+                .OfType<string>();
         }
 
         /// <summary>

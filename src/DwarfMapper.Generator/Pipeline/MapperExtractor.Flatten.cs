@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -147,7 +148,7 @@ namespace DwarfMapper.Generator.Pipeline
             string dottedPath,
             Compilation compilation,
             bool allowNonPublic,
-            out ITypeSymbol? leafType,
+            [NotNullWhen(true)] out ITypeSymbol? leafType,
             out bool nullableHop,
             out string badSegment)
         {
@@ -274,7 +275,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             if (TryResolveConversion(settings,
-                    uSrc!,
+                    uSrc,
                     leafType,
                     useMethod,
                     allMethods,
@@ -295,7 +296,7 @@ namespace DwarfMapper.Generator.Pipeline
                     uConv,
                     uNullH,
                     uNeedsCtx,
-                    SourceMayBeNullRef(uSrc!),
+                    SourceMayBeNullRef(uSrc),
                     UnflattenIntermediateFqn: rootFqn,
                     // The call-graph edge's overload disambiguator, as on every other member site: without it a leaf
                     // converted by an overloaded `Map` that IS the caller fanned out to every overload but the caller,
@@ -410,11 +411,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.CollectionKeyInvalid,
                         location,
-                        $"[MapCollectionKey] member '{collectionMember}' requires the same element type on source and destination (v1); got '{srcElem!.ToDisplayString()}' and '{tgtElem!.ToDisplayString()}'"));
+                        $"[MapCollectionKey] member '{collectionMember}' requires the same element type on source and destination (v1); got '{srcElem.ToDisplayString()}' and '{tgtElem.ToDisplayString()}'"));
                     continue;
                 }
 
-                var keyType = ReadableMembers(tgtElem!, compilation, allowNonPublic)
+                var keyType = ReadableMembers(tgtElem, compilation, allowNonPublic)
                     .Where(m => StringComparer.Ordinal.Equals(m.Name, keyMember))
                     .Select(m => (ITypeSymbol?)m.Type)
                     .FirstOrDefault();
@@ -422,7 +423,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.CollectionKeyInvalid,
                         location,
-                        $"[MapCollectionKey] key '{keyMember}' is not a readable member of element type '{tgtElem!.ToDisplayString()}'"));
+                        $"[MapCollectionKey] key '{keyMember}' is not a readable member of element type '{tgtElem.ToDisplayString()}'"));
                     continue;
                 }
 
@@ -448,7 +449,7 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
-        private static bool IsListOfT(ITypeSymbol? type, out ITypeSymbol? element)
+        private static bool IsListOfT(ITypeSymbol? type, [NotNullWhen(true)] out ITypeSymbol? element)
         {
             if (type is INamedTypeSymbol { Name: "List", TypeArguments.Length: 1 } nt && KnownNames.IsNamespace(nt.ContainingNamespace, "System.Collections.Generic"))
             {
@@ -597,7 +598,7 @@ namespace DwarfMapper.Generator.Pipeline
             string name,
             string ns,
             int arity,
-            out ITypeSymbol? firstArg)
+            [NotNullWhen(true)] out ITypeSymbol? firstArg)
         {
             firstArg = null;
             if (t is INamedTypeSymbol n && n.Name == name && n.TypeArguments.Length == arity && KnownNames.IsNamespace(n.ContainingNamespace, ns))

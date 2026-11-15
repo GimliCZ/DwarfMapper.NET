@@ -191,15 +191,14 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var mv in req.MapValues)
             {
                 var mvTgt = mv.Target;
-                if (!TryValidateMapValueTarget(mvTgt,
+                if (ValidateMapValueTarget(mvTgt,
                         acc.HandledTargets,
                         req.Ignores,
                         name => req.ConsumedCtorParams is not null && req.ConsumedCtorParams.Contains(name),
                         lookups.WritableByName,
                         name => ShadowedSourceMember(req, lookups, name),
                         req.Location,
-                        acc.Diagnostics,
-                        out var mvTgtType))
+                        acc.Diagnostics) is not { } mvTgtType)
                 {
                     continue;
                 }
@@ -770,17 +769,17 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     // Extra parameters match destinations case-insensitively (e.g. param `tenant` → `Tenant`),
                     // independent of the mapper's member-matching case sensitivity.
-                    (string Name, ITypeSymbol Type) ep = default;
+                    (string Name, ITypeSymbol Type)? match = null;
                     foreach (var cand in req.ExtraParams)
                         if (StringComparer.OrdinalIgnoreCase.Equals(cand.Name, target.Name))
                         {
-                            ep = cand;
+                            match = cand;
                             break;
                         }
 
-                    if (ep.Name is not null &&
+                    if (match is { } ep &&
                         TryResolveConversion(req.Settings,
-                            ep.Type!,
+                            ep.Type,
                             target.Type,
                             null,
                             req.AllMethods,
@@ -810,9 +809,9 @@ namespace DwarfMapper.Generator.Pipeline
                             epConv,
                             epNull,
                             false, // !epNeedsCtx is in the guard above: an extra parameter never threads (ctx, depth).
-                            SourceMayBeNullRef(ep.Type!),
+                            SourceMayBeNullRef(ep.Type),
                             ConverterParamTypeFqn: epConvParamType,
-                            NullRefIntoNonNullable: IsDirectNullRefAssign(epConv, epNull, ep.Type!, target.Type),
+                            NullRefIntoNonNullable: IsDirectNullRefAssign(epConv, epNull, ep.Type, target.Type),
                             ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(epConv,
                                 target.Type,
                                 req.AutoCandidates,
@@ -821,7 +820,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 req.Location,
                                 acc.Diagnostics),
                             ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(epConv,
-                                ep.Type!,
+                                ep.Type,
                                 target.Type,
                                 req.AutoCandidates,
                                 req.AllMethods,
