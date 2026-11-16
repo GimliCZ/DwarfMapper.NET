@@ -1020,7 +1020,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                     var category = parts[1].Trim();
                     var severity = parts[2].Trim();
 
-                    result[id] = new ReleaseRow(id, category, severity);
+                    result[id] = new ReleaseRow(category, severity);
                 }
             }
 
@@ -1031,6 +1031,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // AnalyzerReleases parser
         // ─────────────────────────────────────────────────────────────────────────
 
-        private sealed record ReleaseRow(string Id, string Category, string Severity);
+        // Keyed by its id in the dictionary ParseAnalyzerReleases returns, so the row does not repeat it.
+        private sealed record ReleaseRow(string Category, string Severity);
     }
 }

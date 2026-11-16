@@ -2,10 +2,12 @@
 
 using System;
 using System.Collections.Generic;
+using JetBrains.Annotations;
 using Xunit;
 
 namespace DwarfMapper.Testing.Tests
 {
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members compared by StructuralComparer's reflection
     public class Box
     {
         public int X { get; set; }
@@ -20,6 +22,7 @@ namespace DwarfMapper.Testing.Tests
     ///     Internal because CA1044 rejects a write-only property on an externally visible type; the comparer reads
     ///     public properties by reflection, so the type's own visibility does not change what it sees.
     /// </summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members compared by StructuralComparer's reflection
     internal sealed class WriteOnlyBox
     {
         public int Last { get; private set; }
@@ -42,6 +45,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>A node whose only edge is a COLLECTION, so the walk descends through the enumerable arm.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members compared by StructuralComparer's reflection
     public sealed class ListNode
     {
         public int Id { get; set; }
@@ -50,6 +54,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>Floating members, so the comparer's two epsilon comparisons can be driven at their boundary.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members compared by StructuralComparer's reflection
     public sealed class NumericBox
     {
         public double D { get; set; }

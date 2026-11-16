@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Testing;
 using DwarfMapper.TestInfrastructure;
+using JetBrains.Annotations;
 using Xunit;
 
 namespace DwarfMapper.IntegrationTests
@@ -28,6 +29,7 @@ namespace DwarfMapper.IntegrationTests
         public string Name { get; set; } = "";
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class ThresholdRule : AlertRule
     {
         public int Threshold { get; set; }
@@ -38,6 +40,7 @@ namespace DwarfMapper.IntegrationTests
         public string Name { get; set; } = "";
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class ThresholdRuleDto : AlertRuleDto
     {
         public int Threshold { get; set; }

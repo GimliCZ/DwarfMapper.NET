@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using JetBrains.Annotations;
 using Xunit;
 
 namespace DwarfMapper.Testing.Tests
@@ -26,6 +27,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
 // ── Fixtures for the abstract/interface substitution tests ────────────────────────────────────────
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public abstract class ShapeBase
     {
         public int Sides { get; set; }

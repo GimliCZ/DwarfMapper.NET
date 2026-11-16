@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using JetBrains.Annotations;
 using Xunit;
 
 namespace DwarfMapper.Testing.Tests
@@ -179,6 +180,7 @@ namespace DwarfMapper.Testing.Tests
             Assert.Empty(GraphOracleComparer.ValueDiff(Wrap(set), Wrap(set)));
         }
 
+        [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
         private sealed class Holder<T>
         {
             public T? Val { get; set; }

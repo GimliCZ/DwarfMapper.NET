@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Testing;
 using DwarfMapper.TestInfrastructure;
+using JetBrains.Annotations;
 using Xunit;
 using Xunit.Sdk;
 
@@ -132,11 +133,13 @@ namespace DwarfMapper.Generator.Tests.Fuzzing
             Assert.Empty(IndependenceOracle.SharedCollections(loop, new AliasProbe()));
         }
 
+        [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by IndependenceOracle's reflection
         private sealed class AliasProbe
         {
             public List<int> Items { get; set; } = new();
         }
 
+        [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by IndependenceOracle's reflection
         private sealed class ThrowingProbe
         {
             private readonly string _state = "not readable in this state";

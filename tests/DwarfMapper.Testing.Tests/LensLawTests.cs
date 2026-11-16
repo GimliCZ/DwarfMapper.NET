@@ -4,10 +4,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using JetBrains.Annotations;
 using Xunit;
 
 namespace DwarfMapper.Testing.Tests
 {
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members read and written by LensLaws and ObjectFactoryV2 through reflection
     public class LensSource
     {
         public int Age { get; set; }
@@ -15,6 +17,7 @@ namespace DwarfMapper.Testing.Tests
         public string Name { get; set; } = "";
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members read and written by LensLaws and ObjectFactoryV2 through reflection
     public class LensDest
     {
         public int Age { get; set; }
@@ -35,6 +38,7 @@ namespace DwarfMapper.Testing.Tests
 
     // Hand-written negative controls. They take nullable members because the violations being demonstrated
     // are about source VALUES deciding what gets written, which is what null-skipping does.
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members read and written by LensLaws and ObjectFactoryV2 through reflection
     public class LensPatch
     {
         public int Age { get; set; }
@@ -42,6 +46,7 @@ namespace DwarfMapper.Testing.Tests
         public string? Name { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members read and written by LensLaws and ObjectFactoryV2 through reflection
     public class LensPatchTarget
     {
         public int Age { get; set; }
