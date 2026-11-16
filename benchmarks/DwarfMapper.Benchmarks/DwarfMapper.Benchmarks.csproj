@@ -37,6 +37,7 @@
         <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gpwp-5797-mjff" />
     </ItemGroup>
     <ItemGroup>
+        <PackageReference Include="JetBrains.Annotations" PrivateAssets="all"/>
         <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all"/>
     </ItemGroup>
     <ItemGroup>

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using BenchmarkDotNet.Attributes;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
@@ -42,6 +43,7 @@ namespace DwarfMapper.Benchmarks
         private List<FlatSrc> _list = null!;
 
         [Params(1000)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]

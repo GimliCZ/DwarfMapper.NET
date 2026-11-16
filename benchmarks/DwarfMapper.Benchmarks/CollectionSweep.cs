@@ -4,6 +4,7 @@ using AutoMapper;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Engines;
+using JetBrains.Annotations;
 using Mapster;
 
 namespace DwarfMapper.Benchmarks
@@ -80,6 +81,7 @@ namespace DwarfMapper.Benchmarks
         ///     there, and every comparative claim this repository publishes was made at N=1000 alone.
         /// </summary>
         [Params(1, 10, 100, 1_000, 10_000, 100_000, 1_000_000)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]

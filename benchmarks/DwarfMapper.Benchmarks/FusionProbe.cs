@@ -5,9 +5,11 @@ using System.Linq;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Engines;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
     public sealed class FzA
     {
         public int Id { get; set; }
@@ -91,6 +93,7 @@ namespace DwarfMapper.Benchmarks
         private FzA[] _src = null!;
 
         [Params(1, 1_000)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]

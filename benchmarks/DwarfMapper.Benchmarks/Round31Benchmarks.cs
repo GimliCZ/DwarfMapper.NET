@@ -8,6 +8,7 @@ using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
@@ -34,6 +35,7 @@ namespace DwarfMapper.Benchmarks
         private IQueryable<NestedSrc> _inMemory = null!;
 
         [Params(10, 1000)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int Rows { get; set; }
 
         [GlobalSetup]
@@ -124,6 +126,7 @@ namespace DwarfMapper.Benchmarks
         private (Type, Type, Func<object, object>)[] _entries = null!;
 
         [Params(100, 500, 1000)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int Pairs { get; set; }
 
         [GlobalSetup]
