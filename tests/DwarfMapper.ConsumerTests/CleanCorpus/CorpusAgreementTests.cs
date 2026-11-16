@@ -157,6 +157,23 @@ namespace CleanCorpus
         }
 
         [Fact]
+        public void The_address_lines_and_the_imprint_reach_no_dto()
+        {
+            // Unread SOURCE members are not an error - target completeness governs - so the DTOs simply have no
+            // member for the first two address lines or the imprint. Asserted, as the ordering corpus does for its
+            // concurrency token, so the silence is a checked property: no DTO declares them, and the fixtures carry them.
+            var branch = typeof(BranchDto).GetProperties().Select(p => p.Name).ToList();
+            var item = typeof(CatalogueItemDto).GetProperties().Select(p => p.Name).ToList();
+
+            Assert.DoesNotContain("AddressLine1", branch);
+            Assert.DoesNotContain("AddressLine2", branch);
+            Assert.DoesNotContain("PublisherImprint", item);
+            Assert.Equal("12 Mill Lane", ABranch().Address.Line1);
+            Assert.Null(ABranch().Address.Line2);
+            Assert.Equal("Kestrel Classics", APlainItem().Publisher.Imprint);
+        }
+
+        [Fact]
         public void A_derived_item_reached_through_the_base_pair_keeps_its_derived_member()
         {
             // The shape that cost a live API its data: a collection loop binds the BASE pair at compile time, so

@@ -181,7 +181,11 @@ namespace ConsumerTests.Host
 
             var mapped = (List<CommandDto>)DwarfMapperRegistry.Map(commands, typeof(List<CommandDto>));
 
+            Assert.Equal(1, mapped[0].Id);
+            Assert.Equal("plain", mapped[0].Text);
             Assert.Null(mapped[0].Alias);
+            Assert.Equal(2, mapped[1].Id);
+            Assert.Equal("aliased", mapped[1].Text);
             Assert.Equal("!a", mapped[1].Alias);
         }
 
@@ -195,13 +199,8 @@ namespace ConsumerTests.Host
             // copies cannot quietly swap.
             ProviderLoader.EnsureLoaded();
 
-            // ProviderB declares Address -> AddressDto with [MapNullSkip], so it patches.
-            var patchTarget = new AddressDto
-            {
-                City = "kept",
-                Postcode = "kept"
-            };
-            var patched = (AddressDto)DwarfMapperRegistry.Map(
+            // ProviderB declares Address -> AddressDto with [MapNullSkip], so it patches; ProviderA replaces.
+            var mapped = (AddressDto)DwarfMapperRegistry.Map(
                 new Address
                 {
                     City = "new"
@@ -209,9 +208,11 @@ namespace ConsumerTests.Host
                 typeof(AddressDto));
 
             // The registry holds ONE provider per pair (first wins), so what matters is that the pair resolves
-            // and that ambiguity is visible rather than silent.
-            Assert.NotNull(patched);
-            Assert.Equal("kept", patchTarget.City);
+            // and that ambiguity is visible rather than silent. Into a FRESH destination the two policies agree -
+            // the null Postcode is skipped by one and written as null by the other - so this holds whichever won.
+            // (It used to assert on a separate "patch target" the map never received, which could not fail.)
+            Assert.Equal("new", mapped.City);
+            Assert.Null(mapped.Postcode);
 
             Assert.True(DwarfMapperRegistry.IsAmbiguous(typeof(Address), typeof(AddressDto)),
                 "Two assemblies register Address -> AddressDto under different options. That MUST be reported as " + "ambiguous rather than resolved silently — a consumer picking up whichever module initializer " + "ran first is exactly the non-determinism this library exists to refuse.");
@@ -235,6 +236,7 @@ namespace ConsumerTests.Host
                 typeof(Ticket));
 
             Assert.Equal("s", ticket.Subject);
+            Assert.Equal(2, ticket.Priority);
             Assert.Equal(reference, ticket.Reference);
         }
 
@@ -276,6 +278,7 @@ namespace ConsumerTests.Host
                 settings);
 
             Assert.Equal("light", settings.Theme);
+            Assert.Equal("cs", settings.Locale);
             Assert.Same(settings, alias);
         }
 
@@ -430,6 +433,7 @@ namespace ConsumerTests.Host
             });
 
             Assert.Equal(2, quotes.Count);
+            Assert.Equal([1, 2], quotes.Select(q => q.Number));
             Assert.Equal("and enter", quotes.Last().Text);
         }
 

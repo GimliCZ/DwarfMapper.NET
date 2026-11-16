@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using JetBrains.Annotations;
 
 namespace CleanCorpus.Ddd
 {
@@ -93,6 +94,7 @@ public abstract class AuditedEntity
         private readonly List<Slot> _slots = [];
 
         /// <summary>For ORM hydration only — the shape a mapper must NOT be able to use by accident.</summary>
+        [UsedImplicitly] // the ORM's reflective hydration constructor (PATTERN-PROVENANCE row 23); nothing here may call it
         private Session()
         {
         }
