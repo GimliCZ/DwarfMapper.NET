@@ -162,7 +162,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // The renderer is asked for a table before any document exists — a brand-new options page, or a
             // caller that read a missing file into null. "No document" means "no carried prose", not a
             // dereference: the mechanical columns come from reflection and owe the committed file nothing.
-            var rows = OptionTableRenderer.RenderRows(typeof(OptionNamedOption), null!, "options");
+            var rows = OptionTableRenderer.RenderRows(typeof(OptionNamedOption), null, "options");
 
             Assert.Equal(
                 [

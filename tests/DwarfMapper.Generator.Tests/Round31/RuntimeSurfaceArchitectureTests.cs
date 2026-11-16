@@ -414,7 +414,7 @@ namespace DwarfMapper.Generator.Tests.Round31
             {
                 foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    var text = invocation.Expression.ToString() + "(";
+                    var text = invocation.Expression + "(";
                     if (!ResolutionCalls.Any(c => text.Contains(c, StringComparison.Ordinal)))
                     {
                         continue;

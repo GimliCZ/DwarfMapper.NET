@@ -1232,7 +1232,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         /// <param name="method">The create-map, update-into, projection, span or async-stream method.</param>
-        /// <param name="compilation">Handed to <see cref="ReadDerivedTypeAttributes" />, which takes one.</param>
         /// <param name="srcType">The pair's source type — the element type at the two element-wise endpoints.</param>
         /// <param name="tgtType">The pair's target type — the element type at the two element-wise endpoints.</param>
         /// <param name="endpoint">
@@ -1251,7 +1250,6 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="diagnostics">The list every arm appends to.</param>
         private static void ReportDirectivesNotReadHere(
             IMethodSymbol method,
-            Compilation compilation,
             ITypeSymbol srcType,
             ITypeSymbol tgtType,
             MapEndpointKind endpoint,

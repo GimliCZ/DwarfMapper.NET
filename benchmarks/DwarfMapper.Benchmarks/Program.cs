@@ -145,6 +145,7 @@ public sealed class ListDst
 }
 
 // Layout-identical struct pair → DwarfMapper emits the SIMD reinterpret blit; competitors copy field-by-field.
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public struct Vec3Src
 {
     public float X { get; set; }
@@ -853,6 +854,7 @@ public class MapperBenchmarks
     private void VerifyMappedPayloads()
     {
         Verify(_dwarf.MapArray(_array).Items.Length == N, "Array");
+        Verify(_dwarf.MapSeq(_seq).Items.Length == N, "Seq");
 
         var scalar = _dwarf.MapBlitScalar(_blit).Items;
         Verify(scalar.Length == N

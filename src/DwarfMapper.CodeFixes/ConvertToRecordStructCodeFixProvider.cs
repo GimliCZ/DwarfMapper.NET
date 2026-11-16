@@ -368,7 +368,7 @@ namespace DwarfMapper.CodeFixes
                 var rewritten = documentRoot.ReplaceNodes(
                     entry.Value,
                     (original, node) => Convert(
-                        (ClassDeclarationSyntax)node,
+                        node,
                         owners[original],
                         obliviousMembers,
                         oversized.Contains(original),

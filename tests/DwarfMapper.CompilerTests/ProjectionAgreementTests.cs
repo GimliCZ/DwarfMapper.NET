@@ -225,9 +225,12 @@ namespace DwarfMapper.CompilerTests
                 "Map no longer materialises an empty collection from a null source — that IS the documented " + "NullCollections=AsEmpty default, and if it changed, the documentation changed with it or a " + "real regression just landed on the RUNTIME endpoint.");
             Assert.Empty(((IEnumerable)mappedMember).Cast<object?>());
 
+            // Rendered BEFORE the assertion: the message is built on the failing path too, where the member may be
+            // null - the very regression the message reports.
+            var projectedText = projectedMember?.ToString() ?? "null";
             Assert.True(projectedMember is IEnumerable,
-                "I19 HAS REGRESSED: Project produced " + (projectedMember?.ToString() ?? "null") + " for a null " + "source collection instead of the documented empty one. The projection resolver reads " + "NullCollections at MapperExtractor.Projection's collection branch; if that read was removed " + "or bypassed, the two endpoints disagree about the same member again.");
-            Assert.Empty(((IEnumerable)projectedMember!).Cast<object?>());
+                "I19 HAS REGRESSED: Project produced " + projectedText + " for a null " + "source collection instead of the documented empty one. The projection resolver reads " + "NullCollections at MapperExtractor.Projection's collection branch; if that read was removed " + "or bypassed, the two endpoints disagree about the same member again.");
+            Assert.Empty(((IEnumerable)projectedMember).Cast<object?>());
         }
 
         /// <summary>

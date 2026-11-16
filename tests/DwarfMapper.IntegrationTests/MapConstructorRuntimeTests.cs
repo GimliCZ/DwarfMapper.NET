@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using Xunit;
 
 namespace DwarfMapper.IntegrationTests
@@ -28,9 +29,11 @@ namespace DwarfMapper.IntegrationTests
 
         public McDst(string format, string aliasText)
         {
+            ArgumentNullException.ThrowIfNull(aliasText);
+
             Format = format;
             Alias = aliasText;
-            Parsed = aliasText?.ToUpperInvariant() ?? "";
+            Parsed = aliasText.ToUpperInvariant();
             Id = "ctor-id";
         }
 

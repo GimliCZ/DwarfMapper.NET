@@ -31,7 +31,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         public void From_null_location_returns_null()
         {
             // The From() implementation guards: if (location is null || location.SourceTree is null)
-            var result = LocationInfo.From(null!);
+            var result = LocationInfo.From(null);
             Assert.Null(result);
         }
 

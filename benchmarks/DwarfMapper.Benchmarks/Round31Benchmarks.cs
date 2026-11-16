@@ -94,9 +94,11 @@ namespace DwarfMapper.Benchmarks
         {
             public Type ElementType => typeof(T);
 
-            public Expression Expression { get; } = source.AsQueryable().Expression;
+            private readonly IQueryable<T> _inner = source.AsQueryable();
 
-            public IQueryProvider Provider { get; } = source.AsQueryable().Provider;
+            public Expression Expression => _inner.Expression;
+
+            public IQueryProvider Provider => _inner.Provider;
 
             public IEnumerator<T> GetEnumerator()
             {

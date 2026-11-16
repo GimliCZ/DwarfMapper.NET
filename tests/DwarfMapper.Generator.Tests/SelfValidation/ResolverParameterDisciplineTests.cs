@@ -187,7 +187,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Phases.cs::TryHandleUpdateIntoMap = 7",
             "MapperExtractor.Projection.cs::ChooseProjectionConstructor = 7",
             "MapperExtractor.RestatesBase.cs::ReportDrift = 7",
-            "MapperExtractor.cs::ReportDirectivesNotReadHere = 7",
             "MapperExtractor.cs::ReportUnconsumed = 7",
             "MemberFacts.cs::TryResolvePath = 7"
         };

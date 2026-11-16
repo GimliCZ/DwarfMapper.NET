@@ -913,6 +913,22 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
     API); every probed path already throws ArgumentNullException for a `[GenerateMap]` pair. (3) The package-size
     gate also caught "something unintended started shipping"; an exact entry-list check would keep that without any
     size restriction - proposed, not built.
-  - **Next.** The ~400 unused-member warnings, samples first (Gallery, Conformance, AotBench), then the test projects
-    and benchmarks; then the residual classes (InconsistentNaming, ConditionIsAlways..., UnusedParameterInPartialMethod
-    and the rest).
+  - **Done since (2026-11-16).** Unused members made used: samples (`392f8881`, with GalleryExamplesRunTests), the
+    conformance run that includes the dirty-path controls (`cfc0b432`, 78 -> 85), fixtures read by reflection named
+    (`09495caa`), consumer tests (`2ad7d744`), benchmarks (`fe1c54a5`), the test projects (`52b038ac`); explicit usings
+    only (`eecef515`, `760c9fb1`); the residual classes (the commit carrying this note). Warnings 991 -> 543 (from the
+    1,225 baseline). Undone on the way: 18 floating top-level `<para>` blocks round 1 left in place of stale `<param>`
+    tags, and seven `// ReSharper disable once` comments that suppressed nothing.
+  - **Left, classified (543).** Null-flow guesses (449: the netstandard2.0 BCL, AutoMapper's fluent API, LINQ query
+    syntax, `object[]` theory rows); two-build artifacts (the Roslyn 5.0 halves of shared partial methods 14,
+    `DeclaredEndpoint` 5, `TrackingNames`, `MatrixCell`); benchmark code that mirrors emitted code or is quoted in
+    results files (InconsistentNaming 27, the `item is null ? null! :` probes); fuzzer payloads repaired with `??=`;
+    the public runtime guards for nullable-oblivious callers; the registry's lock-free read; CheckNamespace 8 - the
+    Gallery guides (ReSharper still expected `DwarfMapper.Gallery` with the guides skip removed, so the skip stays and
+    the cause is not found) and GoldenFingerprint's unqualified `GeneratorRunner`; shapes under test (a private-ctor
+    probe, phantom type parameters, an explicit `Disable` cell, a recursion bound).
+  - **Owner decisions open (added).** (4) `FlattenGraphDirective`'s four fields and `TransferModelShape.Verdict.SuggestIn`
+    are dead model data; removing them is a model change. (5) MapConfigRuntimeTests' `[UsedImplicitly]` names a
+    compile-time reader (the generator's completeness check), wider than the "reflective readers" ruling. (6) The
+    Conformance F15 hook is the one-parameter `[AfterMap]` form now - its first runtime use; the two-parameter form
+    stays covered by IntegrationTests' hooks.

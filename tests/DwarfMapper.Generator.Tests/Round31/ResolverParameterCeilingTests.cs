@@ -99,7 +99,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.cs::EmitSourceCoverage"] = 9,
             ["MapperExtractor.cs::EmitSourceCoverageFromConsumed"] = 8,
             ["MapperExtractor.cs::JudgeUnscopedIgnores"] = 9,
-            ["MapperExtractor.cs::ReportDirectivesNotReadHere"] = 7,
             ["MapperExtractor.cs::ReportElementWiseDirectiveGaps"] = 8,
             ["MapperExtractor.cs::ReportUnconsumed"] = 7,
             ["TransferModelShape.cs::TryMeasureMember"] = 10,

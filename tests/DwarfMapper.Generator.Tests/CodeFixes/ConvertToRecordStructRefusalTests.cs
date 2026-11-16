@@ -44,7 +44,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void Dispose()
         {
             _fixture.Dispose();
-            GC.SuppressFinalize(this);
         }
 
         /// <summary>

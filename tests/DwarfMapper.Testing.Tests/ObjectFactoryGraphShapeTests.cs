@@ -97,7 +97,10 @@ namespace DwarfMapper.Testing.Tests
     {
         public List<int> Numbers { get; set; } = new();
 
-        public Dictionary<string, int> Lookup { get; set; } = new();
+        // Nullable because the factory draws null for a reference member below the root whatever its annotation.
+        // The initializer stays: a factory that skipped the member would then leave it EMPTY, which the
+        // never-left-empty test below still catches, rather than null, which it skips.
+        public Dictionary<string, int>? Lookup { get; set; } = new();
     }
 
     // CA1028 asks for an Int32 underlying type; ULONG IS THE POINT HERE. The factory branch under test
@@ -719,7 +722,6 @@ namespace DwarfMapper.Testing.Tests
                     ObjectFactoryV2.Create(typeof(HasCollections), new Random(seed), 0));
 
                 // the factory assigns through reflection and may leave this null; that is the case being skipped
-                // ReSharper disable once ConditionIsAlwaysTrueOrFalse
                 if (made.Lookup is null)
                 {
                     continue;

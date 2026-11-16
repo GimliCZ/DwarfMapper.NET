@@ -68,14 +68,15 @@ namespace DwarfMapper.IntegrationTests.Round31
         {
             DwarfMapperRegistry.Register(typeof(RaceDerived), typeof(RaceDst), _ => new RaceDst("derived"));
 
-            using var start = new ManualResetEventSlim(false);
+            // The start gate holds nothing to dispose, so a task still waiting on it can never meet a disposed gate.
+            var start = new TaskCompletionSource();
             var failures = new List<string>();
             var readers = new Task[8];
             for (var r = 0; r < readers.Length; r++)
             {
                 readers[r] = Task.Run(() =>
                 {
-                    start.Wait();
+                    start.Task.Wait();
                     var sawExact = false;
                     for (var i = 0; i < 2000; i++)
                     {
@@ -102,12 +103,12 @@ namespace DwarfMapper.IntegrationTests.Round31
 
             var writer = Task.Run(() =>
             {
-                start.Wait();
+                start.Task.Wait();
                 Thread.Sleep(1);
                 DwarfMapperRegistry.Register(typeof(RaceBase), typeof(RaceDst), _ => new RaceDst("base"));
             });
 
-            start.Set();
+            start.SetResult();
             await Task.WhenAll([.. readers, writer]);
 
             Assert.True(failures.Count == 0, string.Join("; ", failures));

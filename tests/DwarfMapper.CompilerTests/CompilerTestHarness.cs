@@ -72,15 +72,15 @@ namespace DwarfMapper.CompilerTests
         ///     a test can hold a seam to one pass per sample (<c>SingleAnalysisPassTests</c>). Per thread because tests run
         ///     in parallel; a test's body runs on one thread.
         /// </summary>
-        internal static int AnalysisPassesOnThisThread => analysisPassesOnThisThread;
+        internal static int AnalysisPassesOnThisThread => _analysisPassesOnThisThread;
 
-        [ThreadStatic] private static int analysisPassesOnThisThread;
+        [ThreadStatic] private static int _analysisPassesOnThisThread;
 
         /// <summary>Runs both generators over the given compilation units (nullable disabled, house default).</summary>
         public static RunResult Run(IReadOnlyList<string> units)
         {
             var (generatorDiagnostics, output) = Generate(units, "TypeGraphAsm");
-            analysisPassesOnThisThread++;
+            _analysisPassesOnThisThread++;
             return Result(generatorDiagnostics, output, output.GetDiagnostics());
         }
 
@@ -108,7 +108,7 @@ namespace DwarfMapper.CompilerTests
                 units,
                 FormattableString.Invariant($"TypeGraphAsm_{Guid.NewGuid():N}"));
             using var pe = new MemoryStream();
-            analysisPassesOnThisThread++;
+            _analysisPassesOnThisThread++;
             var emit = output.Emit(pe);
 
             // An emit fails only on an error diagnostic, so "no compilation errors" and "the emit succeeded" are one

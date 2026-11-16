@@ -809,8 +809,7 @@ namespace DwarfMapper.Generator.Tests
         public void Refuses_an_open_generic_type()
         {
             var verdict = ClassifyType(
-                "namespace T { public sealed class Dto<TValue> { public TValue Value { get; set; } } }",
-                "Dto");
+                "namespace T { public sealed class Dto<TValue> { public TValue Value { get; set; } } }");
 
             Assert.Equal(TransferModelShape.Outcome.NotEligible, verdict.Kind);
             Assert.Contains("generic", verdict.Reason, StringComparison.Ordinal);

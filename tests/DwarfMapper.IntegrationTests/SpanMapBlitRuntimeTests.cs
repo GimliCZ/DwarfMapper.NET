@@ -139,12 +139,12 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Nullable_struct_elements_preserve_null_and_map_values()
         {
-            NullableElemSrc? Some(int v)
+            static NullableElemSrc? Some(int v)
             {
                 return new NullableElemSrc { V = v };
             }
 
-            var src = new NullableElemSrc?[] { Some(1), Some(2), null, null, Some(5) };
+            var src = new[] { Some(1), Some(2), null, null, Some(5) };
             var dst = new NullableElemDst?[5];
 
             new SpanMapNullableElementMapper().Map(src, dst);
@@ -168,12 +168,12 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Nullable_struct_source_into_non_nullable_target_maps_when_no_element_is_null()
         {
-            NullableElemSrc? Some(int v)
+            static NullableElemSrc? Some(int v)
             {
                 return new NullableElemSrc { V = v };
             }
 
-            var src = new NullableElemSrc?[] { Some(1), Some(2), Some(3) };
+            var src = new[] { Some(1), Some(2), Some(3) };
             var dst = new NullableElemDst[3];
 
             new SpanMapNullableToNonNullableElementMapper().Map(src, dst);

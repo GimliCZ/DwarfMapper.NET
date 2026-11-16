@@ -25,7 +25,7 @@ namespace DwarfMapper.IntegrationTests.Round31
         {
             Func<object, object> firstA = _ => new BatchDst("a1");
             Func<object, object> secondA = _ => new BatchDst("a2");
-            DwarfMapperRegistry.RegisterMany(new (Type, Type, Func<object, object>)[]
+            DwarfMapperRegistry.RegisterMany(new[]
             {
                 (typeof(BatchA), typeof(BatchDst), firstA),
                 (typeof(BatchB), typeof(BatchDst), _ => new BatchDst("b")),

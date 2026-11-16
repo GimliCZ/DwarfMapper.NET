@@ -52,7 +52,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 
         private static void AssertNoCs9327(GeneratorResult run)
         {
-            Assert.DoesNotContain(run.CompileDiagnostics, d => string.Equals(d.Id, "CS9327", StringComparison.Ordinal));
+            Assert.DoesNotContain("CS9327", run.CompileDiagnostics.Select(d => d.Id));
         }
 
         private const string UseConverterSource = """

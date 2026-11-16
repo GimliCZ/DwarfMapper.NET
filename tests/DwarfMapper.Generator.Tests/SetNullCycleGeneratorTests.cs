@@ -258,15 +258,15 @@ namespace DwarfMapper.Generator.Tests
             // TWO independent MapMethodModel entries carry the value-type return here — the PUBLIC
             // entry `Map` (return type NodeDto directly) and the synthesized element helper the
             // List<Node> edge needs — and both would independently hit CS0037, so both are named.
-            var d108s = diags.Where(d => d.Id == "DWARF108").ToList();
-            Assert.Equal(2, d108s.Count);
-            Assert.All(d108s, d =>
+            var d108Reports = diags.Where(d => d.Id == "DWARF108").ToList();
+            Assert.Equal(2, d108Reports.Count);
+            Assert.All(d108Reports, d =>
             {
                 Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
                 Assert.Contains("NodeDto", d.GetMessage(System.Globalization.CultureInfo.InvariantCulture),
                     StringComparison.Ordinal);
             });
-            Assert.Contains(d108s, d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            Assert.Contains(d108Reports, d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
                 .Contains("'Map'", StringComparison.Ordinal));
             // No error: the fallback is a compiling, safe body — proven below.
             Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);

@@ -172,7 +172,7 @@ namespace DwarfMapper.Generator.Tests
             // internal, option OFF → reported, and setting the option IS the remedy.
             var (internalOff, _) = GeneratorTestHarness.Run(Source(internalCtor));
             Assert.Contains("AllowNonPublic = true)]. Set that option",
-                diagFor(internalOff),
+                Message(internalOff),
                 StringComparison.Ordinal);
 
             // internal, option ON → the constructor is USED, and there is nothing to report.
@@ -182,14 +182,9 @@ namespace DwarfMapper.Generator.Tests
 
             // private, option ON → STILL filtered, so the message must NOT tell the caller to set the option.
             var (privateOn, _) = GeneratorTestHarness.Run(Source(privateCtor, "AllowNonPublic = true"));
-            var msg = diagFor(privateOn);
+            var msg = Message(privateOn);
             Assert.Contains("no mapper option can reach", msg, StringComparison.Ordinal);
             Assert.Contains("Make the constructor internal", msg, StringComparison.Ordinal);
-
-            static string diagFor(IEnumerable<Diagnostic> d)
-            {
-                return Message(d);
-            }
         }
 
         /// <summary>

@@ -1574,7 +1574,6 @@ namespace DwarfMapper.Generator.Pipeline
             // exactly as the create-map-only trio is discarded there. Before resolution, so the refusal does
             // not depend on what else this method turns out to be wrong about.
             ReportDirectivesNotReadHere(method,
-                ctx.SemanticModel.Compilation,
                 sourceType,
                 targetType,
                 MapEndpointKind.CreateMap,
@@ -2229,7 +2228,6 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics,
                     acc.IgnorableNamesMemo);
                 ReportDirectivesNotReadHere(method,
-                    asComp,
                     asSrcElem,
                     asDstElem,
                     MapEndpointKind.AsyncStream,
@@ -2368,7 +2366,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // members and continue: a directive dropped here is dropped whether or not reference
                 // handling also refuses the endpoint.
                 ReportDirectivesNotReadHere(method,
-                    ctx.SemanticModel.Compilation,
                     projSource,
                     projTargetNamed,
                     MapEndpointKind.Projection,
@@ -2635,7 +2632,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // Before resolution, so a directive read only at another endpoint is reported whatever else
                 // this method turns out to be wrong about. An update-into does NOT reach a sibling create map.
                 ReportDirectivesNotReadHere(method,
-                    comp,
                     updSrc,
                     updTgt,
                     MapEndpointKind.UpdateInto,
@@ -3141,7 +3137,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // Before the element-wise gate and before resolution, so a directive read only at another
                 // endpoint is reported whatever else this method turns out to be wrong about.
                 ReportDirectivesNotReadHere(method,
-                    spanComp,
                     spanSrcElem,
                     spanDstElem,
                     MapEndpointKind.SpanMap,

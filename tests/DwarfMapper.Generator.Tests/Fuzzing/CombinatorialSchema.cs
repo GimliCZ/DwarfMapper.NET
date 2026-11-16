@@ -267,20 +267,11 @@ internal static class CombinatorialSchema
             if (shape == "polymorphic_dispatch")
             {
                 var polySource = BuildPolymorphicDispatchSource(srcElem, dstElem, seed);
-                if (polySource is null)
-                {
-                    return null;
-                }
-
                 return new MatrixCell(basicType, shape, variant, "CmbPolyBase", "CmbPolyBaseDto", polySource, seed);
             }
 
             // Build source code
             var source = BuildSource(srcElem, dstElem, shape, seed);
-            if (source is null)
-            {
-                return null;
-            }
 
             var srcTypeStr = WrapShape(srcElem, shape, true);
             var dstTypeStr = WrapShape(dstElem, shape, false);
@@ -290,7 +281,7 @@ internal static class CombinatorialSchema
 
         // ── Source builder ───────────────────────────────────────────────────────────
 
-        private static string? BuildSource(
+        private static string BuildSource(
             string srcElem,
             string dstElem,
             string shape,

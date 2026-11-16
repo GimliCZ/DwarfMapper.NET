@@ -417,7 +417,7 @@ namespace DwarfMapper.Conformance
         }
 
         [AfterMap]
-        private static void After(F15S s, F15D d)
+        private static void After(F15D d)
         {
             d.Touched = 99;
         }

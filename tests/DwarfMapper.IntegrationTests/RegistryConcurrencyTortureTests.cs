@@ -172,7 +172,7 @@ namespace DwarfMapper.IntegrationTests
                     // the flag IS shared with the writer; Volatile.Read is the intended read
                     // ReSharper disable once AccessToModifiedClosure
                     while (!Volatile.Read(ref stop))
-                        if (DwarfMapperRegistry.TryGet(src, dst, out var current) && current is not null)
+                        if (DwarfMapperRegistry.TryGet(src, dst, out var current))
                         {
                             observed.TryAdd(current, 0);
                         }

@@ -124,7 +124,8 @@ namespace DwarfMapper.Generator.Tests.Core
             var verdict = ImmutabilityProof.Classify(Member(c, "T.Holder", "P"), out var reason);
 
             Assert.Equal(ImmutabilityVerdict.Proven, verdict);
-            Assert.True(string.IsNullOrEmpty(reason) || reason.Length >= 0);
+            // Classify's contract: the reason explains a Mutable or Unprovable verdict and is empty for Proven.
+            Assert.Equal("", reason);
         }
 
         // ── The FIELD arm of member classification ───────────────────────────────────────────────────

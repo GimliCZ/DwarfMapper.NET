@@ -667,7 +667,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void Dispose()
         {
             _fixture.Dispose();
-            GC.SuppressFinalize(this);
         }
     }
 
@@ -688,7 +687,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void Dispose()
         {
             _workspace.Dispose();
-            GC.SuppressFinalize(this);
         }
 
         /// <summary>Runs the generator, then offers the fix for the diagnostic it reported.</summary>
