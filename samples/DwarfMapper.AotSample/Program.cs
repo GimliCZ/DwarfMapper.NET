@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading.Tasks;
 using DwarfMapper;
@@ -772,7 +773,7 @@ Console.WriteLine($"async stream: mapped {asyncCollected.Count} elements lazily 
 // This assembly registers (Source, Target), so the direct call is bound to SampleMapper by a generated interceptor.
 // The generic helper cannot be bound - its type arguments are type parameters - so it runs the registry path. Under
 // NativeAOT both must work, and they must agree.
-static TDestination LookedUp<TSource, TDestination>(TSource source) => Dwarf.Map<TSource, TDestination>(source);
+static TDestination LookedUp<TSource, TDestination>([DisallowNull] TSource source) => Dwarf.Map<TSource, TDestination>(source);
 
 var bound = Dwarf.Map<Source, Target>(new Source
 {

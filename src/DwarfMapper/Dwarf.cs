@@ -1,5 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace DwarfMapper
 {
     /// <summary>
@@ -40,28 +42,30 @@ namespace DwarfMapper
         /// <summary>
         ///     Maps <paramref name="source" /> to <typeparamref name="TDestination" /> using the static source type:
         ///     the exact <c>(TSource, TDestination)</c> pair when one is registered, otherwise the runtime type of
-        ///     <paramref name="source" /> (see <see cref="DwarfMapperRegistry.Map" />).
+        ///     <paramref name="source" /> (see <see cref="DwarfMapperRegistry.Map" />). A null source is refused with
+        ///     <see cref="System.ArgumentNullException" /> on every path; <c>[DisallowNull]</c> says so at compile time.
         /// </summary>
-        public static TDestination Map<TSource, TDestination>(TSource source)
+        public static TDestination Map<TSource, TDestination>([DisallowNull] TSource source)
         {
             // The exact pair first: `Map<Base, Dto>(derived)` must use the (Base, Dto) map the caller asked for, not
             // dispatch on the derived runtime type. Only a miss falls through to the runtime-type walk.
             if (DwarfMapperRegistry.TryGet(typeof(TSource), typeof(TDestination), out var map))
             {
-                return (TDestination)map(source!);
+                return (TDestination)map(source);
             }
 
-            return (TDestination)DwarfMapperRegistry.Map(source!, typeof(TDestination));
+            return (TDestination)DwarfMapperRegistry.Map(source, typeof(TDestination));
         }
 
         /// <summary>
         ///     Maps <paramref name="source" /> ONTO the existing <paramref name="destination" />, preserving its
         ///     identity - the update-into shape, resolved from the exact <c>(TSource, TDestination)</c> pair (see
-        ///     <see cref="DwarfMapperRegistry.Update" />).
+        ///     <see cref="DwarfMapperRegistry.Update" />). A null source or destination is refused with
+        ///     <see cref="System.ArgumentNullException" />, bound or not; <c>[DisallowNull]</c> says so at compile time.
         /// </summary>
-        public static void Map<TSource, TDestination>(TSource source, TDestination destination)
+        public static void Map<TSource, TDestination>([DisallowNull] TSource source, [DisallowNull] TDestination destination)
         {
-            DwarfMapperRegistry.Update(source!, destination!, typeof(TSource), typeof(TDestination));
+            DwarfMapperRegistry.Update(source, destination, typeof(TSource), typeof(TDestination));
         }
     }
 }

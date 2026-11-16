@@ -306,6 +306,10 @@ Severities are the defaults; each id's trigger and remedy are in `docs/diagnosti
 
 ### Changed
 
+- **`IDwarfMapper.Map<TSource, TDestination>` and `Dwarf.Map` declare `[DisallowNull]` on the source (and, for
+  update-into, the destination).** A null was refused with `ArgumentNullException` on every path already; now an
+  annotated caller hears it from the compiler. A generic method that forwards its own unconstrained parameter gets
+  `CS8607` until it states the same contract - which, under `TreatWarningsAsErrors`, stops its build.
 - **Package layout:** the generator ships as `analyzers/dotnet/roslyn5.0/cs` and `analyzers/dotnet/roslyn5.12/cs`
   (1.0.2-rc.1 had one build in `analyzers/dotnet/cs`). The package also carries `build/DwarfMapper.props` and
   `buildTransitive/`, which enable interceptors for `DwarfMapper.Generated` and make `PublishAot` visible to the

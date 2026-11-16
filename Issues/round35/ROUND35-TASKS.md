@@ -945,3 +945,9 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
     compile-time reader (the generator's completeness check), wider than the "reflective readers" ruling. (6) The
     Conformance F15 hook is the one-parameter `[AfterMap]` form now - its first runtime use; the two-parameter form
     stays covered by IntegrationTests' hooks.
+  - **Owner rulings 2026-11-16.** The DWARF071 fix stays on this branch. Dead model data goes - "unused code should
+    result [in an] error" (`645c420c`: FlattenGraphDirective, Verdict.SuggestIn). `Dwarf.Map`'s `source!` (decision 2)
+    is a polyfill-attribute case: `[DisallowNull]` on `Dwarf.Map` and `IDwarfMapper.Map<TSource, TDestination>` (the
+    commit carrying this bullet). F15 accepted. The null-flow class (decision 1) should be answered the same way if
+    it can be: attribute polyfills annotate our own methods, not the netstandard2.0 BCL the guesses are about, so the
+    candidate is annotated reference assemblies - to be measured before anything is adopted.
