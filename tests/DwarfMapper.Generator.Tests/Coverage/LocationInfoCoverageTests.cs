@@ -1,10 +1,12 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: LocationInfo.From — Location.None/null/real-location arms, plus the stale-span guard (+1 more)
+using System;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
+using Xunit;
 
 // Coverage suite for DwarfMapper.Generator.Diagnostics.LocationInfo.
 // Techniques: unit, adversary, defensive, deterministic, fixture.

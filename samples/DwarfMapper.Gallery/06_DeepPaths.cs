@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 06 — Deep property access ("lambda territory").
 // This is what AutoMapper/Mapster express with a lambda: `o.MapFrom(s => s.Customer.Address.City)`.
 // DwarfMapper reads through the graph with a dotted *string path* instead — there is no closure to carry into

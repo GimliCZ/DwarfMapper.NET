@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 // snake_case and UPPER_CASE members are the name-convention shapes under test
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

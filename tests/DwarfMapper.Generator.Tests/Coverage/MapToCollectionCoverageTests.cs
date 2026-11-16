@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapToGenerator.Resolver.TryCollection — non-enumerable source into a list/array destination is refused
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage for the [MapTo] registry's TryCollection: a U[] or List<U> destination fed by a source that is not
 // enumerable at all. The "source has no element type" refusal had never executed in the full suite — every collection

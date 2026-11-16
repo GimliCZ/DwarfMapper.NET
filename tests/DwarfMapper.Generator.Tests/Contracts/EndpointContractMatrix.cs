@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace DwarfMapper.Generator.Tests.Contracts
 {
     /// <summary>What a given attribute does at a given endpoint. There is no fourth option, and that is the point.</summary>

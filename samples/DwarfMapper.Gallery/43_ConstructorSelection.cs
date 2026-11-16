@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 43 — [DwarfMapperConstructor]: choose which constructor the mapper calls.
 // When a destination has several constructors, DwarfMapper picks one by policy. Marking one constructor
 // settles it unconditionally — useful when the policy's choice is legal but not what you meant.

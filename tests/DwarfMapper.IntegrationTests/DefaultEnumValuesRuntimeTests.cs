@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Every option-enum DEFAULT value, exercised explicitly at run time. Their behaviour is hit implicitly by every

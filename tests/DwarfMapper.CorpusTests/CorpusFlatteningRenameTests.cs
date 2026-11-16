@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.CorpusTests
 {
     // Real-world mapping parity corpus — Group 1: flattening / deep paths / unflattening / rename / ignore.

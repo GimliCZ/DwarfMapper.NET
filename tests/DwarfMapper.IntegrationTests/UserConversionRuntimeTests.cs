@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // CA2225/CA1062: the strong types' conversion operators are written the way a consumer's usually are, with

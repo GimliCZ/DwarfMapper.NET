@@ -1,8 +1,11 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: DwarfGenerator.SanitizeNamespace — non-identifier/digit-leading/doubled-dot segment spellings (+1 more)
+using System;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Coverage suite for DwarfGenerator's SanitizeNamespace, which turns the assembly name into the namespace of the
 // generated AddDwarfMappers() class. SanitizeNamespaceTests pins the keyword segments. These pin the spellings that

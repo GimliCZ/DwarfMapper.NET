@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.PropagateContextToPublicMethodsSecondPass — Preserve ctor-arg/member patch arms
+using System;
+using System.Collections.Generic;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapperExtractor.PropagateContextToPublicMethodsSecondPass, widened from private to internal (owner
 // ruling 2026-09-13: extract, expose, test — no deletion).

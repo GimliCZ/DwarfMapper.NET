@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.IsStringFormattable, extracted from ResolveProjectionExpr's "string parse/format"
 // refusal (per-branch rule: extract and test directly). It names bool and char beside IFormattable. The modern BCL

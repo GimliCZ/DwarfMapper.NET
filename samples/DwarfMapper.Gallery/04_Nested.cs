@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 04 — Nested objects (auto-nesting).
 // Map the outer pair only; the generator synthesizes the nested Address -> AddressDto mapper for you
 // (auto-nesting is on by default). No need to declare every nested pair.

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // [MapClone] (round 32) states that a same-type map is a deliberate copy, which drops DWARF076 for the method and

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ResolveProjectionMembers — inner-resolution-failed refusal arms in nested/nullable recursion
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Projection.cs refusals that only a failing INNER resolution reaches. The
 // projection resolver recurses — through a Nullable<T> lift, a reference-to-Nullable<struct> lift, a nested

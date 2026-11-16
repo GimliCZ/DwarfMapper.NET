@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: DenseEnumProof.TryValueOf — non-integer and floating-point constants report no value (+1 more)
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for DenseEnumProof answers no compilation reaches (per-branch rule: expose and test directly):
 //   - TryValueOf on a constant that is not an integer: both callers pass an enum member's constant, which always is one;

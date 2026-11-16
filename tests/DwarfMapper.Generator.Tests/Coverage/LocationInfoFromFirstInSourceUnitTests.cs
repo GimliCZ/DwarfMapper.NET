@@ -5,6 +5,7 @@ using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
+using Xunit;
 
 // LocationInfo.FromFirstInSource is the padded-struct report's anchor, lifted out of it (per-branch rule: a branch no
 // compilation reaches is extracted and tested directly). LayoutHygiene.Measure refuses a struct without a source

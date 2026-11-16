@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // A shared collection under ReferenceHandling = Preserve, as a plain map keeps it (round 35).

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: ConstructorSelector.UnusableReason — fallback reason when no specific refusal applies (+1 more)
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for ConstructorSelector answers no generator input reaches (per-branch rule: expose, test directly):
 //   - UnusableReason's fallback for a constructor that fails none of IsUsableCandidate's tests: the report asks for a

@@ -3,6 +3,7 @@
 // Covers: MapperExtractor.ResolveProjectionExpr — an array paired with a plain object on either side is refused as untranslatable (DWARF028)
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Projection.cs's ResolveProjectionExpr nested-object gate. It asks for a named
 // source AND a named target before it tries a nested member-init. An array on either side is not an object pair, and no

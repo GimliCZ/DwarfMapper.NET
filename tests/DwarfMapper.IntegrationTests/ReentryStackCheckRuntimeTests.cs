@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Threading;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // One chain type pair per mapper below: every declared map is also registered with the ambient facade, and two

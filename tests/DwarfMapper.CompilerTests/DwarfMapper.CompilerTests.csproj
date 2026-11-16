@@ -31,9 +31,6 @@
         <ProjectReference Include="..\..\src\DwarfMapper.Testing\DwarfMapper.Testing.csproj"/>
     </ItemGroup>
     <ItemGroup>
-        <Using Include="Xunit"/>
-    </ItemGroup>
-    <ItemGroup>
         <!-- The sized test populations are ONE shared source of truth, linked (not copied) into every test
              project that owns one; TestPopulationsSelfTests pins every size. -->
         <Compile Include="..\Shared\TestPopulations.cs" Link="Shared\TestPopulations.cs"/>

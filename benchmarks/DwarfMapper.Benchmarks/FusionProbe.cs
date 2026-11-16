@@ -1,5 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Linq;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Engines;

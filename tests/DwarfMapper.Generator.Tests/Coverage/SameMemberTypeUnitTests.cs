@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.SameMemberType — inherited, redeclared-with-another-type and missing-on-either-side member
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.SameMemberType (and the MemberTypeOf walk under it), widened from private to internal
 // (per-branch rule: extract, expose, test — no deletion). The drift check only asks it about a base target and a

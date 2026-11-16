@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ResolveByFqn — partial-method-declared hierarchy and a null Overrides entry (+1 more)
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage suite for how MapperExtractor.RestatesBase.cs reads its inputs, on two shapes no fixture reached:
 //   - ResolveByFqn over PARTIAL-METHOD pairs: with no [GenerateMap] attribute to find a type on, it walks the mapper's

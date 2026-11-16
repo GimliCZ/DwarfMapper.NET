@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for two TransferModelShape questions no classified type answers both ways (per-branch rule: extract and
 // test directly):

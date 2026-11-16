@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Diagnostics.CodeAnalysis;
+using Xunit;
 
 // constructor parameters are spelled like the members they bind to; that binding is what these fixtures test
 // ReSharper disable InconsistentNaming

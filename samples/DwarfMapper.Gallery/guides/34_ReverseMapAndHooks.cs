@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 34 — Three features the migration guides reach for that no earlier example covers: an inverse map declared
 // once, a dependency reaching a converter, and an imperative tail for what you cannot say declaratively.
 //

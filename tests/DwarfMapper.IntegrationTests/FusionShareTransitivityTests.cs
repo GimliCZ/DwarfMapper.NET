@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     /// <summary>Sealed, get-only: provable on its own, so the SHARE is what the attribute forces, not the element.</summary>

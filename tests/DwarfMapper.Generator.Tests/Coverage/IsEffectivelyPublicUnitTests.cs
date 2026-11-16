@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.IsEffectivelyPublic — array element, generic type-argument and type-parameter arms
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.IsEffectivelyPublic, now the one statement of "can another assembly name this type?".
 // Two copies existed: this one, which gates public facade extensions and ambient registration, and a verbatim copy in

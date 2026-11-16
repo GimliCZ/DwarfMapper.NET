@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+
 namespace CleanCorpus.Ddd
 {
     // ═══ The shapes a real DDD codebase actually has ══════════════════════════════════════════════════════════

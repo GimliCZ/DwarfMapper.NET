@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Four families of one shape: a zoo holding a [MapDerivedType] pair as a member, in a list, in an array and as a

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: AggregateEmitter.IsAmbientUpdateRegisterable — partial/extra-parameter refusal fallbacks (+2 more)
+using System;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for AggregateEmitter arms no compilation reaches (per-branch rule: expose and test directly):
 //   - IsAmbientUpdateRegisterable's partial and extra-parameter refusals: update-into models are built in one place,

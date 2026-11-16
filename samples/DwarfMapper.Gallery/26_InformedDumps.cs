@@ -10,6 +10,8 @@
 // RoundTrip.Verify is the ad-hoc form; prefer [RoundTrip] (example 25) for the zero-boilerplate path.
 // ObjectFactoryV2.Create<T>(seed) and Fuzzer.Generate<T>(count, seed) build seeded fixtures for your own tests.
 
+using System;
+using System.Linq;
 using DwarfMapper.Testing;
 
 namespace DwarfMapper.Gallery.Ex26

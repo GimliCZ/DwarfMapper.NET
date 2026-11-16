@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 31 — Declaring several pairs on one class with [GenerateMap], no method per pair. This is the shape an
 // AutoMapper CreateMap profile becomes.
 //

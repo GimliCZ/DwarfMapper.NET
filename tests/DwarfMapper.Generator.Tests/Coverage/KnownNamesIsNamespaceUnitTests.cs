@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // KnownNames.IsNamespace replaces the inline `type.ContainingNamespace?.ToDisplayString() == Name` checks at the type- and
 // attribute-match sites (per-branch rule: a branch no compilation reaches is extracted and tested directly). Every named

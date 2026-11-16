@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using ConsumerTests.Contracts;
 using DwarfMapper;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 // The ELEMENT pair behind Map<ICollection<PartDto>>(List<Part>). Auto-detection records what the call site
 // names — (List<Part>, ICollection<PartDto>) — and the pair that actually maps each element is nowhere in

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Runtime coverage for the remaining feature attributes/enums that previously had generator tests only:

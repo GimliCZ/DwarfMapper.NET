@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.TryGetNamedArgument, extracted from three readers of single-property attributes
 // ([MapDenseEnumKeys] Offset, [MapValue<T>] Use, [RestatesBase] Overrides). Each tested every named argument's key

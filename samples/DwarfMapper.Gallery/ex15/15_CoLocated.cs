@@ -5,6 +5,7 @@
 // There is NO central [DwarfMapper] mapper class in this example — just the model, the DTO (which carries its
 // own mapping), and this caller. It still works through the generated extension / AddDwarfMappers() DI.
 
+using System;
 using DwarfMapper.Extensions;
 using DwarfMapper.Gallery.Ex15.Models;
 

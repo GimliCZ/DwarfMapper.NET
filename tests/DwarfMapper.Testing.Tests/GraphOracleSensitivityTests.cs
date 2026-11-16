@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.Testing.Tests
 {
     // Fixtures for the sensitivity tests. Two node shapes with the same members so that CrossTypeDiff and

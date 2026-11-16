@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ResolveProjectionNestedObjectExpr — ambiguous nested ctor (DWARF025) stops resolution, no DWARF028 stack
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Projection.cs's ResolveProjectionNestedObjectExpr stop on an undecided constructor.
 // A nested projection target goes through the same constructor decision as a top-level one. When the selector reports

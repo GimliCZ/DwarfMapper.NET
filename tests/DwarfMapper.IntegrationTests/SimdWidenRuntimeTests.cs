@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Linq;
+using Xunit;
 
 // CA5394: seeded System.Random for deterministic adversary/fuzz data only. Not security.
 #pragma warning disable CA5394

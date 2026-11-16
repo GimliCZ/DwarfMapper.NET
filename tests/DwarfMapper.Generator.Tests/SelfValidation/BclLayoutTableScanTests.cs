@@ -27,8 +27,13 @@
 // `private` once its reason ended, and re-widening one for a test's convenience would undo exactly that
 // discipline), so this reads the source text the way the other SelfValidation scans do.
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Tests.Contracts;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {

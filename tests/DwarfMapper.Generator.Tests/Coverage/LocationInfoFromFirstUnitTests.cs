@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // LocationInfo.FromFirst replaces six inline `Locations.FirstOrDefault() ?? Location.None` fallbacks (per-branch rule:
 // a branch no compilation reaches is extracted and tested directly). Every symbol the generator anchors a diagnostic

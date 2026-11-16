@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.CorpusTests
 {
     // Real-world mapping parity corpus — Group 2: enums + collections. Mirrors Mapperly enum-strategy

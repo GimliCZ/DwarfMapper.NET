@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MemberDirectives.Read — skips non-directive attributes; orders multi-file partial-property applications by file path
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // MemberDirectives.Read returns a member's [MapProperty] / [MapIgnore] applications in the order that binds them to
 // targets. Two of its answers had no fixture:

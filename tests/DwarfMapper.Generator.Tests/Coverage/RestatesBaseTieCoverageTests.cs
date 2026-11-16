@@ -2,6 +2,7 @@
 
 // Covers: MapperExtractor.TryFindBasePair — two equally-close base pairs are refused as ambiguous (DWARF084)
 using System.Globalization;
+using Xunit;
 
 // Coverage suite for MapperExtractor.RestatesBase.cs's TryFindBasePair tie. The base pair is the declared pair
 // nearest to the derived one, counting base-class steps on the source and the target together. Two candidates at the

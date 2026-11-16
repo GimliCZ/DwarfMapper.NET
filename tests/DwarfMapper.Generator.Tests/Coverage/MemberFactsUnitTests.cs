@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MemberFacts.Readable — no-compilation internal opt-in, cross-assembly InternalsVisibleTo gate, interface static member skip (+1 more)
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // MemberFacts decides which members the generated code may touch. Three of its answers no mapper fixture reached:
 // - the no-compilation opt-in: every [DwarfMapper] caller passes its compilation, and the one caller that passes

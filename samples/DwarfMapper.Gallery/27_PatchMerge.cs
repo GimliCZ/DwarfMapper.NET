@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 27 — PATCH-MERGE: letting a null in the source mean "leave this alone" instead of "clear this".
 //
 // This is the shape behind a PATCH endpoint, a partial settings update, or any merge where the caller sends

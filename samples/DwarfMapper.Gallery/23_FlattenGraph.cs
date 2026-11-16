@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 // 23 — Collapsing a whole object GRAPH into a flat list. [FlattenGraph(root, target)] walks the graph
 // breadth-first from the named root member and writes every node it reaches into the named list member.
 // [MapDerivedType<S,D>] tells it how to map each concrete node type it meets, so a heterogeneous tree

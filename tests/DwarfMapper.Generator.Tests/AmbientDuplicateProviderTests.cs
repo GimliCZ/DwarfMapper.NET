@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // DWARF111: a [ProvidesMap] method left out of the ambient registry because its pair is already registered in the
 // assembly. The attribute asks for a registration and got none, silently. (WHICH provider is kept is pinned in

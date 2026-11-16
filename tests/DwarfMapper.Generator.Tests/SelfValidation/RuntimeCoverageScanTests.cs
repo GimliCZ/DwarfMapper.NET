@@ -7,7 +7,12 @@
 // executes the mapping fails the build. Behavioural correctness (overflow throwing, guards gating,
 // cycles terminating, values produced) is the class of bug compile-time checks structurally cannot see.
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {

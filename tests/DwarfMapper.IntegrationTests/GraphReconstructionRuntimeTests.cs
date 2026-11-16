@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Class node with named neighbour slots to build the owner graph A→B, B⇄C, C⇄D, B⇄D.

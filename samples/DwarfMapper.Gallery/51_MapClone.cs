@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 51 — [MapClone]: a same-type map, on purpose.
 // A map from a type to itself is usually a mistyped type argument, so DwarfMapper reports DWARF076 — and under
 // warnings-as-errors the build stops. When a copy IS what you want (a snapshot taken before an edit, say), [MapClone]

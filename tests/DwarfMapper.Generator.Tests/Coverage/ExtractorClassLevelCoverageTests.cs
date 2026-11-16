@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.TryFormatConstant — non-renderable typeof and non-convertible enum [MapValue] constants (+4 more)
+using System;
 using System.Globalization;
 using System.Text;
+using Xunit;
 
 // Coverage suite for MapperExtractor.cs arms reached only by class-level or declaration shapes the suite had not built:
 //   - DWARF031, the nested-mapper registry's cap (512 synthesized pairs), which needs a chain deeper than the cap;

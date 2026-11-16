@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.MarkRecursionCapableCallers — self-recursive method keeps already-flagged edges, redirects rest, adds depth companion
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapperExtractor.MarkRecursionCapableCallers' self-recursive branch, widened from private to internal
 // (owner ruling 2026-09-13: extract, expose, test — no deletion).

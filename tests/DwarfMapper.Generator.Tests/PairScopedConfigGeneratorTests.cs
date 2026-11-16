@@ -2,7 +2,9 @@
 
 // Scan4 coverage: exercises MapPropertyAttribute<,>, MapIgnoreAttribute<>, and MapValueAttribute<> (the pair-scoped generic variants).
 
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {

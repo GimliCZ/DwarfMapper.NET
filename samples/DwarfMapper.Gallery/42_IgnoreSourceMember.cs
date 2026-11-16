@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 42 — [MapIgnoreSource]: declare that a SOURCE member is intentionally unread.
 // With RequiredMapping = Both, DwarfMapper checks coverage in both directions and reports DWARF039 for a
 // source member no destination reads — which is how a forgotten field is caught. When the omission is

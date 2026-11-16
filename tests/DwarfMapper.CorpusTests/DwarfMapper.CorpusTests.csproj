@@ -27,7 +27,4 @@
                           OutputItemType="Analyzer"
                           ReferenceOutputAssembly="false"/>
     </ItemGroup>
-    <ItemGroup>
-        <Using Include="Xunit"/>
-    </ItemGroup>
 </Project>

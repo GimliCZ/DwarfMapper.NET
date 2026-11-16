@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.DrainNestedMappingQueue — ElementPairsOwedCoverage match for span element vs. other-source nested pairs
+using System;
 using System.Globalization;
+using Xunit;
 
 // A span or async-stream map does not resolve members itself: its ELEMENT pair is resolved by the nested-pair drain,
 // and DrainNestedMappingQueue runs RequiredMapping = Both's source-coverage check for exactly the element pairs those

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.UntranslatableModifierReason — NullSubstitute-first ordering and the no-modifier/neither cases
+using System;
+using System.Collections.Generic;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapperExtractor.UntranslatableModifierReason, extracted from ResolveProjectionMembers' inline refusal of
 // [MapProperty] modifiers (per-branch rule: a branch no compilation reaches is extracted and tested directly).

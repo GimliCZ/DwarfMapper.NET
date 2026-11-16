@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Unit tests for AmbientRequiresCollector answers no compilation reaches (per-branch rule: extract and test directly):
 //   - IsFacadeMap for another name or no containing type: IsFacadeMapCall only admits invocations named Map, and a method

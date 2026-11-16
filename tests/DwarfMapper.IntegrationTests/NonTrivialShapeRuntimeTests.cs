@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // IMPROVEMENT-PLAN item 9: the power-set fuzz pools contain only mutable classes and one trivial struct,

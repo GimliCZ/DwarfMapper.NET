@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: AmbientValidator.IsHandWritten — a generated-file syntax reference is not hand-written (+2 more)
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for AmbientValidator answers no compilation reaches (per-branch rule: extract or expose, test directly):
 //   - IsHandWritten without a syntax reference: every attribute of the compilation's own assembly has one;

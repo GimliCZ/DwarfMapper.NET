@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ConverterReturnIsNullableRef — a value-type overload sharing the name doesn't hide the ref overload's nullable return
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Conversions.cs's ConverterReturnIsNullableRef, which finds the adopted converter
 // by NAME. When the name is overloaded, an overload returning a VALUE type shares it, and that overload's return is

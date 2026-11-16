@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 20 — Self-referential and mutually-recursive graphs. The generator detects which (src,tgt) pairs can
 // actually re-enter and only those carry the extra machinery; acyclic pairs stay zero-overhead.
 //

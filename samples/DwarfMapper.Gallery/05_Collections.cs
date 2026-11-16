@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 // 05 — Collections and dictionaries.
 // Lists, arrays, sets and dictionaries map element-by-element, applying the same rules per element (here the
 // nested Line -> LineDto). When the element type is unchanged (the string[] Tags), the whole block is bulk-copied.

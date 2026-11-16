@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapToGenerator.Resolver.SynthNested — no-source-member and no-conversion refusals named on the nested type
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage for the [MapTo] registry's SynthNested, which builds a nested object one level down with the same rules the
 // target itself is held to. Its two refusals had never executed in the full suite: a nested destination member with no

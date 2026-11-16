@@ -7,6 +7,7 @@
 //   AutoMapper:  .ForMember(d => d.Total, o => o.MapFrom(s => FormatMoney(s.Total)))
 //   DwarfMapper: [MapProperty(nameof(Order.Total), nameof(OrderDto.Total), Use = nameof(FormatMoney))]
 
+using System;
 using System.Globalization;
 
 namespace DwarfMapper.Gallery.Ex08

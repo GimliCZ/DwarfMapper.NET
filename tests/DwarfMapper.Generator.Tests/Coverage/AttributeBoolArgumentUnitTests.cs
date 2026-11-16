@@ -2,9 +2,11 @@
 
 // Covers: MapperExtractor.IsEnabledFlag — a non-bool constant defaults to true (+1 more: TryReadSingleBool)
 using System.Collections.Immutable;
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.IsEnabledFlag and TryReadSingleBool, extracted from the [MapNullSkip] readers and
 // ReadMethodAutoNest (per-branch rule: a branch no compilation reaches is extracted and tested directly). A constructor

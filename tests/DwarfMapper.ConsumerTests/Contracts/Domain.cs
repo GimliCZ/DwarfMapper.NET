@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 
 // members named with C# keywords (@class, @event) are the escaped-identifier shape under test

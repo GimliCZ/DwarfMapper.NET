@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // DWARF030 names the constructor argument that carries the reference cycle — and only that one (owner ruling
 // 2026-09-13: "for Node(int v, List<Node> kids) correct them to be exact").

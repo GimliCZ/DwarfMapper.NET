@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.DirectivesArePlaceable — DWARF089 wording: null MapIgnore placeholder, singular/plural stacked-directive count
+using System;
 using System.Globalization;
+using System.Linq;
+using Xunit;
 
 // DWARF089's host-member messages quote what the consumer wrote. Two of their wording arms had no fixture:
 // - a [MapIgnore(null)] names nothing, so the message quotes the placeholder rather than printing an empty string;

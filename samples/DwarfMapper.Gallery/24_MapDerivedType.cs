@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 24 — Polymorphic dispatch. Declare the map in terms of the BASE type and list the concrete pairs with
 // [MapDerivedType<S,D>]; the generated method type-switches on the runtime type and produces the matching
 // derived DTO. This is what you would otherwise write as a switch expression that someone forgets to extend.

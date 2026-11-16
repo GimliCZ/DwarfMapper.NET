@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Linq;
 using AutoMapper;
 using CleanCorpus.Ddd;
+using Xunit;
 
 namespace CleanCorpus
 {

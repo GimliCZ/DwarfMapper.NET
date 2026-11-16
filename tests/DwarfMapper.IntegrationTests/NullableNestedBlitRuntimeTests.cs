@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Linq;
+using Xunit;
+
 // fixture names carry the Nnb (nullable-nested-blit) scenario prefix
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

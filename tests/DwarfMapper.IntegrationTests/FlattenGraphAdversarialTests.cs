@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 // fixture type names carry the IEk (interface-edge-kind) scenario prefix
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

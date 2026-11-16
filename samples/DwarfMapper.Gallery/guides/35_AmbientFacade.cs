@@ -8,6 +8,7 @@
 // Prefer the concrete mapper or the generated extension whenever both types are reachable: those are fully
 // compile-checked, with no dictionary hop. Reach for the facade only for genuinely ambient resolution.
 
+using System;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DwarfMapper.Gallery.Guides.G35

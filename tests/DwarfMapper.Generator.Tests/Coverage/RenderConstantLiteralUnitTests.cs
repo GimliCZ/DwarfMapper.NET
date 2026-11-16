@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.RenderConstantLiteral (per-branch rule: expose and test directly). Its callers hand it
 // a constant's own type, which Roslyn always supplies for a non-null constant, and a value SymbolDisplay.FormatPrimitive

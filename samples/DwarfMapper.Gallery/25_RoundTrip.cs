@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 25 — The headline correctness feature. Tag a forward method [RoundTrip] and the generator emits
 // VerifyRoundTrip_<Name>(seed, iterations), which fuzzes seeded inputs through forward-then-back and asserts
 // Back(Forward(x)) is structurally equal to x. One attribute replaces the fixtures you used to hand-write.

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Distinct key types for this file only: the registry is process-wide with no reset hook, so isolation comes from

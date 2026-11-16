@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ThreadContextThroughDispatchArms — arm already needing ctx is kept idempotently
+using System;
+using System.Collections.Generic;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapperExtractor.ThreadContextThroughDispatchArms, widened from private to internal (owner ruling
 // 2026-09-13: extract, expose, test — no deletion).

@@ -18,7 +18,11 @@
 // thing they hunt for. `AllTestSourceText` — the unfiltered blob — survives only for the snapshot scan,
 // which legitimately needs to see every test method in the tree, this file's included.
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Diagnostics;
@@ -26,6 +30,7 @@ using DwarfMapper.Generator.Pipeline;
 using DwarfMapper.Generator.Registry;
 using DwarfMapper.Generator.Tests.Contracts;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {

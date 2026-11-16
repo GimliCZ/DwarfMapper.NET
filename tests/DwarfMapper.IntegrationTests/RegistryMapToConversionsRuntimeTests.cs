@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-
 // Full conversion coverage for [MapTo]: numeric narrowing, string parse/format, enum, nested objects,
 // and List/array collections (incl. collections of nested).
 
+using System;
+using System.Collections.Generic;
 using DwarfMapper;
+using Xunit;
 // a consumer namespace on purpose: the registry has to work from outside DwarfMapper.*
 // ReSharper disable once CheckNamespace
 namespace RegistryProto.Conv

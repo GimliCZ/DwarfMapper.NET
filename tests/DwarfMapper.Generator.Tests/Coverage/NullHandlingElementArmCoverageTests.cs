@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // Covers: DictionaryConverter.Expr — null-handling arms (ValueOrDefault/ThrowIfNull/NullableProject) for dict values, list elements (+1 more)
 // Coverage suite for the per-ENTRY null-handling arms shared by DictionaryConverter.Expr and
 // CollectionConverter.ElementExpr. Both builders switch on NullHandling twice — once for an entry with no

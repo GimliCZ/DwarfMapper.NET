@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // Covers: MapperExtractor.ReadNullStrategy — a mistyped [DwarfMapper] option value falls back to its default instead of casting/throwing (+17 more)
 // The [DwarfMapper] option readers (MapperExtractor.Attributes.cs) each match a named argument by key and then by the
 // value's type: `named.Key == "NullStrategy" && named.Value.Value is int`. The second half had never been false in the

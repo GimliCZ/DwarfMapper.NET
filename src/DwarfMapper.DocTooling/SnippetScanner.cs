@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
 namespace DwarfMapper.DocTooling
 {
     /// <summary>One extractable region of sample source, already dedented and ready to sit inside a fence.</summary>

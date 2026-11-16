@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Regression guard for the CVE class that hit AutoMapper (GHSA-rvv3-g6hj-g44x / CVE-2026-32933, CVSS 7.5):

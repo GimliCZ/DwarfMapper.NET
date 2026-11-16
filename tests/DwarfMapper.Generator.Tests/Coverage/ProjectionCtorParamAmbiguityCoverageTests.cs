@@ -3,6 +3,7 @@
 // Covers: MapperExtractor.TryBindProjectionCtorParam — a case-insensitive retry matching two source members is ambiguous (DWARF010)
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Projection.cs's TryBindProjectionCtorParam. A constructor parameter with no exact
 // source match is retried case-insensitively. When that retry finds TWO source members differing only by case, the

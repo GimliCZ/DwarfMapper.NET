@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using DwarfMapper;
+using Xunit;
 // a consumer namespace on purpose: the registry has to work from outside DwarfMapper.*
 // ReSharper disable once CheckNamespace
 namespace RegistryProto

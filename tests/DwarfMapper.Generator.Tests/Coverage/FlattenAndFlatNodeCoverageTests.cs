@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ResolveUnflattenTarget — dotted-path missing segment (DWARF043), unknown source (DWARF009) refusals (+2 more)
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Flatten.cs:
 //   - ResolveUnflattenTarget's two source refusals — a dotted source path with a missing segment (DWARF043) and an

@@ -5,6 +5,7 @@
 // Examples 02, 07 and 08 each show one of these in isolation; this shows them composed, which is the part
 // that actually looks intimidating in someone else's codebase.
 
+using System;
 using System.Globalization;
 
 namespace DwarfMapper.Gallery.Guides.G30

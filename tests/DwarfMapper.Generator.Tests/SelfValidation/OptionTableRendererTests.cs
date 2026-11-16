@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using DwarfMapper.DocTooling;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {

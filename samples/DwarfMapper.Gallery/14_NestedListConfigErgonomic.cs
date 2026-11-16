@@ -10,9 +10,11 @@
 // extension method, so there is no `new Mapper()` either.
 // (An attribute that matches no mapped pair is DWARF056 — a misconfigured linkage is never a silent no-op.)
 
-
 // surfaces the generated moria.ToPlaceDto() extension
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Extensions;
 namespace DwarfMapper.Gallery.Ex14
 {

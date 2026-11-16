@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 01 — The simplest possible map.
 // Same member names, same types. Declare the pair with one attribute line ([GenerateMap]); the generator
 // emits `PersonDto Map(Person)`. No lambdas, no config, no per-DTO attributes.

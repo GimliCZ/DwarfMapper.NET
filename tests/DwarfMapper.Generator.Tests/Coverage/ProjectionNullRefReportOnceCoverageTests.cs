@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.SettleProjectionNullReports — DWARF070 dedup: a nullable source bound twice reports once; unrelated diagnostics don't count
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for projection's DWARF070 dedup. ReportProjectionNullRefIntoNonNullable adds an entry per binding;
 // SettleProjectionNullReports (round 32, once AllowNull could accept a member's entry) keeps one per source member per

@@ -4,6 +4,7 @@
 // whichever fits the call site. Example 12 shows the extension and DI for one pair; this collects the styles
 // side by side, which is what the README and the "common changes" guide quote.
 
+using System;
 using DwarfMapper.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 

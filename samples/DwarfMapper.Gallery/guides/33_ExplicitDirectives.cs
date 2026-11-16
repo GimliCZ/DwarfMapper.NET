@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 33 — The three ways to satisfy the completeness gate for a destination member with no obvious source.
 // This is the triage a migrating reader performs on every DWARF001: the member was renamed, it is a constant,
 // or dropping it is deliberate. There is no fourth option, and that is the point — "I forgot" cannot compile.

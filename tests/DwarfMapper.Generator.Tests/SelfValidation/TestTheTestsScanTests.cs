@@ -19,10 +19,15 @@
 //             DwarfMapper.dll must appear in the FIM source OR in a test source file.
 //             (T3b, the TargetKind half, was superseded 2026-08-17 — see its banner.)
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {

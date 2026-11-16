@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 03 — Built-in type conversions (no config needed).
 // Differently-typed members are bridged automatically and AOT-safely: lossless widening (int -> long) and
 // enum-by-name are silent. (Parse/narrowing like string -> int also work, but surface a DWARF038 *suggestion*

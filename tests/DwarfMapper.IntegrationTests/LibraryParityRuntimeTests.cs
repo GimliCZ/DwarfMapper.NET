@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.Globalization;
+using Xunit;
 
 // snake_case and lowercase members are the name-convention shapes this parity suite maps
 // ReSharper disable InconsistentNaming

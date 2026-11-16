@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // The shapes of the two AutoMapper advisories of 2026-11-13, GHSA-6vhm-j9h7-f9gh (CVE-2026-128082) and

@@ -1,7 +1,10 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReadPairIgnores — a null member name reports DWARF095/DWARF056 like an empty one; an unbound application is skipped
+using System;
 using System.Globalization;
+using System.Linq;
+using Xunit;
 
 // The pair-scoped [MapIgnore<TTarget>] reader sees two half-typed shapes, because a generator runs on every keystroke:
 // [MapIgnore<Dst>(null)] binds the string constructor with a null value (at most CS8625), and [MapIgnore<Dst>()] fails

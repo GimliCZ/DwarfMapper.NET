@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapMethodModel.EmitParameterTypeSignature — signature-vs-full-name fallback (+2 more)
+using System;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
+using Xunit;
 
 // Unit tests for MapMethodModel's Emit…TypeSignature properties, which state once the `signature ?? full name` fallback
 // that MapEmitter and AggregateEmitter spelled inline at every site writing a user-matched signature (per-branch rule:

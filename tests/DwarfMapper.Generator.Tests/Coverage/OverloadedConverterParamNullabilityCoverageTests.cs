@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ConverterParamIsNonNullableRef — a value-type overload sharing the name doesn't hide the ref overload's null guard
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Conversions.cs's ConverterParamIsNonNullableRef, which finds the adopted converter
 // by NAME. When the name is overloaded, an overload taking a VALUE type shares it, and that overload's parameter is

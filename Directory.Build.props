@@ -3,7 +3,9 @@
     <PropertyGroup>
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
-        <ImplicitUsings>enable</ImplicitUsings>
+        <!-- Owner, 2026-11-15: only explicit usings. Every file states the namespaces it uses; nothing is in scope
+             by SDK default, and the test projects carry no global `using Xunit`. -->
+        <ImplicitUsings>disable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <WarningsNotAsErrors></WarningsNotAsErrors>
 

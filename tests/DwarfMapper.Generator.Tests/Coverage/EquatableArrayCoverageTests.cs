@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: EquatableArray<T>.Equals — full equality/hash/enumeration incl. null≡empty identity (ISSUE-029) (+3 more)
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Collections;
+using Xunit;
 
 // Coverage suite for DwarfMapper.Generator.Collections.EquatableArray<T>.
 // Techniques: unit, adversary, deterministic, defensive, fuzzy (seeded), fixture.

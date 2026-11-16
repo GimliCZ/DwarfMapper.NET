@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // Covers: AmbientRequiresCollector.ReadUsesMapAttribute — non-generic typeof(Type,Type) UsesMap branch reaching the REQUIRES manifest
 // Coverage suite for DwarfGenerator's ambient REQUIRES manifest. It merges four sources of consumed pairs: facade
 // Map calls, assembly-level [UsesMap], and class-level [UsesMap] in both its generic and its typeof forms. Only the

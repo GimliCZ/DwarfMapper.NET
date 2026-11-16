@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ApplySkipNullSourceMembers — interface target's base-type walk ends on null, not object
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Members.Phases.cs's ApplySkipNullSourceMembers on an INTERFACE destination. The
 // pass collects the destination members SkipNullSourceMembers may defer by walking the target and its base types. An

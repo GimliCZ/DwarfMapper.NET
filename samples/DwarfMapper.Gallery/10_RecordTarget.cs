@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 10 — Mapping into an immutable target (positional record).
 // No parameterless constructor needed: DwarfMapper binds source members to constructor parameters by name and
 // emits a named-argument `new PersonDto(Id: ..., Name: ...)`. Every *mandatory* ctor parameter must be satisfied

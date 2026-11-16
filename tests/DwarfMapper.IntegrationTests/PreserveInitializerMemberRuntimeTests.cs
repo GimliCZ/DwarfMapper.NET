@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 // Runtime proof for init-only and required members under ReferenceHandling = Preserve. The register-before-populate
 // emitter now writes them in the object initializer, BEFORE the instance is registered. That is only sound because
 // DWARF030 refuses any such member whose mapping leads back to the pair — so what this has to show is that identity

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
 
 // CA5394: System.Random is used ONLY for deterministic, seeded test-data generation. Not security.
 #pragma warning disable CA5394

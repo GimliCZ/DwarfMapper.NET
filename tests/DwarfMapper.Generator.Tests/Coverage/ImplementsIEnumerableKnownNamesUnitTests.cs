@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ImplementsIEnumerable — known-name fast path matches by NAME, not by interface, for every listed name
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.ImplementsIEnumerable's known-name fast path. The name list answers "collection" before
 // the interface walk runs, for every supported and well-known unsupported collection or dictionary name, and it

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using CleanCorpus.Ordering.Contracts;
 using CleanCorpus.Ordering.Legacy;

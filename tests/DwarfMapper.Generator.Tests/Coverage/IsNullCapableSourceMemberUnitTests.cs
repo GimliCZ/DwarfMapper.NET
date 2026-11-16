@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.IsNullCapableSourceMember — reference/nullable-value/plain-value/missing-member arms
+using System;
+using System.Collections.Generic;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.IsNullCapableSourceMember, extracted from ApplySkipNullSourceMembers' inline lookup
 // (per-branch rule: extract and test directly). The pass only asks it about members resolved from a readable source

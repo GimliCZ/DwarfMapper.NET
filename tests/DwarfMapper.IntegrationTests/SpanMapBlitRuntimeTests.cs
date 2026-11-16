@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Zero-alloc span map, blit fast path (round 29, T0.2): when the element pair is proven layout-identical

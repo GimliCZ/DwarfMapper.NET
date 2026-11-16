@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReadPairConstructors — an unbound [MapConstructor] argument (CS1503) leaves no ctor args; skipped, no double report
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Pairs.cs's ReadPairConstructors skip of a [MapConstructor<S,T>] whose argument does
 // not bind. An int where the factory NAME belongs is a compile error (CS1503) that already sits on the attribute, and

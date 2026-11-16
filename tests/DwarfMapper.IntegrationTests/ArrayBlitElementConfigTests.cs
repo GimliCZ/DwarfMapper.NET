@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // An array of layout-identical structs is block-copied - unless the element pair's own partial says otherwise

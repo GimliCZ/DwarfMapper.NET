@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+
 // 48 — [ProvidesMap]: register a hand-written method as a real map.
 // Some conversions are not a mapping SHAPE the generator can infer — a document that holds a collection,
 // mapped to that collection. Writing it by hand is fine; what you lose is that it stops being a map anyone

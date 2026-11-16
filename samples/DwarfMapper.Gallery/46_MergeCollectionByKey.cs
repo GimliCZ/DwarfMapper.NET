@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 // 46 — [MapCollectionKey]: merge a list BY KEY instead of replacing it.
 // On an update-into map, a collection member is normally rebuilt wholesale. That throws away the existing
 // element instances, which matters when something else holds references to them — a change-tracking ORM, a

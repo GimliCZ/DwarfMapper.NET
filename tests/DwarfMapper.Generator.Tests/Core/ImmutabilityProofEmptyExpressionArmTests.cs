@@ -2,6 +2,7 @@
 
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Core
 {

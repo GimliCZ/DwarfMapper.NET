@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Zero-alloc span mapping: `void Map(ReadOnlySpan<S> src, Span<D> dst)` maps element-wise into a

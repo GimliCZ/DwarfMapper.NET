@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 21 — One of the places DwarfMapper is faster than the other compile-time mappers rather than merely equal.
 // When a whole array member's element type is unmanaged, identically sized and layout-compatible, the
 // generator proves it and bulk-copies the entire span with MemoryMarshal.Cast + CopyTo behind a runtime size

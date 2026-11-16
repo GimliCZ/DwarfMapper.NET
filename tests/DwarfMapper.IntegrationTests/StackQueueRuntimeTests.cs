@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Stack<T> / Queue<T> targets. Previously refused (DWARF027) to avoid a silently-reversed Stack; now supported

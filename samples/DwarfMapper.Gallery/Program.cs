@@ -12,6 +12,8 @@
 // every map is resolved at compile time, which is what makes it AOT- and trim-safe. The Gallery is not an AOT
 // target (samples/DwarfMapper.AotSample is, and it is the CI gate). Nothing here touches a mapping path.
 
+using System;
+using System.Linq;
 using System.Reflection;
 using DwarfMapper.Gallery;
 

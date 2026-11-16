@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // TASKS.md I20, the runtime half. The generator now REPORTS a lossy cross-category conversion through every

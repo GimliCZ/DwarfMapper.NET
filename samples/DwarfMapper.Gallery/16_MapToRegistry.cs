@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 16 — The no-mapper-class front door. [MapTo] on the SOURCE type declares the pair and the generator emits
 // the mapper plus a rune.ToRuneDto() extension. Nothing to instantiate, no partial class, no [DwarfMapper].
 // One source can target several types: stack [MapTo(typeof(A), typeof(B))] and the per-member directives are

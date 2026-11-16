@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.AllTypesIn — DWARF071's derived-type walk finds a hierarchy nested inside a holder class, not just top-level ones
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Conversions.cs's AllTypesIn, the walk behind DWARF071's "does anything derive from
 // this concrete base?" question. It recurses into NESTED types as well as namespaces. A hierarchy declared inside a

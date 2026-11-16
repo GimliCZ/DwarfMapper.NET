@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReadMapConfig — early return when the compilation has no MapConfig<S,T> runtime type
+using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // ReadMapConfig returns early when the compilation does not contain DwarfMapper.MapConfig<S,T>. The test harness always
 // references the runtime, so that answer never ran. A compilation that declares its own DwarfMapperAttribute and

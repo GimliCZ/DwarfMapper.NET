@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 47 — [RestatesBase<TSource, TTarget>]: declare that a pair restates its base pair's configuration.
 // DwarfMapper has no inheritance primitive on purpose — every pair's configuration is written where it is
 // used, so reading one mapping never means chasing a base class. The cost is duplication between a base

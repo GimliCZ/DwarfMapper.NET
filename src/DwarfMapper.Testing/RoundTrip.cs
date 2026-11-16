@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 namespace DwarfMapper.Testing
 {
     /// <summary>Verifies that mapping a value forward and back reproduces the original, over fuzzed inputs.</summary>

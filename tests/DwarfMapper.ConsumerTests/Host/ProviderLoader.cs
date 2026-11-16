@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
+using Xunit;
 
 namespace ConsumerTests.Host
 {

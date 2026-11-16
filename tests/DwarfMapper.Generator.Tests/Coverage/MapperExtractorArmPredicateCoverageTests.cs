@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.NestedRegistryMarksPairCustomized — null registry and no/matching customization-rule arms
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 // Coverage suite for MapperExtractor's small named arm predicates that no generator-surface fixture can
 // drive both ways. Technique: unit (Roslyn symbol-based), same pattern as BlittableProofCoverageTests.

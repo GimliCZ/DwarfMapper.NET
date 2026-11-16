@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Async streaming map: IAsyncEnumerable<D> Map(IAsyncEnumerable<S> src) lazily transforms an async

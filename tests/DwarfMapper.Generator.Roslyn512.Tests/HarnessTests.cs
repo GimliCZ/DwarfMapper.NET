@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.Generator.Roslyn512.Tests
 {
     /// <summary>The harness itself: it runs the Roslyn 5.12 build, and a generated map runs.</summary>

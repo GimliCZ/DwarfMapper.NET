@@ -4,6 +4,7 @@
 using System.Text;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapEmitter.AppendValueExpression, widened from private to internal (per-branch rule: extract, expose,
 // test — no deletion), for two member shapes resolution never produces:

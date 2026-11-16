@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReportSameSourceSignatureCollisions — location fallbacks and the declared-after-twin arm
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis.Text;
+using Xunit;
 
 // Unit tests for MapperExtractor.ReportSameSourceSignatureCollisions, widened from private to internal (owner ruling
 // 2026-09-13: extract, expose, test — no deletion).

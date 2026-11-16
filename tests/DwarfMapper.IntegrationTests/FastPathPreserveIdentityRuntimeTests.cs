@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Under ReferenceHandling = Preserve, one source collection reached twice is ONE target collection (EmitArray's B3

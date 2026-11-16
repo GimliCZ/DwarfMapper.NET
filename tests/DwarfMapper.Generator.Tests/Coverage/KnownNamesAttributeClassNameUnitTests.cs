@@ -3,6 +3,7 @@
 // Covers: KnownNames.AttributeClassName — null-AttributeClass arm no compilation reaches
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // KnownNames.AttributeClassName replaces the five inline `attr.AttributeClass?.ToDisplayString()` reads that hand the
 // name on to a switch or a local rather than comparing it in place (per-branch rule: a branch no compilation reaches is

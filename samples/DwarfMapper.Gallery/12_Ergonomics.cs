@@ -6,6 +6,7 @@
 // registers every mapper as a (stateless) singleton with NO reflection or assembly scan. Opt the extensions out
 // per mapper with [DwarfMapper(GenerateExtensions = false)].
 
+using System;
 using Microsoft.Extensions.DependencyInjection;
 using DwarfMapper.Extensions;
 

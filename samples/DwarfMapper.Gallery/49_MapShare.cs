@@ -20,7 +20,10 @@
 // graph is DWARF104, in both modes. The generator refuses what it can disprove and takes your word only for
 // what it merely cannot prove.
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace DwarfMapper.Gallery.Ex49
 {

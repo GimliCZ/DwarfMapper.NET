@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // fixture type names carry the scenario prefix (MoRS/MoRT = MapConfig-on-record source/target)
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests
