@@ -421,12 +421,17 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void All_optional_ctor_uses_all_defaults()
         {
-            var result = new AllOptionalMapper().Map(new AllOptSrc
+            var src = new AllOptSrc
             {
                 Whatever = 99
-            });
+            };
+            var result = new AllOptionalMapper().Map(src);
             Assert.Equal(1, result.A);
             Assert.Equal(2, result.B);
+            // The source's only member names neither parameter, so it binds to neither - and its value differs from
+            // both defaults, so a binding by position or by type would show.
+            Assert.NotEqual(src.Whatever, result.A);
+            Assert.NotEqual(src.Whatever, result.B);
         }
 
         [Fact]

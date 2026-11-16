@@ -373,6 +373,8 @@ namespace DwarfMapper.IntegrationTests
                 "Two distinct-but-equal record sources must produce two distinct target instances");
             Assert.Equal(1, result.A!.X);
             Assert.Equal(1, result.B!.X);
+            Assert.Equal(2, result.A.Y);
+            Assert.Equal(2, result.B.Y);
         }
 
         // ── Acyclic graph under Preserve still maps correctly ────────────────────────

@@ -255,6 +255,15 @@ namespace DwarfMapper.IntegrationTests
 
             Assert.Equal(2, ex.AmbiguousInterfaces.Count);
             Assert.Contains("Ambiguous", ex.Message, StringComparison.Ordinal);
+
+            // What the refusal protects: both candidates are live and they DISAGREE (X = 1 against X = 2), so an
+            // arbitrary pick would silently change the answer. Each still resolves through its own exact key.
+            Assert.True(DwarfMapperRegistry.TryGet(typeof(IEnumerable<IfSrcE>), typeof(List<IfDstE>),
+                out var viaEnumerable));
+            Assert.True(DwarfMapperRegistry.TryGet(typeof(IReadOnlyCollection<IfSrcE>), typeof(List<IfDstE>),
+                out var viaCollection));
+            Assert.Equal(1, Assert.Single((List<IfDstE>)viaEnumerable(new List<IfSrcE>())).X);
+            Assert.Equal(2, Assert.Single((List<IfDstE>)viaCollection(new List<IfSrcE>())).X);
         }
 
         [Fact]

@@ -176,6 +176,15 @@ namespace DwarfMapper.IntegrationTests
             mappers.PatchRank(new RankPatchDto(), rank);
             Assert.Equal("existing title", rank.Title);
 
+            // ...which skips the null and not the write: a supplied title still arrives, so the line above is the
+            // guard at work rather than a PatchRank that writes nothing at all.
+            var patch = new RankPatchDto
+            {
+                Title = "new title"
+            };
+            mappers.PatchRank(patch, rank);
+            Assert.Equal(patch.Title, rank.Title);
+
             // ...and the un-named SettingsPatchDto -> UserSettings pair is not.
             mappers.UpdateSettings(new SettingsPatchDto(), settings);
             Assert.Null(settings.Bio);

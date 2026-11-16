@@ -211,11 +211,13 @@ namespace DwarfMapper.IntegrationTests
             cur.Next = head; // close the cycle back to head
 
             var t = new SnLongMapper().Map(head);
-            // Walk and count — must be exactly 100 and the last Next must be null (back-edge to head).
+            // Walk and count — must be exactly 100 and the last Next must be null (back-edge to head). Each node keeps
+            // its own value, in chain order, so the walk is over the mapped chain rather than 100 empty nodes.
             var count = 0;
             var n = t;
             while (n is not null)
             {
+                Assert.Equal(count, n.V);
                 count++;
                 n = n.Next;
                 if (count > 1000)

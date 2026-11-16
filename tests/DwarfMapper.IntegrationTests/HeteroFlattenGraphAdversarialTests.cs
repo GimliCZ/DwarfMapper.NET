@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -106,6 +107,15 @@ namespace DwarfMapper.IntegrationTests
             root.Children.Add(b1);
             root.Children.Add(b2);
 
+            // Every node below the root also points back at its parent: a back-edge the walk must recognise as
+            // already visited rather than collect a second time.
+            b1.Parent = root;
+            b2.Parent = root;
+            foreach (var leaf in leaves.Take(3))
+                leaf.Parent = b1;
+            foreach (var leaf in leaves.Skip(3))
+                leaf.Parent = b2;
+
             var result = _m.Map(new H4Tree
             {
                 Entry = root
@@ -116,17 +126,31 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(2, result.Nodes.OfType<H4BranchDto>().Count());
             Assert.Equal(6, result.Nodes.OfType<H4LeafDto>().Count());
 
-            // Leaf values preserved
+            // Every node's name arrives, each exactly once
+            Assert.Equal(new[]
+                {
+                    "B1", "B2", "L0", "L1", "L2", "L3", "L4", "L5", "Root"
+                },
+                result.Nodes.Select(n => n.Name).Order(StringComparer.Ordinal).ToArray());
+
+            // Leaf values preserved, each still paired with its own name
             var leafDtos = result.Nodes.OfType<H4LeafDto>().OrderBy(l => l.Data).ToList();
             Assert.Equal(new[]
                 {
                     0, 10, 20, 30, 40, 50
                 },
                 leafDtos.Select(l => l.Data).ToArray());
+            Assert.Equal(new[]
+                {
+                    "L0", "L1", "L2", "L3", "L4", "L5"
+                },
+                leafDtos.Select(l => l.Name).ToArray());
 
-            // All edges degraded
+            // All edges degraded, the back-edges included
             Assert.All(result.Nodes.OfType<H4RootDto>(), n => Assert.Null(n.Children));
+            Assert.All(result.Nodes.OfType<H4RootDto>(), n => Assert.Null(n.Parent));
             Assert.All(result.Nodes.OfType<H4BranchDto>(), n => Assert.Null(n.Children));
+            Assert.All(result.Nodes.OfType<H4BranchDto>(), n => Assert.Null(n.Parent));
             Assert.All(result.Nodes.OfType<H4LeafDto>(), n => Assert.Null(n.Parent));
         }
 

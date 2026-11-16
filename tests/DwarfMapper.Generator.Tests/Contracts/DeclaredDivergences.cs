@@ -108,8 +108,12 @@ namespace DwarfMapper.Generator.Tests.Contracts
         ///         unreachable form as DWARF090 with the pair-scoped remedy named in the message (<c>D1</c>/<c>D2</c>,
         ///         then <c>D6</c>, which is why <c>D6</c> is no longer one of the thirteen).
         ///     </para>
+        ///     <para>
+        ///         Read-only to every reader. A row is added by editing this initializer, in a commit that says why;
+        ///         a gate able to add one at run time could excuse its own divergence.
+        ///     </para>
         /// </summary>
-        public static readonly Dictionary<string, Divergence> Reasons = new(StringComparer.Ordinal)
+        public static readonly IReadOnlyDictionary<string, Divergence> Reasons = new Dictionary<string, Divergence>(StringComparer.Ordinal)
         {
             // The MaxDepth row lived here - the last one - and is FIXED (round 35, T14), and it had been filed under
             // the wrong heading all along. It read "silent at the span and async-stream endpoints: the fixture pair is

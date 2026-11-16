@@ -609,11 +609,17 @@ namespace DwarfMapper.Generator.Tests.Contracts
         [Fact]
         public void NewOccurrences_returns_every_new_id_not_only_the_first()
         {
-            var baselineCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            // The baseline already carries one CS0246 and the case leaves it at one. It sorts between the two new ids,
+            // so a scan that stopped at the first id it did not flag would lose CS8795 as well.
+            var baselineCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["CS0246"] = 1
+            };
             var withCounts = new Dictionary<string, int>(StringComparer.Ordinal)
             {
                 ["CS8795"] = 1,
-                ["CS0111"] = 1
+                ["CS0111"] = 1,
+                ["CS0246"] = 1
             };
 
             var result = SurfaceProbe.NewOccurrences(withCounts, baselineCounts);

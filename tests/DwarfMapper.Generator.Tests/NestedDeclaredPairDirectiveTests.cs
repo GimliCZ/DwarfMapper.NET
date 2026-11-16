@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
-using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -47,8 +46,8 @@ namespace DwarfMapper.Generator.Tests
                      """;
         }
 
-        /// <summary>The body of the synthesized helper for Item → ItemDto, and the diagnostics of the run.</summary>
-        private static (string Helper, IReadOnlyList<Diagnostic> Diagnostics) Helper(string source)
+        /// <summary>The body of the synthesized helper for Item → ItemDto, from a run that reported no error.</summary>
+        private static string Helper(string source)
         {
             var (diagnostics, generated) = GeneratorTestHarness.Run(source);
             Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
@@ -57,7 +56,7 @@ namespace DwarfMapper.Generator.Tests
             var start = generated.IndexOf("private global::Demo.ItemDto __DwarfMap_Obj_global__Demo_Item_global__Demo_ItemDto", StringComparison.Ordinal);
             Assert.True(start >= 0, "no synthesized helper for Item → ItemDto: the nested route did not go through one.\n" + generated);
             var end = generated.IndexOf("\n    }", start, StringComparison.Ordinal);
-            return (generated[start..end], diagnostics);
+            return generated[start..end];
         }
 
         [Theory]
@@ -65,7 +64,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData(SetNull)]
         public void An_ignore_on_the_method_keeps_the_member_out_of_the_nested_helper(string mode)
         {
-            var (helper, _) = Helper(Source(mode, """[MapIgnore("Dropped")] public partial ItemDto MapItem(Item i);"""));
+            var helper = Helper(Source(mode, """[MapIgnore("Dropped")] public partial ItemDto MapItem(Item i);"""));
 
             Assert.DoesNotContain("Dropped", helper, StringComparison.Ordinal);
             Assert.Contains("Kept = s.Kept", helper, StringComparison.Ordinal);
@@ -77,7 +76,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData(SetNull)]
         public void A_bare_declared_partial_leaves_the_nested_helper_complete(string mode)
         {
-            var (helper, _) = Helper(Source(mode, "public partial ItemDto MapItem(Item i);"));
+            var helper = Helper(Source(mode, "public partial ItemDto MapItem(Item i);"));
 
             Assert.Contains("Dropped = s.Dropped", helper, StringComparison.Ordinal);
         }
@@ -87,7 +86,7 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void Other_methods_of_the_class_are_not_taken_for_the_pairs_partial()
         {
-            var (helper, _) = Helper(Source(Preserve,
+            var helper = Helper(Source(Preserve,
                 """
                 public partial void Update(Item i, ItemDto d);
                 public partial Summary Summarize(Item i);
@@ -107,7 +106,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData(SetNull)]
         public void A_class_level_ignore_reaches_the_nested_helper_of_a_declared_pair(string mode)
         {
-            var (helper, _) = Helper(Source(mode + " [MapIgnore(\"Dropped\")]", "public partial ItemDto MapItem(Item i);"));
+            var helper = Helper(Source(mode + " [MapIgnore(\"Dropped\")]", "public partial ItemDto MapItem(Item i);"));
 
             Assert.DoesNotContain("Dropped", helper, StringComparison.Ordinal);
             Assert.Contains("Kept = s.Kept", helper, StringComparison.Ordinal);
@@ -116,7 +115,7 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void A_rename_a_value_a_guard_and_a_format_on_the_method_reach_the_nested_helper()
         {
-            var (helper, _) = Helper(Source(Preserve,
+            var helper = Helper(Source(Preserve,
                 """
                 [MapProperty("Old", "Renamed")]
                 [MapValue("Fixed", 7)]
@@ -138,7 +137,7 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void The_methods_directives_win_and_the_pair_scoped_ones_fill_the_gaps()
         {
-            var (helper, _) = Helper(Source(
+            var helper = Helper(Source(
                 Preserve + """
                            [MapProperty<Item, ItemDto>("Dropped", "A")]
                            [MapProperty<Item, ItemDto>("Dropped", "B")]

@@ -75,6 +75,11 @@ namespace DwarfMapper.IntegrationTests
             // why DWARF071 warns at BUILD time: this is the one thing the developer cannot discover by testing the
             // happy path, because the happy path looks fine.
             Assert.IsType<AnimalDto>(result.Pet);
+
+            // A checked silence, not an assumption: the breed was there to carry and is still on the source — the
+            // map read the declared base members only and wrote nothing back — while the sealed AnimalDto declares
+            // no member that could hold it.
+            Assert.Equal("Terrier", Assert.IsType<Dog>(src.Pet).Breed);
         }
     }
 }

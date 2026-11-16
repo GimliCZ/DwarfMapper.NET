@@ -358,7 +358,13 @@ namespace DwarfMapper.IntegrationTests
                 Root = symlink
             };
 
-            Assert.Throws<ArgumentException>(() => _mapper.Map(tree));
+            var ex = Assert.Throws<ArgumentException>(() => _mapper.Map(tree));
+
+            // Loud AND actionable: the message names the runtime type that has no [MapDerivedType] arm. The
+            // symlink's own data, its target, is what a quiet fall-back to the base shape would have lost; the
+            // refusal leaves it on the source untouched.
+            Assert.Contains(nameof(HSymlink), ex.Message, StringComparison.Ordinal);
+            Assert.Equal("/etc", symlink.Target);
         }
 
         // ── 10. Null edge skipped without NRE ─────────────────────────────────────

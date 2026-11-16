@@ -164,7 +164,8 @@ namespace RegistryValueSource
             {
                 Id = 9,
                 Name = "Ansuz",
-                Weight = 11.25m
+                Weight = 11.25m,
+                Scratch = "ignored"
             };
 
             var dto = src.MapTo<RuneStampDto>();
@@ -175,6 +176,10 @@ namespace RegistryValueSource
             Assert.Equal(11.25m, dto.Weight);
             Assert.Equal("Ansuz", summary.Name);
             Assert.Equal(11.25m, summary.Weight);
+            // Each target's positional [MapIgnore] keeps Scratch out of it: not even the one string member either
+            // target declares carries its value.
+            Assert.NotEqual(src.Scratch, dto.Name);
+            Assert.NotEqual(src.Scratch, summary.Name);
         }
 
         [Fact]

@@ -59,13 +59,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 "unseeded randomness cannot be reproduced; seed it or remove it")
         ];
 
-        /// <summary>
-        ///     Justified exemptions, keyed by "<c>&lt;file&gt;:&lt;ruleId&gt;</c>". Must only ever SHRINK — the same
-        ///     contract as <c>HollowAllowlist</c> and <c>MatrixExemptAttributes</c>. Empty is the goal and, as of
-        ///     this scan's introduction, the actual state.
-        /// </summary>
-        private static readonly Dictionary<string, string> Allowlist = new(StringComparer.Ordinal);
-
         private static string RepoRoot { get; } = FindRepoRoot();
 
         [Fact]
@@ -97,18 +90,13 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                             continue;
                         }
 
-                        if (Allowlist.ContainsKey(relative + ":" + id))
-                        {
-                            continue;
-                        }
-
                         violations.Add($"  {relative}({i + 1}) [{id}] {why}\n      {trimmed}");
                     }
                 }
             }
 
             Assert.True(violations.Count == 0,
-                "Nondeterministic construct(s) in generator source — generated output would depend on the machine " + "that built it:\n" + string.Join("\n", violations) + "\n\nFix the construct. Only add an entry to DeterminismSourceScanTests.Allowlist if the " + "construct provably cannot reach emitted text, and say why in the value.");
+                "Nondeterministic construct(s) in generator source — generated output would depend on the machine " + "that built it:\n" + string.Join("\n", violations) + "\n\nFix the construct: the scan has no exemption list. It had one, shrink-only and empty from the day it " + "was introduced, and it was removed rather than kept as an invitation.");
         }
 
         [Fact]

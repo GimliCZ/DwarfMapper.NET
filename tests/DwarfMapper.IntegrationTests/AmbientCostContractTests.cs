@@ -74,6 +74,10 @@ namespace DwarfMapper.IntegrationTests
         {
             object source = new CostProbeUpdSrc { V = 3 };
 
+            // The call measured below must be the dispatch it is named for — the exact-type map, which copies V —
+            // or the slope describes some other path.
+            Assert.Equal(3, Assert.IsType<CostProbeDst>(DwarfMapperRegistry.Map(source, typeof(CostProbeDst))).V);
+
             var (early, late) = CostContract.MeasureOverTime(
                 () => DwarfMapperRegistry.Map(source, typeof(CostProbeDst)));
 
@@ -88,6 +92,9 @@ namespace DwarfMapper.IntegrationTests
         {
             object source = new CostProbeSrc { V = 5 };
 
+            // The call measured below must take the interface walk: only the ICostProbeSrc map can answer it.
+            Assert.Equal(5, Assert.IsType<CostProbeDst>(DwarfMapperRegistry.Map(source, typeof(CostProbeDst))).V);
+
             var (early, late) = CostContract.MeasureOverTime(
                 () => DwarfMapperRegistry.Map(source, typeof(CostProbeDst)));
 
@@ -101,6 +108,10 @@ namespace DwarfMapper.IntegrationTests
         {
             var source = new CostProbeUpdSrc { V = 9 };
             var destination = new CostProbeDst();
+
+            // The call measured below must be a real update, writing through to the destination it is handed.
+            DwarfMapperRegistry.Update(source, destination, typeof(CostProbeUpdSrc), typeof(CostProbeDst));
+            Assert.Equal(9, destination.V);
 
             var (early, late) = CostContract.MeasureOverTime(
                 () => DwarfMapperRegistry.Update(source, destination,

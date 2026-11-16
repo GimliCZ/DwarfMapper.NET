@@ -95,6 +95,7 @@ namespace DwarfMapper.IntegrationTests
             Assert.False(ReferenceEquals(badges, dst.Copied),
                 "an interface is not a guarantee, so the automatic path copies it");
             Assert.Equal(badges, dst.Copied);
+            Assert.Equal("a", Assert.Single(dst.Copied).Name); // a new list, still holding the same badge
         }
 
         [Fact]

@@ -39,15 +39,17 @@ namespace DwarfMapper.IntegrationTests
                 Id = 7,
                 Name = "old"
             };
-            new UpdateIntoInitOnlyMapper().Map(new UioSrc
-                {
-                    Id = 99,
-                    Name = "new"
-                },
-                dest);
+            var src = new UioSrc
+            {
+                Id = 99,
+                Name = "new"
+            };
+            new UpdateIntoInitOnlyMapper().Map(src, dest);
 
             Assert.Equal("new", dest.Name); // settable updated
             Assert.Equal(7, dest.Id); // init-only preserved (not overwritten)
+            // The source's Id never arrives - and it differs from the destination's, so an overwrite would show.
+            Assert.NotEqual(src.Id, dest.Id);
         }
     }
 }

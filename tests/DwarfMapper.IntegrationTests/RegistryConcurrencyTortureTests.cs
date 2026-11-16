@@ -323,6 +323,9 @@ namespace DwarfMapper.IntegrationTests
             {
                 if (i % 2 == 0)
                 {
+                    // The registry only ever ADDS, so every pair one enumeration counted already exists when the next
+                    // one starts: a later enumeration can never see fewer. (This replaced `count >= 0`, which could not fail.)
+                    var previous = 0;
                     for (var n = 0; n < 200; n++)
                     {
                         var count = 0;
@@ -333,7 +336,9 @@ namespace DwarfMapper.IntegrationTests
                             count++;
                         }
 
-                        Assert.True(count >= 0);
+                        Assert.True(count >= previous,
+                            $"an enumeration of the add-only registry saw {count} pairs after an earlier one saw {previous}");
+                        previous = count;
                     }
                 }
                 else
@@ -355,7 +360,11 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Re_registering_the_identical_delegate_still_marks_the_pair_ambiguous()
         {
-            var src = SrcOf(typeof(K3));
+            // The assertion is about the TRANSITION from unmarked to marked, so this needs a key no other test in the
+            // collection has touched - K3's own pair is registered from many threads by the distinct-keys test above,
+            // which marks it ambiguous, and xUnit gives no ordering guarantee between the two. (The update-side twin
+            // below already worked this way; this one passed only because of the order xUnit happens to pick.)
+            var src = typeof(Src<>).MakeGenericType(typeof(Dictionary<,>).MakeGenericType(typeof(K3), typeof(K4)));
             var dst = DstOf(typeof(K3));
             var one = DelegateFor(dst);
 
@@ -366,6 +375,38 @@ namespace DwarfMapper.IntegrationTests
 
             Assert.True(DwarfMapperRegistry.IsAmbiguous(src, dst),
                 "Observed behaviour: ambiguity is keyed on TryAdd failing, not on the provider differing.");
+        }
+
+        // ── Resolution hands the delegate the caller's own instance ──────────────────────────────────────
+        // Every delegate above ignores its source, so nothing else in this file would notice a Map that handed its
+        // delegate some other object - null, or the source of an earlier call. This pair's delegate carries the
+        // source's Tag across instead, on a key no other test registers, and each of two calls must get its own back.
+        [Fact]
+        public void Resolution_hands_the_winning_delegate_the_callers_own_instance()
+        {
+            DwarfMapperRegistry.Register(typeof(Src<Carried>),
+                typeof(Dst<Carried>),
+                source => new Dst<Carried>
+                {
+                    Tag = ((Src<Carried>)source).Tag
+                });
+
+            var tags = new[]
+            {
+                new Carried(), new Carried()
+            };
+
+            foreach (var tag in tags)
+            {
+                var source = new Src<Carried>
+                {
+                    Tag = tag
+                };
+
+                var mapped = Assert.IsType<Dst<Carried>>(DwarfMapperRegistry.Map(source, typeof(Dst<Carried>)));
+
+                Assert.Same(tag, mapped.Tag);
+            }
         }
 
         /// <summary>Distinct closed types on demand, over <see cref="U1" /> so they cannot collide with <see cref="FreshType" />.</summary>
@@ -573,17 +614,21 @@ namespace DwarfMapper.IntegrationTests
                 "and it is recorded against the update table only.");
         }
 
-        // Distinct closed generic types give distinct registry keys without declaring dozens of classes.
-        // The type parameter is carried on a property so it is genuinely part of each closed type.
+        // Distinct closed generic types give distinct registry keys without declaring dozens of classes. Tag carries a
+        // value of the type argument from source to destination, which is how
+        // Resolution_hands_the_winning_delegate_the_callers_own_instance sees which instance a delegate was handed.
         private sealed class Src<T>
         {
-            public T? Tag { get; set; }
+            public T? Tag { get; init; }
         }
 
         private sealed class Dst<T>
         {
-            public T? Tag { get; set; }
+            public T? Tag { get; init; }
         }
+
+        /// <summary>The value that test carries across, and the type argument of its key - no other test's.</summary>
+        private sealed class Carried;
 
         private sealed class K1;
 

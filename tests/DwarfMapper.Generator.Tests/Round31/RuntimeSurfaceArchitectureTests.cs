@@ -185,7 +185,8 @@ namespace DwarfMapper.Generator.Tests.Round31
         ///     cache cannot exist without one — and a cache's machinery is unkillable by mutation testing, so it must
         ///     be a deliberate, reviewed cost rather than something that accumulates.
         /// </summary>
-        private static readonly Dictionary<string, string> DeclaredMutableStatics = new(StringComparer.Ordinal)
+        private static readonly IReadOnlyDictionary<string, string> DeclaredMutableStatics =
+            new Dictionary<string, string>(StringComparer.Ordinal)
         {
             // DwarfMapperRegistry._interfaceMaps was declared here until round 31: the flat copy-on-write list became
             // a static READONLY table of per-destination buckets (the exact table Maps' shape), so it is no longer a

@@ -223,6 +223,13 @@ namespace DwarfMapper.IntegrationTests
                     10, 20
                 },
                 vals);
+            // The keys are mapped too, and each one stays paired with its own value.
+            var pairs = result.Select(p => (p.Key.K, p.Value.V)).OrderBy(p => p.K, StringComparer.Ordinal).ToList();
+            Assert.Equal(new[]
+                {
+                    ("a", 10), ("b", 20)
+                },
+                pairs);
         }
 
         // ── 5. Polymorphic Animal → derived DTO — runtime dispatch ───────────────
@@ -255,6 +262,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(9, cat.Lives); // derived-only member
             var dog2 = Assert.IsType<TlcDogDto>(results[2]);
             Assert.Equal("Lab", dog2.Breed);
+            // ...and the base member arrives through every dispatch arm.
+            Assert.Equal(animals.Select(a => a.Name), results.Select(r => r.Name));
         }
 
         // ── 6. Null source list → ArgumentNullException ───────────────────────────
@@ -514,6 +523,7 @@ namespace DwarfMapper.IntegrationTests
                     "A", "F1", "F2"
                 },
                 names);
+            Assert.All(result.Nodes, n => Assert.Null(n.DictEdge)); // edges degraded, as for the other four kinds
         }
 
         // ── 6. Interface/base-typed edge traversed (homo) ─────────────────────────
@@ -544,6 +554,12 @@ namespace DwarfMapper.IntegrationTests
                 },
                 names);
             Assert.All(result.Nodes, n => Assert.Null(n.Parent)); // edges degraded
+            // Nodes are mapped as the DECLARED node type: each comes out an exact IEkBaseDto, so the derived Extra
+            // both IEkConcrete sources carry arrives on none of them - the drop PolymorphicSilentDropRuntimeTests
+            // pins for a plain member, here inside a flattened graph.
+            Assert.All(result.Nodes, n => Assert.IsType<IEkBaseDto>(n));
+            Assert.DoesNotContain(result.Nodes,
+                n => n is IEkConcreteDto d && (d.Extra == child.Extra || d.Extra == parent.Extra));
         }
     }
 

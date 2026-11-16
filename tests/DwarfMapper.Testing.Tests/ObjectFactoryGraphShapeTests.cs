@@ -92,6 +92,7 @@ namespace DwarfMapper.Testing.Tests
         public int X { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class HasCollections
     {
         public List<int> Numbers { get; set; } = new();

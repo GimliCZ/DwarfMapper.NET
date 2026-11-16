@@ -276,6 +276,7 @@ namespace DwarfMapper.IntegrationTests
         {
             var d = new SynFactoryMapper().Map(new FnSrc());
             Assert.Equal(15, d.Seeded); // SumAll(5,1,2,3,4)
+            Assert.Equal("alice", d.Name); // settable: populated from the source after the factory has run
         }
     }
 }

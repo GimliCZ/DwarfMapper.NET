@@ -219,6 +219,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Same(dstA.Data, dstB.Data);
             Assert.Equal(1, dstA.Data["x"]);
             Assert.Equal(2, dstA.Data["y"]);
+            Assert.Equal("A", dstA.Tag);
+            Assert.Equal("B", dstB.Tag);
         }
 
         [Fact]
@@ -228,6 +230,7 @@ namespace DwarfMapper.IntegrationTests
             {
                 Name = "shared"
             };
+            sharedChild.Ref = sharedChild; // reachable a third way too: through its own Ref
             var a = new CgnParentSrc
             {
                 Tag = "A",
@@ -252,7 +255,10 @@ namespace DwarfMapper.IntegrationTests
             Assert.Single(dstA.Kids);
             Assert.Single(dstB.Kids);
             Assert.Same(dstA.Kids[0], dstB.Kids[0]);
+            Assert.Same(dstA.Kids[0], dstA.Kids[0].Ref); // the element's own edge closes on the same instance
             Assert.Equal("shared", dstA.Kids[0].Name);
+            Assert.Equal("A", dstA.Tag);
+            Assert.Equal("B", dstB.Tag);
         }
 
         [Fact]

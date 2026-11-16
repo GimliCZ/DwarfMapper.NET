@@ -90,6 +90,9 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(2, dtos.Count);
             Assert.Equal(9, dtos[0].Start);
             Assert.Equal(11, dtos[1].Start);
+            // Window.End is the same-typed sibling the dotted path must NOT take, and it differs from Start in every
+            // row - so the path read the member it names, and End reaches no member.
+            Assert.All(dtos.Zip(source), p => Assert.NotEqual(p.Second.Window.End, p.First.Start));
             // The member the constructor did NOT take — dropped in silence before R18-32, and the reason the
             // whole family was fixed rather than filed.
             Assert.Equal("Hall A", dtos[0].Note);

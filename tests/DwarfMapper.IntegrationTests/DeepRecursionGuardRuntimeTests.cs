@@ -135,5 +135,26 @@ namespace DwarfMapper.IntegrationTests
 
             Assert.Equal(8, n);
         }
+
+        [Fact]
+        public void A_shallow_chain_through_a_COLLECTION_edge_still_maps_normally()
+        {
+            // Guard must not be trigger-happy on the collection-edge shape either: every level keeps its value and
+            // exactly one kid, down to the last level, which has none.
+            var shallow = BuildCollChain(8);
+
+            var dto = new DeepCollChainMapper().Map(shallow);
+
+            var n = 0;
+            var cur = dto;
+            while (cur.Kids.Count > 0)
+            {
+                Assert.Equal(n++, cur.V);
+                cur = Assert.Single(cur.Kids);
+            }
+
+            Assert.Equal(n++, cur.V);
+            Assert.Equal(8, n);
+        }
     }
 }

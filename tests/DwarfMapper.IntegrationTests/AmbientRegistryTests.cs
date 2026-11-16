@@ -157,6 +157,14 @@ namespace DwarfMapper.IntegrationTests
                     V = ((S4)s).V
                 });
             Assert.False(DwarfMapperRegistry.IsAmbiguous(typeof(S4), typeof(D4B)));
+
+            // ...and it resolves to its own provider, untouched by the ambiguity next door.
+            var other = (D4B)DwarfMapperRegistry.Map(new S4
+                {
+                    V = 11
+                },
+                typeof(D4B));
+            Assert.Equal(11, other.V);
         }
 
         [Fact]

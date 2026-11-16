@@ -257,11 +257,12 @@ namespace DwarfMapper.CorpusTests
         [Fact]
         public void S35_Constant_field()
         {
-            Assert.Equal("Pending",
-                new Cc_ConstMapper().Map(new Cc_Req
-                {
-                    Id = 1
-                }).Status);
+            var d = new Cc_ConstMapper().Map(new Cc_Req
+            {
+                Id = 1
+            });
+            Assert.Equal("Pending", d.Status);
+            Assert.Equal(1, d.Id); // the constant fills Status alone; Id still maps from the request
         }
 
         [Fact]
@@ -277,18 +278,21 @@ namespace DwarfMapper.CorpusTests
         [Fact]
         public void S42_Null_substitution()
         {
-            Assert.Equal("N/A",
-                new Cc_NullSubMapper().Map(new Cc_NsSrc
-                {
-                    Name = "Grace",
-                    MiddleName = null
-                }).MiddleName);
-            Assert.Equal("Brewster",
-                new Cc_NullSubMapper().Map(new Cc_NsSrc
-                {
-                    Name = "Grace",
-                    MiddleName = "Brewster"
-                }).MiddleName);
+            var substituted = new Cc_NullSubMapper().Map(new Cc_NsSrc
+            {
+                Name = "Grace",
+                MiddleName = null
+            });
+            Assert.Equal("N/A", substituted.MiddleName);
+            Assert.Equal("Grace", substituted.Name); // the substitute is MiddleName's alone
+
+            var present = new Cc_NullSubMapper().Map(new Cc_NsSrc
+            {
+                Name = "Grace",
+                MiddleName = "Brewster"
+            });
+            Assert.Equal("Brewster", present.MiddleName);
+            Assert.Equal("Grace", present.Name);
         }
 
         [Fact]

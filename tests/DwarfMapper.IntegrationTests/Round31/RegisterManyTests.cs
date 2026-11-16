@@ -37,6 +37,11 @@ namespace DwarfMapper.IntegrationTests.Round31
             Assert.Same(firstA, got);
             Assert.True(DwarfMapperRegistry.IsProvided(typeof(BatchB), typeof(BatchDst)));
             Assert.False(DwarfMapperRegistry.IsAmbiguous(typeof(BatchB), typeof(BatchDst)));
+
+            // At dispatch too, where a caller meets it: each pair runs its OWN delegate — the duplicate's first, and
+            // the middle entry's, which IsProvided alone could not tell apart from a neighbour's.
+            Assert.Equal("a1", ((BatchDst)DwarfMapperRegistry.Map(new BatchA(), typeof(BatchDst))).Tag);
+            Assert.Equal("b", ((BatchDst)DwarfMapperRegistry.Map(new BatchB(), typeof(BatchDst))).Tag);
         }
 
         [Fact]

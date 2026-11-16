@@ -32,22 +32,10 @@ namespace DwarfMapper.IntegrationTests
         /// <summary>Round-trip pool. Registered lazily by the property itself; delegates live here, once.</summary>
         private static readonly (PoolEntry Entry, Func<object, object> Map)[] RoundTripPool =
         [
-            (new PoolEntry(typeof(PSrc<R1>), typeof(PDst<R1>), () => new PSrc<R1>(), 1), _ => new PDst<R1>
-            {
-                Marker = 1
-            }),
-            (new PoolEntry(typeof(PSrc<R2>), typeof(PDst<R2>), () => new PSrc<R2>(), 2), _ => new PDst<R2>
-            {
-                Marker = 2
-            }),
-            (new PoolEntry(typeof(PSrc<R3>), typeof(PDst<R3>), () => new PSrc<R3>(), 3), _ => new PDst<R3>
-            {
-                Marker = 3
-            }),
-            (new PoolEntry(typeof(PSrc<R4>), typeof(PDst<R4>), () => new PSrc<R4>(), 4), _ => new PDst<R4>
-            {
-                Marker = 4
-            })
+            RoundTripEntry(() => new R1(), 1),
+            RoundTripEntry(() => new R2(), 2),
+            RoundTripEntry(() => new R3(), 3),
+            RoundTripEntry(() => new R4(), 4)
         ];
 
         /// <summary>Duplicate pool: baseline registered in the static ctor so "first" is deterministic.</summary>
@@ -87,6 +75,26 @@ namespace DwarfMapper.IntegrationTests
                     entry.Destination,
                     _ => MakeDst(entry.Destination, marker));
             }
+        }
+
+        /// <summary>
+        ///     One round-trip entry per closed type. Every source instance carries a FRESH tag and the delegate copies
+        ///     it across, so a destination can only come back holding that tag if the registry handed the delegate the
+        ///     very instance it was given. Still compile-time construction: <paramref name="newTag" /> is a plain
+        ///     <c>new</c> at each call site, never <c>new T()</c> (which is Activator underneath).
+        /// </summary>
+        private static (PoolEntry Entry, Func<object, object> Map) RoundTripEntry<T>(Func<T> newTag, int marker)
+        {
+            var entry = new PoolEntry(typeof(PSrc<T>), typeof(PDst<T>), () => new PSrc<T>
+            {
+                Tag = newTag()
+            }, marker);
+
+            return (entry, source => new PDst<T>
+            {
+                Marker = marker,
+                Tag = ((PSrc<T>)source).Tag
+            });
         }
 
         /// <summary>Compile-time construction per closed type — no Activator, honoring the no-reflection stance.</summary>
@@ -170,6 +178,16 @@ namespace DwarfMapper.IntegrationTests
             };
         }
 
+        private static object? TagOf(object value)
+        {
+            return value switch
+            {
+                PSrc<R1> s => s.Tag, PSrc<R2> s => s.Tag, PSrc<R3> s => s.Tag, PSrc<R4> s => s.Tag,
+                PDst<R1> d => d.Tag, PDst<R2> d => d.Tag, PDst<R3> d => d.Tag, PDst<R4> d => d.Tag,
+                _ => throw new InvalidOperationException($"Untagged value {value}.")
+            };
+        }
+
         /// <summary>
         ///     Register → IsProvided / TryGet / Map all agree, per key, and hand back the registered behaviour.
         ///     Registration is deliberately re-run inside the iteration: repeated registration must never
@@ -190,7 +208,13 @@ namespace DwarfMapper.IntegrationTests
                     Assert.True(DwarfMapperRegistry.TryGet(source, destination, out var got));
                     Assert.Equal(marker, MarkerOf(got(instance())));
 
-                    Assert.Equal(marker, MarkerOf(DwarfMapperRegistry.Map(instance(), destination)));
+                    // Map dispatches on the runtime type and must hand the delegate THIS instance: the destination
+                    // comes back holding the source's own fresh tag, not merely the right marker.
+                    var value = instance();
+                    var mapped = DwarfMapperRegistry.Map(value, destination);
+                    Assert.Equal(marker, MarkerOf(mapped));
+                    Assert.NotNull(TagOf(mapped));
+                    Assert.Same(TagOf(value), TagOf(mapped));
                 },
                 iter: Iters);
         }
@@ -254,17 +278,18 @@ namespace DwarfMapper.IntegrationTests
 
         // Distinct closed generic types give distinct registry keys without declaring dozens of classes — the
         // torture suite's convention. The type parameter is carried on a property so it is genuinely part of
-        // each closed type.
+        // each closed type; the round-trip pool also puts that property to work, carrying a per-instance tag
+        // through the map.
         private sealed class PSrc<T>
         {
-            public T? Tag { get; set; }
+            public T? Tag { get; init; }
         }
 
         private sealed class PDst<T>
         {
-            public int Marker { get; set; }
+            public int Marker { get; init; }
 
-            public T? Tag { get; set; }
+            public T? Tag { get; init; }
         }
 
         private sealed class R1;

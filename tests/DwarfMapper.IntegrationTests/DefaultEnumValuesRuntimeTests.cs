@@ -138,6 +138,22 @@ namespace DwarfMapper.IntegrationTests
             // Under ReferenceHandling.None + OnCycle.Throw (the defaults), a cycle is a catchable exception at
             // MaxDepth — never an uncatchable StackOverflow.
             Assert.Throws<DwarfMappingDepthException>(() => new DevCycleMapper().Map(node));
+
+            // The control: an acyclic chain maps whole under the same defaults, so the throw above is the cycle's
+            // doing and not a mapper that cannot map this shape at all.
+            var dto = new DevCycleMapper().Map(new DevNode
+            {
+                V = 1,
+                Next = new DevNode
+                {
+                    V = 2
+                }
+            });
+            Assert.Equal(1, dto.V);
+            var next = dto.Next;
+            Assert.NotNull(next);
+            Assert.Equal(2, next.V);
+            Assert.Null(next.Next);
         }
 
         [Fact]

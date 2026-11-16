@@ -46,7 +46,7 @@ namespace DwarfMapper.CompilerTests
                 // shape (docs/diagnostics.md: DWARF001 is "enforced by construction"). This row is the
                 // deterministic executor of the RefusedLoudly true-branch, which no sampled graph has reached.
                 Assert.True(result.RefusedLoudly,
-                    $"corpus row '{row.Id}' no longer refuses — the pinned refusal contract changed; " + "re-measure and move this pin deliberately\n" + row.Graph.Describe());
+                    $"corpus row '{row.Id}' no longer refuses — the pinned refusal contract changed; " + "re-measure and move this pin deliberately\n" + row.Graph.Describe() + "\npinned because: " + row.Reason);
                 Assert.Equal(row.ExpectedRefusalIds.Order(StringComparer.Ordinal),
                     result.GeneratorDiagnostics
                         .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -61,7 +61,7 @@ namespace DwarfMapper.CompilerTests
                 // any matching sampled-space exclusion in TypeGraphGen) in the same commit; a refusal or a
                 // different error set is a new fact that must be re-filed, not absorbed.
                 Assert.False(result.RefusedLoudly,
-                    $"corpus row '{row.Id}' now REFUSES — the filed divergence changed; re-file, don't absorb");
+                    $"corpus row '{row.Id}' now REFUSES — the filed divergence changed; re-file, don't absorb\npinned because: {row.Reason}");
                 Assert.Equal(row.KnownSilentCsIds.Order(StringComparer.Ordinal),
                     result.CompilationErrors.Select(e => e.Id).Distinct().Order(StringComparer.Ordinal));
                 return;
@@ -73,7 +73,7 @@ namespace DwarfMapper.CompilerTests
             }
 
             Assert.True(result.CompilationErrors.Length == 0,
-                $"corpus row '{row.Id}' miscompiled silently: [" + string.Join(",", result.CompilationErrors.Select(e => e.Id).Distinct()) + "]\n" + row.Graph.Describe());
+                $"corpus row '{row.Id}' miscompiled silently: [" + string.Join(",", result.CompilationErrors.Select(e => e.Id).Distinct()) + "]\n" + row.Graph.Describe() + "\npinned because: " + row.Reason);
         }
 
         /// <summary>

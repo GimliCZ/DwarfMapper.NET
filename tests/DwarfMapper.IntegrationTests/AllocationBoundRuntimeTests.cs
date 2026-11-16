@@ -60,7 +60,9 @@ namespace DwarfMapper.IntegrationTests
             // holds one, a background collection can move the counter (CostContract.ExactBytesOnFreshThread).
             var allocated = CostContract.ExactBytesOnFreshThread(() => sink = mapper.Map(src), 10_000);
 
-            // Keep the result observable so the JIT cannot elide the loop.
+            // Keep the result observable so the JIT cannot elide the loop - and see that the whole struct arrived.
+            Assert.Equal(1, sink.X);
+            Assert.Equal(2, sink.Y);
             Assert.Equal(3, sink.Z);
             Assert.Equal(0, allocated);
         }

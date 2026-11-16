@@ -539,6 +539,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.All[0]).Bark);
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.Arr[0]).Bark);
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.ByName["rex"]).Bark);
+            // The abstract base has no arm of its own: the dog's arm fills the base's member too, on every route.
+            Assert.All(new[] { dto.Star, dto.All[0], dto.Arr[0], dto.ByName["rex"] }, animal => Assert.Equal("rex", animal?.Name));
 
         }
 
@@ -603,6 +605,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.All[0]).Bark);
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.Arr[0]).Bark);
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.ByName["rex"]).Bark);
+            // The abstract base has no arm of its own: the dog's arm fills the base's member too, on every route.
+            Assert.All(new[] { dto.Star, dto.All[0], dto.Arr[0], dto.ByName["rex"] }, animal => Assert.Equal("rex", animal?.Name));
 
             // One source object, one target object, whichever edge reached it.
             Assert.Same(dto.Star, dto.All[0]);
@@ -681,6 +685,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.All[0]).Bark);
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.Arr[0]).Bark);
             Assert.Equal(3, Assert.IsType<DaDogDto>(dto.ByName["rex"]).Bark);
+            // The abstract base has no arm of its own: the dog's arm fills the base's member too, on every route.
+            Assert.All(new[] { dto.Star, dto.All[0], dto.Arr[0], dto.ByName["rex"] }, animal => Assert.Equal("rex", animal?.Name));
 
         }
 
@@ -861,6 +867,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.All[0]).Bark);
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.Arr[0]).Bark);
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.ByName["rex"]).Bark);
+            // The abstract base has no arm of its own: the dog's arm fills the base's member too, on every route.
+            Assert.All(new[] { dto.Star, dto.All[0], dto.Arr[0], dto.ByName["rex"] }, animal => Assert.Equal("rex", animal?.Name));
 
         }
 
@@ -877,6 +885,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.All[0]).Bark);
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.Arr[0]).Bark);
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.ByName["rex"]).Bark);
+            // The abstract base has no arm of its own: the dog's arm fills the base's member too, on every route.
+            Assert.All(new[] { dto.Star, dto.All[0], dto.Arr[0], dto.ByName["rex"] }, animal => Assert.Equal("rex", animal?.Name));
 
             // One source object, one target object, whichever edge reached it.
             Assert.Same(dto.Star, dto.All[0]);
@@ -899,6 +909,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.All[0]).Bark);
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.Arr[0]).Bark);
             Assert.Equal(3, Assert.IsType<EaDogDto>(dto.ByName["rex"]).Bark);
+            // The abstract base has no arm of its own: the dog's arm fills the base's member too, on every route.
+            Assert.All(new[] { dto.Star, dto.All[0], dto.Arr[0], dto.ByName["rex"] }, animal => Assert.Equal("rex", animal?.Name));
 
         }
     }

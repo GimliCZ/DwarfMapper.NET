@@ -114,11 +114,13 @@ namespace DwarfMapper.Testing.Tests
     {
         private HiddenImplementation()
         {
+            X = 1;
         }
 
         public int X { get; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class HoldsAbstract
     {
         public ShapeBase Shape { get; set; } = new Square();

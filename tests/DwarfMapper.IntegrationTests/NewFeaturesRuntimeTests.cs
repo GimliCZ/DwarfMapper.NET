@@ -275,6 +275,7 @@ namespace DwarfMapper.IntegrationTests
                 Bonus = 10
             });
             Assert.Equal(10, eligible.Bonus); // Tier > 0 → assigned
+            Assert.Equal(5, eligible.Tier); // the predicate's own input maps unconditionally: When gates Bonus alone
 
             var ineligible = new Nf_NwMapper().Map(new Nf_NwSrc
             {

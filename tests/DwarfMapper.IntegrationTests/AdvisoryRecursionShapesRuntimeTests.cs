@@ -284,17 +284,30 @@ namespace DwarfMapper.IntegrationTests
             AdvCtor? c = null;
             AdvRec? r = null;
             AdvAnimal? a = null;
+            var t = new AdvTree(new List<AdvTree>());
+            var d = new AdvDir();
             for (var i = 0; i < 8; i++)
             {
                 c = new AdvCtor(i, c);
                 r = new AdvRec(i, r);
                 a = new AdvDog { V = i, Next = a };
+                t = new AdvTree(new List<AdvTree> { t });
+                var parent = new AdvDir();
+                parent.Kids["k"] = d;
+                d = parent;
             }
+
+            // The interface chain starts from its innermost box, so no step of it is ever null.
+            IAdvShape s = new AdvBox { V = 0 };
+            for (var i = 1; i < 8; i++) s = new AdvBox { V = i, Inner = s };
 
             var mapper = new AdvNoneMapper();
             var ctor = mapper.MapCtor(c!);
             var rec = mapper.MapRec(r!);
             var animal = mapper.MapAnimal(a!);
+            var shape = mapper.MapShape(s);
+            var tree = mapper.MapTree(t);
+            var dir = mapper.MapDir(d);
 
             var levels = 0;
             for (var cur = ctor; cur is not null; cur = cur.Next) Assert.Equal(7 - levels++, cur.V);
@@ -306,6 +319,19 @@ namespace DwarfMapper.IntegrationTests
 
             levels = 0;
             for (var cur = animal; cur is not null; cur = Assert.IsType<AdvDogDto>(cur).Next) Assert.Equal(7 - levels++, cur.V);
+            Assert.Equal(8, levels);
+
+            levels = 0;
+            for (var cur = shape; cur is not null; cur = Assert.IsType<AdvBoxDto>(cur).Inner) Assert.Equal(7 - levels++, cur.V);
+            Assert.Equal(8, levels);
+
+            // The tree and the directory carry no value: each level holds exactly one child, down to the empty leaf.
+            levels = 0;
+            for (var cur = tree; cur.Kids.Count != 0; cur = Assert.Single(cur.Kids)) levels++;
+            Assert.Equal(8, levels);
+
+            levels = 0;
+            for (var cur = dir; cur.Kids.Count != 0; cur = Assert.Single(cur.Kids).Value) levels++;
             Assert.Equal(8, levels);
         }
     }

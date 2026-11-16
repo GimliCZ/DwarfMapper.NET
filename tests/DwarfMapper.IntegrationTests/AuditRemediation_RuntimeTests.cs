@@ -145,6 +145,9 @@ namespace DwarfMapper.IntegrationTests
                     "a", "b"
                 },
                 names);
+
+            // Topology degraded: the a -> b edge that led to b is null on every output DTO.
+            Assert.All(result.Nodes, dto => Assert.Null(dto.Next));
         }
 
         [Fact]

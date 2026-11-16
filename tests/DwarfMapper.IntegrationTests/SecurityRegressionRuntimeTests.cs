@@ -70,6 +70,22 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Cyclic_input_throws_catchable_exception_not_stackoverflow()
         {
+            // The control first: the same mapper maps an acyclic chain level for level, so the throw below is the
+            // cycle's doing and not a mapper that throws on every input.
+            var acyclic = new Sec_Node
+            {
+                V = 1,
+                Next = new Sec_Node
+                {
+                    V = 2
+                }
+            };
+            var mapped = new Sec_CycleMapper().Map(acyclic);
+            Assert.Equal(1, mapped.V);
+            Assert.NotNull(mapped.Next);
+            Assert.Equal(2, mapped.Next.V);
+            Assert.Null(mapped.Next.Next);
+
             // A reference cycle (node points at itself) — the exact shape that crashes AutoMapper 14.
             var node = new Sec_Node
             {

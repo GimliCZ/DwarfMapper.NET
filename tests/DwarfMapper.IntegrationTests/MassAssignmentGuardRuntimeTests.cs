@@ -42,6 +42,11 @@ namespace DwarfMapper.IntegrationTests
         // the request cannot touch them.
         [MapProperty(nameof(AccountUpdateInput.DisplayName), nameof(AccountEntity.DisplayName))]
         public partial AccountEntity Map(AccountUpdateInput input);
+
+        // The same boundary on the update path — a PATCH onto an entity that is already stored. The class-level
+        // ignores reach this method too, so the protected fields keep the entity's own values.
+        [MapProperty(nameof(AccountUpdateInput.DisplayName), nameof(AccountEntity.DisplayName))]
+        public partial void Update(AccountUpdateInput input, AccountEntity entity);
     }
 
     public class MassAssignmentGuardRuntimeTests
@@ -66,6 +71,33 @@ namespace DwarfMapper.IntegrationTests
             // attacker's values. IsAdmin=true and Balance=1,000,000 never reach the entity.
             Assert.False(entity.IsAdmin);
             Assert.Equal(0m, entity.Balance);
+            Assert.NotEqual(hostile.IsAdmin, entity.IsAdmin);
+            Assert.NotEqual(hostile.Balance, entity.Balance);
+        }
+
+        [Fact]
+        public void An_update_from_untrusted_input_keeps_the_stored_protected_values()
+        {
+            // The realistic shape: the request lands on an entity that already holds protected values of its own.
+            // Its balance differs from the attacker's value AND from the default, so "kept" cannot pass for "reset".
+            var stored = new AccountEntity
+            {
+                DisplayName = "Alice",
+                IsAdmin = false,
+                Balance = 250m
+            };
+            var hostile = new AccountUpdateInput
+            {
+                DisplayName = "Mallory",
+                IsAdmin = true,
+                Balance = 1_000_000m
+            };
+
+            new AccountUpdateMapper().Update(hostile, stored);
+
+            Assert.Equal("Mallory", stored.DisplayName);
+            Assert.False(stored.IsAdmin);
+            Assert.Equal(250m, stored.Balance);
         }
     }
 }

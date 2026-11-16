@@ -62,12 +62,14 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// <summary>
         ///     Methods that read the flag in a condition but legitimately make no accessibility judgement,
         ///     each with its reason. SHRINK-ONLY, and empty is the goal — a row here is a claim that a
-        ///     decision-shaped use is not really a decision, which deserves to be read.
+        ///     decision-shaped use is not really a decision, which deserves to be read. Read-only, so a row
+        ///     can only arrive by an edit to this initializer.
         /// </summary>
-        private static readonly Dictionary<string, string> Delegators = new(StringComparer.Ordinal)
-        {
-            // Populated from measurement in the commit that adds this file.
-        };
+        private static readonly IReadOnlyDictionary<string, string> Delegators =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                // Populated from measurement in the commit that adds this file.
+            };
 
         private static bool MentionsFlag(SyntaxNode node, out bool decides)
         {

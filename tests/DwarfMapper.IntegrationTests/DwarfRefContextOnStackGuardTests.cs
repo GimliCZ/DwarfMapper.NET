@@ -65,7 +65,7 @@ namespace DwarfMapper.IntegrationTests
         {
             var ctx = new DwarfRefContext(10, setNull: true);
             var first = new PointRecord(1, 2);
-            var second = new PointRecord(1, 2);
+            var second = new PointRecord(first.X, first.Y); // the same coordinates, a second reference
             Assert.Equal(first, second); // value-equal by record semantics …
 
             Assert.True(ctx.TryEnterNode(first));

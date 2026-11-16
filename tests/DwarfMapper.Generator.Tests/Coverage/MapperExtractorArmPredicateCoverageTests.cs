@@ -23,8 +23,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
     /// </summary>
     public class MapperExtractorArmPredicateCoverageTests
     {
-        private static (Compilation Compilation, IReadOnlyDictionary<string, INamedTypeSymbol> Types)
-            Compile(string source)
+        private static Dictionary<string, INamedTypeSymbol> Compile(string source)
         {
             var tree = CSharpSyntaxTree.ParseText(source);
             var refs = GeneratorTestHarness.LoadedAssemblyReferences()
@@ -50,20 +49,20 @@ namespace DwarfMapper.Generator.Tests.Coverage
                 }
             }
 
-            return (compilation, types);
+            return types;
         }
 
         [Fact]
         public void Null_registry_answers_false_without_calling_it()
         {
-            var (_, types) = Compile("namespace T { public class Src { } public class Dst { } }");
+            var types = Compile("namespace T { public class Src { } public class Dst { } }");
             Assert.False(MapperExtractor.NestedRegistryMarksPairCustomized(null, types["Src"], types["Dst"]));
         }
 
         [Fact]
         public void Registry_without_a_customization_rule_answers_false()
         {
-            var (_, types) = Compile("namespace T { public class Src { } public class Dst { } }");
+            var types = Compile("namespace T { public class Src { } public class Dst { } }");
             var registry = new NestedMappingRegistry();
             Assert.False(MapperExtractor.NestedRegistryMarksPairCustomized(registry, types["Src"], types["Dst"]));
         }
@@ -71,7 +70,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void Registry_with_a_matching_customization_rule_answers_true()
         {
-            var (_, types) = Compile("namespace T { public class Src { } public class Dst { } }");
+            var types = Compile("namespace T { public class Src { } public class Dst { } }");
             var registry = new NestedMappingRegistry();
             registry.SetPairCustomizationRule((src, tgt) =>
                 SymbolEqualityComparer.Default.Equals(src, types["Src"]) &&

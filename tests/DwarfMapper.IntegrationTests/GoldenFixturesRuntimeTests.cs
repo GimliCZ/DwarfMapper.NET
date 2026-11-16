@@ -339,6 +339,13 @@ namespace DwarfMapper.IntegrationTests
         {
             var dst = new GoldChainMapper().Map(BuildChain(8));
             Assert.Equal(7, dst.V); // head is the last-pushed node with V=n-1
+
+            // ...and every node below it arrived too, in order, down to the tail with V=0.
+            var count = 0;
+            for (var cur = dst; cur is not null; cur = cur.Next)
+                Assert.Equal(7 - count++, cur.V);
+
+            Assert.Equal(8, count);
         }
 
         [Fact]
