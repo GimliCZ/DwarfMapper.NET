@@ -10,7 +10,7 @@ using System;
 // destination member pairs by name; Customer.Address is simply not consumed, which the default
 // RequiredMapping = Target permits.
 
-namespace DwarfMapper.Gallery.Guides.G31
+namespace DwarfMapper.Gallery
 {
     // <snippet: generate-map-pairs>
     [DwarfMapper]
@@ -25,7 +25,7 @@ namespace DwarfMapper.Gallery.Guides.G31
         Tier.Guides,
         "Several pairs on one class",
         Shows = "`[GenerateMap<A,B>]` stacked — the AutoMapper `CreateMap` shape")]
-    public static class Example
+    public static class GenerateMapPairsExample
     {
         public static void Run()
         {

@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 // surfaces the generated order.ToOrderView() extension
 
-namespace DwarfMapper.Gallery.Guides.G32
+namespace DwarfMapper.Gallery
 {
     [DwarfMapper]
     [GenerateMap<Order, OrderView>]
@@ -22,7 +22,7 @@ namespace DwarfMapper.Gallery.Guides.G32
         Tier.Guides,
         "Ways to call a mapper",
         Shows = "instance, the generated extension method, and `AddDwarfMappers()` DI")]
-    public static class Example
+    public static class FourWaysToCallExample
     {
         public static void Run()
         {

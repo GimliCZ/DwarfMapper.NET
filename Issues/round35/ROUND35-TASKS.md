@@ -916,16 +916,19 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
   - **Done since (2026-11-16).** Unused members made used: samples (`392f8881`, with GalleryExamplesRunTests), the
     conformance run that includes the dirty-path controls (`cfc0b432`, 78 -> 85), fixtures read by reflection named
     (`09495caa`), consumer tests (`2ad7d744`), benchmarks (`fe1c54a5`), the test projects (`52b038ac`); explicit usings
-    only (`eecef515`, `760c9fb1`); the residual classes (the commit carrying this note). Warnings 991 -> 543 (from the
-    1,225 baseline). Undone on the way: 18 floating top-level `<para>` blocks round 1 left in place of stale `<param>`
-    tags, and seven `// ReSharper disable once` comments that suppressed nothing.
-  - **Left, classified (543).** Null-flow guesses (449: the netstandard2.0 BCL, AutoMapper's fluent API, LINQ query
+    only (`eecef515`, `760c9fb1`); the residual classes (`4e170e50`); the Gallery guides' namespaces (the owner's fix:
+    all seven in `DwarfMapper.Gallery` - in a folder that is not a namespace provider ReSharper accepts exactly the
+    parent namespace, and flagged even `DwarfMapper.Gallery.G30` - with each guide's example class named for its file,
+    since six public `Example` classes cannot share one namespace). Warnings 991 -> 535 (from the 1,225 baseline).
+    Undone on the way: 18 floating top-level `<para>` blocks round 1 left in place of stale `<param>` tags, and seven
+    `// ReSharper disable once` comments that suppressed nothing.
+  - **Left, classified (535).** Null-flow guesses (449: the netstandard2.0 BCL, AutoMapper's fluent API, LINQ query
     syntax, `object[]` theory rows); two-build artifacts (the Roslyn 5.0 halves of shared partial methods 14,
     `DeclaredEndpoint` 5, `TrackingNames`, `MatrixCell`); benchmark code that mirrors emitted code or is quoted in
     results files (InconsistentNaming 27, the `item is null ? null! :` probes); fuzzer payloads repaired with `??=`;
-    the public runtime guards for nullable-oblivious callers; the registry's lock-free read; CheckNamespace 8 - the
-    Gallery guides (ReSharper still expected `DwarfMapper.Gallery` with the guides skip removed, so the skip stays and
-    the cause is not found) and GoldenFingerprint's unqualified `GeneratorRunner`; shapes under test (a private-ctor
+    the public runtime guards for nullable-oblivious callers; the registry's lock-free read; CheckNamespace 1 - the
+    Roslyn512 `GeneratorRunner`, declared in `DwarfMapper.Generator.Tests.Framework` so the files linked in from
+    Generator.Tests find it unqualified; shapes under test (a private-ctor
     probe, phantom type parameters, an explicit `Disable` cell, a recursion bound).
   - **A silent drop found on the way, now DWARF071 (the commit carrying this bullet).** A homogeneous `[FlattenGraph]`
     builds every node from the DECLARED node type, so a derived node lost the members declared below it - pinned at

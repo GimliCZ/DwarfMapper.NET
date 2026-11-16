@@ -11,7 +11,7 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace DwarfMapper.Gallery.Guides.G35
+namespace DwarfMapper.Gallery
 {
     [DwarfMapper]
     [GenerateMap<Customer, CustomerSummary>]
@@ -33,7 +33,7 @@ namespace DwarfMapper.Gallery.Guides.G35
         Tier.Guides,
         "The ambient IDwarfMapper facade",
         Shows = "mapping when the caller cannot name the concrete mapper type")]
-    public static class Example
+    public static class AmbientFacadeExample
     {
         public static void Run()
         {

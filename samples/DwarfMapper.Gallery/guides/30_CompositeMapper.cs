@@ -8,7 +8,7 @@
 using System;
 using System.Globalization;
 
-namespace DwarfMapper.Gallery.Guides.G30
+namespace DwarfMapper.Gallery
 {
     // <snippet: composite-mapper>
     [DwarfMapper]
@@ -30,7 +30,7 @@ namespace DwarfMapper.Gallery.Guides.G30
         Tier.Guides,
         "A composite mapper",
         Shows = "rename, `Use=` conversion, and `[Flatten]` in one mapper")]
-    public static class Example
+    public static class CompositeMapperExample
     {
         public static void Run()
         {

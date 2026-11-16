@@ -10,7 +10,7 @@ using System;
 // OrderReceipt. RatedOrderMapper may share OrderDto because a mapper with constructor dependencies is not
 // ambient-registered at all (DWARF062, Info).
 
-namespace DwarfMapper.Gallery.Guides.G34
+namespace DwarfMapper.Gallery
 {
     /// <summary>A dependency a converter needs — the thing a static method cannot reach.</summary>
     public interface IRateService
@@ -82,7 +82,7 @@ namespace DwarfMapper.Gallery.Guides.G34
         Tier.Guides,
         "Inverse maps, injected dependencies, and hooks",
         Shows = "`[ReverseMap]`, a primary-constructor dependency in a `Use=` converter, and `[AfterMap]`")]
-    public static class Example
+    public static class ReverseMapAndHooksExample
     {
         public static void Run()
         {

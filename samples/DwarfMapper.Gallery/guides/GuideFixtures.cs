@@ -13,7 +13,7 @@
 // Unconsumed SOURCE members are fine throughout: RequiredMapping defaults to Target, so only every
 // destination member must be mapped. That is why the *Row/*View/*Summary targets can ignore Customer.Address.
 
-namespace DwarfMapper.Gallery.Guides
+namespace DwarfMapper.Gallery
 {
     public sealed class Address
     {
