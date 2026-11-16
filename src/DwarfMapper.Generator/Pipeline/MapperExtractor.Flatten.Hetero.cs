@@ -283,11 +283,6 @@ namespace DwarfMapper.Generator.Pipeline
                 NullHandling.None,
                 false,
                 true));
-            acc.Directives.Add(new FlattenGraphDirective(
-                srcNavName,
-                tgtCollName,
-                traversalHelperNameH,
-                converterHelperNameH));
         }
     }
 }

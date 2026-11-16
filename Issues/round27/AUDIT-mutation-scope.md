@@ -29,14 +29,18 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 85 | 7 | 39,436 | 2,642 | **6.7 %** | 95.7 % |
+| `DwarfMapper.Generator` | 84 | 7 | 39,436 | 2,642 | **6.7 %** | 95.7 % |
 | `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 584 | 0 | **0 %** | — |
 | `DwarfMapper` (runtime) | 47 | 8 | 4,042 | 1,305 | **32.3 %** | 73.9 %† |
 | `DwarfMapper.DocTooling` | 11 | 5 | 1,270 | 685 | **53.9 %** | 97.4 % |
 | `DwarfMapper.CodeFixes` | 5 | 4 | 1,359 | 716 | **52.7 %** | 96.8 % |
 | `DwarfMapper.Testing` | 9 | 5 | 2,279 | 387 | **17.0 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **160** | **29** | **49,021** | **5,735** | **11.7 %** | |
+| **all** | **159** | **29** | **49,021** | **5,735** | **11.7 %** | |
+
+Re-measured 2026-11-16 (files only): `Model/FlattenGraphDirective.cs` leaves the generator with the dead model data
+(files 85 -> 84). It sat in no `mutate` glob, so the leg columns do not move; the line columns stand at the 2026-11-15
+measurement below, and every share stays within the check's tolerance.
 
 Re-measured 2026-11-15 again (inspection round, nullable polyfills): the generator gains
 `Compatibility/NullableAttributes.cs` and `Compatibility/RequiredMemberAttributes.cs` (files 83 -> 85) - netstandard2.0

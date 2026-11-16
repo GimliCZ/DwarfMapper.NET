@@ -262,7 +262,7 @@ namespace DwarfMapper.Generator.Pipeline
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                if (!m.IsPartial || m.FlattenGraphDirectives.Count == 0)
+                if (!m.IsPartial || !m.HasFlattenGraph)
                 {
                     continue;
                 }
@@ -2059,12 +2059,11 @@ namespace DwarfMapper.Generator.Pipeline
             // flattenGraphRawEarly was already read above (for hetero-detection); reuse it.
             var flattenGraphRaw = flattenGraphRawEarly;
             var flattenGraphConsumed = new HashSet<string>(StringComparer.Ordinal);
-            List<FlattenGraphDirective> resolvedFgDirectives;
             List<MemberMap> fgInjectedMembers;
 
             if (flattenGraphRaw.Count > 0)
             {
-                (resolvedFgDirectives, fgInjectedMembers) = ResolveFlattenGraphDirectives(
+                fgInjectedMembers = ResolveFlattenGraphDirectives(
                     flattenGraphRaw,
                     new FlattenGraphRequest(sourceType,
                         namedTargetType,
@@ -2091,7 +2090,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else
             {
-                resolvedFgDirectives = new List<FlattenGraphDirective>();
                 fgInjectedMembers = new List<MemberMap>();
             }
 
@@ -2180,7 +2178,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // ── Source-member coverage (RequiredMapping = Both) ───────────────────────────
             ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType, members,
-                ctorArgs, resolvedFgDirectives, extraParamSig, methodLocation, methodDiagStart);
+                ctorArgs, fgInjectedMembers.Count > 0, extraParamSig, methodLocation, methodDiagStart);
         }
 
         // ── Async streaming map: IAsyncEnumerable<D> Map(IAsyncEnumerable<S> src) ──
@@ -3368,7 +3366,7 @@ namespace DwarfMapper.Generator.Pipeline
             INamedTypeSymbol targetType,
             List<MemberMap> members,
             IReadOnlyList<MemberMap> ctorArgs,
-            IReadOnlyList<FlattenGraphDirective> resolvedFgDirectives,
+            bool hasFlattenGraph,
             List<string> extraParamSig,
             LocationInfo? methodLocation,
             int methodDiagStart)
@@ -3461,7 +3459,7 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 "",
                 EquatableArray.From(ctorArgs),
-                FlattenGraphDirectives: EquatableArray.From(resolvedFgDirectives.ToArray()),
+                HasFlattenGraph: hasFlattenGraph,
                 ExtraParameters: EquatableArray.From(extraParamSig.ToArray()),
                 ParameterIsPublicType: IsEffectivelyPublic(sourceType),
                 ReturnIsPublicType: IsEffectivelyPublic(targetType),

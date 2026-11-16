@@ -443,7 +443,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         [
             "new MemberMap(", "new MapMethodModel(", "new MapperClassModel(", "new SynthesizedMethod(",
             "new HookCall(", "new DerivedTypeArm(", "new RoundTripPair(", "new HandWrittenProvide(",
-            "new ProjectionMemberMap(", "new Assignment(", "new FlattenGraphDirective(",
+            "new ProjectionMemberMap(", "new Assignment(",
             "ValueExpression:", "SourceAccessExpression:", "ParameterTypeSignature:", "ReturnTypeSignature:",
             "ExtraParameters:"
         ];

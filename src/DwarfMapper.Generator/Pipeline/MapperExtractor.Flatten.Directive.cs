@@ -606,13 +606,6 @@ namespace DwarfMapper.Generator.Pipeline
                 NullHandling.None,
                 false,
                 true));
-
-            // 14. Record directive (for model completeness / snapshot tests)
-            acc.Directives.Add(new FlattenGraphDirective(
-                srcNavName,
-                tgtCollName,
-                traversalHelperName,
-                converterHelperName));
         }
     }
 }

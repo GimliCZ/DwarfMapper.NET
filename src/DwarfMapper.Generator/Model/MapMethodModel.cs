@@ -51,11 +51,10 @@ namespace DwarfMapper.Generator.Model
     ///     Otherwise every entry is a member-init binding.
     ///     Empty for non-projection methods.
     /// </param>
-    /// <param name="FlattenGraphDirectives">
-    ///     Resolved [FlattenGraph] directives for this method.
-    ///     Empty for methods without [FlattenGraph] annotations.
-    ///     Stored for snapshot/documentation; the emitter generates code via injected
-    ///     <see cref="MemberMap"/> entries whose <see cref="MemberMap.ConverterMethod"/> is the
+    /// <param name="HasFlattenGraph">
+    ///     True when at least one [FlattenGraph] directive on this method resolved; ReportFlattenLeavesLeadingBack
+    ///     asks only those methods. The directives themselves are not kept - nothing read them: the emitter works
+    ///     from the injected <see cref="MemberMap"/> entries whose <see cref="MemberMap.ConverterMethod"/> is the
     ///     synthesized traversal or array-wrapper helper.
     /// </param>
     /// <param name="IsTopLevelCollectionConversion">
@@ -280,7 +279,7 @@ namespace DwarfMapper.Generator.Model
         int MaxDepth = 64,
         bool IsPreserveMode = false,
         EquatableArray<ProjectionMemberMap> ProjectionMembers = default,
-        EquatableArray<FlattenGraphDirective> FlattenGraphDirectives = default,
+        bool HasFlattenGraph = false,
         bool IsTopLevelCollectionConversion = false,
         EquatableArray<DerivedTypeArm> DerivedTypeArms = default,
         bool IsSetNullMode = false,

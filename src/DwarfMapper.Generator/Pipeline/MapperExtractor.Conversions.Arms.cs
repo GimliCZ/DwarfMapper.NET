@@ -817,8 +817,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         ///     <para>
         ///         <b>The <c>in</c> advice belongs to ONE band, and getting that wrong is easy in both
-        ///         directions.</b> Reading <c>SuggestIn</c> alone would advise it at 40 bytes and NOT at 72,
-        ///         which is backwards; reading <c>TooLarge || SuggestIn</c> — what this shipped with until fix
+        ///         directions.</b> Reading the middle-band flag (<c>SuggestIn</c>, since removed as unread) alone
+        ///         would advise it at 40 bytes and NOT at 72, which is backwards; reading <c>TooLarge || SuggestIn</c> — what this shipped with until fix
         ///         round 3 — advises it at 40 bytes as well, which the measurement does not support: a 64-byte
         ///         struct still beat its class by value (26.4 ns vs 29.9 ns). The spec tiers the bands ≤32 B
         ///         silent, 32–64 B Info, &gt;64 B suggest <c>in</c>, the project owner ruled that tiering
@@ -901,7 +901,7 @@ namespace DwarfMapper.Generator.Pipeline
                            "block copy instead of the element loop.";
             }
 
-            // TooLarge ALONE, not `TooLarge || SuggestIn` (fix round 3). The spec tiers the bands — ≤32 B
+            // TooLarge ALONE, not `TooLarge || SuggestIn` (fix round 3; that flag is removed). The spec tiers — ≤32 B
             // silent, 32–64 B Info, >64 B suggest `in` — and the project owner ruled that tiering reasonable
             // (Issues/round29/RESEARCH-hardware-mode.md §8, ruling (b); the measurement is §7). Under it is that a
             // 64-byte struct still beat its class BY VALUE (26.4 ns vs 29.9 ns, 240 B), so `in` in the middle

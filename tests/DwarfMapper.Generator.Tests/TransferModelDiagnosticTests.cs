@@ -221,13 +221,13 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>
         ///     The TOP band, past 64 bytes: the one band that advises <c>in</c>, and it names the 64-byte limit
-        ///     that put it there rather than the 32-byte line that merely started the reporting. Nine
-        ///     <c>long</c>s is 72 bytes.
+        ///     that put it there (the report itself comes in every band, with the size). Nine <c>long</c>s is
+        ///     72 bytes.
         ///     <para>
-        ///         <c>SuggestIn</c> is false here — it is a BAND flag, not a ceiling — so a report reading that
-        ///         flag alone would advise <c>in</c> at 40 bytes and stay silent at 72, which is backwards. The
-        ///         answer is <c>Kind == TooLarge</c>, and this test and its middle-band sibling pin the two
-        ///         halves of it.
+        ///         The classifier used to carry a <c>SuggestIn</c> BAND flag, false here, so a report reading it
+        ///         alone would have advised <c>in</c> at 40 bytes and stayed silent at 72, which is backwards. The
+        ///         answer is <c>Kind == TooLarge</c> (the flag is gone), and this test and its middle-band sibling
+        ///         pin the two halves of it.
         ///     </para>
         /// </summary>
         [Fact]

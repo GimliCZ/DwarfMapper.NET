@@ -615,22 +615,20 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Resolves and validates [FlattenGraph] directives for a single method, synthesizes
-        ///     the required BFS traversal and flat-node helpers, and returns the resolved directives
-        ///     plus the MemberMap entries to inject into the method's normal member list.
+        ///     the required BFS traversal and flat-node helpers, and returns the MemberMap entries to inject into
+        ///     the method's normal member list - one per directive that resolved.
         ///     <para>
         ///         Mutates: <paramref name="synthesized" /> (adds helpers), <paramref name="consumedTargets" />
         ///         (adds target collection member names so ResolveMembers skips them).
         ///     </para>
         /// </summary>
-        private static (List<FlattenGraphDirective> Directives, List<MemberMap> InjectedMembers)
-            ResolveFlattenGraphDirectives(
+        private static List<MemberMap> ResolveFlattenGraphDirectives(
                 IReadOnlyList<(string SourceNavigation, string TargetCollection)> rawDirectives,
                 FlattenGraphRequest req,
                 List<DiagnosticInfo> diagnostics,
                 Dictionary<string, SynthesizedMethod> synthesized,
                 HashSet<string> consumedTargets)
         {
-            var directives = new List<FlattenGraphDirective>();
             var injected = new List<MemberMap>();
 
             // DWARF087: one destination collection, one directive. Both branches below end in `injected.Add`
@@ -650,9 +648,8 @@ namespace DwarfMapper.Generator.Pipeline
             var seenTargets = new HashSet<string>(StringComparer.Ordinal);
 
             // Every directive is resolved against the same request (built by the caller) and writes into the same
-            // six collections. Which side a name falls on was measured -- see FlattenGraphRequest.
-            var acc = new FlattenGraphAccumulators(directives,
-                injected,
+            // five collections. Which side a name falls on was measured -- see FlattenGraphRequest.
+            var acc = new FlattenGraphAccumulators(injected,
                 diagnostics,
                 synthesized,
                 consumedTargets,
@@ -663,7 +660,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ResolveOneFlattenGraphDirective(req, acc, srcNavName, tgtCollName);
             }
 
-            return (directives, injected);
+            return injected;
         }
 
         /// <summary>
