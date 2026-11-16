@@ -8,7 +8,6 @@ using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using VerifyTests;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests

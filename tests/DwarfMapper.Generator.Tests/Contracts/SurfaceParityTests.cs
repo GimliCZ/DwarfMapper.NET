@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using VerifyTests;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Contracts

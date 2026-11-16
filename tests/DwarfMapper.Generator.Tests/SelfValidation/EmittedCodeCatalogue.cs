@@ -8,7 +8,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using DwarfMapper.DocTooling;
 using Microsoft.CodeAnalysis;
-using VerifyTests;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {

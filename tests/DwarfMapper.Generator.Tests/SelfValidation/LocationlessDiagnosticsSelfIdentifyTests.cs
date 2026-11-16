@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Tests.Contracts;
 using Microsoft.CodeAnalysis;
-using VerifyTests;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation

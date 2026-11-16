@@ -6,7 +6,6 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Tests.Framework;
-using VerifyTests;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Golden

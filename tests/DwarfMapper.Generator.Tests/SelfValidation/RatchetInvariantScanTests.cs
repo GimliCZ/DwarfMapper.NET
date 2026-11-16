@@ -8,7 +8,6 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Tests.Contracts;
-using VerifyTests;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
