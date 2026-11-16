@@ -194,9 +194,10 @@ namespace DwarfMapper.Generator.Tests
         ///     Five <c>long</c>s is 40 bytes.
         ///     <para>
         ///         Fix round 3. This shipped advising <c>in</c> here, on a reading of the classifier's own
-        ///         (since corrected) doc comments; the spec tiers the bands ≤32 B silent, 32–64 B Info,
-        ///         &gt;64 B suggest <c>in</c>, and the project owner ruled that tiering reasonable
-        ///         (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)). The measurement (§7) is why: a
+        ///         (since corrected) doc comments; the spec tiered the bands ≤32 B silent, 32–64 B Info,
+        ///         &gt;64 B suggest <c>in</c>, and the project owner ruled the <c>in</c> tiering reasonable
+        ///         (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)) and, on 2026-11-16, that no band
+        ///         is silent (A_collection_of_class_elements_is_told_its_element_could_be_a_struct reports 16 bytes). The measurement (§7) is why: a
         ///         64-byte struct still beat its class BY VALUE, 26.4 ns against 29.9 ns, so telling a consumer
         ///         to add an indirection at 40 bytes is advice against the numbers.
         ///     </para>

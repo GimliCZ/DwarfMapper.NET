@@ -90,9 +90,10 @@ namespace DwarfMapper.Generator.Pipeline
             ///         caller should be told to pass by <c>in</c>" beside a <c>SuggestIn</c> flag documented the
             ///         same way — so both bands appeared to warrant the advice and <c>DWARF103</c> gave it in both.
             ///         (That flag marked the 32–64 B band; once the advice belonged here alone nothing read it, and
-            ///         it was removed with the 32-byte constant only it used.) The spec tiers them (≤32 B silent, 32–64 B Info, &gt;64 B
-            ///         suggest <c>in</c>), the project owner ruled that tiering reasonable
-            ///         (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)), and the measurement (§7)
+            ///         it was removed with the 32-byte constant only it used.) The spec tiered them (≤32 B silent,
+            ///         32–64 B Info, &gt;64 B suggest <c>in</c>); the project owner ruled the <c>in</c> tiering
+            ///         reasonable (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)) - and on 2026-11-16
+            ///         that no band is silent, so every band is reported - and the measurement (§7)
             ///         behind it is that a 64-byte struct still beat its class by value (26.4 ns vs 29.9 ns).
             ///         Advising <c>in</c> at 40 bytes would be advising an indirection the numbers do not ask
             ///         for.
