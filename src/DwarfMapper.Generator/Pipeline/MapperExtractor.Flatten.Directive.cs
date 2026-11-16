@@ -278,6 +278,19 @@ namespace DwarfMapper.Generator.Pipeline
 
             var nodeTypeNoAnnotation = nodeType.WithNullableAnnotation(NullableAnnotation.None);
 
+            // DWARF071, as for an auto-nested member: the flat-node helper below builds every node from the DECLARED
+            // node type, so a derived node met during the walk loses the members declared below it. The helper is
+            // synthesized here directly, never through HandleAutoNestedObjectMap, so nothing reported the drop. The
+            // remedy the message names is the heterogeneous branch above - [MapDerivedType] arms on this method (one for
+            // the node type itself too, DWARF119) make the walk dispatch on the runtime node - and an abstract or
+            // interface node never reaches this point.
+            if (HasDerivedTypesInCompilation(req.Compilation, nodeTypeNoAnnotation))
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.PolymorphicSourceMayDropMembers,
+                    req.Location,
+                    nodeTypeNoAnnotation.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+            }
+
             PartitionNodeMembers(req, nav, nodeMembers, nodeTypeNoAnnotation, edgeMembers, leafMembers);
 
             // 7. Get writable members of nodeDtoType for the flat-node helper

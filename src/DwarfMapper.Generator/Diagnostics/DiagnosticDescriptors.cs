@@ -723,7 +723,8 @@ namespace DwarfMapper.Generator.Diagnostics
         // severity table that is an Info — "surfaces a footgun without forcing a change".
         //
         // Fires only when a derived type is actually present IN THE COMPILATION and no [MapDerivedType] arm covers
-        // the pair; a non-sealed class nobody derives from raises nothing.
+        // the pair; a non-sealed class nobody derives from raises nothing. Raised at two sites: the auto-nest arm (a
+        // member) and a homogeneous [FlattenGraph] walk (its node type), which builds every node from the declared type.
         public static readonly DiagnosticDescriptor PolymorphicSourceMayDropMembers = new(
             "DWARF071",
             "Source type has derived types whose members would be dropped",

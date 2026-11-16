@@ -341,6 +341,10 @@ Severities are the defaults; each id's trigger and remedy are in `docs/diagnosti
 
 ### Fixed
 
+- **A `[FlattenGraph]` walk over a node type that other types derive from reports `DWARF071` (Info).** Without a
+  `[MapDerivedType]` arm every node is built from the declared node type, so a derived node lost the members
+  declared below it with no diagnostic. Fix: `[MapDerivedType]` arms on the flatten method, one per derived node
+  type and one for the node type itself (`DWARF119`), dispatch each node on its runtime type.
 - **Generated code that did not compile, with no DwarfMapper diagnostic:** identifiers named after keywords
   (`@class`, `@event`) in mapper, method, parameter, hook, converter, enum-member and registry positions (and
   `[MapCollectionKey]` now finds a keyword-named member instead of reporting `DWARF074`); a mapper

@@ -927,6 +927,16 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
     Gallery guides (ReSharper still expected `DwarfMapper.Gallery` with the guides skip removed, so the skip stays and
     the cause is not found) and GoldenFingerprint's unqualified `GeneratorRunner`; shapes under test (a private-ctor
     probe, phantom type parameters, an explicit `Disable` cell, a recursion bound).
+  - **A silent drop found on the way, now DWARF071 (the commit carrying this bullet).** A homogeneous `[FlattenGraph]`
+    builds every node from the DECLARED node type, so a derived node lost the members declared below it - pinned at
+    run time by `EdgeKind_InterfaceBaseEdge_traversed_homo` - and DWARF071, the rule for that drop, is raised only in
+    the auto-nest arm, which the flat-node helper never passes through. Measured: IntegrationTests' compilation
+    reported DWARF071 for the auto-nest control and nothing for `IEkMapper`. Now raised on the homogeneous path (Info).
+    The remedy it names needs an arm for the concrete node type too (DWARF119); `EdgeKind_InterfaceBaseEdge_with_a_
+    MapDerivedType_arm_keeps_the_derived_members` proves the remedy keeps `Extra`. Hardening the quiet controls also
+    showed `PolymorphicDropDiagnosticTests.MapDerivedType_dispatch_reports_nothing` passing on a DWARF119 refusal since
+    round 35; it has its base arm now and asserts no error. A product change on the inspections branch, in its own
+    commit so it can be taken or left alone.
   - **Owner decisions open (added).** (4) `FlattenGraphDirective`'s four fields and `TransferModelShape.Verdict.SuggestIn`
     are dead model data; removing them is a model change. (5) MapConfigRuntimeTests' `[UsedImplicitly]` names a
     compile-time reader (the generator's completeness check), wider than the "reflective readers" ruling. (6) The

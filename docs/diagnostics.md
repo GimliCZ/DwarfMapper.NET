@@ -723,6 +723,11 @@ public class Kennel { public Animal Pet { get; set; } = new(); }   // may actual
 This is the one place where being a compile-time mapper is a genuine disadvantage against a reflective one,
 which can dispatch on the runtime type. So DwarfMapper does the next best thing: it tells you.
 
+The same holds for the nodes of a `[FlattenGraph]` walk. Without a `[MapDerivedType]` arm the walk builds every
+node from the declared node type, so a derived node met anywhere in the graph comes out as the base DTO without
+its extra members; the diagnostic then names the node type, and the fixes below apply to the flatten method. A
+node type that is not abstract also needs an arm for itself (`DWARF119`), as any dispatch over a concrete base does.
+
 **Fix** — pick the one that matches your intent:
 
 | You want | Use |
