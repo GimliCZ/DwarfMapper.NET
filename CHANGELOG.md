@@ -14,9 +14,7 @@ section must stay under 125,000 characters.
 
 ## [Unreleased]
 
-<!-- Until 1.1.0-rc.1 is tagged, entries go into its section below, not here. -->
-
-## [1.1.0-rc.1] - Unreleased
+## [1.1.0-rc.1] - 2026-12-02
 
 The first release since 1.0.2-rc.1, and the first with this changelog: every entry below describes a change made
 after 1.0.2-rc.1 was packed. A detailed per-change record is kept in the repository's maintainers' history.
