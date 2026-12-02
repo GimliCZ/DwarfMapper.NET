@@ -71,14 +71,19 @@ jobs:
             artifacts/*.snupkg
 
       # ── Publish a GitHub Release with all artifacts ──────────────────────────
-      #    nuget.org publishing is done MANUALLY by the maintainer (deliberate control
-      #    over what goes public) — download the signed .nupkg/.snupkg from the Release
-      #    and `dotnet nuget push` them. See docs/RELEASING.md.
+      #    nuget.org publishing is MANUAL by default (deliberate control over what goes
+      #    public) — download the signed .nupkg/.snupkg from the Release and
+      #    `dotnet nuget push` them. Setting the repository variable
+      #    NUGET_TRUSTED_PUBLISHING=true enables the `publish` job below instead, and the
+      #    release body's last line says which of the two applies. See docs/RELEASING.md.
       # Release notes come from CHANGELOG.md so the human-readable "what changed" is written and reviewed in
       # the same commit as the change, not typed into a release form afterwards. A tag whose version has no
       # section fails here rather than shipping notes that say nothing — a release with no changelog entry is
       # a release nobody can audit.
       - name: Extract release notes from CHANGELOG.md
+        env:
+          # Through env, not ${{ }} inside the script: the value is data, never shell text.
+          TRUSTED_PUBLISHING: ${{ vars.NUGET_TRUSTED_PUBLISHING }}
         run: |
           set -euo pipefail
           # index(), not a regex: a version like 1.0.2-rc.1 is full of regex metacharacters, and `.`
@@ -97,12 +102,20 @@ jobs:
           # variable passed as one argument hits Linux's 128 KiB per-argument limit before GitHub's 125,000-
           # character body limit is even reached. The length check fails here, with the reason, instead of in
           # `gh release create` after the packages are already attested.
+          # The same condition as the publish job's `if:`, so the body cannot claim the other route. It names the
+          # route and does not report the push: the body is written before the publish job runs, and that job
+          # still waits for a reviewer's approval.
+          if [ "${TRUSTED_PUBLISHING:-}" = "true" ]; then
+            published="The nuget.org push is this workflow's publish job (NuGet Trusted Publishing), which waits for a maintainer's approval."
+          else
+            published="The nuget.org push is manual, by the maintainer."
+          fi
           {
             printf '%s\n\n' "$notes"
             echo "---"
             echo "Keyless-signed via GitHub OIDC (Sigstore build-provenance — verify with"
             echo "\`gh attestation verify <pkg> --repo GimliCZ/DwarfMapper.NET\`), with a CycloneDX SBOM and"
-            echo "SHA256SUMS attached. Published to nuget.org manually by the maintainer."
+            echo "SHA256SUMS attached. $published"
           } > "$RUNNER_TEMP/release-notes.md"
           chars=$(wc -m < "$RUNNER_TEMP/release-notes.md")
           if [ "$chars" -gt 125000 ]; then
