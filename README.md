@@ -64,7 +64,7 @@ compile-time mappers, and it is ahead on some collection shapes ([COMPARISON](ht
 | **AutoMapper**  | Runtime, compiled expression trees                 | Moderate                                          | Allocates      | Poor                    | No                             | No                           |
 | **Mapster**     | Runtime codegen **or** source gen                  | Fast                                              | Low (codegen)  | Codegen mode only       | No                             | No                           |
 | **Mapperly**    | Pure Roslyn source generator                       | Fastest tier                                      | Zero           | Excellent               | Warning by default             | No                           |
-| **DwarfMapper** | Pure Roslyn source generator + blit/SIMD fast-path | Fastest tier; ahead on some collection shapes     | Zero           | Excellent (CI-verified) | **Yes, error by default**      | **Yes**                      |
+| **DwarfMapper** | Pure Roslyn source generator + blit/SIMD fast-path | Fastest tier; ahead on some collection shapes     | Zero by default | Excellent (CI-verified) | **Yes, error by default**      | **Yes**                      |
 
 **Honest performance claim:** Mapperly already emits `dest.A = src.A`, which is the JIT floor for name-based mapping. On
 typical DTOs (strings, references, transforms) DwarfMapper produces the *same* direct-assignment shape and measures
@@ -82,8 +82,9 @@ collection shapes, and far harder to get wrong.*
 - **0 reflection.** No `System.Reflection` member access, no `Reflection.Emit`, no runtime configuration. In-assembly
   mapping is fully resolved by the source generator; the optional cross-assembly ambient facade does only a `Type`-keyed
   dictionary lookup (no member reflection). NativeAOT- and trimming-safe, and verified so in CI.
-- **0 hidden allocation.** The mapper itself allocates nothing. Mapping into a new reference type allocates only that
-  target (unavoidable).
+- **0 hidden allocation.** By default the mapper itself allocates nothing: mapping into a new reference type allocates
+  only that target (unavoidable). Reference handling (`Preserve`/`SetNull`) adds one small per-call context, and says
+  so below.
 - **0 silent data loss.** Completeness is enforced at compile time, and only members the generator resolved are ever
   written. Resolution matches by name, so a same-named member is wired automatically; at a trust boundary (binding
   request input onto an entity) turn that off with `AutoMatchMembers = false` and list every member explicitly — see
@@ -121,12 +122,12 @@ Pairing walks the two sorted member lists ordinally. The result is a determinist
   generated, so the build still fails, just with a rawer compiler error; see *Completeness diagnostics* below). The
   source side is opt-in: with `RequiredMapping = Both`, a source member nothing reads reports `DWARF039` (Info, which
   you can escalate). *"I forgot to map it" stops compiling.*
-- **Blit proof:** for a whole array member (`TSrc[] → TDst[]`) the generator asks: is the element type unmanaged,
-  identically sized, and layout-compatible? If yes, the whole span is bulk-copied with a single
-  `MemoryMarshal.Cast<TSrc,TDst>(...).CopyTo(...)` — the proof is the guard; there is no runtime size check in the
-  copy, because the same-bytes verdict is established once, at generation time; `int[]→long[]` widening uses
-  `Vector.Widen`. Everything else — including ordinary scalar members — is plain direct assignment. (There is no
-  member-level run-coalescing; the fast-path is whole-array only.)
+- **Blit proof:** for a whole collection member (`TSrc[] → TDst[]`, and likewise `List<T>`, `ImmutableArray<T>` and
+  span maps) the generator asks: is the element type unmanaged, identically sized, and layout-compatible? If yes, the
+  whole span is bulk-copied with a single `MemoryMarshal.Cast<TSrc,TDst>(...).CopyTo(...)` — the proof is the guard;
+  there is no runtime size check in the copy, because the same-bytes verdict is established once, at generation
+  time; `int[]→long[]` widening uses `Vector.Widen`. Everything else — including ordinary scalar members — is plain
+  direct assignment. (There is no member-level run-coalescing; the fast-path copies whole collections only.)
 
 ### 4. Emit
 
@@ -531,7 +532,7 @@ public partial class OrderMapper
   share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
   direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`.
 - An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
-  all, you still get the completeness error `DWARF005`.
+  all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
 
 **Constant & computed values (`[MapValue]`).** Assign a destination member that has no source — and count it as mapped (
 suppressing `DWARF001`):
@@ -716,7 +717,9 @@ on each projection method as the reminder. A `list.AsQueryable()` source skips t
 When `TSrc[]` and `TDst[]` have **provably identical memory layout** — both unmanaged, `Sequential`, same packing and
 explicit `Size`, the same `[InlineArray]` length, every instance field in one declaration, and the same ordered field
 names/types (including nested structs and fixed-buffer lengths, recursively) — DwarfMapper skips the element loop and
-reinterprets the whole block in one vectorized `MemoryMarshal.Cast` memmove. The proof **is** the guard: the copy
+reinterprets the whole block in one vectorized `MemoryMarshal.Cast` memmove. The storage need not be an array on both
+sides: `List<T>` (and the interfaces that materialise to it), `ImmutableArray<T>`, enum arrays whose conversion is a
+reinterpret, `Nullable<T>` pairs and span maps take the same copy. The proof **is** the guard: the copy
 carries no runtime size check, because the same-bytes verdict is settled at generation time, and every shape the
 proof cannot settle is refused there. This is where DwarfMapper beats a hand-written name-based copy, and it is
 emitted **only when proven safe** — otherwise it falls back to the element loop, and `DWARF100` names the one
@@ -742,7 +745,8 @@ public partial class Mapper
 
 Settable members are assigned from the source; the same completeness gate (`DWARF001`), conversions, `[MapProperty]`/
 `[MapIgnore]`, and hooks apply. Both parameters are null-guarded (loud `ArgumentNullException`). Nested members and
-collections are **replaced** (mapped fresh / assigned), not merged. The target must be a reference type (a struct passed
+collections are **replaced** (mapped fresh / assigned), not merged, unless `[MapCollectionKey]` opts a `List<T>` member
+into a merge by key. The target must be a reference type (a struct passed
 by value couldn't observe the mutation). Recursion-capable nested members are depth-guarded as usual.
 
 ### Zero-alloc span mapping
@@ -1004,9 +1008,9 @@ verification (fingerprint, provenance/identity, SBOM).
 ## Performance
 
 - **Direct-assignment path:** identical codegen to the fastest source-gen mappers — the JIT floor.
-- **Blittable fast-path:** a whole array of layout-identical unmanaged elements is copied whole-span via
-  `MemoryMarshal.Cast<TSrc, TDest>` (and `Vector.Widen` for primitive widening) — whole-array only, not member-run
-  coalescing.
+- **Blittable fast-path:** a whole array, `List<T>`, `ImmutableArray<T>` or span of layout-identical unmanaged
+  elements is copied whole-span via `MemoryMarshal.Cast<TSrc, TDest>` (and `Vector.Widen` for primitive widening) —
+  whole collections only, not member-run coalescing.
 
 ### Transfer models as structs
 
