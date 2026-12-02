@@ -297,7 +297,7 @@ were never being mapped.
 ## Step 8 — Verify, then remove AutoMapper
 
 1. Add `[RoundTrip]` to your forward/back pairs and call `VerifyRoundTrip_*` from a test. This needs the
-   `DwarfMapper.Testing` package, published from 1.1.0-rc.1
+   `DwarfMapper.Testing` package, which is not on nuget.org yet
    ([common-changes.md §5](common-changes.md#change-5--prove-the-swap-was-lossless)).
 2. For extra confidence, keep AutoMapper for one release and assert `oldMap(x)` ≡ `newMap(x)` over real inputs.
    This needs no extra package.

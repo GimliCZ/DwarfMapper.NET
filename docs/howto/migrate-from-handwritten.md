@@ -123,7 +123,7 @@ Map / `[MapValue]` / `[MapIgnore]` each.
    equivalence test: assert `oldToDto(x)` ≡ `newMapper.ToDto(x)` over a sample of real inputs, then delete
    the old method. It needs no extra package.
 2. For forward/back pairs, add `[RoundTrip]` and call `VerifyRoundTrip_*` from a test. This needs the
-   `DwarfMapper.Testing` package, published from 1.1.0-rc.1
+   `DwarfMapper.Testing` package, which is not on nuget.org yet
    ([common-changes.md §5](common-changes.md#change-5--prove-the-swap-was-lossless)).
 3. Delete the hand-written mapping classes/extensions.
 

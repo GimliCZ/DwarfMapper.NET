@@ -103,7 +103,7 @@ Put these on the mapping method (or the class, where noted).
 | `[FlattenGraph(...)]` | Collapse an object graph to a flat collection. |
 | `[MapDerivedType<TDerivedSrc, TDerivedDst>]` | Polymorphic dispatch arm on a base-type method. |
 | `[ReverseMap]` | Inherit inverted simple renames onto a declared inverse method. |
-| `[RoundTrip]` | Emit a fuzz-driven round-trip verifier (needs `DwarfMapper.Testing`, on nuget.org from 1.1.0-rc.1). |
+| `[RoundTrip]` | Emit a fuzz-driven round-trip verifier (needs `DwarfMapper.Testing`, not on nuget.org yet; without it no verifier is emitted). |
 | `[BeforeMap]` / `[AfterMap]` | Lifecycle hooks (validate the source / fill computed or ignored members). |
 | `[Reinterpret("Member")]` | Force the blittable/SIMD bulk-copy fast-path on an array member. |
 | `[MapShare("Member")]` | **Share the source reference** for that member instead of copying it — for a shape the automatic immutability proof cannot see through (an interface such as `IReadOnlyList<T>`, an unsealed class, a type from an assembly the proof cannot follow). You usually do **not** need this: a provably immutable member is shared automatically, with no attribute. Provably MUTABLE (a settable member, a writable field, an array anywhere in the reachable graph) → `DWARF104`, in this mode too: no assertion makes a settable member unsettable. Read at the create-map and update-into endpoints; written elsewhere → `DWARF090`. |

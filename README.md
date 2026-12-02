@@ -48,7 +48,8 @@ DwarfMapper is built around that pain:
    else is a build error.
 2. **Round-trips are verifiable in one line.** Tag a forward/back pair with `[RoundTrip]` and the generator emits a fuzz
    harness you call from a test to prove `Back(Forward(x)) ≡ x`. No hand-written fixtures. (A **test-time** check: it
-   uses the reflection-based `DwarfMapper.Testing` package — not for AOT/production, unlike the mapper itself.)
+   uses the reflection-based `DwarfMapper.Testing` package — not for AOT/production, unlike the mapper itself — and
+   that package is not on nuget.org yet.)
 3. **Failures explain themselves.** When a check fails you get a *structural, member-path* diff: which member diverged,
    its expected vs. actual value, and the replay seed — not a blind object dump.
 
@@ -64,7 +65,7 @@ compile-time mappers, and it is ahead on some collection shapes ([COMPARISON](ht
 | **AutoMapper**  | Runtime, compiled expression trees                 | Moderate                                          | Allocates      | Poor                    | No                             | No                           |
 | **Mapster**     | Runtime codegen **or** source gen                  | Fast                                              | Low (codegen)  | Codegen mode only       | No                             | No                           |
 | **Mapperly**    | Pure Roslyn source generator                       | Fastest tier                                      | Zero           | Excellent               | Warning by default             | No                           |
-| **DwarfMapper** | Pure Roslyn source generator + blit/SIMD fast-path | Fastest tier; ahead on some collection shapes     | Zero by default | Excellent (CI-verified) | **Yes, error by default**      | **Yes**                      |
+| **DwarfMapper** | Pure Roslyn source generator + blit/SIMD fast-path | Fastest tier; ahead on some collection shapes     | Zero by default | Excellent (CI-verified) | **Yes, error by default**      | **Yes**, with `DwarfMapper.Testing` (not on nuget.org yet) |
 
 **Honest performance claim:** Mapperly already emits `dest.A = src.A`, which is the JIT floor for name-based mapping. On
 typical DTOs (strings, references, transforms) DwarfMapper produces the *same* direct-assignment shape and measures
@@ -867,7 +868,7 @@ This is the compile-time replacement for the manual "did I wire everything up?" 
 
 > **Test-time only — not AOT-safe.** `[RoundTrip]` calls the **reflection-based** `DwarfMapper.Testing`
 > package, so it runs in your **test** run, never in a shipped / AOT-published assembly, and is *not* part of
-> the reflection-free / AOT-safe mapper. Reference `DwarfMapper.Testing` (on nuget.org from 1.1.0-rc.1) from test
+> the reflection-free / AOT-safe mapper. Reference `DwarfMapper.Testing` (not on nuget.org yet) from test
 > projects only.
 
 Tag the forward method with `[RoundTrip]`; the generator finds the inverse mapping method and emits a
@@ -906,7 +907,7 @@ throws a `RoundTripException` that walks the two graphs and reports the **member
 
 ### Verifying maps today
 
-`DwarfMapper.Testing` ships the round-trip verifier you can call now:
+`DwarfMapper.Testing` also exposes the verifier for a direct call (the package is not on nuget.org yet):
 
 <!-- snippet: informed-dumps -->
 ```csharp
@@ -1047,7 +1048,7 @@ it is not a requirement on consumers.)
 | Reference                                                   | Purpose                                                                                                                                                                                                                                                                                                                          | TFM       |
 |-------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
 | **`DwarfMapper`**                                           | **Everything you need in one package** — the attributes + tiny abstractions (`lib/net10.0`) **and** the Roslyn source generator + IDE code fixes bundled in the analyzer slot. Zero runtime dependencies.                                                                                                                        | `net10.0`* |
-| `DwarfMapper.Testing` *(optional — **test projects only**)* | Fixture builders, seeded property-based fuzzer, round-trip verifier, informed dumps. Add to **test** projects to enable `[RoundTrip]`. On nuget.org from 1.1.0-rc.1. **It is reflection-based — do not reference it from a shipped/AOT-published assembly** (there is no build-time guard; doing so reintroduces reflection and voids the AOT-safe guarantee). | `net10.0` |
+| `DwarfMapper.Testing` *(optional — **test projects only**)* | Fixture builders, seeded property-based fuzzer, round-trip verifier, informed dumps. Add to **test** projects to enable `[RoundTrip]`. Not on nuget.org yet; without it, `[RoundTrip]` emits no verifier. **It is reflection-based — do not reference it from a shipped/AOT-published assembly** (there is no build-time guard; doing so reintroduces reflection and voids the AOT-safe guarantee). | `net10.0` |
 
 ```xml
 <!-- one reference enables compile-time mapping + the IDE quick-fixes; no analyzer wiring -->

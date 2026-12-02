@@ -88,8 +88,9 @@ GitHub mints automatically (the workflow already requests `id-token: write` + `a
    at the first stable release, move the table into `AnalyzerReleases.Shipped.md` under `## Release X.Y.Z`.
 4. **Packages in the release.** The release job packs the solution and the GitHub Release carries **every**
    packable project: `DwarfMapper` and `DwarfMapper.Testing`. Confirm both are meant to go out; a package that
-   should not, gets `IsPackable=false` before the tag. (`DwarfMapper.Testing` is published for the first time with
-   1.1.0-rc.1.)
+   should not, gets `IsPackable=false` before the tag. (`DwarfMapper.Testing` has never been published and is not
+   planned for 1.1.0-rc.1, so it needs `IsPackable=false` before that tag; otherwise the GitHub Release carries it
+   and, with Trusted Publishing on, the `publish` job pushes it.)
 
 **Tag and publish:**
 
