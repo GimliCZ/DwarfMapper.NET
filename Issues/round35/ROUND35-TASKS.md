@@ -951,3 +951,21 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
     commit carrying this bullet). F15 accepted. The null-flow class (decision 1) should be answered the same way if
     it can be: attribute polyfills annotate our own methods, not the netstandard2.0 BCL the guesses are about, so the
     candidate is annotated reference assemblies - to be measured before anything is adopted.
+  - **Null-flow, measured (2026-11-16).** TunnelVisionLabs.ReferenceAssemblyAnnotator (MIT, bundles Mono.Cecil, MIT;
+    last release 2020-07-30, never out of prerelease) works: the netstandard2.0 generator build then refuses an
+    unchecked `TryGetValue` out value (CS8602), and the generator itself has ZERO violations against .NET 10's BCL
+    annotations. ReSharper's guesses do not move (282 -> 285, cold cache): its inspector keeps the plain references,
+    so no route removes the IDE noise - only the compiler can become the enforcer. Owner: no out-of-scope dependency;
+    the recommended route is a second, never-packed `net10.0` target in the same projects (same sources, annotated
+    BCL, polyfills excluded) - to be measured (warnings and build time) before adoption. The unused-code analyzer was
+    proposed and dropped by the owner.
+  - **Carry-forward from the generated-code complexity pass (2026-11-16, not release blockers).** Emitted with
+    EmitCompilerGeneratedFiles for the samples, IntegrationTests and FusedChat (2,603 methods, tool and data in
+    ~/.dwarf-tools/gencx): 99.7 % at cyclomatic complexity <= 10; the outliers are FlattenGraph traversals, whose
+    complexity is one guarded enqueue per edge kind. Two emission insufficiencies, neither a correctness defect:
+    (1) under `[MapNullSkip]` a member mapped through another declared method gets the skip guard AND the nested
+    map's null ternary - `if (s.A is not null) t.A = s.A is null ? null : ToA(s.A);`, three reads and a dead branch
+    (FusedChat 6 sites + 3 guarded with `x!`; the corpus has none - a corpus hole to close with the fix);
+    (2) collection helpers are cached by the DECLARED target type, so IList/ICollection/IEnumerable/IReadOnlyList
+    targets each get an identical `List<T>` helper (likewise HashSet and the immutables; 7 duplicates in the
+    corpus) - key the cache on the emitted shape. Each fix ships RED -> GREEN.
