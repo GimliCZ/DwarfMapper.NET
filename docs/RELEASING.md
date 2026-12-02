@@ -29,7 +29,7 @@ which attaches the following to a GitHub Release:
 | Artifact | Purpose |
 |---|---|
 | `DwarfMapper.X.Y.Z.nupkg` + `.snupkg` | **all-in-one** package (attributes + bundled generator + code fixes) — the only reference a normal consumer needs — plus symbols |
-| `DwarfMapper.Testing.X.Y.Z.nupkg` + `.snupkg` | testing toolkit + symbols |
+| `DwarfMapper.Testing.X.Y.Z.nupkg` + `.snupkg` | testing toolkit + symbols — **not produced yet**: the project is `IsPackable=false` until its first publish (see step 4) |
 | `bom.xml` | CycloneDX SBOM for the whole solution (written to `artifacts/sbom/`, attached as a top-level asset) |
 | `SHA256SUMS` | SHA-256 fingerprint of every `.nupkg`/`.snupkg` |
 | build-provenance attestation | keyless Sigstore signature bound to the GitHub identity |
@@ -87,10 +87,11 @@ GitHub mints automatically (the workflow already requests `id-token: write` + `a
    `src/DwarfMapper.Generator/AnalyzerReleases.Unshipped.md`. While every release is a prerelease they stay there;
    at the first stable release, move the table into `AnalyzerReleases.Shipped.md` under `## Release X.Y.Z`.
 4. **Packages in the release.** The release job packs the solution and the GitHub Release carries **every**
-   packable project: `DwarfMapper` and `DwarfMapper.Testing`. Confirm both are meant to go out; a package that
-   should not, gets `IsPackable=false` before the tag. (`DwarfMapper.Testing` has never been published and is not
-   planned for 1.1.0-rc.1, so it needs `IsPackable=false` before that tag; otherwise the GitHub Release carries it
-   and, with Trusted Publishing on, the `publish` job pushes it.)
+   packable project, so a package that should not go out gets `IsPackable=false` before the tag. Today the only
+   packable project is `DwarfMapper`: `DwarfMapper.Testing` has never been published and is `IsPackable=false` until its first
+   publish, when that line goes; once a version of it is on nuget.org, step 7 adds its validation baseline. With
+   Trusted Publishing on, the `publish` job pushes whatever was packed, so this flag is what keeps a package off
+   nuget.org.
 
 **Tag and publish:**
 
