@@ -82,7 +82,7 @@ is why you are reading this page, that is the whole answer, and you do not have 
 | `.MapFrom(_=>"const")` (constant) | `[MapValue(nameof(D.X), "const")]` | type-checked → `DWARF040` |
 | `.MapFrom(_=>Compute())` (no-source computed) | `[MapValue(nameof(D.X), Use=nameof(Compute))]` | `Compute` is **parameterless** → `DWARF041` |
 | `.NullSubstitute(v)` | `[MapProperty(src, tgt, NullSubstitute=v)]` | emits `src ?? v`; type-checked → `DWARF049`. **Not combinable with `Use=`** (direct-assignable members only); for substitute+convert use a `Use=` that handles null, or `[MapIgnore]`+`[AfterMap]` |
-| `.Condition(s=>p)` / `.PreCondition(s=>p)` | `[MapProperty(src, tgt, When=nameof(P))]` | `bool P(S)` — **source object only**; member keeps **default** when false → `DWARF050`. No destination/mapped-value inspection and no pre-/post-resolution timing — move those to `[AfterMap]` |
+| `.Condition(s=>p)` / `.PreCondition(s=>p)` | `[MapProperty(src, tgt, When=nameof(P))]` | `bool P(S)` — **source object only**; member keeps **default** when false (`DWARF066` when that member is non-nullable); an invalid predicate is `DWARF050`. No destination/mapped-value inspection and no pre-/post-resolution timing — move those to `[AfterMap]` |
 | `.ForSourceMember(s=>s.X, o=>o.DoNotValidate())` | `[MapIgnoreSource("X")]` | only relevant under `RequiredMapping=Both` |
 | `.ForPath(d=>d.A.B, …)` | `[MapProperty(src, "A.B")]` | single-level unflatten; deeper → `DWARF045` |
 | `.SetMappingOrder(n)` | **non-goal** | deterministic canonical order; use `[AfterMap]` if order mattered |
@@ -133,7 +133,7 @@ is why you are reading this page, that is the whole answer, and you do not have 
 | ctor/record mapping (automatic) | automatic (records, `record struct`, immutable structs) | every **mandatory** ctor param must be satisfied (`DWARF024`); optional/`params` take their default; deterministic selection (`[DwarfMapperConstructor]`) |
 | `.ForCtorParam("p", o=>o.MapFrom(s=>s.Y))` | `[MapProperty(nameof(S.Y), "p")]` | targets ctor param by name; conversions apply. A **dotted source path** (`"Window.Start"`) works here exactly as on a member target — `DWARF043`/`DWARF044` for an unknown segment / nullable hop. Honoured by `Project` as well as `Map`, so the `ForCtorParam` + `ProjectTo` pair converts once |
 | `.ConstructUsing(s=>new D(...))` / `IDestinationFactory` | `[MapConstructor<S,D>(nameof(Factory))]` | names a `D Factory(S)` on the mapper (compile-time equivalent); settable members are then filled from source. Invalid factory → `DWARF059` |
-| `mapper.Map(src, existingDest)` | `partial void Update(S s, T d)` / `partial T Update(S s, T d)` | identity preserved; nested/collections **replaced, not merged** |
+| `mapper.Map(src, existingDest)` | `partial void Update(S s, T d)` / `partial T Update(S s, T d)` | identity preserved; nested/collections **replaced, not merged**, except a `List<T>` member opted into a merge by key with `[MapCollectionKey]` |
 
 ### 1.8 Collections / enums / null / generics
 
@@ -276,8 +276,8 @@ and `partial Dst Map(Src)` methods. Migration is **nearly mechanical**, often le
 
 `[RoundTrip]` verification, the blittable/SIMD bulk-copy and `Vector.Widen` fast-paths, zero-alloc
 `Span<T>` mapping, `IAsyncEnumerable` streaming, `[FlattenGraph]` graph degradation, `OnCycle=SetNull`
-cycle-breaking, full-topology `Preserve`, and a *non-optional* completeness build-error gate — none of
-which Mapperly offers. See [`COMPARISON.md`](COMPARISON.md#capability-matrix).
+cycle-breaking, and a *non-optional* completeness build-error gate — none of which Mapperly offers.
+(Reference handling itself is not on the list: Mapperly's `UseReferenceHandling` maps to `Preserve`, above.) See [`COMPARISON.md`](COMPARISON.md#capability-matrix).
 
 ---
 
@@ -316,10 +316,11 @@ an array, a `HashSet` and a lazy LINQ iterator are served by the same entry — 
 `_mapper.Map<ICollection<Dto>>(listOfEntities)` resolves without a separate collection pair.
 
 The rest of this section applies only with `RegisterCollectionShapes = false`. That call then throws unless
-that collection pair is declared, and **two independent gates disagree about which type to key on**: the
-build-time check reads the call site's *static* argument type, while the runtime lookup uses
-`source.GetType()` and walks base types only — never interfaces. A method declared `ICollection<T>` that
-returns `List<T>` needs both pairs.
+a collection pair the runtime lookup can reach is declared. The lookup starts from `source.GetType()` and
+tries the exact type, then its base types, then the interfaces it implements, so a method declared
+`ICollection<T>` that returns `List<T>` is served by the one `ICollection<T>` pair the build-time check
+validates. The interface step is the only ambiguous one: when two declared interface pairs both accept the
+source (`ICollection<T>` and `IEnumerable<T>`, say), the call throws and names both rather than picking one.
 
 Declare the collection pair **beside its element pair**, not beside the call site: the registry is
 process-wide, so it resolves across assemblies, whereas a pair declared where the element map is not visible

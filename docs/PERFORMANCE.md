@@ -197,11 +197,12 @@ Two things follow, and both are load-bearing for how you should read the rest of
 
 ## 5. What the feature will not do for you
 
-- **The code fix does not update your call sites.** That is deliberate, not an omission: `x == null`,
-  `list[i].X = v` and an aliasing assignment are meant to become **compile errors** in the files that use the
-  type. Roslyn's preview shows one document, so the lightbulb title carries the warning instead. See the
-  hazards table in [`diagnostics.md`](diagnostics.md#dwarf103) before you take it — three of those hazards
-  are *not* compile errors.
+- **The code fix does not update your call sites.** That is deliberate, not an omission: `x == null` and
+  `list[i].X = v` are meant to become **compile errors** in the files that use the type. Roslyn's preview
+  shows one document, so the lightbulb title carries the warning instead. See the hazards table in
+  [`diagnostics.md`](diagnostics.md#dwarf103) before you take it — four of those hazards (aliasing,
+  `Nullable<T>` boxing, value equality, JSON deserialization) are *not* compile errors, and aliasing changes
+  behaviour with nothing to tell you.
 - **The size in the `DWARF103` message is only true if the nested models convert with the outer one.** The
   size counts a nested transfer model **inlined**, at the nested struct's own size rather than at pointer
   width. Converting the outer type by hand and leaving a nested one a class gives you a type that is not the

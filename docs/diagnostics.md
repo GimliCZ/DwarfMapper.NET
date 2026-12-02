@@ -83,7 +83,8 @@ rule, without giving up the guarantees you *do* want:
    depth guard) stay on. `DWARF001` is enforced *by construction* — you cannot accidentally ship an incomplete
    map even if you silence its id.
 2. **One-click resolutions.** The common completeness diagnostics carry code fixes: `DWARF001` → *Add
-   [MapIgnore]*, `DWARF072` → *Map it* / *Ignore it*, `DWARF052` → *scaffold the inverse*. Adopt member by
+   [MapIgnore]*, `DWARF072` → *Map it* / *Ignore it*, `DWARF052` → *scaffold the inverse*, `DWARF085` →
+   *restate the base configuration* / *mark a deliberate override*. Adopt member by
    member from the IDE lightbulb rather than hand-editing attributes. `DWARF103` carries one too — it
    rewrites a transfer model, and every model it holds, into `readonly record struct`s in one step.
 3. **Tighten as you go.** Escalate a suggestion to a build error once a module is clean
@@ -1122,6 +1123,9 @@ A pair declared with `[RestatesBase]` no longer maps a member the way its base p
 2. **`[RestatesBase<S, T>(Overrides = new[] { "Member" })]`** if the difference is intended. An override is a
    decision, and a decision should be visible where it is made — listing the member exempts exactly that one
    and leaves every other member guarded.
+
+Both are a code fix away: the lightbulb offers *Restate the S -> T configuration here* and *Mark 'Member' as a
+deliberate override*.
 
 ### Why this exists instead of `IncludeBase`
 

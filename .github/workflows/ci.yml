@@ -174,11 +174,12 @@ jobs:
       # alone — the weaker one passes, and its green is indistinguishable from agreement.
       #
       #   inline gate (deleted)   1 assembly    80 %      new lines unchecked
-      #   codecov.yml             5 assemblies  measured  90 % patch target
+      #   codecov.yml             5 assemblies  measured  patch no worse than the base commit
       #
-      # The targets in codecov.yml are the same measured floors scripts/housekeeping.ps1 enforces, and
-      # RatchetInvariantScanTests.R5 fails the build if the two ever disagree. Cutover and the evidence it
-      # needs: Issues/round27/PLAN-hosted-reports.md.
+      # Every target in codecov.yml is `auto`: it compares against the same metric on the base commit, so
+      # it transcribes no number. The absolute floors stay in scripts/housekeeping.ps1, measured with
+      # coverlet's definition, and RatchetInvariantScanTests.R5 guards that separation (see the header of
+      # codecov.yml). Cutover and the evidence it needs: Issues/round27/PLAN-hosted-reports.md.
 
 
   # ── Mutation testing: ALL THREE legs, nightly ─────────────────────────────────────────────────────────

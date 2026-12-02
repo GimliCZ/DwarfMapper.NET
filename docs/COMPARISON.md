@@ -74,7 +74,7 @@ A capability, testing, performance, and **migration-ease** comparison against th
 | **Unmatched enum value at runtime** | throws `ArgumentOutOfRangeException` — **no fallback option** | default (a cast): passes the undefined value through; by name (`[MapEnum(ByName)]`): throws, `FallbackValue=` opts out | ~ (untested here) | maps the raw value through |
 | **Runtime type with no dispatch arm** | throws `ArgumentException` naming the type; an instantiable base with no arm of its own is a **build error** (`DWARF119`) | throws | ~ (untested here) | maps the base as itself |
 | **C# 15 unions** (.NET 11 SDK) ¶ | ✅ case by case, strict pairing; `DWARF113`/`DWARF114` where a pair cannot be mapped | ❌ builds with warning `RMG066`, then maps **every** union to an **empty** one | ❌ throws `CompileException` at the first map | ❌ `AssertConfigurationIsValid()` passes; maps the **first** case, throws on every other |
-| `[RoundTrip]` anti-mislinking | ✅ | ❌ | ❌ | ❌ |
+| `[RoundTrip]` anti-mislinking | ✅ (needs `DwarfMapper.Testing`, not on nuget.org yet) | ❌ | ❌ | ❌ |
 
 **Differentiators only DwarfMapper has:** the blittable SIMD fast-path, zero-alloc `Span<T>` mapping,
 heterogeneous `[FlattenGraph]` degradation, a *non-optional* completeness build-error gate, `[RoundTrip]`
@@ -284,7 +284,7 @@ fabricated source and the mapped output, commit both, then replay against the ne
 **source** rather than a seed is the load-bearing detail: it makes the comparison independent of the fixture
 generator, which will otherwise change under you mid-migration and silently reshuffle every input while still
 appearing to pass. `DwarfMapper.Testing`'s `ObjectFactoryV2` and `GraphOracleComparer` are built for this (the
-package is on nuget.org from 1.1.0-rc.1).
+package is not on nuget.org yet).
 
 ## Performance & memory
 

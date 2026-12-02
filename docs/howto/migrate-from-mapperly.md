@@ -90,7 +90,7 @@ One default differs: **enum strategy** (Mapperly maps enums *by value* by defaul
 1. Build. The likely new failures are `DWARF001` for members Mapperly only **warned** about (RMG012), or whose
    warning you had turned off. Map / `[MapValue]` / `[MapIgnore]` each.
 2. Verify with `[RoundTrip]` — a capability Mapperly doesn't have, so this is net-new safety. It needs the
-   `DwarfMapper.Testing` package, published from 1.1.0-rc.1
+   `DwarfMapper.Testing` package, which is not on nuget.org yet
    ([common-changes.md §5](common-changes.md#change-5--prove-the-swap-was-lossless)).
 3. Remove the `Riok.Mapperly` `PackageReference`.
 
@@ -101,7 +101,7 @@ One default differs: **enum strategy** (Mapperly maps enums *by value* by defaul
 These have no Mapperly equivalent (see [`../COMPARISON.md`](../COMPARISON.md#capability-matrix)):
 
 - **`[RoundTrip]` verification** — fuzz-driven `Back(Forward(x)) ≡ x` with structural member-path failure dumps
-  (with `DwarfMapper.Testing`, from 1.1.0-rc.1).
+  (with `DwarfMapper.Testing`, which is not on nuget.org yet).
 - **A non-optional completeness build-error gate** — not a warning you can forget to escalate.
 - **Blittable/SIMD bulk-copy** (`MemoryMarshal.Cast`) and **SIMD widening** (`Vector.Widen`) fast-paths —
   against Mapperly 4.3.1, 2.1–2.3× faster on 1,000 blittable structs and 1.2–1.3× on an `int[]` → `long[]` widen,

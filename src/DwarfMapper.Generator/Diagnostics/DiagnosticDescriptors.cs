@@ -337,7 +337,8 @@ namespace DwarfMapper.Generator.Diagnostics
             true,
             helpLinkUri: HelpBase + "dwarf037");
 
-        // Severity is dynamic: Info (suggestion) by default; escalated to Error per-instance (via
+        // Severity is dynamic: Info (suggestion) by default; Warning per-instance for a lossy conversion (narrowing,
+        // sign change, parse/format, cross-category numeric); escalated to Error per-instance (via
         // DiagnosticInfo.SeverityOverride) when [DwarfMapper(ImplicitConversions = false)] is set.
         public static readonly DiagnosticDescriptor ImplicitConversionApplied = new(
             "DWARF038",

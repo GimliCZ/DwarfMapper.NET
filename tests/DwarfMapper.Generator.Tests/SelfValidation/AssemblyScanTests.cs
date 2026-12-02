@@ -61,7 +61,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // suppressing it. It is reserved again and must NOT be reused for unrelated work — a future
             // reader searching the log for DWARF102 will find a view diagnostic, and an id that means two
             // things in two places is exactly the confusion this block exists to prevent. (DWARF108, which
-            // the same phase allocated, was likewise unshipped and is simply unallocated again.)
+            // the same phase allocated, was likewise unshipped and freed with the views on 2026-09-07; three
+            // days later 475d7a0b re-allocated it to "OnCycle = SetNull requires a reference-type destination",
+            // so the log holds both meanings, and the view one is in 9f7da796 only.)
             //
             // DWARF104 left in round 29 T3.1, claimed by [MapShare] ("Invalid [MapShare] target"). The plan had
             // pencilled it in for the dense-enum-key misuse; that task has not landed and the share needed a

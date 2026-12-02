@@ -117,7 +117,7 @@ Mapster's global `TypeAdapterConfig.GlobalSettings` knobs map to class-level `[D
    default. Map / `[MapValue]` / `[MapIgnore]` each.
    ([common-changes.md §4](common-changes.md#change-4--clear-the-build-the-dwarf001-wall).)
 2. Verify: assert old≡new over real inputs while Mapster is still installed (no extra package needed), and/or
-   use `[RoundTrip]`, which needs `DwarfMapper.Testing`, published from 1.1.0-rc.1
+   use `[RoundTrip]`, which needs `DwarfMapper.Testing`, not on nuget.org yet
    ([common-changes.md §5](common-changes.md#change-5--prove-the-swap-was-lossless)).
 3. Remove the Mapster `PackageReference`, any `TypeAdapterConfig` setup, and the `Mapster.Tool` build step
    if you used one.

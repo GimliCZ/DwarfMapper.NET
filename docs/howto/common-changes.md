@@ -19,7 +19,7 @@ fixes), plus an optional **testing** package for `[RoundTrip]`.
 | Package | Why | TFM |
 |---|---|---|
 | `DwarfMapper` | Everything: the attributes you annotate with **and** the bundled generator + code fixes (analyzer slot). Zero runtime dependencies. | `net10.0` |
-| `DwarfMapper.Testing` | Optional, published from 1.1.0-rc.1. Powers `[RoundTrip]` and the seeded fuzzer. Test projects only. | `net10.0` |
+| `DwarfMapper.Testing` | Optional, not on nuget.org yet. Powers `[RoundTrip]` and the seeded fuzzer. Test projects only. | `net10.0` |
 
 **Install** — one package reference in **each project that declares mappers**, no analyzer wiring. The generator
 does not flow through a project reference: a project that only references a project using DwarfMapper gets no
@@ -188,7 +188,7 @@ ambiguous), `DWARF024` (a constructor parameter has no source).
 Once it builds, verify behaviour with the two tools DwarfMapper gives you for free:
 
 **Round-trip a forward/back pair** — tag the forward method `[RoundTrip]` and call the generated verifier
-from one test (needs a `DwarfMapper.Testing` reference, published from 1.1.0-rc.1; without it the attribute is a
+from one test (needs a `DwarfMapper.Testing` reference, which is not on nuget.org yet; without it the attribute is a
 no-op):
 
 <!-- snippet: round-trip -->

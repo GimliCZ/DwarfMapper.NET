@@ -56,8 +56,9 @@ been a mechanical translation of tests that already exist; what was missing is a
 the ids that predate this project (2026-08-12) are listed in `PredatesThisProject`, and a descriptor that is
 neither listed there nor backed by a case file fails the build.
 
-Adding an id to that list is how you opt out — deliberately, in a diff a reviewer will see and ask about. The
-list is also allowed to **shrink**, and should: every entry removed is a diagnostic that gained an executable
+The list cannot grow, so there is no opt-out for a new id: its size is pinned exactly, and every entry must be
+at or before `DWARF077`, the highest id of 2026-08-12, so a swap is caught as well. The list is allowed to
+**shrink**, and should: every entry removed is a diagnostic that gained an executable
 statement of the shape that triggers it and the message a consumer will read. Removing an id from the list is
 part of the same commit that adds its case.
 
