@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // A shared collection under ReferenceHandling = Preserve, as a plain map keeps it (round 35).
@@ -55,8 +58,14 @@ namespace DwarfMapper.IntegrationTests
                 }
             });
 
+            Assert.Equal("a", dto.Name);
             Assert.Equal([1L, 2L], dto.Wide);
-            Assert.Same(dto.Wide, dto.Next!.Wide);
+
+            // One list, but still two nodes: what Preserve shares is the list, not the nodes that hold it.
+            var next = dto.Next;
+            Assert.NotNull(next);
+            Assert.Equal("b", next.Name);
+            Assert.Same(dto.Wide, next.Wide);
         }
     }
 }

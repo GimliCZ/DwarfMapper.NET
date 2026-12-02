@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Fuzzing
 {
@@ -53,7 +57,7 @@ internal static class CombinatorialSchema
         ///     Directory.Build.props sets it alongside TreatWarningsAsErrors).
         ///     <para>
         ///         Without this the whole combinatorial tier ran in the OBLIVIOUS world:
-        ///         <see cref="GeneratorTestHarness" /> defaults to <c>NullableContextOptions.Disable</c>, so every
+        ///         <c>GeneratorTestHarness</c> defaults to <c>NullableContextOptions.Disable</c>, so every
         ///         reference member came back with <c>NullableAnnotation.None</c> rather than Annotated/NotAnnotated.
         ///         That is not a cosmetic difference — the generator branches on the annotation
         ///         (<c>SourceMayBeNullRef</c>, the null-forgiving <c>!</c>, DWARF070), so the matrix was exercising code
@@ -263,20 +267,11 @@ internal static class CombinatorialSchema
             if (shape == "polymorphic_dispatch")
             {
                 var polySource = BuildPolymorphicDispatchSource(srcElem, dstElem, seed);
-                if (polySource is null)
-                {
-                    return null;
-                }
-
                 return new MatrixCell(basicType, shape, variant, "CmbPolyBase", "CmbPolyBaseDto", polySource, seed);
             }
 
             // Build source code
             var source = BuildSource(srcElem, dstElem, shape, seed);
-            if (source is null)
-            {
-                return null;
-            }
 
             var srcTypeStr = WrapShape(srcElem, shape, true);
             var dstTypeStr = WrapShape(dstElem, shape, false);
@@ -286,7 +281,7 @@ internal static class CombinatorialSchema
 
         // ── Source builder ───────────────────────────────────────────────────────────
 
-        private static string? BuildSource(
+        private static string BuildSource(
             string srcElem,
             string dstElem,
             string shape,

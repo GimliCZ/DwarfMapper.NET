@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Namespace scope, same as RegistryInterfaceLookupTests: CA1034 is an error here, and a NESTED private type

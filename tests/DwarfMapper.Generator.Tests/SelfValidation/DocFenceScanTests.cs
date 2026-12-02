@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.DocTooling;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -24,9 +28,11 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         ///         Now EMPTY: every document the pipeline owns is fully accounted for, so the ratchet covers all
         ///         of them with no exceptions. Kept rather than deleted because a future document arriving
         ///         mid-conversion needs somewhere to sit, and the companion test makes sure it cannot stay.
+        ///         Read-only on purpose: an entry is written into this initializer, never added at run time.
         ///     </para>
         /// </summary>
-        private static readonly Dictionary<string, string> Unconverted = new(StringComparer.Ordinal);
+        private static readonly IReadOnlyDictionary<string, string> Unconverted =
+            new Dictionary<string, string>(StringComparer.Ordinal);
 
         [Fact]
         public void No_hand_written_csharp_fence_outside_a_snippet_or_an_exemption()

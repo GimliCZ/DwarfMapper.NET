@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 04 — Nested objects (auto-nesting).
 // Map the outer pair only; the generator synthesizes the nested Address -> AddressDto mapper for you
 // (auto-nesting is on by default). No need to declare every nested pair.
@@ -59,7 +61,7 @@ namespace DwarfMapper.Gallery.Ex04
                     Country = "Under the Mountain"
                 }
             });
-            Console.WriteLine($"04 Nested object      -> order {dto.Id}, ships to {dto.ShipTo.City}");
+            Console.WriteLine($"04 Nested object      -> order {dto.Id}, ships to {dto.ShipTo.City}, {dto.ShipTo.Country}");
         }
     }
 }

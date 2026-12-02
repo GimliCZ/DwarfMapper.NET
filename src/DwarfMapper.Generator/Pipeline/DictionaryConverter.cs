@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -109,6 +111,10 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         /// <param name="keyNeedsCtx">When true, the key converter requires (ctx, depth+1) extra args.</param>
         /// <param name="valNeedsCtx">When true, the value converter requires (ctx, depth+1) extra args.</param>
+        /// <param name="valConverterParamIsNonNullableRef">When true, the value converter's parameter is a non-nullable reference type.</param>
+        /// <param name="valConverterReturnIsNullableRef">When true, the value converter's return type is a nullable reference type.</param>
+        /// <param name="keyConverterParamIsNonNullableRef">When true, the key converter's parameter is a non-nullable reference type.</param>
+        /// <param name="keyConverterReturnIsNullableRef">When true, the key converter's return type is a nullable reference type.</param>
         public static string Synthesize(
             Dictionary<string, SynthesizedMethod> synth,
             ITypeSymbol srcType,
@@ -307,9 +313,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     The per-entry key/value expression: the entry's null handling COMPOSED with its converter — the
         ///     dictionary twin of <c>CollectionConverter.ElementExpr</c>, and fixed for the same reason. The
-        ///     converter branch used to ignore <paramref name="nh" /> and emit <c>Conv(__kv.Value)</c>, handing a
+        ///     converter branch used to ignore <c>nh</c> and emit <c>Conv(__kv.Value)</c>, handing a
         ///     <c>S?</c> to a helper taking <c>S</c> (CS1503, generator silent — TASKS.md I5 / round 23 N1).
-        ///     A null entry whose destination side can hold null is now LIFTED (<paramref name="tgtFq" /> is cast
+        ///     A null entry whose destination side can hold null is now LIFTED (<c>tgtFq</c> is cast
         ///     onto the non-null arm so the conditional's type never depends on target-typing); one whose
         ///     destination cannot is unwrapped by the documented NullStrategy rule.
         /// </summary>

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Threading.Tasks;
 using CsCheck;
 using Xunit.Abstractions;
 using DwarfMapper.TestInfrastructure;

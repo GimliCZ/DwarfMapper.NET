@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
@@ -359,8 +362,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Ambiguity counts as "the user wrote a conversion for this pair": the resolver refuses it with
             // DWARF013, and a block copy that quietly resolved the ambiguity by ignoring both candidates would
             // be the loudest possible bypass.
-            FindUserDeclaredConversion(elemReq, out var found, out var foundParamType, out var ambiguous);
-            if (ambiguous || (found is not null && !PrefersSynthesizedObjectMap(elemReq, found, foundParamType!)))
+            FindUserDeclaredConversion(elemReq, out var found, out var ambiguous);
+            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit.Name, hit.ParamType)))
             {
                 return true;
             }
@@ -425,9 +428,9 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // Name the thing that is not being called. A declared method is named directly; an operator has
                 // no name a user could grep for, so it is described by the pair it converts between.
-                FindUserDeclaredConversion(probe, out var found, out _, out _);
-                bypassed = found is not null
-                    ? $"the declared conversion method '{found}'"
+                FindUserDeclaredConversion(probe, out var found, out _);
+                bypassed = found is { } hit
+                    ? $"the declared conversion method '{hit.Name}'"
                     : $"the user-defined conversion operator from '{srcElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' to '{tgtElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
                 verb = "calling";
             }
@@ -814,14 +817,14 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         ///     <para>
         ///         <b>The <c>in</c> advice belongs to ONE band, and getting that wrong is easy in both
-        ///         directions.</b> Reading <c>SuggestIn</c> alone would advise it at 40 bytes and NOT at 72,
-        ///         which is backwards; reading <c>TooLarge || SuggestIn</c> — what this shipped with until fix
+        ///         directions.</b> Reading the middle-band flag (<c>SuggestIn</c>, since removed as unread) alone
+        ///         would advise it at 40 bytes and NOT at 72, which is backwards; reading <c>TooLarge || SuggestIn</c> — what this shipped with until fix
         ///         round 3 — advises it at 40 bytes as well, which the measurement does not support: a 64-byte
-        ///         struct still beat its class by value (26.4 ns vs 29.9 ns). The spec tiers the bands ≤32 B
-        ///         silent, 32–64 B Info, &gt;64 B suggest <c>in</c>, the project owner ruled that tiering
-        ///         reasonable (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)), and the answer
-        ///         is <c>Kind == TooLarge</c> on its own. The middle band's whole report is the size, printed
-        ///         in every band.
+        ///         struct still beat its class by value (26.4 ns vs 29.9 ns). The spec tiered the bands ≤32 B
+        ///         silent, 32–64 B Info, &gt;64 B suggest <c>in</c>; the project owner ruled the <c>in</c>
+        ///         tiering reasonable (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)) and, on
+        ///         2026-11-16, that no band is silent - the report must be loud. So the answer is
+        ///         <c>Kind == TooLarge</c> on its own, and every band is reported with its size.
         ///     </para>
         ///     <para>
         ///         The clause reprints the size, so it reprints the HEDGE with it (T2.2 review, important 4):
@@ -898,12 +901,12 @@ namespace DwarfMapper.Generator.Pipeline
                            "block copy instead of the element loop.";
             }
 
-            // TooLarge ALONE, not `TooLarge || SuggestIn` (fix round 3). The spec tiers the bands — ≤32 B
-            // silent, 32–64 B Info, >64 B suggest `in` — and the project owner ruled that tiering reasonable
-            // (Issues/round29/RESEARCH-hardware-mode.md §8, ruling (b); the measurement is §7). Under it is that a
-            // 64-byte struct still beat its class BY VALUE (26.4 ns vs 29.9 ns, 240 B), so `in` in the middle
-            // band would be advising an indirection the numbers do not ask for. The middle band's report is
-            // the size, which is printed above in every band.
+            // TooLarge ALONE, not `TooLarge || SuggestIn` (fix round 3; that flag is removed). The `in` advice is
+            // the top band's: the project owner ruled the spec's tiering of it reasonable (Issues/round29/
+            // RESEARCH-hardware-mode.md §8, ruling (b); the measurement is §7), because a 64-byte struct still
+            // beat its class BY VALUE (26.4 ns vs 29.9 ns, 240 B), so `in` below it would be advising an
+            // indirection the numbers do not ask for. No band is silent (owner, 2026-11-16: the report must be
+            // loud): every band gets the report, with the size printed above.
             if (verdict.Kind == TransferModelShape.Outcome.TooLarge)
             {
                 var limit = TransferModelShape.SuggestInSizeLimit.ToString(CultureInfo.InvariantCulture);
@@ -1594,28 +1597,34 @@ namespace DwarfMapper.Generator.Pipeline
                 // any other public method only without reference handling and for a mappable object pair.
                 {
                     var noReferenceHandling = !req.IsPreserve && !req.IsSetNull;
-                    var keyIsPublicObj = keyConv is not null &&
-                                         !keyNeedsCtx &&
-                                         tgtKey is INamedTypeSymbol tk &&
-                                         (IsDeclaredMapperMethod(req, keyConv) ||
-                                          (noReferenceHandling && !GeneratedNames.IsAnySynthesized(keyConv) && IsMappableObjectPair(req.Compilation, srcKey, tk)));
-                    var valIsPublicObj = valConv is not null &&
-                                         !valNeedsCtx &&
-                                         tgtVal is INamedTypeSymbol tv &&
-                                         (IsDeclaredMapperMethod(req, valConv) ||
-                                          (noReferenceHandling && !GeneratedNames.IsAnySynthesized(valConv) && IsMappableObjectPair(req.Compilation, srcVal, tv)));
-                    if (keyIsPublicObj || valIsPublicObj)
+
+                    // The key's or the value's converter when it is such a public method, else null — one rule
+                    // for both sides, so the name travels with the verdict.
+                    string? PublicObjectConverter(string? conv, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
+                    {
+                        return conv is not null &&
+                               !needsCtx &&
+                               tgt is INamedTypeSymbol named &&
+                               (IsDeclaredMapperMethod(req, conv) ||
+                                (noReferenceHandling && !GeneratedNames.IsAnySynthesized(conv) && IsMappableObjectPair(req.Compilation, src, named)))
+                            ? conv
+                            : null;
+                    }
+
+                    var keyPublicObj = PublicObjectConverter(keyConv, keyNeedsCtx, srcKey, tgtKey);
+                    var valPublicObj = PublicObjectConverter(valConv, valNeedsCtx, srcVal, tgtVal);
+                    if (keyPublicObj is not null || valPublicObj is not null)
                     {
                         var hName = converterMethod;
                         var elems = new List<string>();
-                        if (keyIsPublicObj)
+                        if (keyPublicObj is not null)
                         {
-                            elems.Add(keyConv!);
+                            elems.Add(keyPublicObj);
                         }
 
-                        if (valIsPublicObj)
+                        if (valPublicObj is not null)
                         {
-                            elems.Add(valConv!);
+                            elems.Add(valPublicObj);
                         }
 
                         var cSrc = req.SrcType;
@@ -1638,9 +1647,9 @@ namespace DwarfMapper.Generator.Pipeline
                             {
                                 var nk = cKeyConv;
                                 var nkCtx = false;
-                                if (keyIsPublicObj)
+                                if (keyPublicObj is not null)
                                 {
-                                    var r = resolve(cKeyConv!);
+                                    var r = resolve(keyPublicObj);
                                     if (!string.Equals(r, cKeyConv, StringComparison.Ordinal))
                                     {
                                         nk = r;
@@ -1650,9 +1659,9 @@ namespace DwarfMapper.Generator.Pipeline
 
                                 var nv = cValConv;
                                 var nvCtx = false;
-                                if (valIsPublicObj)
+                                if (valPublicObj is not null)
                                 {
-                                    var r = resolve(cValConv!);
+                                    var r = resolve(valPublicObj);
                                     if (!string.Equals(r, cValConv, StringComparison.Ordinal))
                                     {
                                         nv = r;

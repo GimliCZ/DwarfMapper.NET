@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 
 namespace DwarfMapper.IntegrationTests
 {
@@ -159,6 +161,8 @@ namespace DwarfMapper.IntegrationTests
         ///     Given a scale, returns the operation to measure. Responsible for establishing ambient state of
         ///     that size; invoked once per scale, outside the measured window.
         /// </param>
+        /// <param name="smallScale">The smaller of the two scales to measure.</param>
+        /// <param name="largeScale">The larger of the two scales to measure.</param>
         internal static (double AtSmall, double AtLarge) MeasureAgainstScale(
             Func<int, Action> operationAtScale,
             int smallScale,

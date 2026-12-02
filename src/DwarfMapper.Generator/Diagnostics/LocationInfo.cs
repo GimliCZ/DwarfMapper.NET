@@ -70,7 +70,7 @@ namespace DwarfMapper.Generator.Diagnostics
             return FromReference(reference) ?? fallback;
         }
 
-        public static LocationInfo? From(Location location)
+        public static LocationInfo? From(Location? location)
         {
             if (location is null || location.SourceTree is null)
             {

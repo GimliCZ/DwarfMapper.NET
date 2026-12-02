@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using JetBrains.Annotations;
+using Xunit;
+
 // fixture type names carry the scenario prefix (MoRS/MoRT = MapConfig-on-record source/target)
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests
@@ -191,6 +195,7 @@ namespace DwarfMapper.IntegrationTests
     {
         public int A { get; set; }
 
+        [UsedImplicitly] // its setter is what makes it a writable TARGET - the generator's completeness check reads that, and the ignore is what answers it
         public int Extra { get; set; }
     }
 
@@ -642,8 +647,10 @@ namespace DwarfMapper.IntegrationTests
     {
         public int A { get; set; }
 
+        [UsedImplicitly] // its setter is what makes it a writable TARGET - the generator's completeness check reads that, and the ignore is what answers it
         public int Extra1 { get; set; }
 
+        [UsedImplicitly] // its setter is what makes it a writable TARGET - the generator's completeness check reads that, and the ignore is what answers it
         public int Extra2 { get; set; }
     }
 
@@ -1033,6 +1040,7 @@ namespace DwarfMapper.IntegrationTests
             });
             Assert.Equal(3, result.A);
             Assert.Equal(0, result.Extra);
+
         }
 
         // Parity proof for `.Construct`: config-form factory method group must build the same destination as
@@ -1122,6 +1130,9 @@ namespace DwarfMapper.IntegrationTests
             });
             Assert.Equal(99, attrResult.Tag);
             Assert.Equal(attrResult.Tag, configResult.Tag);
+            // The constant fills Tag alone: A still maps from the source in both forms.
+            Assert.Equal(1, attrResult.A);
+            Assert.Equal(attrResult.A, configResult.A);
         }
 
         // Parity proof for `.Value` compute (method-group) form: config-form must match [MapValue<T>(target){ Use = }].
@@ -1138,6 +1149,9 @@ namespace DwarfMapper.IntegrationTests
             });
             Assert.Equal(7, attrResult.Tag);
             Assert.Equal(attrResult.Tag, configResult.Tag);
+            // The computed value fills Tag alone: A still maps from the source in both forms.
+            Assert.Equal(1, attrResult.A);
+            Assert.Equal(attrResult.A, configResult.A);
         }
 
         // ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1272,6 +1286,7 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(0, attr.Extra2);
             Assert.Equal(0, mixed.Extra1);
             Assert.Equal(0, mixed.Extra2);
+
         }
 
         [Fact]
@@ -1309,6 +1324,10 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(cfg.Tag2, attr.Tag2);
             Assert.Equal(cfg.Tag1, mixed.Tag1);
             Assert.Equal(cfg.Tag2, mixed.Tag2);
+            // The constants fill the tags alone: A still maps from the source in all three.
+            Assert.Equal(1, cfg.A);
+            Assert.Equal(cfg.A, attr.A);
+            Assert.Equal(cfg.A, mixed.A);
         }
 
         // Construct is type-level (the whole destination comes from the factory), so "mixed" here means the
@@ -1392,6 +1411,9 @@ namespace DwarfMapper.IntegrationTests
             });
             Assert.Equal(5f, attrResult.F);
             Assert.Equal(attrResult.F, configResult.F);
+            // The widened constant fills F alone: A still maps from the source in both forms.
+            Assert.Equal(1, attrResult.A);
+            Assert.Equal(attrResult.A, configResult.A);
         }
     }
 }

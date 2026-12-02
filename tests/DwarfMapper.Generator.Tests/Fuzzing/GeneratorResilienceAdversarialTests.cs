@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using DwarfMapper.Generator.Tests.Framework;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Adversary suite: hostile, degenerate and malformed inputs aimed at making DwarfGenerator THROW.
 //

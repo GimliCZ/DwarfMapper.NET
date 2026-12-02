@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.CollectFactoryExcludedMembers — interface base-walk to null, and readonly/const/required field arms
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Pairs.cs's CollectFactoryExcludedMembers: the destination members a
 // [MapConstructor] factory owns, which the generator must not assign after it runs. Two shapes no fixture reached:

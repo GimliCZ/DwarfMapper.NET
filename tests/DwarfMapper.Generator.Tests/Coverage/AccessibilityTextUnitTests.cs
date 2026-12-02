@@ -3,6 +3,7 @@
 // Covers: MapperExtractor.AccessibilityText — the NotApplicable fallback, unreached by any declared class or method
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // MapperExtractor.AccessibilityText writes a declared class's or method's accessibility back into generated C#. Every
 // declared-accessibility arm is reached through a mapper (NestedMapperAccessibilityTests drives the protected forms);

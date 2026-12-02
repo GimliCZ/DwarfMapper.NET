@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: DwarfGenerator.DescribeDivergence — DWARF081 hook-only wording and >3-member naming with total count
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage suite for DwarfGenerator's DescribeDivergence, the clause of DWARF081 that says WHAT differs between two
 // mappers' copies of one synthesized nested pair. Two wordings no fixture reached:

@@ -1,7 +1,10 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -814,7 +817,7 @@ namespace DwarfMapper.Generator.Tests
                                                      }
                                                      """, "DWARF090");
 
-            var message = Assert.Single(diagnostic).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            var message = Assert.Single(diagnostic).GetMessage(CultureInfo.InvariantCulture);
 
             Assert.Contains("[MapShare(\"Items\")]", message, StringComparison.Ordinal);
             Assert.Contains("MapSpan", message, StringComparison.Ordinal);

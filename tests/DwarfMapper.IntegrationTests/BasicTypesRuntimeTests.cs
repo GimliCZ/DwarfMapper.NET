@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // fixture members are named after the primitive they carry (NI, ND, NE = nullable int/double/enum)
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

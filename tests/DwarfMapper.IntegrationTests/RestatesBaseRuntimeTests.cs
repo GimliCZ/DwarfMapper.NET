@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // ── The shape a real migration wrote 26 times across three projects ───────────

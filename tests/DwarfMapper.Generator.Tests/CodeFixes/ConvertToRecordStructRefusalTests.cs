@@ -1,9 +1,15 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using DwarfMapper.CodeFixes;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.CodeFixes
 {
@@ -38,7 +44,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void Dispose()
         {
             _fixture.Dispose();
-            GC.SuppressFinalize(this);
         }
 
         /// <summary>

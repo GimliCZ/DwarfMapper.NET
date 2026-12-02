@@ -1,5 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace DwarfMapper
 {
     /// <summary>
@@ -21,7 +23,7 @@ namespace DwarfMapper
         ///     Maps <paramref name="source" /> to <typeparamref name="TDestination" /> using the static
         ///     source type — avoids the <c>GetType()</c> hop when the source type is known.
         /// </summary>
-        TDestination Map<TSource, TDestination>(TSource source);
+        TDestination Map<TSource, TDestination>([DisallowNull] TSource source);
 
         /// <summary>
         ///     Maps <paramref name="source" /> ONTO the existing <paramref name="destination" />, preserving its
@@ -43,7 +45,7 @@ namespace DwarfMapper
         ///         create-maps — a pair can have both, and they are different operations.
         ///     </para>
         /// </remarks>
-        void Map<TSource, TDestination>(TSource source, TDestination destination);
+        void Map<TSource, TDestination>([DisallowNull] TSource source, [DisallowNull] TDestination destination);
     }
 
     /// <summary>
@@ -69,13 +71,13 @@ namespace DwarfMapper
         ///     interface the call is never bound at compile time - that would bypass an injected implementation - so
         ///     it always looks the pair up.
         /// </remarks>
-        public TDestination Map<TSource, TDestination>(TSource source)
+        public TDestination Map<TSource, TDestination>([DisallowNull] TSource source)
         {
             return Dwarf.Map<TSource, TDestination>(source);
         }
 
         /// <inheritdoc />
-        public void Map<TSource, TDestination>(TSource source, TDestination destination)
+        public void Map<TSource, TDestination>([DisallowNull] TSource source, [DisallowNull] TDestination destination)
         {
             Dwarf.Map(source, destination);
         }

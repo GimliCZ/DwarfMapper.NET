@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Tests.Contracts;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -62,7 +67,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// <summary>
         ///     Attribute usage is written short — <c>[AutoNest]</c>, never <c>[AutoNestAttribute]</c>.
         ///     <para>
-        ///         The arity suffix has to come off FIRST. A generic attribute's <see cref="Type.Name" /> is
+        ///         The arity suffix has to come off FIRST. A generic attribute's <see cref="System.Reflection.MemberInfo.Name" /> is
         ///         <c>MapPropertyAttribute`2</c>, which does not end in "Attribute", so trimming the suffix
         ///         alone left the probe searching for a string that can never appear at a use site — and the
         ///         gate reported every generic twin as missing an example it in fact had.

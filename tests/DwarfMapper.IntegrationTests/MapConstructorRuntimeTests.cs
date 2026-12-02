@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     public sealed class McSrc
@@ -26,9 +29,11 @@ namespace DwarfMapper.IntegrationTests
 
         public McDst(string format, string aliasText)
         {
+            ArgumentNullException.ThrowIfNull(aliasText);
+
             Format = format;
             Alias = aliasText;
-            Parsed = aliasText?.ToUpperInvariant() ?? "";
+            Parsed = aliasText.ToUpperInvariant();
             Id = "ctor-id";
         }
 
@@ -61,14 +66,15 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Factory_constructs_then_settable_members_are_populated()
         {
-            var d = new McMapper().Map(new McSrc
+            var src = new McSrc
             {
                 Id = "src-id",
                 Format = "!buy",
                 AliasText = "song",
                 Cost = 5,
                 Enabled = true
-            });
+            };
+            var d = new McMapper().Map(src);
 
             // From the factory's 2-arg ctor:
             Assert.Equal("!buy", d.Format);
@@ -81,6 +87,7 @@ namespace DwarfMapper.IntegrationTests
 
             // init-only Id is the factory's responsibility and is NOT overwritten from the source:
             Assert.Equal("ctor-id", d.Id);
+            Assert.NotEqual(src.Id, d.Id); // the source did carry an Id of its own; it did not arrive
         }
     }
 }

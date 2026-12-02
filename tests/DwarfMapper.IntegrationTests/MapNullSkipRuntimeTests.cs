@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     public sealed class SettingsPatchDto
@@ -173,6 +175,15 @@ namespace DwarfMapper.IntegrationTests
             // RankPatchDto -> UserRank is null-skipped by the pair-scoped attribute...
             mappers.PatchRank(new RankPatchDto(), rank);
             Assert.Equal("existing title", rank.Title);
+
+            // ...which skips the null and not the write: a supplied title still arrives, so the line above is the
+            // guard at work rather than a PatchRank that writes nothing at all.
+            var patch = new RankPatchDto
+            {
+                Title = "new title"
+            };
+            mappers.PatchRank(patch, rank);
+            Assert.Equal(patch.Title, rank.Title);
 
             // ...and the un-named SettingsPatchDto -> UserSettings pair is not.
             mappers.UpdateSettings(new SettingsPatchDto(), settings);

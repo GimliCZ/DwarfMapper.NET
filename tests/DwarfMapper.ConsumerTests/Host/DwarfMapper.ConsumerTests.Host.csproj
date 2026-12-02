@@ -50,9 +50,6 @@
                           ReferenceOutputAssembly="false"/>
     </ItemGroup>
 
-    <ItemGroup>
-        <Using Include="Xunit"/>
-    </ItemGroup>
 
     <!--
       ReferenceOutputAssembly="false" gives build order without compile-time visibility — but it also stops

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
-using Microsoft.CodeAnalysis;
+using System.Linq;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 {
@@ -49,7 +52,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 
         private static void AssertNoCs9327(GeneratorResult run)
         {
-            Assert.DoesNotContain(run.CompileDiagnostics, d => string.Equals(d.Id, "CS9327", StringComparison.Ordinal));
+            Assert.DoesNotContain("CS9327", run.CompileDiagnostics.Select(d => d.Id));
         }
 
         private const string UseConverterSource = """

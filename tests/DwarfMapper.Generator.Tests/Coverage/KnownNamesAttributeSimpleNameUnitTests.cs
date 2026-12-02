@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: KnownNames.AttributeSimpleName — null-class arm no compilation reaches (+1 more: IsAttributeNamed)
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // KnownNames.AttributeSimpleName and KnownNames.IsAttributeNamed replace the last five `attr.AttributeClass?.Name` reads
 // (SuppressMessage and [MapConstructor] matching, [ProvidesMap] recognition, the transfer-model attribute scan). Per-branch

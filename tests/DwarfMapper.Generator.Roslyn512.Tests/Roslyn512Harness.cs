@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.Specialized;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
 using DwarfMapper.Generator.Registry;
@@ -11,6 +15,7 @@ using DwarfMapper.Testing;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 namespace DwarfMapper.Generator.Roslyn512.Tests
 {

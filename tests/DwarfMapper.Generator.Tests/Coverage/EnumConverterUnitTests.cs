@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: EnumConverter.DistinctValuedMembers — skips a valueless constant and dedupes an aliased value (+1 more)
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for EnumConverter answers no enum reaches (per-branch rule: extract or expose, test directly):
 //   - DistinctValuedMembers skipping a constant with no value: an enum constant always has one;

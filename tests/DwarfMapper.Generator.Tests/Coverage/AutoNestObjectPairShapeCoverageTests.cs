@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.IsMappableObjectPair — a non-named-type source and an abstract-class target both refuse auto-nest
+using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Conversions.cs's IsMappableObjectPair refusals that a nested member reaches:
 //   - a source that is not a named type (an array member into a class member): no collection arm claims it, because

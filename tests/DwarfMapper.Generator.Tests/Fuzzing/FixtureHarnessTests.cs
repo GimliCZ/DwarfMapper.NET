@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Linq;
 using DwarfMapper.Generator.Tests.Contracts;
 using DwarfMapper.Generator.Tests.Fuzzing.Fixtures;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Fuzzing
 {

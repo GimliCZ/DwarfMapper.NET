@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.Testing.Tests
 {
     public class RtOrder

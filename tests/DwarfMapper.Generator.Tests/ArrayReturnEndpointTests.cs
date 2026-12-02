@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
+using Xunit;
 
 // A top-level ARRAY target is a collection target like any other. The member-level conversion always accepted
 // `T[]`, but two gates in front of the top-level route asked for a named type first:

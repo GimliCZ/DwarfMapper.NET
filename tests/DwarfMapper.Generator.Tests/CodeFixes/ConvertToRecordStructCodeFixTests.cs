@@ -1,12 +1,18 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using DwarfMapper.CodeFixes;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.CodeFixes
 {
@@ -139,11 +145,11 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
             var rewritten = compilation.GetTypeByMetadataName("Demo.OrderDto");
 
             Assert.NotNull(rewritten);
-            Assert.True(rewritten!.IsValueType, "the fix did not produce a value type");
+            Assert.True(rewritten.IsValueType, "the fix did not produce a value type");
 
             var layout = LayoutHygiene.Measure(rewritten);
             Assert.NotNull(layout);
-            Assert.Equal(printed, layout!.Value.Size);
+            Assert.Equal(printed, layout.Value.Size);
         }
 
         // ─── The nullability hazard ──────────────────────────────────────────────
@@ -185,7 +191,7 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
             var layout = LayoutHygiene.Measure(compilation.GetTypeByMetadataName("Demo.OrderDto")!);
 
             Assert.NotNull(layout);
-            Assert.Equal(printed, layout!.Value.Size);
+            Assert.Equal(printed, layout.Value.Size);
 
             // And the mapper the consumer is left with still generates. This is the post-fix path a real
             // consumer walks and the one the other rows cannot reach: the element map now converts a CLASS
@@ -609,7 +615,7 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
             var layout = LayoutHygiene.Measure(compilation.GetTypeByMetadataName("Demo.OrderDto")!);
 
             Assert.NotNull(layout);
-            Assert.Equal(printed, layout!.Value.Size);
+            Assert.Equal(printed, layout.Value.Size);
         }
 
         /// <summary>
@@ -661,7 +667,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void Dispose()
         {
             _fixture.Dispose();
-            GC.SuppressFinalize(this);
         }
     }
 
@@ -682,7 +687,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void Dispose()
         {
             _workspace.Dispose();
-            GC.SuppressFinalize(this);
         }
 
         /// <summary>Runs the generator, then offers the fix for the diagnostic it reported.</summary>

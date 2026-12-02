@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     public class C1Node
@@ -41,6 +43,18 @@ namespace DwarfMapper.IntegrationTests
         {
             var dst = new C1DepthMapper().Map(Chain(5));
             Assert.Equal(4, dst.V);
+
+            // The rest of the chain arrives too (3, 2, 1, 0, then the tail's null), so "within the cap" cannot be
+            // met by mapping the head and dropping what lies below it.
+            var node = dst.Next;
+            for (var expected = 3; expected >= 0; expected--)
+            {
+                Assert.NotNull(node);
+                Assert.Equal(expected, node.V);
+                node = node.Next;
+            }
+
+            Assert.Null(node);
         }
 
         [Fact]

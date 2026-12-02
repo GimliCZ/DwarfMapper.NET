@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 // Runtime proof for the recursion-cycle phase's overload-exact edges and [MapDerivedType] arm edges.
 //
 // (a) An overloaded self-map used to get no depth guard at all: the call graph fanned the bare name `Map` out to every
@@ -145,6 +147,9 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(1, dto.V);
             Assert.Equal(2, dto.Next!.V);
             Assert.Null(dto.Next.Next);
+
+            // The sibling overload — the one the bare name `Map` used to fan out to — still maps its own pair.
+            Assert.Equal(7, new OvrSelfMapMapper().Map(new OvrOther { B = 7 }).B);
         }
 
         [Fact]
@@ -164,6 +169,9 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(1, dto.V);
             Assert.Equal(2, dto.Wrap.Inner!.V);
             Assert.Null(dto.Wrap.Inner.Wrap.Inner);
+
+            // Same for this mapper's sibling overload.
+            Assert.Equal(8, new OvrUnflattenLeafMapper().Map(new OvrOther { B = 8 }).B);
         }
 
         [Fact]
@@ -176,6 +184,7 @@ namespace DwarfMapper.IntegrationTests
 
             var star = Assert.IsType<OvrDogDto>(zoo.Star);
             Assert.Equal("City", zoo.Title);
+            Assert.Equal("Rex", star.Name);
             Assert.Equal("Husky", star.Breed);
             Assert.Same(star, star.Friend);
         }

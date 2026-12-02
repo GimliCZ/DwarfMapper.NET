@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // An overloaded self-map must get the same depth guard as a uniquely named one.
 //
 // DetectDeclaredMethodsOnRecursionCycle keyed call-graph edges by the converter's bare NAME. For an overloaded name it

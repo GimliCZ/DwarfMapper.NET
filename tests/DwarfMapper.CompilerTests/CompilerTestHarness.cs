@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using DwarfMapper.Generator;
 using DwarfMapper.Generator.Registry;
@@ -68,15 +72,15 @@ namespace DwarfMapper.CompilerTests
         ///     a test can hold a seam to one pass per sample (<c>SingleAnalysisPassTests</c>). Per thread because tests run
         ///     in parallel; a test's body runs on one thread.
         /// </summary>
-        internal static int AnalysisPassesOnThisThread => analysisPassesOnThisThread;
+        internal static int AnalysisPassesOnThisThread => _analysisPassesOnThisThread;
 
-        [ThreadStatic] private static int analysisPassesOnThisThread;
+        [ThreadStatic] private static int _analysisPassesOnThisThread;
 
         /// <summary>Runs both generators over the given compilation units (nullable disabled, house default).</summary>
         public static RunResult Run(IReadOnlyList<string> units)
         {
             var (generatorDiagnostics, output) = Generate(units, "TypeGraphAsm");
-            analysisPassesOnThisThread++;
+            _analysisPassesOnThisThread++;
             return Result(generatorDiagnostics, output, output.GetDiagnostics());
         }
 
@@ -104,7 +108,7 @@ namespace DwarfMapper.CompilerTests
                 units,
                 FormattableString.Invariant($"TypeGraphAsm_{Guid.NewGuid():N}"));
             using var pe = new MemoryStream();
-            analysisPassesOnThisThread++;
+            _analysisPassesOnThisThread++;
             var emit = output.Emit(pe);
 
             // An emit fails only on an error diagnostic, so "no compilation errors" and "the emit succeeded" are one
@@ -119,7 +123,7 @@ namespace DwarfMapper.CompilerTests
         ///     Instantiates the rendered mapper class <c>T.M</c> from an emitted graph assembly and invokes its
         ///     one-parameter <c>Map</c> with <paramref name="source" />. Reflection is test-side only (the
         ///     audit's stated boundary: the house no-reflection stance governs the shipped product, not test
-        ///     oracles). A <see cref="System.Reflection.TargetInvocationException" /> is unwrapped so the map's
+        ///     oracles). A <see cref="TargetInvocationException" /> is unwrapped so the map's
         ///     own exception (a runtime-behaviour fact about the product) reaches the assertion undisguised.
         /// </summary>
         public static object? InvokeMap(Assembly assembly, object source)
@@ -153,7 +157,7 @@ namespace DwarfMapper.CompilerTests
         ///     </para>
         ///     <para>
         ///         Reflection is test-side only, the same declared boundary as <see cref="InvokeMap" />, and a
-        ///         <see cref="System.Reflection.TargetInvocationException" /> is unwrapped for the same reason:
+        ///         <see cref="TargetInvocationException" /> is unwrapped for the same reason:
         ///         the projection's own exception is a runtime-behaviour fact about the product and must reach
         ///         the assertion undisguised.
         ///     </para>

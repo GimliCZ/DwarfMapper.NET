@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CsCheck;
 using DwarfMapper.CompilerTests.TypeGraphs;
 using DwarfMapper.Generator;
 using DwarfMapper.Generator.Registry;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 using Xunit.Abstractions;
 using DwarfMapper.TestInfrastructure;
 

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using DwarfMapper.Testing;
 using Microsoft.CodeAnalysis;
 using DwarfMapper.TestInfrastructure;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Fuzzing
 {
@@ -305,30 +309,24 @@ public class CombinatorialDepthTwoTests
                 " emit failed: " +
                 string.Join(", ", emitErrors.Select(e => e.Id)));
 
-            // Also verify maps correctly
-            if (asm is null)
-            {
-                return;
-            }
-
+            // Also verify maps correctly. CombinatorialSchema declares all of these - CmbSrc, CmbDst and CmbMapper's
+            // partial Map - and the emit above succeeded, so a missing one means the schema and this test drifted
+            // apart. That used to end the test here, passing, before anything was mapped.
             var srcType = asm.GetType("Cmb.CmbSrc");
             var dstType = asm.GetType("Cmb.CmbDst");
             var mapperType = asm.GetType("Cmb.CmbMapper");
-            if (srcType is null || dstType is null || mapperType is null)
-            {
-                return;
-            }
+            Assert.NotNull(srcType);
+            Assert.NotNull(dstType);
+            Assert.NotNull(mapperType);
 
-            var mapper = Activator.CreateInstance(mapperType)!;
+            var mapper = Activator.CreateInstance(mapperType);
+            Assert.NotNull(mapper);
             var mapMethod = mapperType.GetMethod("Map",
                 new[]
                 {
                     srcType
                 });
-            if (mapMethod is null)
-            {
-                return;
-            }
+            Assert.NotNull(mapMethod);
 
             var rng = new Random(cell.Seed);
             var srcInstance = ObjectFactoryV2.Create(srcType, rng, 0);
@@ -339,7 +337,7 @@ public class CombinatorialDepthTwoTests
                     {
                         srcInstance
                     });
-                Assert.NotNull(dstInstance);
+                Assert.IsType(dstType, dstInstance);
             }
             catch (TargetInvocationException tie) when (tie.InnerException is not null)
             {

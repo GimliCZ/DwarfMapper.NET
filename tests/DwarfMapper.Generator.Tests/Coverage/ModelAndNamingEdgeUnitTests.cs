@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: EquatableArray<T>.GetHashCode — default/empty array and a null element hash consistently (+2 more)
+using System;
+using System.Linq;
 using DwarfMapper.Generator.Collections;
-using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Three small value helpers whose edge answers no compilation produces:
 // - EquatableArray hashes a default (null-backed) array and a null element; default and empty are one value;

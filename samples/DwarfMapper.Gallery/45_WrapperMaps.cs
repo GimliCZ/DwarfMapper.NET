@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 45 — [GenerateWrapperMap]: one declaration covers every payload inside a wrapper.
 // Envelopes, results and paged responses all have the same shape: W<A> -> W<B> for whatever A -> B you
 // already map. Declaring the open wrapper once synthesises the closed instantiation for every pair on the

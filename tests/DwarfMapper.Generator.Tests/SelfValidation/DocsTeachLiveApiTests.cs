@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using DwarfMapper.DocTooling;
 using DwarfMapper.Generator.Tests.Contracts;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -126,7 +131,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // Non-vacuity. Both assertions above pass trivially over an empty population, which is exactly how a
             // tightened regex or a renamed DocSet would silently retire this file.
             var found = DocSet.All
-                .SelectMany(d => CallSpan.Matches(DocSet.Read(d)).Cast<Match>())
+                .SelectMany(d => CallSpan.Matches(DocSet.Read(d)))
                 .Select(m => m.Groups["type"].Value + "." + m.Groups["member"].Value)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
@@ -146,7 +151,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
 
             // An entry left behind after the prose that needed it was deleted silently re-permits that name.
             var referenced = DocSet.All
-                .SelectMany(d => CallSpan.Matches(DocSet.Read(d)).Cast<Match>())
+                .SelectMany(d => CallSpan.Matches(DocSet.Read(d)))
                 .Select(m => m.Groups["type"].Value)
                 .ToHashSet(StringComparer.Ordinal);
 

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Regression guard for the CVE class that hit AutoMapper (GHSA-rvv3-g6hj-g44x / CVE-2026-32933, CVSS 7.5):
@@ -130,6 +133,27 @@ namespace DwarfMapper.IntegrationTests
             for (var cur = dto; cur is not null; cur = cur.Next)
                 Assert.Equal(n++, cur.V);
 
+            Assert.Equal(8, n);
+        }
+
+        [Fact]
+        public void A_shallow_chain_through_a_COLLECTION_edge_still_maps_normally()
+        {
+            // Guard must not be trigger-happy on the collection-edge shape either: every level keeps its value and
+            // exactly one kid, down to the last level, which has none.
+            var shallow = BuildCollChain(8);
+
+            var dto = new DeepCollChainMapper().Map(shallow);
+
+            var n = 0;
+            var cur = dto;
+            while (cur.Kids.Count > 0)
+            {
+                Assert.Equal(n++, cur.V);
+                cur = Assert.Single(cur.Kids);
+            }
+
+            Assert.Equal(n++, cur.V);
             Assert.Equal(8, n);
         }
     }

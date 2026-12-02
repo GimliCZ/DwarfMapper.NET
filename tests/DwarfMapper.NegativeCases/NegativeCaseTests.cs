@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.NegativeCases
 {
@@ -108,7 +112,8 @@ namespace DwarfMapper.NegativeCases
                     $"{(actual.Count == 0 ? "(nothing)" : string.Join(", ", actual))}\n\n" +
                     "This assertion exists because a DwarfMapper diagnostic that EXPLAINS a compiler error is " +
                     "only correct while that compiler error is still what the consumer sees. If the cascade " +
-                    "changed shape, the explanation is now misinformation.");
+                    "changed shape, the explanation is now misinformation.\n\n" +
+                    "--- the emission the compiler judged ---\n" + outcome.GeneratedSource);
         }
 
         private static string Join(IEnumerable<string> ids)

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using DwarfMapper.DocTooling;
 using DwarfMapper.Generator.Tests.Contracts;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -96,6 +101,40 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 (RepoWriteGuard.IsMutationRun
                     ? "\n\n" + RepoWriteGuard.RefusalNotice
                     : "\n\nEach file has been regenerated in your working tree — review the diff and commit it." + "\nThis fails rather than healing quietly on purpose: a healing doc test goes green in " + "CI while the file people read stays stale."));
+        }
+
+        /// <summary>
+        ///     The Gallery README's section heads are hand-written around their snippet markers, so nothing rendered
+        ///     them: example 51 sat under "Advanced" while the index put it in "Configuration", and example 8's
+        ///     description was cut off at an escaped quote. They now have to equal the catalogue's tiers, titles,
+        ///     files and descriptions, in reading order.
+        /// </summary>
+        [Fact]
+        public void Gallery_section_heads_follow_the_example_catalogue()
+        {
+            var committed = DocSet.Read(GalleryReadme).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            var sections = committed.SkipWhile(l => !l.StartsWith("## Index", StringComparison.Ordinal))
+                .SkipWhile(l => !l.StartsWith("<!-- endtable -->", StringComparison.Ordinal));
+
+            var heads = new List<string>();
+            var inFence = false;
+            foreach (var line in sections)
+            {
+                if (line.StartsWith("```", StringComparison.Ordinal))
+                {
+                    inFence = !inFence;
+                    continue;
+                }
+
+                if (!inFence && (line.StartsWith("## ", StringComparison.Ordinal) ||
+                                 line.StartsWith("### ", StringComparison.Ordinal) ||
+                                 (line.StartsWith('*') && line.Contains("* — ", StringComparison.Ordinal))))
+                {
+                    heads.Add(line.TrimEnd());
+                }
+            }
+
+            Assert.Equal(GalleryIndexRenderer.RenderSectionHeads(), heads);
         }
 
         private static string Normalise(string text)

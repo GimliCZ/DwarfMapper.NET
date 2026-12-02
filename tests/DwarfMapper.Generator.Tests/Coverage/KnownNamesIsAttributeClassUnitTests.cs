@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // KnownNames.IsAttributeClass replaces thirty inline `attr.AttributeClass?.ToDisplayString() == Fqn` checks (per-branch
 // rule: a branch no compilation reaches is extracted and tested directly). Roslyn gives every AttributeData a class, so

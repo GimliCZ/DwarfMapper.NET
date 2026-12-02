@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 
 namespace DwarfMapper.DocTooling
@@ -22,7 +25,7 @@ namespace DwarfMapper.DocTooling
     public static class OptionTableRenderer
     {
         /// <summary>The rendered rows, including the header and separator.</summary>
-        public static IReadOnlyList<string> RenderRows(Type attributeType, string committedMarkdown, string tableName)
+        public static IReadOnlyList<string> RenderRows(Type attributeType, string? committedMarkdown, string tableName)
         {
             ArgumentNullException.ThrowIfNull(attributeType);
 
@@ -69,7 +72,7 @@ namespace DwarfMapper.DocTooling
         }
 
         /// <summary>The committed row order, so curation survives regeneration and new options land at the end.</summary>
-        private static Dictionary<string, int> ExistingOrder(string markdown, string tableName)
+        private static Dictionary<string, int> ExistingOrder(string? markdown, string tableName)
         {
             var order = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var name in ExistingProse(markdown, tableName).Keys) order[name] = order.Count;
@@ -77,7 +80,7 @@ namespace DwarfMapper.DocTooling
         }
 
         /// <summary>Reads the committed table body, mapping option name to its existing prose cell.</summary>
-        private static Dictionary<string, string> ExistingProse(string markdown, string tableName)
+        private static Dictionary<string, string> ExistingProse(string? markdown, string tableName)
         {
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
             if (markdown is null)

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Low-ceremony declaration: [GenerateMap<Src,Dst>] on the mapper class generates a public

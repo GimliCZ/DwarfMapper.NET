@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.Generator.Tests.Framework
 {
     public class GeneratorRegistryTests
@@ -7,9 +10,12 @@ namespace DwarfMapper.Generator.Tests.Framework
         [Fact]
         public void Both_generators_are_registered()
         {
-            Assert.Equal(2, GeneratorRegistry.All.Count);
-            Assert.Contains(GeneratorRegistry.All, g => g.Name == "DwarfGenerator");
-            Assert.Contains(GeneratorRegistry.All, g => g.Name == "MapToGenerator");
+            // Asserted on the names, so a failure lists the names that ARE registered.
+            var names = GeneratorRegistry.All.Select(g => g.Name).ToList();
+
+            Assert.Equal(2, names.Count);
+            Assert.Contains("DwarfGenerator", names);
+            Assert.Contains("MapToGenerator", names);
         }
 
         [Fact]

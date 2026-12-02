@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     public interface ICostProbeSrc
@@ -28,7 +31,7 @@ namespace DwarfMapper.IntegrationTests
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         These are the tests <see cref="SelfValidation" />'s cost-contract scan requires. The scan
+    ///         These are the tests <c>SelfValidation</c>'s cost-contract scan requires. The scan
     ///         enumerates the runtime's per-call surface and fails the build when a member has no entry here
     ///         and no exemption — so a new public entry point cannot ship without someone stating what its
     ///         cost is allowed to do.
@@ -71,6 +74,10 @@ namespace DwarfMapper.IntegrationTests
         {
             object source = new CostProbeUpdSrc { V = 3 };
 
+            // The call measured below must be the dispatch it is named for — the exact-type map, which copies V —
+            // or the slope describes some other path.
+            Assert.Equal(3, Assert.IsType<CostProbeDst>(DwarfMapperRegistry.Map(source, typeof(CostProbeDst))).V);
+
             var (early, late) = CostContract.MeasureOverTime(
                 () => DwarfMapperRegistry.Map(source, typeof(CostProbeDst)));
 
@@ -85,6 +92,9 @@ namespace DwarfMapper.IntegrationTests
         {
             object source = new CostProbeSrc { V = 5 };
 
+            // The call measured below must take the interface walk: only the ICostProbeSrc map can answer it.
+            Assert.Equal(5, Assert.IsType<CostProbeDst>(DwarfMapperRegistry.Map(source, typeof(CostProbeDst))).V);
+
             var (early, late) = CostContract.MeasureOverTime(
                 () => DwarfMapperRegistry.Map(source, typeof(CostProbeDst)));
 
@@ -98,6 +108,10 @@ namespace DwarfMapper.IntegrationTests
         {
             var source = new CostProbeUpdSrc { V = 9 };
             var destination = new CostProbeDst();
+
+            // The call measured below must be a real update, writing through to the destination it is handed.
+            DwarfMapperRegistry.Update(source, destination, typeof(CostProbeUpdSrc), typeof(CostProbeDst));
+            Assert.Equal(9, destination.V);
 
             var (early, late) = CostContract.MeasureOverTime(
                 () => DwarfMapperRegistry.Update(source, destination,

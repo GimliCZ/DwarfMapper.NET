@@ -4,6 +4,7 @@ using System.Text;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Core
 {

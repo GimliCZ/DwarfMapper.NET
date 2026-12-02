@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // DWARF063 says "provided by more than one ASSEMBLY". It used to count OCCURRENCES: any pair that reached
 // the counter twice fired it, including a pair a single assembly listed twice, or one component appearing

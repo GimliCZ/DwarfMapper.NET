@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Before/AfterMap hooks must fire EXACTLY ONCE per mapped node — including through the synthesized private
@@ -45,16 +49,24 @@ namespace DwarfMapper.IntegrationTests
         public int NodeAfter;
         public int NodeBefore;
 
+        // WHICH node each call saw, so a test can tell "once per node" from a total that merely adds up. The hook
+        // parameters bind the hooks to the HookNode pair (an object-typed hook would apply to every pair), so they
+        // are what the hooks read.
+        public readonly List<(int Source, int Target)> SeenAfter = [];
+        public readonly List<int> SeenBefore = [];
+
         [BeforeMap]
         private void OnBeforeNode(HookNode source)
         {
             NodeBefore++;
+            SeenBefore.Add(source.V);
         }
 
         [AfterMap]
         private void OnAfterNode(HookNode source, HookNodeDto target)
         {
             NodeAfter++;
+            SeenAfter.Add((source.V, target.V));
         }
     }
 
@@ -94,6 +106,20 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(4, mapper.NodeBefore);
             Assert.Equal(4, mapper.NodeAfter);
 
+            // ...and once for EACH node: a total of 4 also passes when one node is hooked twice and another not at
+            // all. Sorted, because the order the generated helpers visit the nodes in is not the contract. The
+            // after-hook sees its target already mapped from that same source.
+            Assert.Equal(new[]
+                {
+                    1, 2, 3, 4
+                },
+                mapper.SeenBefore.Order());
+            Assert.Equal(new[]
+                {
+                    (1, 1), (2, 2), (3, 3), (4, 4)
+                },
+                mapper.SeenAfter.Order());
+
             // Sanity: the mapping itself is still correct.
             Assert.Equal(1, dto.Nested.V);
             Assert.Equal(new[]
@@ -115,6 +141,8 @@ namespace DwarfMapper.IntegrationTests
 
             Assert.Equal(1, mapper.NodeBefore);
             Assert.Equal(1, mapper.NodeAfter);
+            Assert.Equal(7, Assert.Single(mapper.SeenBefore));
+            Assert.Equal((7, 7), Assert.Single(mapper.SeenAfter));
         }
     }
 }

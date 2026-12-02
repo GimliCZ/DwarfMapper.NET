@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReadMapValues, ReadFlattenRoots, ReadFlattenGraphAttributes — a null name reports what an empty name does
+using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Regression (round 34 B, the silenced-checks inventory): the method-level [MapValue], [Flatten] and [FlattenGraph]
 // readers skipped any argument that was not a string. Every parameter they read is a string, so the only value that

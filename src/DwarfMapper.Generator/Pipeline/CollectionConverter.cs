@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -105,91 +108,91 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Concrete List<T> ─────────────────────────────────────────────────
             else if (IsExactNamedType(tgt, "List", "System.Collections.Generic", 1, out var le))
             {
-                tgtElem = le!;
+                tgtElem = le;
                 targetKind = TargetKind.List;
             }
             // ── Concrete HashSet<T> ──────────────────────────────────────────────
             else if (IsExactNamedType(tgt, "HashSet", "System.Collections.Generic", 1, out var he))
             {
-                tgtElem = he!;
+                tgtElem = he;
                 targetKind = TargetKind.HashSet;
             }
             // ── Concrete Queue<T> / Stack<T> ─────────────────────────────────────
             else if (IsExactNamedType(tgt, "Queue", "System.Collections.Generic", 1, out var qe))
             {
-                tgtElem = qe!;
+                tgtElem = qe;
                 targetKind = TargetKind.Queue;
             }
             else if (IsExactNamedType(tgt, "Stack", "System.Collections.Generic", 1, out var ske))
             {
-                tgtElem = ske!;
+                tgtElem = ske;
                 targetKind = TargetKind.Stack;
             }
             // ── IEnumerable<T> (LAZY target) ─────────────────────────────────────
             else if (IsIEnumerableT(tgt, out var ee))
             {
-                tgtElem = ee!;
+                tgtElem = ee;
                 targetKind = TargetKind.IEnumerable;
             }
             // ── ICollection<T> / IList<T> → List<T> ─────────────────────────────
             else if (IsExactNamedType(tgt, "ICollection", "System.Collections.Generic", 1, out var ce))
             {
-                tgtElem = ce!;
+                tgtElem = ce;
                 targetKind = TargetKind.ICollection;
             }
             else if (IsExactNamedType(tgt, "IList", "System.Collections.Generic", 1, out var ile))
             {
-                tgtElem = ile!;
+                tgtElem = ile;
                 targetKind = TargetKind.IList;
             }
             // ── IReadOnlyList<T> / IReadOnlyCollection<T> → List<T> ─────────────
             else if (IsExactNamedType(tgt, "IReadOnlyList", "System.Collections.Generic", 1, out var rle))
             {
-                tgtElem = rle!;
+                tgtElem = rle;
                 targetKind = TargetKind.IReadOnlyList;
             }
             else if (IsExactNamedType(tgt, "IReadOnlyCollection", "System.Collections.Generic", 1, out var rce))
             {
-                tgtElem = rce!;
+                tgtElem = rce;
                 targetKind = TargetKind.IReadOnlyCollection;
             }
             // ── ISet<T> / IReadOnlySet<T> → HashSet<T> ───────────────────────────
             else if (IsExactNamedType(tgt, "ISet", "System.Collections.Generic", 1, out var ise))
             {
-                tgtElem = ise!;
+                tgtElem = ise;
                 targetKind = TargetKind.ISet;
             }
             else if (IsExactNamedType(tgt, "IReadOnlySet", "System.Collections.Generic", 1, out var rse))
             {
-                tgtElem = rse!;
+                tgtElem = rse;
                 targetKind = TargetKind.IReadOnlySet;
             }
             // ── ImmutableArray<T> ────────────────────────────────────────────────
             else if (IsExactNamedType(tgt, "ImmutableArray", "System.Collections.Immutable", 1, out var iae))
             {
-                tgtElem = iae!;
+                tgtElem = iae;
                 targetKind = TargetKind.ImmutableArray;
             }
             // ── ImmutableList<T> / IImmutableList<T> ─────────────────────────────
             else if (IsExactNamedType(tgt, "ImmutableList", "System.Collections.Immutable", 1, out var imle))
             {
-                tgtElem = imle!;
+                tgtElem = imle;
                 targetKind = TargetKind.ImmutableList;
             }
             else if (IsExactNamedType(tgt, "IImmutableList", "System.Collections.Immutable", 1, out var iimle))
             {
-                tgtElem = iimle!;
+                tgtElem = iimle;
                 targetKind = TargetKind.IImmutableList;
             }
             // ── ImmutableHashSet<T> / IImmutableSet<T> ───────────────────────────
             else if (IsExactNamedType(tgt, "ImmutableHashSet", "System.Collections.Immutable", 1, out var imhe))
             {
-                tgtElem = imhe!;
+                tgtElem = imhe;
                 targetKind = TargetKind.ImmutableHashSet;
             }
             else if (IsExactNamedType(tgt, "IImmutableSet", "System.Collections.Immutable", 1, out var iimhe))
             {
-                tgtElem = iimhe!;
+                tgtElem = iimhe;
                 targetKind = TargetKind.IImmutableSet;
             }
             else
@@ -271,6 +274,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="elemNeedsCtx">
         ///     When true, the element converter requires <c>(ctx, depth+1)</c> extra arguments.
         ///     This is true when the element itself is a recursion-capable synthesized object mapper.
+        /// </param>
+        /// <param name="elemConverterParamIsNonNullableRef">
+        ///     True when the element converter is a user-declared method whose parameter is a non-nullable reference.
+        /// </param>
+        /// <param name="elemConverterReturnIsNullableRef">
+        ///     True when the element converter is a user-declared method declared to return a nullable reference.
         /// </param>
         public static string Synthesize(
             Dictionary<string, SynthesizedMethod> synth,
@@ -1397,6 +1406,19 @@ namespace DwarfMapper.Generator.Pipeline
         ///         NullStrategy rule.
         ///     </para>
         /// </summary>
+        /// <param name="item">The source-side expression naming the element being converted.</param>
+        /// <param name="conv">
+        ///     Name of the helper the element is passed through, or <see langword="null" /> when the element is
+        ///     copied directly.
+        /// </param>
+        /// <param name="nh">What the emitted expression does about a null element.</param>
+        /// <param name="elemFq">The fully-qualified destination element type.</param>
+        /// <param name="needsCtx">
+        ///     When true, the converter requires the <paramref name="ctxDepthArgs" /> tail as extra arguments.
+        /// </param>
+        /// <param name="srcElemIsNullableRef">
+        ///     True when the source element type is a nullable reference type.
+        /// </param>
         /// <param name="ctxDepthArgs">
         ///     The literal <c>(ctx, depth)</c> tail appended when <paramref name="needsCtx" /> is true. Defaults to
         ///     the synthesized-helper-body spelling (<c>", ctx, depth + 1"</c> — the local parameter names
@@ -1516,7 +1538,7 @@ namespace DwarfMapper.Generator.Pipeline
             return t is INamedTypeSymbol n && n.TypeArguments.Length == 1 && n.Name == "HashSet" && KnownNames.IsNamespace(n.ContainingNamespace, "System.Collections.Generic");
         }
 
-        private static bool IsIEnumerableT(ITypeSymbol t, out ITypeSymbol? element)
+        private static bool IsIEnumerableT(ITypeSymbol t, [NotNullWhen(true)] out ITypeSymbol? element)
         {
             element = null;
             if (t is not INamedTypeSymbol n || n.TypeArguments.Length != 1)
@@ -1544,7 +1566,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     Matches a named type in a specific namespace with a given number of type arguments.
         /// </summary>
-        private static bool IsExactNamedType(ITypeSymbol t, string name, string ns, int arity, out ITypeSymbol? firstArg)
+        private static bool IsExactNamedType(ITypeSymbol t, string name, string ns, int arity, [NotNullWhen(true)] out ITypeSymbol? firstArg)
         {
             firstArg = null;
             if (t is INamedTypeSymbol n && n.Name == name && n.TypeArguments.Length == arity && KnownNames.IsNamespace(n.ContainingNamespace, ns))

@@ -22,21 +22,25 @@
          report success, which is the failure mode this repository spends the most effort avoiding.
          MIT, and a logger runs at test time and is never distributed, so it sets no precedent here. -->
     <PackageVersion Include="JunitXml.TestLogger" Version="8.0.0" />
+    <!-- Test-only, build-time: [UsedImplicitly] on fixtures whose members the Testing library reads and writes by
+         reflection, which the IDE cannot see (owner, 2026-11-15). The attributes are [Conditional], so nothing of it
+         reaches a compiled test assembly; MIT. -->
+    <PackageVersion Include="JetBrains.Annotations" Version="2025.2.4" />
     <!-- Test-only: exercises the generated IServiceCollection.AddDwarfMappers() DI registration. -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
     <!-- Property-based testing with INTEGRATED shrinking, closing open item 4 of
-         docs/research/testing-conformance-REPORT.md. Chosen over FsCheck (BSD-3) because shrinking is the
+         Issues/research/testing-conformance-REPORT.md. Chosen over FsCheck (BSD-3) because shrinking is the
          entire reason to add a PBT dependency and FsCheck needs separate shrinkers. Apache-2.0 sets no new
          precedent for this GPL-2.0-only repo: xunit is Apache-2.0 already, and test-only dependencies are
          not distributed. -->
     <PackageVersion Include="CsCheck" Version="4.7.0" />
     <PackageVersion Include="Verify.Xunit" Version="28.16.0" />
     <PackageVersion Include="Verify.SourceGenerators" Version="2.5.0" />
-    <PackageVersion Include="BenchmarkDotNet" Version="0.14.0" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <!-- Benchmark-only competitors. AutoMapper pinned to 14.0.0 — the last MIT release; v15+ is
          RPL-1.5 (GPL-incompatible). Mapperly + Mapster are MIT (GPL-compatible). -->
     <PackageVersion Include="Riok.Mapperly" Version="4.3.1" />
-    <PackageVersion Include="Mapster" Version="10.0.8" />
+    <PackageVersion Include="Mapster" Version="10.0.14" />
     <PackageVersion Include="AutoMapper" Version="14.0.0" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using JetBrains.Annotations;
+using Xunit;
+
 namespace DwarfMapper.DifferentialTests
 {
     /// <summary>
@@ -256,6 +261,7 @@ namespace DwarfMapper.DifferentialTests
             Assert.Empty(MemberComparer.Differences(left, right));
         }
 
+        [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members compared by MemberComparer's reflection
         private sealed class Box
         {
             public string Name { get; set; } = "";
@@ -267,6 +273,7 @@ namespace DwarfMapper.DifferentialTests
             public Box? Inner { get; set; }
         }
 
+        [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members compared by MemberComparer's reflection
         private sealed class OtherBox
         {
             public string Name { get; set; } = "";

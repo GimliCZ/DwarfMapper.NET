@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+
 namespace DwarfMapper
 {
     /// <summary>
@@ -17,7 +20,7 @@ namespace DwarfMapper
     ///     </para>
     ///     <para>
     ///         <b>Reference-identity map (Preserve mode):</b> when <c>preserve: true</c> is passed
-    ///         to the constructor, a <see cref="System.Collections.Generic.Dictionary{TKey,TValue}" /> keyed
+    ///         to the constructor, a <see cref="Dictionary{TKey,TValue}" /> keyed
     ///         by <c>System.Collections.Generic.ReferenceEqualityComparer.Instance</c> (NOT the default
     ///         comparer — CRITICAL to prevent value-equal records from collapsing into one target instance)
     ///         is allocated. Only reference-type source objects are tracked.
@@ -33,7 +36,7 @@ namespace DwarfMapper
     ///     in the generator's own emitter, which writes <c>new global::DwarfMapper.DwarfRefContext(…)</c> into
     ///     your assembly.
     ///     <para>
-    ///         Marked <see cref="System.ComponentModel.EditorBrowsableState.Never" /> so it stays out of completion lists, and marked
+    ///         Marked <c>EditorBrowsableState.Never</c> so it stays out of completion lists, and marked
     ///         BEFORE the public surface was promoted to <c>PublicAPI.Shipped.txt</c> — after promotion its
     ///         members become a frozen contract, and freezing one unlabelled would have committed us to an API
     ///         nobody designed as one, on a type whose whole job is cycle bookkeeping for the emitter.
@@ -138,15 +141,15 @@ namespace DwarfMapper
         /// <param name="src">The source object reference. Must not be <c>null</c>.</param>
         /// <param name="existing">When found, the previously registered target object; otherwise <c>null</c>.</param>
         /// <returns><c>true</c> if the source was already mapped; <c>false</c> otherwise.</returns>
-        public bool TryGetReference(object src, out object existing)
+        public bool TryGetReference(object src, [NotNullWhen(true)] out object? existing)
         {
             if (_identity is null)
             {
-                existing = null!;
+                existing = null;
                 return false;
             }
 
-            return _identity.TryGetValue(src, out existing!);
+            return _identity.TryGetValue(src, out existing);
         }
 
         /// <summary>
@@ -159,9 +162,8 @@ namespace DwarfMapper
         /// <param name="tgt">The newly constructed target object (not yet fully populated).</param>
         public void SetReference(object src, object tgt)
         {
-            // public surface: a caller compiled without
-            // ReSharper disable once ConditionIsAlwaysTrueOrFalse
-            // nullable annotations can still hand this null, and the documented contract is "never inserted".
+            // public surface: a caller compiled without nullable annotations can still hand this null, and the
+            // documented contract is "never inserted".
             if (_identity is null || src is null)
             {
                 return;

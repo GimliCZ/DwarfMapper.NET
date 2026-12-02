@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 02 — Renaming a member.
 // Where AutoMapper writes `.ForMember(d => d.Name, o => o.MapFrom(s => s.FullName))`, DwarfMapper names both
 // members with `nameof` in a [MapProperty] attribute. Use a named `partial` method when you want a specific

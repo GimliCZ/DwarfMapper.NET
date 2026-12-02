@@ -20,7 +20,10 @@
 // graph is DWARF104, in both modes. The generator refuses what it can disprove and takes your word only for
 // what it merely cannot prove.
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace DwarfMapper.Gallery.Ex49
 {
@@ -93,9 +96,12 @@ namespace DwarfMapper.Gallery.Ex49
 
             var dto = new Mapper().ToDto(forge);
 
+            // Shared, not copied - and the data is all there.
+            var alloy = dto.Alloys[0];
             Console.WriteLine(
-                $"49 [MapShare]         -> alloys shared: {ReferenceEquals(forge.Alloys, dto.Alloys)}, " +
-                $"runes shared: {ReferenceEquals(runes, dto.Runes)}");
+                $"49 [MapShare]         -> alloys shared: {ReferenceEquals(forge.Alloys, dto.Alloys)} " +
+                $"({alloy.Name}, hardness {alloy.Hardness}), " +
+                $"runes shared: {ReferenceEquals(runes, dto.Runes)} ({string.Concat(dto.Runes.Select(r => r.Glyph))})");
         }
     }
 }

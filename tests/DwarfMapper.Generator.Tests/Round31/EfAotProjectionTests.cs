@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -101,9 +100,14 @@ namespace DwarfMapper.Generator.Tests.Round31
 
         private sealed class Options(Dictionary<string, string> values) : AnalyzerConfigOptions
         {
-            public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value)
+            // `out string`, not the base's `[NotNullWhen(true)] out string?`: this project also sees the generator's
+            // internal netstandard2.0 polyfill of that attribute (InternalsVisibleTo), so the name is ambiguous here
+            // (CS0433). A value that is never null is the stronger promise and satisfies the override on its own.
+            public override bool TryGetValue(string key, out string value)
             {
-                return values.TryGetValue(key, out value);
+                var found = values.TryGetValue(key, out var stored);
+                value = stored ?? string.Empty;
+                return found;
             }
         }
     }

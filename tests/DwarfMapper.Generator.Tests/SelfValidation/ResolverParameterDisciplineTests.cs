@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using DwarfMapper.Generator.Tests.Contracts;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -147,7 +152,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.cs::EmitSourceCoverage = 9",
             "TransferModelShape.cs::TryMeasureMember = 10",
             "MapperExtractor.Conversions.cs::ForgiveNestedNullableArg = 9",
-            "MapperExtractor.Members.cs::TryValidateMapValueTarget = 9",
+            "MapperExtractor.Members.cs::ValidateMapValueTarget = 8",
             "MapperExtractor.cs::EmitSourceCoverageFromConsumed = 8",
             "MapperExtractor.cs::JudgeUnscopedIgnores = 9",
             "MapperExtractor.cs::ReportElementWiseDirectiveGaps = 8",
@@ -182,7 +187,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Phases.cs::TryHandleUpdateIntoMap = 7",
             "MapperExtractor.Projection.cs::ChooseProjectionConstructor = 7",
             "MapperExtractor.RestatesBase.cs::ReportDrift = 7",
-            "MapperExtractor.cs::ReportDirectivesNotReadHere = 7",
             "MapperExtractor.cs::ReportUnconsumed = 7",
             "MemberFacts.cs::TryResolvePath = 7"
         };

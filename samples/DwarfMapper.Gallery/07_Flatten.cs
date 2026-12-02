@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 07 — Flattening a nested object up to top-level members.
 // `[Flatten("Address")]` pulls Address.City -> City and Address.Zip -> Zip onto the destination, by name.
 // (DwarfMapper makes flattening *explicit* — there's no implicit name-splitting convention, which avoids

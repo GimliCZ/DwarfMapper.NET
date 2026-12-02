@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 {
@@ -43,7 +45,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
         public void A_union_member_of_a_MapTo_source_is_DWARF113(string sourceMember, string destinationMember)
         {
             var run = Roslyn512Harness.Run(Source(sourceMember, destinationMember).Replace("public static class Probe", "internal static class Unused", StringComparison.Ordinal),
-                LanguageVersion.CSharp15, polyfill: false, libraries: [Library.Value]);
+                polyfill: false, libraries: [Library.Value]);
 
             var hit = Assert.Single(run.GeneratorDiagnostics, d => string.Equals(d.Id, "DWARF113", StringComparison.Ordinal));
             Assert.Contains("[MapTo] does not map union types", hit.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);

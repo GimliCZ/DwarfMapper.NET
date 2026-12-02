@@ -1,6 +1,10 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.IO;
+using System.Linq;
 using System.Reflection;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -50,7 +54,11 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // `SpanMapBlits` is: nothing in a signature distinguishes a widening span map from any other; it is set from
         // CollectionConverter.IsWidenPair on the resolved element pair. Anchored by SpanMapWidenTests.cs (generator)
         // and SpanMapWidenRuntimeTests.cs (runtime, which scripts/isa-matrix.ps1 runs under every vector width).
-        private const int MapMethodModelBoolFlagBaseline = 20;
+        // 20 -> 21: `HasFlattenGraph` (2026-11-16, inspection round). An INTERNAL CODEGEN FLAG, not a mode: it replaces
+        // the FlattenGraphDirectives list, whose entries nothing read - only its emptiness was asked, by
+        // ReportFlattenLeavesLeadingBack (DWARF118). [FlattenGraph] is a directive on a create map, anchored by
+        // FlattenGraphGeneratorTests.cs (generator) and FlattenGraphAdversarialTests.cs (runtime).
+        private const int MapMethodModelBoolFlagBaseline = 21;
         private static readonly Assembly GeneratorAssembly = typeof(DwarfGenerator).Assembly;
 
         // The signature-triggered map modes, each mapped to the test files that must exercise it. There is no

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.IO;
+
 namespace DwarfMapper.DocTooling
 {
     /// <summary>

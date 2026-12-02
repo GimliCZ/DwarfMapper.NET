@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using CleanCorpus.Ordering;
 using CleanCorpus.Ordering.Contracts;
 using CleanCorpus.Ordering.Legacy;
 using CleanCorpus.Ordering.Mapping;
-using System.ComponentModel.DataAnnotations;
 using CleanCorpus.Ordering.Persistence;
 using CleanCorpus.Ordering.Presentation;
+using Xunit;
 
 namespace CleanCorpus
 {
@@ -46,6 +49,9 @@ namespace CleanCorpus
             Assert.Equal(expected.Lines.Count, actual.Lines.Count);
             Assert.Equal(expected.Lines[1].Sku, actual.Lines[1].Sku);
             Assert.Equal(expected.Lines[1].DiscountPercent, actual.Lines[1].DiscountPercent);
+            Assert.Equal(expected.Lines[1].Description, actual.Lines[1].Description);
+            Assert.Equal(expected.Lines[1].Quantity, actual.Lines[1].Quantity);
+            Assert.Equal(expected.Lines[1].UnitPrice, actual.Lines[1].UnitPrice);
         }
 
         [Fact]
@@ -72,6 +78,45 @@ namespace CleanCorpus
 
             Assert.DoesNotContain(nameof(OrderEntity.RowVersion), names);
             Assert.NotEmpty(AnOrder().RowVersion);
+        }
+
+        [Fact]
+        public void The_keys_and_the_postal_lines_reach_no_response_either()
+        {
+            // The same checked silence for the other members only persistence or a label printer reads: the
+            // contact's key and foreign key, a delivery step's key, and the address lines the profile does not
+            // carry (it flattens the town and the country only). No response declares them, and the fixtures do
+            // carry them - so an unmapped source member stays a decision rather than an accident.
+            var customer = ACustomer();
+            var profile = typeof(CustomerProfileResponse).GetProperties().Select(p => p.Name).ToList();
+            var contact = typeof(ContactResponse).GetProperties().Select(p => p.Name).ToList();
+            var step = typeof(DeliveryStepView).GetProperties().Select(p => p.Name).ToList();
+
+            Assert.DoesNotContain("BillingLine1", profile);
+            Assert.DoesNotContain("BillingLine2", profile);
+            Assert.DoesNotContain("BillingPostcode", profile);
+            Assert.Equal("12 Mill Lane", customer.BillingAddress.Line1);
+            Assert.Null(customer.BillingAddress.Line2);
+            Assert.Equal("AS1 4QD", customer.BillingAddress.Postcode);
+
+            Assert.DoesNotContain(nameof(ContactEntity.Id), contact);
+            Assert.DoesNotContain(nameof(ContactEntity.CustomerId), contact);
+            Assert.Equal(7, customer.Contacts[0].Id);
+            Assert.Equal(CustomerKey, customer.Contacts[0].CustomerId);
+
+            // A step is mapped, and its key is still its own afterwards: the view has nowhere to put it, and the map
+            // reads the step without writing back into it.
+            var pickup = new PickupStepEntity
+            {
+                Id = 3,
+                OccurredAt = Placed,
+                Location = "Ashford depot",
+                CourierName = "N. Hartley"
+            };
+            var view = Assert.Single(new DeliveryMappers().ToTimeline([pickup]));
+            Assert.DoesNotContain(nameof(DeliveryStepEntity.Id), step);
+            Assert.Equal("Ashford depot", view.Location);
+            Assert.Equal(3, pickup.Id);
         }
 
         // ── Request → entity → response, the three-hop shape ────────────────────────────────────────────────
@@ -251,6 +296,16 @@ namespace CleanCorpus
             Assert.Equal(expected.RecentOrders[0].Reference, actual.RecentOrders[0].Reference);
             Assert.Equal(expected.Preferences, actual.Preferences);
             Assert.Equal("Ashford", actual.BillingTown);
+            Assert.Equal(expected.Id, actual.Id);
+            Assert.Equal(expected.DisplayName, actual.DisplayName);
+            Assert.Equal(expected.EmailAddress, actual.EmailAddress);
+            Assert.Equal(expected.TelephoneNumber, actual.TelephoneNumber);
+            Assert.Equal(expected.RegisteredOn, actual.RegisteredOn);
+            Assert.Equal(expected.Contacts[0].Role, actual.Contacts[0].Role);
+            Assert.Equal(expected.Contacts[0].EmailAddress, actual.Contacts[0].EmailAddress);
+            Assert.Equal(expected.RecentOrders[0].Id, actual.RecentOrders[0].Id);
+            Assert.Equal(expected.RecentOrders[0].Status, actual.RecentOrders[0].Status);
+            Assert.Equal(expected.RecentOrders[0].PlacedAt, actual.RecentOrders[0].PlacedAt);
         }
 
         [Fact]
@@ -308,11 +363,13 @@ namespace CleanCorpus
         [Fact]
         public void A_readonly_record_struct_element_lives_inside_its_list()
         {
-            var lines = new ReportingMappers().ToMoneyLines(AnOrder().Lines);
+            var order = AnOrder();
+            var lines = new ReportingMappers().ToMoneyLines(order.Lines);
 
             Assert.True(typeof(MoneyLine).IsValueType);
             Assert.Equal(2, lines.Count);
             Assert.Equal("AXE-1", lines[0].Sku);
+            Assert.Equal(order.Lines[0].Quantity, lines[0].Quantity);
             Assert.Equal(24.50m, lines[0].UnitPrice);
         }
 
@@ -335,6 +392,43 @@ namespace CleanCorpus
             Assert.Null(known.AnnualTurnover);
             Assert.Null(known.LastVerifiedAt);
             Assert.Null(known.IsPubliclyListed);
+            Assert.Null(known.RegistrationNumber);
+            Assert.Null(known.IndustryCode);
+            Assert.Equal(CustomerKey, known.Id);
+        }
+
+        [Fact]
+        public void The_same_response_carries_every_member_when_every_one_is_known()
+        {
+            // The other half of "everything is optional": absence must survive, and so must presence. Every member is
+            // set here, so a member the map silently skipped would read as null and fail.
+            var verifiedAt = new DateTimeOffset(2026, 3, 9, 8, 0, 0, TimeSpan.Zero);
+            var full = new CustomerProfileMappers().ToEnrichment(new CustomerEnrichmentRecord
+            {
+                Id = CustomerKey,
+                LegalName = "Okonkwo Supplies Limited",
+                TradingName = "Okonkwo Supplies",
+                RegistrationNumber = "07734120",
+                VatNumber = "GB 291 4471 58",
+                EmployeeCount = 41,
+                AnnualTurnover = 3_250_000m,
+                IncorporatedOn = new DateOnly(2011, 6, 2),
+                LastVerifiedAt = verifiedAt,
+                IsPubliclyListed = false,
+                IndustryCode = "46690"
+            });
+
+            Assert.Equal(CustomerKey, full.Id);
+            Assert.Equal("Okonkwo Supplies Limited", full.LegalName);
+            Assert.Equal("Okonkwo Supplies", full.TradingName);
+            Assert.Equal("07734120", full.RegistrationNumber);
+            Assert.Equal("GB 291 4471 58", full.VatNumber);
+            Assert.Equal(41, full.EmployeeCount);
+            Assert.Equal(3_250_000m, full.AnnualTurnover);
+            Assert.Equal(new DateOnly(2011, 6, 2), full.IncorporatedOn);
+            Assert.Equal(verifiedAt, full.LastVerifiedAt);
+            Assert.False(full.IsPubliclyListed);
+            Assert.Equal("46690", full.IndustryCode);
         }
 
         // ── The un-annotated corner ─────────────────────────────────────────────────────────────────────────
@@ -396,15 +490,18 @@ namespace CleanCorpus
             Assert.Equal("N. Hartley", Assert.IsType<PickupStepView>(views[0]).CourierName);
             Assert.Equal("R. Aldous", Assert.IsType<HandoverStepView>(views[1]).SignedBy);
             Assert.Equal("Ashford depot", views[0].Location);
+            Assert.Equal(Placed, views[0].OccurredAt);
         }
 
         [Fact]
         public void A_view_model_that_raises_change_notifications_is_mapped_and_still_raises_them()
         {
-            var rows = new PresentationMappers().ToRows([HandWritten.ToResponse(AnOrder())]);
+            var response = HandWritten.ToResponse(AnOrder());
+            var rows = new PresentationMappers().ToRows([response]);
 
             var row = Assert.Single(rows);
             Assert.Equal(OrderKey, row.Id);
+            Assert.Equal(response.Reference, row.Reference);
             Assert.Equal(nameof(OrderStatus.Placed), row.Status);
 
             var raised = 0;
@@ -429,6 +526,8 @@ namespace CleanCorpus
 
             var message = Assert.Single(queue);
             Assert.Equal("orders@okonkwo.invalid", message.To);
+            Assert.Equal("Order ORD-40218 dispatched", message.Subject);
+            Assert.Equal("Two items are on their way.", message.Body);
             Assert.Empty(message.Attachments);
 
             message.Attach([1, 2, 3]);
@@ -444,6 +543,7 @@ namespace CleanCorpus
             var views = new PresentationMappers().ToInvoiceLines(AnOrder().Lines);
 
             Assert.Equal(2, views.Count);
+            Assert.Equal("AXE-1", views[0].Sku);
             Assert.Equal(49.00m, views[0].LineTotal);
             Assert.Null(typeof(InvoiceLineView).GetProperty(nameof(InvoiceLineView.LineTotal))!.SetMethod);
         }

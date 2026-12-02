@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using JetBrains.Annotations;
+using Xunit;
+
 namespace DwarfMapper.Testing.Tests
 {
     public class Sample
@@ -12,7 +18,9 @@ namespace DwarfMapper.Testing.Tests
 
         public List<int> Nums { get; set; } = new();
 
-        public Nested Child { get; set; } = new();
+        // Nullable because ObjectFactoryV2 draws null for any reference member below the root, whatever its
+        // annotation (NullProbability), and the tests below read it as the factory hands it over.
+        public Nested? Child { get; set; } = new();
     }
 
     public class Nested
@@ -21,6 +29,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
 // ── Fixtures for the abstract/interface substitution tests ────────────────────────────────────────
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public abstract class ShapeBase
     {
         public int Sides { get; set; }
@@ -107,18 +116,25 @@ namespace DwarfMapper.Testing.Tests
     {
         private HiddenImplementation()
         {
+            X = 1;
         }
 
         public int X { get; }
     }
 
+    /// <summary>
+    ///     Abstract and interface members, and a dictionary of abstract values. Every member and every value is
+    ///     nullable: ObjectFactoryV2 draws null for any reference position below the root whatever its annotation
+    ///     (<c>NullProbability</c>), so that is what these graphs really hold.
+    /// </summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class HoldsAbstract
     {
-        public ShapeBase Shape { get; set; } = new Square();
+        public ShapeBase? Shape { get; set; } = new Square();
 
-        public IHasTitle Titled { get; set; } = new Article();
+        public IHasTitle? Titled { get; set; } = new Article();
 
-        public Dictionary<string, ShapeBase> ByName { get; set; } = new();
+        public Dictionary<string, ShapeBase?>? ByName { get; set; } = new();
     }
 
     /// <summary>
@@ -164,8 +180,7 @@ namespace DwarfMapper.Testing.Tests
             var shapes = Graphs().Select(g => g.Shape).ToList();
 
             Assert.Contains(shapes, s => s is not null);
-            // the factory can null a non-nullable member; only the populated ones are typed
-            // ReSharper disable once ConditionIsAlwaysTrueOrFalse
+            // the factory nulls the member on some seeds; only the populated ones are typed
             Assert.All(shapes.Where(s => s is not null), s => Assert.IsType<Square>(s));
         }
 
@@ -182,10 +197,10 @@ namespace DwarfMapper.Testing.Tests
         public void A_dictionary_of_abstract_values_is_sometimes_populated_with_concrete_values()
         {
             // The case that surfaced the original bug: abstract dictionary VALUES were always null, which is
-            // indistinguishable from a mapper defect when the fixture is replayed.
+            // indistinguishable from a mapper defect when the fixture is replayed. A dictionary the factory itself
+            // nulled contributes no values.
             var values = Graphs()
-                .Where(g => g.ByName is not null)
-                .SelectMany(g => g.ByName.Values)
+                .SelectMany(g => g.ByName?.Values ?? Enumerable.Empty<ShapeBase?>())
                 .ToList();
 
             Assert.Contains(values, v => v is not null);
@@ -288,7 +303,6 @@ namespace DwarfMapper.Testing.Tests
                 var b = ObjectFactoryV2.Create<HoldsAbstract>(seed);
 
                 // the factory can null it; determinism must hold either way
-                // ReSharper disable once ConditionalAccessQualifierIsNonNullableAccordingToAPIContract
                 Assert.Equal(a.Shape?.GetType(), b.Shape?.GetType());
                 Assert.Equal(a.Shape?.Sides, b.Shape?.Sides);
                 Assert.Equal(a.Titled?.GetType(), b.Titled?.GetType());

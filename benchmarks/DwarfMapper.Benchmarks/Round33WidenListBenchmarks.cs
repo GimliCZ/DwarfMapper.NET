@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using BenchmarkDotNet.Attributes;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
@@ -62,6 +63,7 @@ namespace DwarfMapper.Benchmarks
         private W33ListSrc _list = null!;
 
         [Params(16, 1024)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]
@@ -69,6 +71,14 @@ namespace DwarfMapper.Benchmarks
         {
             _array = new W33ArraySrc { V = [.. Enumerable.Range(0, N)] };
             _list = new W33ListSrc { V = [.. Enumerable.Range(0, N)] };
+
+            // Checked once, outside the measured methods: each widening arm produces the N values it is timed producing.
+            var toList = _mapper.MapArrayToList(_array).V;
+            var toArray = _mapper.MapListToArray(_list).V;
+            if (toList.Count != N || toArray.Length != N || toList[^1] != N - 1 || toArray[^1] != N - 1)
+            {
+                throw new InvalidOperationException("Round33WidenList: a widening arm does not produce its payload.");
+            }
         }
 
         // ── int[] → List<long> ───────────────────────────────────────────────────────────────────────────────

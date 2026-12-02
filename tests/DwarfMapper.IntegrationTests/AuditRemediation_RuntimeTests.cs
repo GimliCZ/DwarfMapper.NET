@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 // fixture type names carry the FG (flatten-graph) prefix of the scenarios they belong to
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests
@@ -140,6 +145,9 @@ namespace DwarfMapper.IntegrationTests
                     "a", "b"
                 },
                 names);
+
+            // Topology degraded: the a -> b edge that led to b is null on every output DTO.
+            Assert.All(result.Nodes, dto => Assert.Null(dto.Next));
         }
 
         [Fact]

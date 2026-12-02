@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Tests.Fuzzing;
 using DwarfMapper.Testing;
+using JetBrains.Annotations;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -69,6 +74,7 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Flags]
+        [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // values drawn by ObjectFactoryV2 through reflection
         private enum Probe
         {
             None = 0,

@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.ConstantAssignmentRefusal, extracted from TryFormatConstant's enum and primitive arms
 // (per-branch rule: extract and test directly). Each arm tested the constant's type for null, which Roslyn never leaves

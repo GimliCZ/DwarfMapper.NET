@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -51,26 +53,12 @@ namespace DwarfMapper.Generator.Pipeline
         private const int MaxDepth = 16;
 
         /// <summary>
-        ///     Bytes at or under which a struct transfer model's size is not worth remarking on — the line
-        ///     <see cref="Verdict.SuggestIn" /> marks, and nothing more than that.
-        ///     <para>
-        ///         <b>It is not a threshold <c>DWARF103</c> applies.</b> That message prints the size for every
-        ///         element it names, in every band, and adds the <c>in</c> advice only above
-        ///         <see cref="SuggestInSizeLimit" />. This constant was briefly <c>internal</c> so the message
-        ///         could print it; fix round 4 found the message no longer refers to it and narrowed it back,
-        ///         because an accessibility widened for a reader that has gone is a claim about coupling that
-        ///         no longer exists.
-        ///     </para>
-        /// </summary>
-        private const int SilentSizeLimit = 32;
-
-        /// <summary>
         ///     Bytes above which the struct is reported <see cref="Outcome.TooLarge" /> to copy by value — and
         ///     the ONLY band in which <c>DWARF103</c> advises <c>in</c>. Assembly-visible because that message
         ///     PRINTS this number ("over the 64-byte limit"): a second literal 64 in the diagnostic would be
         ///     free to drift from the one the verdict was decided by, and the message would then name a limit
-        ///     nothing enforces. <see cref="SilentSizeLimit" /> is private for the mirror-image reason —
-        ///     nothing outside this file reads it.
+        ///     nothing enforces. It is the only size line anything applies: <c>DWARF103</c> prints the size for
+        ///     every element it names, in every band.
         /// </summary>
         internal const int SuggestInSizeLimit = 64;
 
@@ -99,11 +87,13 @@ namespace DwarfMapper.Generator.Pipeline
             ///     worth having, and THE band in which a caller is told to pass it by <c>in</c>.
             ///     <para>
             ///         Round 29 T2.2 fix round 3 corrected this sentence, which used to read "and still one a
-            ///         caller should be told to pass by <c>in</c>" beside a <see cref="Verdict.SuggestIn" />
-            ///         documented the same way — so both bands appeared to warrant the advice and
-            ///         <c>DWARF103</c> gave it in both. The spec tiers them (≤32 B silent, 32–64 B Info, &gt;64 B
-            ///         suggest <c>in</c>), the project owner ruled that tiering reasonable
-            ///         (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)), and the measurement (§7)
+            ///         caller should be told to pass by <c>in</c>" beside a <c>SuggestIn</c> flag documented the
+            ///         same way — so both bands appeared to warrant the advice and <c>DWARF103</c> gave it in both.
+            ///         (That flag marked the 32–64 B band; once the advice belonged here alone nothing read it, and
+            ///         it was removed with the 32-byte constant only it used.) The spec tiered them (≤32 B silent,
+            ///         32–64 B Info, &gt;64 B suggest <c>in</c>); the project owner ruled the <c>in</c> tiering
+            ///         reasonable (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)) - and on 2026-11-16
+            ///         that no band is silent, so every band is reported - and the measurement (§7)
             ///         behind it is that a 64-byte struct still beat its class by value (26.4 ns vs 29.9 ns).
             ///         Advising <c>in</c> at 40 bytes would be advising an indirection the numbers do not ask
             ///         for.
@@ -114,25 +104,12 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     The verdict, carrying everything a diagnostic needs to word itself: the size, whether that size
-        ///     is an estimate, whether to suggest <c>in</c>, and — on a refusal — a reason naming the member or
-        ///     declaration that caused it.
+        ///     is an estimate, and — on a refusal — a reason naming the member or declaration that caused it.
         /// </summary>
         /// <param name="Kind">Eligible, too large to copy by value, or not shaped at all.</param>
         /// <param name="Size">
         ///     Bytes the would-be struct occupies, including trailing padding. Zero on
         ///     <see cref="Outcome.NotEligible" />, where no size was proven — never a size to print.
-        /// </param>
-        /// <param name="SuggestIn">
-        ///     True between <see cref="SilentSizeLimit" /> and <see cref="SuggestInSizeLimit" /> bytes: the
-        ///     spec's MIDDLE band, where the type is reported and its size printed but no <c>in</c> is advised.
-        ///     <para>
-        ///         The name is older than the rule and is now misleading, which is why this says so rather than
-        ///         renaming a field T2.3 also reads: the <c>in</c> advice belongs to
-        ///         <see cref="Outcome.TooLarge" /> alone (see its remarks). What this flag marks is the band
-        ///         where the by-value copy has started to cost something without yet outweighing the class —
-        ///         the measured crossover is around 40 bytes and a 64-byte struct still wins — so the honest
-        ///         report there is the size and nothing more.
-        ///     </para>
         /// </param>
         /// <param name="SizeIsUpperBound">
         ///     True when a member was counted as an 8-byte reference field. The real struct is that size on
@@ -162,7 +139,6 @@ namespace DwarfMapper.Generator.Pipeline
         internal readonly record struct Verdict(
             Outcome Kind,
             int Size,
-            bool SuggestIn,
             bool SizeIsUpperBound,
             bool DerivationCheckedWithinAssemblyOnly,
             string Reason)
@@ -176,14 +152,12 @@ namespace DwarfMapper.Generator.Pipeline
 
             internal static Verdict Fits(
                 int size,
-                bool suggestIn,
                 bool sizeIsUpperBound,
                 bool derivationCheckedWithinAssemblyOnly)
             {
                 return new Verdict(
                     Outcome.Eligible,
                     size,
-                    suggestIn,
                     sizeIsUpperBound,
                     derivationCheckedWithinAssemblyOnly,
                     string.Empty);
@@ -197,7 +171,6 @@ namespace DwarfMapper.Generator.Pipeline
                 return new Verdict(
                     Outcome.TooLarge,
                     size,
-                    false,
                     sizeIsUpperBound,
                     derivationCheckedWithinAssemblyOnly,
                     string.Empty);
@@ -205,7 +178,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             internal static Verdict No(string reason)
             {
-                return new Verdict(Outcome.NotEligible, 0, false, false, false, reason);
+                return new Verdict(Outcome.NotEligible, 0, false, false, reason);
             }
         }
 
@@ -506,7 +479,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             return Verdict.Fits(
                 layout.Size,
-                layout.Size > SilentSizeLimit,
                 sizeIsUpperBound,
                 derivationCheckedWithinAssemblyOnly);
         }

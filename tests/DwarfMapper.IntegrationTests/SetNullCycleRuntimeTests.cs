@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // ── Types for OnCycle = SetNull runtime tests ────────────────────────────────
@@ -289,6 +292,32 @@ namespace DwarfMapper.IntegrationTests
             }
 
             Assert.Throws<DwarfMappingDepthException>(() => new SnChainMapper().Map(head));
+        }
+
+        // ── Acyclic chain within MaxDepth → mapped whole (the backstop is not trigger-happy) ──
+        [Fact]
+        public void AcyclicChain_within_MaxDepth_maps_every_node()
+        {
+            // MaxDepth=4 counts the hops below the root: a 5-node chain is 4 hops, the deepest the backstop allows.
+            var head = new SnChain
+            {
+                V = 0
+            };
+            var cur = head;
+            for (var i = 1; i < 5; i++)
+            {
+                cur.Next = new SnChain
+                {
+                    V = i
+                };
+                cur = cur.Next;
+            }
+
+            var n = 0;
+            for (var t = new SnChainMapper().Map(head); t is not null; t = t.Next)
+                Assert.Equal(n++, t.V);
+
+            Assert.Equal(5, n);
         }
 
         // ── Determinism: same input twice → same shape ──────────────────────────────

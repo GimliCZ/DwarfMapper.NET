@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using DwarfMapper.Generator.Registry;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -852,7 +857,7 @@ namespace DwarfMapper.Generator.Tests
                 compilation = compilation.AddReferences(MetadataReference.CreateFromImage(image.ToArray()));
             }
 
-            Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new DwarfMapper.Generator.Registry.MapToGenerator())
+            Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new MapToGenerator())
                                  .RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
 
             var r17 = Assert.Single(diagnostics, d => d.Id == "DWARFR17");

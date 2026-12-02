@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.IsAbstractOrInterfaceAutoNestSource — nullable-value and enumerable TARGET refusals (+5 more)
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.Conversions predicates whose remaining arms no generator fixture reaches, widened from
 // private to internal for the purpose (owner ruling 2026-09-13: extract, expose, test — no deletion):

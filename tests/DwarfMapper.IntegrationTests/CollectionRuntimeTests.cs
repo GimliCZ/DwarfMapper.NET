@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
+
 // fixture type names carry the scenario prefix (TL = typed list)
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

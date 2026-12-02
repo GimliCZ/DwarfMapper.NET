@@ -1,8 +1,11 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
@@ -47,6 +50,7 @@ namespace DwarfMapper.Benchmarks
         private object _asArray = null!;
 
         [Params(16, 1024, 65536)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]
@@ -60,6 +64,14 @@ namespace DwarfMapper.Benchmarks
 
             _asList = items;
             _asArray = items.ToArray();
+
+            // Checked once, outside the measured methods: the collection the arms time carries every element intact.
+            var mapped = DwarfCollectionMap.ToList<RegSrc, RegDst>(_asList, Map);
+            if (mapped.Count != N || mapped[^1].V != N - 1 ||
+                !string.Equals(mapped[^1].Name, items[^1].Name, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("RegistryCollection: the mapped list does not match its payload.");
+            }
         }
 
         /// <summary>The pre-T09 emitted lambda, verbatim: un-sized list, boxed interface enumerator, then a copy.</summary>

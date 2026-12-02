@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // A real public mapper: the generator emits a [ModuleInitializer] that self-registers AmbientSrc -> AmbientDst

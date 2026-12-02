@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 // fixture type names carry the IEk (interface-edge-kind) scenario prefix
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests
@@ -218,6 +223,13 @@ namespace DwarfMapper.IntegrationTests
                     10, 20
                 },
                 vals);
+            // The keys are mapped too, and each one stays paired with its own value.
+            var pairs = result.Select(p => (p.Key.K, p.Value.V)).OrderBy(p => p.K, StringComparer.Ordinal).ToList();
+            Assert.Equal(new[]
+                {
+                    ("a", 10), ("b", 20)
+                },
+                pairs);
         }
 
         // ── 5. Polymorphic Animal → derived DTO — runtime dispatch ───────────────
@@ -250,6 +262,8 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal(9, cat.Lives); // derived-only member
             var dog2 = Assert.IsType<TlcDogDto>(results[2]);
             Assert.Equal("Lab", dog2.Breed);
+            // ...and the base member arrives through every dispatch arm.
+            Assert.Equal(animals.Select(a => a.Name), results.Select(r => r.Name));
         }
 
         // ── 6. Null source list → ArgumentNullException ───────────────────────────
@@ -357,6 +371,17 @@ namespace DwarfMapper.IntegrationTests
     public partial class IEkMapper
     {
         [FlattenGraph(nameof(IEkRoot.Entry), nameof(IEkRootDto.Nodes))]
+        public partial IEkRootDto Map(IEkRoot r);
+    }
+
+    // The same graph with the remedy DWARF071 names on IEkMapper: [MapDerivedType] arms make the walk heterogeneous,
+    // so each node is built from its runtime type. The concrete node type needs an arm of its own (DWARF119).
+    [DwarfMapper]
+    public partial class IEkDispatchMapper
+    {
+        [FlattenGraph(nameof(IEkRoot.Entry), nameof(IEkRootDto.Nodes))]
+        [MapDerivedType<IEkConcrete, IEkConcreteDto>]
+        [MapDerivedType<IEkBase, IEkBaseDto>]
         public partial IEkRootDto Map(IEkRoot r);
     }
 
@@ -509,6 +534,7 @@ namespace DwarfMapper.IntegrationTests
                     "A", "F1", "F2"
                 },
                 names);
+            Assert.All(result.Nodes, n => Assert.Null(n.DictEdge)); // edges degraded, as for the other four kinds
         }
 
         // ── 6. Interface/base-typed edge traversed (homo) ─────────────────────────
@@ -539,6 +565,42 @@ namespace DwarfMapper.IntegrationTests
                 },
                 names);
             Assert.All(result.Nodes, n => Assert.Null(n.Parent)); // edges degraded
+            // Nodes are mapped as the DECLARED node type: each comes out an exact IEkBaseDto, so the derived Extra
+            // both IEkConcrete sources carry arrives on none of them - the drop PolymorphicSilentDropRuntimeTests
+            // pins for a plain member, here inside a flattened graph.
+            Assert.All(result.Nodes, n => Assert.IsType<IEkBaseDto>(n));
+            Assert.DoesNotContain(result.Nodes,
+                n => n is IEkConcreteDto d && (d.Extra == child.Extra || d.Extra == parent.Extra));
+        }
+
+        // ── 6b. The same edge with a [MapDerivedType] arm: the drop above, remedied ───────────────────────────
+        [Fact]
+        public void EdgeKind_InterfaceBaseEdge_with_a_MapDerivedType_arm_keeps_the_derived_members()
+        {
+            var child = new IEkConcrete
+            {
+                Name = "Child",
+                Extra = 7
+            };
+            child.Parent = new IEkConcrete
+            {
+                Name = "Parent",
+                Extra = 99
+            };
+
+            var result = new IEkDispatchMapper().Map(new IEkRoot
+            {
+                Entry = child
+            });
+
+            // Built from the runtime type, both nodes are IEkConcreteDto carrying their own Extra: what test 6's
+            // homogeneous walk drops, and DWARF071 reports there, arrives here.
+            Assert.Equal(new[]
+                {
+                    ("Child", 7), ("Parent", 99)
+                },
+                result.Nodes.Select(n => (n.Name, Assert.IsType<IEkConcreteDto>(n).Extra))
+                    .OrderBy(x => x.Name, StringComparer.Ordinal));
         }
     }
 

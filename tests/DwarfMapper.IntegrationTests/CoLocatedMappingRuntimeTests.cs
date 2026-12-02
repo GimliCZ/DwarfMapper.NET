@@ -2,6 +2,7 @@
 
 using DwarfMapper.Extensions;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {

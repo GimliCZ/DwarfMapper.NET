@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ResolveConstructorArguments — ctor-arg refusals: missing source, case-insensitive clash, no conversion
+using System;
 using System.Globalization;
+using Xunit;
 
 // Coverage for three refusals of MapperExtractor.ResolveConstructorArguments that had never executed in the full suite.
 // Each is the constructor-parameter twin of a member-path refusal that was pinned, and each must name the parameter:

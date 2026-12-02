@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReadPairMapValues — a null target name reports DWARF042 like empty; Use = null supplies nothing
+using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Tests for MapperExtractor.Pairs.cs's ReadPairMapValues.
 //   - Regression: [MapValue<T>(null!, 5)] names no target member, yet it vanished with no diagnostic, while the same

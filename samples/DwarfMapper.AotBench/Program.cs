@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
@@ -80,14 +81,23 @@ foreach (var n in new[]
     }
 
     for (var i = 0; i < n; i++)
-        // Bit-exact on purpose: a blit that flips a NaN payload or a signed zero is a wrong blit.
-        if (BitConverter.SingleToInt32Bits(dst[i].X) != BitConverter.SingleToInt32Bits(src[i].X) ||
-            BitConverter.SingleToInt32Bits(dst[i].Y) != BitConverter.SingleToInt32Bits(src[i].Y) ||
-            BitConverter.SingleToInt32Bits(dst[i].Z) != BitConverter.SingleToInt32Bits(src[i].Z))
+    {
+        // The oracle is the member-wise copy, spelled out through Vec3Dst's own setters; the blit must equal it bit
+        // for bit - a blit that flips a NaN payload or a signed zero is a wrong blit.
+        var expected = new Vec3Dst
+        {
+            X = src[i].X,
+            Y = src[i].Y,
+            Z = src[i].Z
+        };
+        if (BitConverter.SingleToInt32Bits(dst[i].X) != BitConverter.SingleToInt32Bits(expected.X) ||
+            BitConverter.SingleToInt32Bits(dst[i].Y) != BitConverter.SingleToInt32Bits(expected.Y) ||
+            BitConverter.SingleToInt32Bits(dst[i].Z) != BitConverter.SingleToInt32Bits(expected.Z))
         {
             Fail($"blit n={n} i={i}");
             break;
         }
+    }
 }
 
 // ── 3. Preserve topology determinism over many runs ───────────────────────────────────────────
@@ -200,6 +210,13 @@ var flatM = new FlatMapper();
 var arrM = new ArrayMapper();
 var blitM = new BlitMapper();
 var widenM = new WidenMapper();
+
+// The array path is checked once before it is timed: the timing loop discards what it produces.
+var arrDto = arrM.Map(arr);
+if (arrDto.Items.Length != arr.Items.Length || arrDto.Items[^1].Id != arr.Items[^1].Id || arrDto.Items[^1].Name != arr.Items[^1].Name)
+{
+    Fail("array map: the timed path does not produce what it is timed producing");
+}
 
 Report("Flat (1 obj)", 2_000_000, () => flatM.Map(flat));
 Report("Array (1000)", 5_000, () => arrM.Map(arr));

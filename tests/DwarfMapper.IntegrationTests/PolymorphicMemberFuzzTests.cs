@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Testing;
 using DwarfMapper.TestInfrastructure;
+using JetBrains.Annotations;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
@@ -25,6 +29,7 @@ namespace DwarfMapper.IntegrationTests
         public string Name { get; set; } = "";
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class ThresholdRule : AlertRule
     {
         public int Threshold { get; set; }
@@ -35,6 +40,7 @@ namespace DwarfMapper.IntegrationTests
         public string Name { get; set; } = "";
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class ThresholdRuleDto : AlertRuleDto
     {
         public int Threshold { get; set; }
@@ -96,9 +102,7 @@ namespace DwarfMapper.IntegrationTests
             for (var seed = from; seed < from + 500; seed++)
             {
                 var p = ObjectFactoryV2.Create<AlertProfile>(seed);
-                // the factory assigns through reflection and can null any reference member; the annotations do not bind it
-                // ReSharper disable once ConditionIsAlwaysTrueOrFalse
-                if (p.Primary is not null && p.ByChannel is { Count: > 0 } && p.ByChannel.Values.All(v => v is not null))
+                if (IsMaterialised(p.Primary) && p.ByChannel is { Count: > 0 } && p.ByChannel.Values.All(IsMaterialised))
                 {
                     return p;
                 }
@@ -108,6 +112,18 @@ namespace DwarfMapper.IntegrationTests
                 + "abstract substitution regressed, or NullProbability has been raised so far that these "
                 + "dispatch tests can no longer get a graph to dispatch on.");
             return null!;
+        }
+
+        /// <summary>
+        ///     Whether the factory put a rule at an abstract position. The parameter is nullable although every
+        ///     position it is asked about is declared non-nullable: ObjectFactoryV2 assigns through reflection and
+        ///     draws null for any reference member below the root whatever its annotation, so null is exactly what
+        ///     this has to tell apart. The profile's own annotations stay non-nullable because the generator maps
+        ///     them, and a nullable source member would change the mapper under test.
+        /// </summary>
+        private static bool IsMaterialised(AlertRule? rule)
+        {
+            return rule is not null;
         }
 
         [Fact]
@@ -158,11 +174,11 @@ namespace DwarfMapper.IntegrationTests
             Assert.NotNull(dto.Primary);
             Assert.Equal(profile.Primary.Name, dto.Primary.Name);
 
-            if (profile.Primary is ThresholdRule threshold)
-            {
-                var mapped = Assert.IsType<ThresholdRuleDto>(dto.Primary);
-                Assert.Equal(threshold.Threshold, mapped.Threshold);
-            }
+            // ThresholdRule is the only concrete AlertRule, so it is what the fuzzer drew. Stated rather than tested
+            // for: a second derived rule then fails here and gets its own arm, instead of passing on Name alone.
+            var threshold = Assert.IsType<ThresholdRule>(profile.Primary);
+            var mapped = Assert.IsType<ThresholdRuleDto>(dto.Primary);
+            Assert.Equal(threshold.Threshold, mapped.Threshold);
         }
 
         [Fact]

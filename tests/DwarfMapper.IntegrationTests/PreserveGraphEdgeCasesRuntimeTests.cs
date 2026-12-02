@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // ═══════════════════════════════════════════════════════════════════════════
@@ -236,6 +241,12 @@ namespace DwarfMapper.IntegrationTests
             // TryGetReference returns the cached instance before any hook could fire.
             // Total count = 1: the hook fires once for 'a' (the entry), never re-fires for cache hits.
             Assert.Equal(1, B2Mapper.BeforeCallCount);
+
+            // The cache hit that skips the hook still closes the cycle: b's DTO points back at a's.
+            var next = dto.Next;
+            Assert.NotNull(next);
+            Assert.Equal(2, next.V);
+            Assert.Same(dto, next.Next);
         }
 
         // ── B3 ───────────────────────────────────────────────────────────────────
@@ -306,6 +317,29 @@ namespace DwarfMapper.IntegrationTests
 
             var ex = Record.Exception(() => new B3DeepMapper().Map(head));
             Assert.IsType<DwarfMappingDepthException>(ex);
+
+            // The control: a chain well inside MaxDepth maps whole, so the throw above is the depth guard's doing
+            // and not a mapper that fails on every chain.
+            var dto = new B3DeepMapper().Map(new B3DeepNode
+            {
+                V = 0,
+                Next = new B3DeepNode
+                {
+                    V = 1,
+                    Next = new B3DeepNode
+                    {
+                        V = 2
+                    }
+                }
+            });
+            Assert.Equal(0, dto.V);
+            var second = dto.Next;
+            Assert.NotNull(second);
+            Assert.Equal(1, second.V);
+            var third = second.Next;
+            Assert.NotNull(third);
+            Assert.Equal(2, third.V);
+            Assert.Null(third.Next);
         }
     }
 }

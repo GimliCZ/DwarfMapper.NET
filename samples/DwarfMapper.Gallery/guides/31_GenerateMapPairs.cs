@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 31 — Declaring several pairs on one class with [GenerateMap], no method per pair. This is the shape an
 // AutoMapper CreateMap profile becomes.
 //
@@ -8,7 +10,7 @@
 // destination member pairs by name; Customer.Address is simply not consumed, which the default
 // RequiredMapping = Target permits.
 
-namespace DwarfMapper.Gallery.Guides.G31
+namespace DwarfMapper.Gallery
 {
     // <snippet: generate-map-pairs>
     [DwarfMapper]
@@ -23,7 +25,7 @@ namespace DwarfMapper.Gallery.Guides.G31
         Tier.Guides,
         "Several pairs on one class",
         Shows = "`[GenerateMap<A,B>]` stacked — the AutoMapper `CreateMap` shape")]
-    public static class Example
+    public static class GenerateMapPairsExample
     {
         public static void Run()
         {
@@ -43,7 +45,8 @@ namespace DwarfMapper.Gallery.Guides.G31
                 Total = 9m
             });
 
-            Console.WriteLine($"31 GenerateMap pairs  -> {order.FullName} ({order.Total}), {customer.FullName}");
+            Console.WriteLine(
+                $"31 GenerateMap pairs  -> #{order.Id} {order.FullName} ({order.Total}), " + $"#{customer.Id} {customer.FullName} ({customer.Total})");
         }
     }
 }

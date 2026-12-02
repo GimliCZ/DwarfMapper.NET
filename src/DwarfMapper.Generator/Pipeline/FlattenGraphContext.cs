@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -70,7 +71,7 @@ namespace DwarfMapper.Generator.Pipeline
             bool NeedsToArray);
 
         /// <summary>
-        ///     Everything resolving a directive writes into. Four of the six outlive the call and are what the
+        ///     Everything resolving a directive writes into. Four of the five outlive the call and are what the
         ///     method ultimately returns or hands back to its caller; <see cref="SeenTargets" /> exists only to let
         ///     one directive see what an earlier one already claimed.
         /// </summary>
@@ -80,7 +81,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     puts that in the type system rather than in prose a reader has to find.
         /// </remarks>
         private sealed record FlattenGraphAccumulators(
-            List<FlattenGraphDirective> Directives,
             List<MemberMap> Injected,
             List<DiagnosticInfo> Diagnostics,
             Dictionary<string, SynthesizedMethod> Synthesized,

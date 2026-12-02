@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 27 — PATCH-MERGE: letting a null in the source mean "leave this alone" instead of "clear this".
 //
 // This is the shape behind a PATCH endpoint, a partial settings update, or any merge where the caller sends
@@ -40,8 +42,8 @@ namespace DwarfMapper.Gallery.Ex27
     }
 
 // <snippet: patch-merge>
-// NullStrategy.SetDefault decides what a null BECOMES when it is written (int? -> int would otherwise
-// throw); [MapNullSkip] decides whether it is written at all. The two are orthogonal and compose.
+    // NullStrategy.SetDefault decides what a null BECOMES when it is written (int? -> int would otherwise
+    // throw); [MapNullSkip] decides whether it is written at all. The two are orthogonal and compose.
     [DwarfMapper(NullStrategy = NullStrategy.SetDefault)]
     public partial class Mapper
     {
@@ -64,10 +66,12 @@ namespace DwarfMapper.Gallery.Ex27
         {
             var mapper = new Mapper();
 
-            // The caller is renaming the owner and says nothing about the rest.
+            // The caller is renaming the owner and says nothing about the rest - and "nothing" is a null.
             var patch = new AnvilPatchDto
             {
-                Owner = "Durin"
+                Owner = "Durin",
+                Inscription = null,
+                Weight = null
             };
 
             var patched = Stored();
@@ -79,7 +83,7 @@ namespace DwarfMapper.Gallery.Ex27
             // Same mapper, same input, opposite intent — and both are stated in the code rather than implied.
             // Note "cleared" means DEFAULT: default(string) is null, not "".
             Console.WriteLine(
-                $"27 Patch-merge        -> patch keeps \"{patched.Inscription}\" ({patched.Weight}kg); " + $"replace clears it to {Show(replaced.Inscription)} ({replaced.Weight}kg)");
+                $"27 Patch-merge        -> both renamed to {patched.Owner}/{replaced.Owner}; " + $"patch keeps \"{patched.Inscription}\" ({patched.Weight}kg); " + $"replace clears it to {Show(replaced.Inscription)} ({replaced.Weight}kg)");
         }
 
         private static Anvil Stored()

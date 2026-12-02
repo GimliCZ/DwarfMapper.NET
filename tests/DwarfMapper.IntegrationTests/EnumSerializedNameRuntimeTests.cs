@@ -2,6 +2,7 @@
 
 using System.ComponentModel;
 using System.Runtime.Serialization;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {

@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using DwarfMapper;
 using Xunit;
 
 namespace DwarfMapper.IntegrationTests.Round31
@@ -26,7 +25,7 @@ namespace DwarfMapper.IntegrationTests.Round31
         {
             Func<object, object> firstA = _ => new BatchDst("a1");
             Func<object, object> secondA = _ => new BatchDst("a2");
-            DwarfMapperRegistry.RegisterMany(new (Type, Type, Func<object, object>)[]
+            DwarfMapperRegistry.RegisterMany(new[]
             {
                 (typeof(BatchA), typeof(BatchDst), firstA),
                 (typeof(BatchB), typeof(BatchDst), _ => new BatchDst("b")),
@@ -38,6 +37,11 @@ namespace DwarfMapper.IntegrationTests.Round31
             Assert.Same(firstA, got);
             Assert.True(DwarfMapperRegistry.IsProvided(typeof(BatchB), typeof(BatchDst)));
             Assert.False(DwarfMapperRegistry.IsAmbiguous(typeof(BatchB), typeof(BatchDst)));
+
+            // At dispatch too, where a caller meets it: each pair runs its OWN delegate — the duplicate's first, and
+            // the middle entry's, which IsProvided alone could not tell apart from a neighbour's.
+            Assert.Equal("a1", ((BatchDst)DwarfMapperRegistry.Map(new BatchA(), typeof(BatchDst))).Tag);
+            Assert.Equal("b", ((BatchDst)DwarfMapperRegistry.Map(new BatchB(), typeof(BatchDst))).Tag);
         }
 
         [Fact]

@@ -1,9 +1,15 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Testing;
+using JetBrains.Annotations;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2 and compared by StructuralComparer, both through reflection
     public sealed class FuseSource
     {
         public int Id { get; set; }
@@ -18,6 +24,7 @@ namespace DwarfMapper.IntegrationTests
     }
 
     /// <summary>The intermediate. The whole fusion question is whether it can be skipped.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2 and compared by StructuralComparer, both through reflection
     public sealed class FuseMiddle
     {
         public int Id { get; set; }
@@ -31,6 +38,7 @@ namespace DwarfMapper.IntegrationTests
         public string? Label { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2 and compared by StructuralComparer, both through reflection
     public sealed class FuseTarget
     {
         public int Id { get; set; }

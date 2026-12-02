@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 09 — Conditions, constants, and null substitution.
 // Three more things other mappers do with lambdas, expressed declaratively:
 //   When = nameof(P)        guard the assignment with a bool method (member keeps its default when false)

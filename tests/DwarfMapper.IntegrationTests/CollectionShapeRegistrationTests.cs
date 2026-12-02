@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
@@ -176,6 +180,15 @@ namespace DwarfMapper.IntegrationTests
             RuntimeHelpers.RunModuleConstructor(typeof(OptedOutMappers).Module.ModuleHandle);
 
             Assert.True(DwarfMapperRegistry.IsProvided(typeof(OptedOutSrc), typeof(OptedOutDst)));
+
+            // Provided is not the same claim as working: the element map has to map.
+            var element = new OptedOutSrc
+            {
+                Id = 3
+            };
+            var mapped = (OptedOutDst)DwarfMapperRegistry.Map(element, typeof(OptedOutDst));
+            Assert.Equal(element.Id, mapped.Id);
+
             Assert.False(DwarfMapperRegistry.IsProvided(
                 typeof(IEnumerable<OptedOutSrc>),
                 typeof(List<OptedOutDst>)));

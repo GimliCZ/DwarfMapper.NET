@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
 using System.Text;
 
@@ -36,7 +37,7 @@ namespace DwarfMapper.Generator.Tests.Fuzzing
         ///     (<c>&lt;Nullable&gt;enable&lt;/Nullable&gt;</c> is the default for new .NET projects, and this repo's own
         ///     Directory.Build.props sets it alongside TreatWarningsAsErrors).
         ///     <para>
-        ///         <see cref="GeneratorTestHarness" /> defaults to <c>NullableContextOptions.Disable</c>, so without this
+        ///         <c>GeneratorTestHarness</c> defaults to <c>NullableContextOptions.Disable</c>, so without this
         ///         the whole fuzz corpus ran OBLIVIOUS: every reference member came back as
         ///         <c>NullableAnnotation.None</c> instead of Annotated/NotAnnotated. The generator branches on that
         ///         annotation (<c>SourceMayBeNullRef</c>, the null-forgiving <c>!</c>, DWARF070), so the fuzzers were

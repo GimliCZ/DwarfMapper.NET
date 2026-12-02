@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Runtime.CompilerServices;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
@@ -112,6 +114,13 @@ namespace DwarfMapper.IntegrationTests
             // The failure a reader is most likely to misdiagnose: a create-map for the pair EXISTS, so "no map
             // registered" alone would send them hunting for a registration that is already there.
             RuntimeHelpers.RunModuleConstructor(typeof(FacadeOnlyCreateMappers).Module.ModuleHandle);
+
+            // That premise, held at dispatch rather than assumed: the create map is there and maps.
+            var created = DwarfMapperFacade.Instance.Map<FacadeOnlyCreateDst>(new FacadeOnlyCreateSrc
+            {
+                Id = 1
+            });
+            Assert.Equal(1, created.Id);
 
             var ex = Assert.Throws<DwarfMapMissingException>(() => DwarfMapperFacade.Instance.Map(new FacadeOnlyCreateSrc
                 {

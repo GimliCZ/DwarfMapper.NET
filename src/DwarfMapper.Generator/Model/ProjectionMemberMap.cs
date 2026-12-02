@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using DwarfMapper.Generator.Core;
 
 namespace DwarfMapper.Generator.Model

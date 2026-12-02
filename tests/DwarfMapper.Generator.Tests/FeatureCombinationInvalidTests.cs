@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.Generator.Tests
 {
     // The negative half of the combination fuzz: combinations that are essentially INVALID must be CAUGHT,

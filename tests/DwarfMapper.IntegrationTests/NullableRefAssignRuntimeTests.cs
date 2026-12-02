@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Locks the RUNTIME semantics of a nullable-reference source mapped to a non-nullable target.

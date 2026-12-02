@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // Covers: MapperExtractor.ReadPairNullSkips — explicit false carve-out and non-bool-argument fallback to enabled
 // ReadPairNullSkips reads the pair-scoped [MapNullSkip<TSource, TTarget>] / [MapNullSkip<TSource, TTarget>(bool)] on a
 // mapper class: no argument means enabled, a bool means itself. As for the method-scoped form, two outcomes had never

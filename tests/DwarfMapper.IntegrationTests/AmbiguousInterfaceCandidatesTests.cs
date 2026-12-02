@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Key types used by this file alone: the registry is process-wide with no reset hook, so isolation comes from
@@ -41,6 +45,17 @@ namespace DwarfMapper.IntegrationTests
             Assert.Contains("IEnumerable`1", ex.Message, StringComparison.Ordinal);
             Assert.Contains("IReadOnlyCollection`1", ex.Message, StringComparison.Ordinal);
             Assert.Contains("ICollection`1", ex.Message, StringComparison.Ordinal);
+
+            // The control, over the same three registrations: a source only ONE of them accepts is dispatched, not
+            // refused. A compiler-generated iterator is an IEnumerable<T> and nothing more, so the IEnumerable map
+            // answers — without this, a walk that refused every interface match would pass the assertions above.
+            var single = Assert.IsType<AmbThreeDst>(DwarfMapperRegistry.Map(OneLazily(), typeof(AmbThreeDst)));
+            Assert.Equal(1, single.X);
+        }
+
+        private static IEnumerable<AmbThreeSrc> OneLazily()
+        {
+            yield return new AmbThreeSrc();
         }
     }
 }

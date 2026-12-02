@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.Globalization;
+using Xunit;
 
 // snake_case and lowercase members are the name-convention shapes this parity suite maps
 // ReSharper disable InconsistentNaming
@@ -569,23 +571,25 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Rename_member_parity()
         {
-            Assert.Equal("Ada",
-                new Par_RenameMapper().Map(new Par_Src
-                {
-                    Id = 1,
-                    FullName = "Ada"
-                }).Name);
+            var d = new Par_RenameMapper().Map(new Par_Src
+            {
+                Id = 1,
+                FullName = "Ada"
+            });
+            Assert.Equal("Ada", d.Name);
+            Assert.Equal(1, d.Id); // the same-named member still matches by name beside the rename
         }
 
         // AutoMapper .Ignore() / Mapster .Ignore() / Mapperly [MapperIgnoreTarget] — ignored stays default.
         [Fact]
         public void Ignore_member_parity()
         {
-            Assert.Equal("",
-                new Par_IgnoreMapper().Map(new Par_IgnSrc
-                {
-                    Id = 1
-                }).Computed);
+            var d = new Par_IgnoreMapper().Map(new Par_IgnSrc
+            {
+                Id = 1
+            });
+            Assert.Equal("", d.Computed);
+            Assert.Equal(1, d.Id); // the ignore reaches its own member only
         }
 
         // AutoMapper MapFrom(_=>const) / Mapperly [MapValue] — constant + computed.
@@ -598,6 +602,7 @@ namespace DwarfMapper.IntegrationTests
             });
             Assert.Equal("api-v2", d.Source);
             Assert.Equal(1234, d.Stamp);
+            Assert.Equal(1, d.Id);
         }
 
         // AutoMapper IValueConverter / Mapster .Map expr / Mapperly Use — custom per-member converter.
@@ -647,39 +652,45 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Flattening_parity()
         {
-            Assert.Equal("Brno",
-                new Par_FlattenMapper().Map(new Par_FlatSrc
+            var d = new Par_FlattenMapper().Map(new Par_FlatSrc
+            {
+                Id = 4,
+                Address = new Par_Addr
                 {
-                    Address = new Par_Addr
-                    {
-                        City = "Brno"
-                    }
-                }).City);
+                    City = "Brno"
+                }
+            });
+            Assert.Equal("Brno", d.City);
+            Assert.Equal(4, d.Id); // the root's own member maps beside the flattened one
         }
 
         // Mapperly / AutoMapper deep source path.
         [Fact]
         public void Deep_source_path_parity()
         {
-            Assert.Equal("Ada",
-                new Par_DeepPathMapper().Map(new Par_PathSrc
+            var d = new Par_DeepPathMapper().Map(new Par_PathSrc
+            {
+                Id = 5,
+                Customer = new Par_Cust
                 {
-                    Customer = new Par_Cust
-                    {
-                        Name = "Ada"
-                    }
-                }).CustomerName);
+                    Name = "Ada"
+                }
+            });
+            Assert.Equal("Ada", d.CustomerName);
+            Assert.Equal(5, d.Id);
         }
 
         // AutoMapper ForPath / ReverseMap unflattening — single-level dotted target.
         [Fact]
         public void Unflattening_parity()
         {
-            Assert.Equal("Brno",
-                new Par_UnflattenMapper().Map(new Par_UnflatSrc
-                {
-                    City = "Brno"
-                }).Address.City);
+            var d = new Par_UnflattenMapper().Map(new Par_UnflatSrc
+            {
+                Id = 6,
+                City = "Brno"
+            });
+            Assert.Equal("Brno", d.Address.City);
+            Assert.Equal(6, d.Id);
         }
 
         // AutoMapper ForCtorParam — redirect a source member onto a differently-named ctor param.
@@ -838,12 +849,13 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void Additional_parameter_parity()
         {
-            Assert.Equal("acme",
-                new Par_ExtraParamMapper().Map(new Par_ApSrc
-                    {
-                        Id = 1
-                    },
-                    "acme").Tenant);
+            var d = new Par_ExtraParamMapper().Map(new Par_ApSrc
+                {
+                    Id = 1
+                },
+                "acme");
+            Assert.Equal("acme", d.Tenant);
+            Assert.Equal(1, d.Id); // the source still fills every member the parameter does not
         }
 
         // Mapster NameMatchingStrategy.Flexible — snake_case source matches PascalCase destination.
@@ -876,11 +888,12 @@ namespace DwarfMapper.IntegrationTests
         [Fact]
         public void After_map_hook_parity()
         {
-            Assert.Equal("src#3",
-                new Par_HookMapper().Map(new Par_HookSrc
-                {
-                    Id = 3
-                }).Audit);
+            var d = new Par_HookMapper().Map(new Par_HookSrc
+            {
+                Id = 3
+            });
+            Assert.Equal("src#3", d.Audit);
+            Assert.Equal(3, d.Id); // the auto-mapped member arrives beside the hook-filled one
         }
 
         // All libraries — built-in scalar conversions (int→long widening, string→int via IParsable).

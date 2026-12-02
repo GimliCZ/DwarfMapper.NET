@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: DictionaryConverter.SourceKeyIsNullableRef — key/value nullable-ref reads on a non-pair-sequence source (+1 more)
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // DictionaryConverter.SourceKeyIsNullableRef / SourceValueIsNullableRef read the KEY and VALUE types off the
 // IEnumerable<KeyValuePair<K, V>> a dictionary source implements. The converter only ever asks about a source it has

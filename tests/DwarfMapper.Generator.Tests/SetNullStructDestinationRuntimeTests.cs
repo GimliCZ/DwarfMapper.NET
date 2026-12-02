@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections;
 using System.Reflection;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -49,7 +51,7 @@ namespace DwarfMapper.Generator.Tests
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(Source);
             Assert.True(asm is not null, "expected the fallback to compile clean; errors: " + string.Join("; ", errors));
 
-            var nodeType = asm!.GetType("Demo.Node")!;
+            var nodeType = asm.GetType("Demo.Node")!;
             var dtoType = asm.GetType("Demo.NodeDto")!;
             var mapperType = asm.GetType("Demo.M")!;
             var mapper = Activator.CreateInstance(mapperType)!;

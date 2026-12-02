@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 18 — Zero-allocation mapping into a caller-provided buffer. Declare `void Map(ReadOnlySpan<S>, Span<D>)`
 // and each element runs through the full conversion pipeline (dst[i] = convert(src[i])) with nothing on the
 // heap — the buffer can be stackalloc'd or pooled.

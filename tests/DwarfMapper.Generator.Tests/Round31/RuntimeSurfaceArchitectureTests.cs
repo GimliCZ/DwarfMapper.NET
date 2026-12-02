@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -74,9 +75,9 @@ namespace DwarfMapper.Generator.Tests.Round31
         {
             var (diagnostics, generated) = GeneratorTestHarness.Run(source);
 
-            Assert.DoesNotContain(diagnostics, d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+            Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
             Assert.False(string.IsNullOrWhiteSpace(generated), feature + ": the fixture generated nothing, so this would pass vacuously");
-            Assert.DoesNotContain("DwarfMapperRegistry", generated, System.StringComparison.Ordinal);
+            Assert.DoesNotContain("DwarfMapperRegistry", generated, StringComparison.Ordinal);
         }
 
         public static TheoryData<string, string> FeatureShapes()
@@ -134,7 +135,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         ///     Every method in the shipped runtime that resolves through the registry, pinned by name. A new one is
         ///     not forbidden — it is required to be declared here, with a reason, in the same commit.
         /// </summary>
-        private static readonly Dictionary<string, string> DeclaredResolvers = new(System.StringComparer.Ordinal)
+        private static readonly Dictionary<string, string> DeclaredResolvers = new(StringComparer.Ordinal)
         {
             ["DwarfMapperFacade.Map"] =
                 "The ambient entry point's one-type overload: irreducibly runtime, its source type arrives with the "
@@ -149,13 +150,13 @@ namespace DwarfMapper.Generator.Tests.Round31
         [Fact]
         public void Only_declared_methods_resolve_through_the_registry()
         {
-            var found = new SortedSet<string>(System.StringComparer.Ordinal);
+            var found = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var (file, root) in RuntimeSyntax())
             {
                 foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
                     var text = invocation.Expression.ToString();
-                    if (!ResolutionCalls.Any(c => (text + "(").Contains(c, System.StringComparison.Ordinal)))
+                    if (!ResolutionCalls.Any(c => (text + "(").Contains(c, StringComparison.Ordinal)))
                     {
                         continue;
                     }
@@ -184,7 +185,8 @@ namespace DwarfMapper.Generator.Tests.Round31
         ///     cache cannot exist without one — and a cache's machinery is unkillable by mutation testing, so it must
         ///     be a deliberate, reviewed cost rather than something that accumulates.
         /// </summary>
-        private static readonly Dictionary<string, string> DeclaredMutableStatics = new(System.StringComparer.Ordinal)
+        private static readonly IReadOnlyDictionary<string, string> DeclaredMutableStatics =
+            new Dictionary<string, string>(StringComparer.Ordinal)
         {
             // DwarfMapperRegistry._interfaceMaps was declared here until round 31: the flat copy-on-write list became
             // a static READONLY table of per-destination buckets (the exact table Maps' shape), so it is no longer a
@@ -198,7 +200,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         [Fact]
         public void Only_declared_mutable_static_state_exists_in_the_runtime()
         {
-            var found = new SortedSet<string>(System.StringComparer.Ordinal);
+            var found = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var (_, root) in RuntimeSyntax())
             {
                 foreach (var field in root.DescendantNodes().OfType<FieldDeclarationSyntax>())
@@ -238,7 +240,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         ///     default; each of these is a place where it genuinely does not, because the value arrived through an
         ///     <see cref="object" />-typed registry delegate.
         /// </summary>
-        private static readonly Dictionary<string, int> DeclaredTypeTests = new(System.StringComparer.Ordinal)
+        private static readonly Dictionary<string, int> DeclaredTypeTests = new(StringComparer.Ordinal)
         {
             ["DwarfCollectionMap"] =
                 2, // `source is TSource[]` in ToList and ToArray: the registry delegate is Func<object, object>, so
@@ -252,7 +254,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         [Fact]
         public void Only_declared_runtime_type_tests_exist_in_the_runtime()
         {
-            var counts = new SortedDictionary<string, int>(System.StringComparer.Ordinal);
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (var (_, root) in RuntimeSyntax())
             {
                 foreach (var node in root.DescendantNodes())
@@ -265,8 +267,8 @@ namespace DwarfMapper.Generator.Tests.Round31
                     var namesAType = node is DeclarationPatternSyntax or TypePatternSyntax
                                      || (node is BinaryExpressionSyntax b && b.IsKind(SyntaxKind.IsExpression));
                     var isReflective = node is InvocationExpressionSyntax inv
-                                       && (inv.Expression.ToString().EndsWith("IsInstanceOfType", System.StringComparison.Ordinal)
-                                           || inv.Expression.ToString().EndsWith("IsAssignableFrom", System.StringComparison.Ordinal));
+                                       && (inv.Expression.ToString().EndsWith("IsInstanceOfType", StringComparison.Ordinal)
+                                           || inv.Expression.ToString().EndsWith("IsAssignableFrom", StringComparison.Ordinal));
                     if (!namesAType && !isReflective)
                     {
                         continue;
@@ -369,7 +371,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         [Fact]
         public void Every_public_type_declares_how_it_behaves_at_run_time()
         {
-            var classified = new Dictionary<string, string>(System.StringComparer.Ordinal);
+            var classified = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (bucket, names) in new (string Bucket, string[] Names)[]
                      {
                          ("runtime-resolution", RuntimeResolutionTypes),
@@ -407,21 +409,21 @@ namespace DwarfMapper.Generator.Tests.Round31
         [Fact]
         public void No_public_type_outside_the_ambient_entry_point_resolves_at_run_time()
         {
-            var offenders = new SortedSet<string>(System.StringComparer.Ordinal);
+            var offenders = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var (file, root) in RuntimeSyntax())
             {
                 foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    var text = invocation.Expression.ToString() + "(";
-                    if (!ResolutionCalls.Any(c => text.Contains(c, System.StringComparison.Ordinal)))
+                    var text = invocation.Expression + "(";
+                    if (!ResolutionCalls.Any(c => text.Contains(c, StringComparison.Ordinal)))
                     {
                         continue;
                     }
 
                     var owner = invocation.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.Text
                                 ?? Path.GetFileNameWithoutExtension(file);
-                    var allowed = RuntimeResolutionTypes.Contains(owner, System.StringComparer.Ordinal)
-                                  || CompileTimeBoundTypes.Contains(owner, System.StringComparer.Ordinal);
+                    var allowed = RuntimeResolutionTypes.Contains(owner, StringComparer.Ordinal)
+                                  || CompileTimeBoundTypes.Contains(owner, StringComparer.Ordinal);
                     if (!allowed)
                     {
                         offenders.Add(owner + " (" + file + ")");
@@ -437,7 +439,7 @@ namespace DwarfMapper.Generator.Tests.Round31
 
         private static SortedSet<string> PublicTypeNames()
         {
-            var names = new SortedSet<string>(System.StringComparer.Ordinal);
+            var names = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var f in new[] { "PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt" })
             {
                 var path = Path.Combine(RepoPaths.Src, RuntimeDir, f);
@@ -457,19 +459,19 @@ namespace DwarfMapper.Generator.Tests.Round31
                     var head = line.Split(" -> ")[0];
                     foreach (var prefix in new[] { "static ", "virtual ", "override ", "abstract ", "sealed " })
                     {
-                        if (head.StartsWith(prefix, System.StringComparison.Ordinal))
+                        if (head.StartsWith(prefix, StringComparison.Ordinal))
                         {
                             head = head[prefix.Length..];
                         }
                     }
 
-                    if (!head.StartsWith("DwarfMapper.", System.StringComparison.Ordinal))
+                    if (!head.StartsWith("DwarfMapper.", StringComparison.Ordinal))
                     {
                         continue;
                     }
 
                     var type = head["DwarfMapper.".Length..].Split('(')[0].Split('.')[0];
-                    var generic = type.IndexOf('<', System.StringComparison.Ordinal);
+                    var generic = type.IndexOf('<', StringComparison.Ordinal);
                     names.Add(generic > 0 ? type[..generic] : type);
                 }
             }

@@ -4,12 +4,13 @@
 // whichever fits the call site. Example 12 shows the extension and DI for one pair; this collects the styles
 // side by side, which is what the README and the "common changes" guide quote.
 
+using System;
 using DwarfMapper.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 
 // surfaces the generated order.ToOrderView() extension
 
-namespace DwarfMapper.Gallery.Guides.G32
+namespace DwarfMapper.Gallery
 {
     [DwarfMapper]
     [GenerateMap<Order, OrderView>]
@@ -21,7 +22,7 @@ namespace DwarfMapper.Gallery.Guides.G32
         Tier.Guides,
         "Ways to call a mapper",
         Shows = "instance, the generated extension method, and `AddDwarfMappers()` DI")]
-    public static class Example
+    public static class FourWaysToCallExample
     {
         public static void Run()
         {
@@ -45,7 +46,7 @@ namespace DwarfMapper.Gallery.Guides.G32
             // </snippet>
 
             Console.WriteLine(
-                $"32 Ways to call       -> {byInstance.FullName} / {byExtension.FullName} / {byDi.FullName}");
+                $"32 Ways to call       -> #{byInstance.Id} {byInstance.FullName} ({byInstance.Total}) / {byExtension.FullName} / {byDi.FullName}");
         }
     }
 }

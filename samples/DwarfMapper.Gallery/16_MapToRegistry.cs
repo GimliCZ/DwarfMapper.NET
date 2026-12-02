@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 16 — The no-mapper-class front door. [MapTo] on the SOURCE type declares the pair and the generator emits
 // the mapper plus a rune.ToRuneDto() extension. Nothing to instantiate, no partial class, no [DwarfMapper].
 // One source can target several types: stack [MapTo(typeof(A), typeof(B))] and the per-member directives are
@@ -21,6 +23,11 @@ namespace DwarfMapper.Gallery.Ex16
         public int Id { get; set; }
 
         public string Name { get; set; } = "";
+    }
+
+    public static class RuneUse
+    {
+        public static RuneDto Convert(Rune rune) => rune.ToRuneDto(); // the generated extension
     }
 // </snippet>
 
@@ -64,11 +71,11 @@ namespace DwarfMapper.Gallery.Ex16
     {
         public static void Run()
         {
-            var dto = new Rune
+            var dto = RuneUse.Convert(new Rune
             {
                 Id = 2,
                 Name = "Angerthas"
-            }.ToRuneDto();
+            });
 
             // One source, two targets: the stacked directives are read in source order, each aligned to the
             // matching [MapTo] type — so Label lands in two differently-named members and Keeper in only one.
@@ -79,8 +86,10 @@ namespace DwarfMapper.Gallery.Ex16
                 Keeper = "Durin"
             };
 
+            var gateDto = gate.ToGateDto();
+            var summary = gate.ToGateSummary();
             Console.WriteLine(
-                $"16 [MapTo] registry   -> #{dto.Id} {dto.Name}; " + $"{gate.ToGateDto().Name}/{gate.ToGateDto().Warden} vs {gate.ToGateSummary().Title}");
+                $"16 [MapTo] registry   -> #{dto.Id} {dto.Name}; " + $"#{gateDto.Id} {gateDto.Name}/{gateDto.Warden} vs #{summary.Id} {summary.Title}");
         }
     }
 }

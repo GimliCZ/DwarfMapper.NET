@@ -2,9 +2,9 @@
 
 // Covers: LocationInfo.FromReference — null syntax-reference arm and its fallback overload
 using DwarfMapper.Generator.Diagnostics;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
+using Xunit;
 
 // LocationInfo.FromReference replaces five inline `ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? Location.None`
 // fallbacks in the directive readers. The null arm is also reached through a compilation (a directive inherited from a

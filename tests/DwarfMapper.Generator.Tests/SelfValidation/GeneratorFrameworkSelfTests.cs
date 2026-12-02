@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using DwarfMapper.Generator.Tests.Framework;
+using JetBrains.Annotations;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -250,6 +253,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                         "// x"));
             }
 
+            [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GeneratorCacheAssert's reflection
             private sealed record Model(string Name, ISymbol? Symbol);
         }
 
@@ -286,6 +290,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // this fixture keeps comfortably clearing the cap however that constant is retuned: no ISymbol/
             // SyntaxNode/Location/Compilation anywhere in the chain, so the only thing that can make this walk fail
             // is truncation.
+            [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GeneratorCacheAssert's reflection
             private sealed record Node(string Name, Node? Next);
         }
 
@@ -320,6 +325,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                         "// x"));
             }
 
+            [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GeneratorCacheAssert's reflection
             private sealed class Node
             {
                 public string Name { get; set; } = "";

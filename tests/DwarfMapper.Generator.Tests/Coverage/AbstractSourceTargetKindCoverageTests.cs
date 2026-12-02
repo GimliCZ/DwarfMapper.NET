@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.IsAbstractOrInterfaceAutoNestSource — an abstract source into enum/interface stays DWARF005, not DWARF033
+using System;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Conversions.cs's IsAbstractOrInterfaceAutoNestSource target-kind refusal. DWARF033
 // names an abstract source that auto-nest would map into a constructible object; an abstract source into an ENUM or an

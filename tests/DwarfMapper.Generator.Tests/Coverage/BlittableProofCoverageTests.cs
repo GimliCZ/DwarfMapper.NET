@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: BlittableProof.CanReinterpret — layout identity across primitives, enums, nested/partial structs, pointers and fixed buffers
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 // Coverage suite for DwarfMapper.Generator.Pipeline.BlittableProof.
 // Techniques: unit (Roslyn symbol-based), adversary, deterministic, defensive, fuzzy (seeded), fixture.

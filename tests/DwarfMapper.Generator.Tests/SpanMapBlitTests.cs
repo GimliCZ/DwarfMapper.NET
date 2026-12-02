@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -120,7 +122,7 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>
         ///     A top-level <c>Nullable&lt;T&gt;</c> element pair is byte-identical per
-        ///     <see cref="DwarfMapper.Generator.Pipeline.BlittableProof.LayoutIdentical" />'s nested-field
+        ///     <c>BlittableProof.LayoutIdentical</c>'s nested-field
         ///     unwrap (round 29, T0.1), but the pair itself cannot be the type argument
         ///     <c>MemoryMarshal.Cast</c> is asked to reinterpret: its <c>struct</c> constraint refuses
         ///     <c>Nullable&lt;T&gt;</c> outright (CS0453), unlike the weaker <c>unmanaged</c> constraint

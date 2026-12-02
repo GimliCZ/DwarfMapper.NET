@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -238,7 +241,7 @@ namespace DwarfMapper.Generator.Pipeline
             // so that a user method can intentionally shadow the built-in behavior. The search itself is
             // FindUserDeclaredConversion — shared verbatim with the array/list blit gate, which has to ask
             // the same question one arm earlier (round 29 T0.2c); see that method's remarks.
-            FindUserDeclaredConversion(req, out var found, out var foundParamType, out var ambiguous);
+            FindUserDeclaredConversion(req, out var found, out var ambiguous);
             if (ambiguous)
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion,
@@ -247,11 +250,11 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            if (found is not null && !PrefersSynthesizedObjectMap(req, found, foundParamType!))
+            if (found is { } hit && !PrefersSynthesizedObjectMap(req, hit.Name, hit.ParamType))
             {
-                converterMethod = found;
-                converterParamTypeFqn = foundParamType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                nullHandling = UserConverterNullGuard(req, found);
+                converterMethod = hit.Name;
+                converterParamTypeFqn = hit.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                nullHandling = UserConverterNullGuard(req, hit.Name);
                 return true;
             }
             // A found name that PrefersSynthesizedObjectMap claims falls through to the auto-nest arm, which
@@ -361,7 +364,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Searches the mapper's declared methods for the conversion the auto-candidate arm would adopt for
         ///     <c>req.SrcType → req.TgtType</c>.
         /// </summary>
-        /// <param name="found">the single matching method's name, or <see langword="null" /> when none matched.</param>
+        /// <param name="req">the conversion request describing the source and target types and the candidates.</param>
+        /// <param name="found">
+        ///     the first matching method's name and parameter type, or <see langword="null" /> when none matched. One
+        ///     value rather than two <c>out</c>s, so a name never travels without the parameter type it was matched on.
+        /// </param>
         /// <param name="ambiguous">
         ///     <see langword="true" /> when more than one matched — the arm's DWARF013 refusal, reported by the
         ///     caller that owns the decision rather than by this query.
@@ -381,7 +388,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         resolves at the top of the chain and is unaffected — only auto-adoption is blocked.
         ///     </para>
         /// </remarks>
-        private static void FindUserDeclaredConversion(ConversionRequest req, out string? found, out ITypeSymbol? foundParamType, out bool ambiguous)
+        private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType)? found, out bool ambiguous)
         {
             static bool IsReserved(IReadOnlyCollection<string>? reserved, string name)
             {
@@ -389,15 +396,13 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             found = null;
-            foundParamType = null;
             ambiguous = false;
 
             foreach (var c in req.AutoCandidates)
                 if (!IsReserved(req.ReservedConverters, c.Name) && HasImplicitConversion(req.Compilation, req.SrcType, c.ParamType) && HasImplicitConversion(req.Compilation, c.ReturnType, req.TgtType))
                 {
                     ambiguous |= found is not null;
-                    foundParamType ??= c.ParamType;
-                    found ??= c.Name;
+                    found ??= (c.Name, c.ParamType);
                 }
 
             // Also search all non-partial user methods (scalar converters not declared as partial mappers).
@@ -417,8 +422,7 @@ namespace DwarfMapper.Generator.Pipeline
                 if (HasImplicitConversion(req.Compilation, req.SrcType, m.ParamType) && HasImplicitConversion(req.Compilation, m.ReturnType, req.TgtType))
                 {
                     ambiguous |= found is not null;
-                    foundParamType ??= m.ParamType;
-                    found ??= m.Name;
+                    found ??= (m.Name, m.ParamType);
                 }
             }
         }

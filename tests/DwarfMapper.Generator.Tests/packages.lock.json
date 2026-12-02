@@ -14,6 +14,12 @@
         "resolved": "4.7.0",
         "contentHash": "j1ddNwZJHtuXJo0haeDtEX/j/iDJYLlZdIvaEmb7ftxTN9p4e5/jn6hYGXH/Em6RFfDRGWaNQ17LOMR3MhYWwA=="
       },
+      "JetBrains.Annotations": {
+        "type": "Direct",
+        "requested": "[2025.2.4, )",
+        "resolved": "2025.2.4",
+        "contentHash": "TwbgxAkXxY+vNEhNVx/QXjJ4vqxmepOjsgRvvImQPbHkHMMb4W+ahL3laMsxXKtNT7iMy+E1B3xkqao2hf1n3A=="
+      },
       "JunitXml.TestLogger": {
         "type": "Direct",
         "requested": "[8.0.0, )",
@@ -313,15 +319,15 @@
       "dwarfmapper.doctooling": {
         "type": "Project",
         "dependencies": {
-          "DwarfMapper": "[1.0.2-rc.1, )",
-          "DwarfMapper.Gallery": "[1.0.2-rc.1, )"
+          "DwarfMapper": "[1.1.0-rc.1, )",
+          "DwarfMapper.Gallery": "[1.1.0-rc.1, )"
         }
       },
       "dwarfmapper.gallery": {
         "type": "Project",
         "dependencies": {
-          "DwarfMapper": "[1.0.2-rc.1, )",
-          "DwarfMapper.Testing": "[1.0.2-rc.1, )",
+          "DwarfMapper": "[1.1.0-rc.1, )",
+          "DwarfMapper.Testing": "[1.1.0-rc.1, )",
           "Microsoft.Extensions.DependencyInjection": "[9.0.0, )"
         }
       },

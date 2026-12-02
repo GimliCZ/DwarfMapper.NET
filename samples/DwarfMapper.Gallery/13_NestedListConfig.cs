@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 // 13 — Configuring a NESTED / collection-element mapping, all inside the one mapper class.
 // A Place (Moria) holds a List<Person>; we map it to a PlaceDto holding a List<PersonDto>, and we want each
 // Person.Name to become PersonDto.FullName. That rename does NOT belong on the top-level Place -> PlaceDto

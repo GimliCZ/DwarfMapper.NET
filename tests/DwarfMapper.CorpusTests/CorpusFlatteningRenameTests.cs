@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.CorpusTests
 {
     // Real-world mapping parity corpus — Group 1: flattening / deep paths / unflattening / rename / ignore.
@@ -189,7 +192,7 @@ namespace DwarfMapper.CorpusTests
         [Fact]
         public void S01_Basic_nested_flatten()
         {
-            var d = new Cf_OrderMapper().Map(new Cf_Order
+            var order = new Cf_Order
             {
                 Customer = new Cf_Customer
                 {
@@ -197,9 +200,13 @@ namespace DwarfMapper.CorpusTests
                     Email = "ada@x.io"
                 },
                 Amount = 42.50m
-            });
+            };
+            var d = new Cf_OrderMapper().Map(order);
             Assert.Equal("Ada Lovelace", d.CustomerName);
             Assert.Equal(42.50m, d.Amount);
+            // The path names Customer.Name only: the DTO has no member for the email, and the map leaves it in place.
+            Assert.DoesNotContain("CustomerEmail", typeof(Cf_OrderDto).GetProperties().Select(p => p.Name));
+            Assert.Equal("ada@x.io", order.Customer.Email);
         }
 
         [Fact]
@@ -220,7 +227,7 @@ namespace DwarfMapper.CorpusTests
         [Fact]
         public void S04_Deep_three_level_flatten()
         {
-            var d = new Cf_DeepMapper().Map(new Cf_DeepSrc
+            var src = new Cf_DeepSrc
             {
                 Customer = new Cf_Cust2
                 {
@@ -230,8 +237,12 @@ namespace DwarfMapper.CorpusTests
                         Country = "CZ"
                     }
                 }
-            });
+            };
+            var d = new Cf_DeepMapper().Map(src);
             Assert.Equal("Prague", d.CustomerAddressCity);
+            // Only the City leaf is flattened: the DTO has no member for its sibling, and the map leaves it in place.
+            Assert.DoesNotContain("CustomerAddressCountry", typeof(Cf_DeepDst).GetProperties().Select(p => p.Name));
+            Assert.Equal("CZ", src.Customer.Address.Country);
         }
 
         [Fact]
@@ -298,6 +309,9 @@ namespace DwarfMapper.CorpusTests
             // Nav object + password hash are not on the DTO shape — structurally cannot leak.
             Assert.DoesNotContain("PasswordHash", typeof(Cf_CatalogItemDto).GetProperties().Select(p => p.Name));
             Assert.DoesNotContain("CatalogBrand", typeof(Cf_CatalogItemDto).GetProperties().Select(p => p.Name));
+            // Dropped, not consumed: the map leaves both on the source.
+            Assert.Equal("$2a$secret", src.PasswordHash);
+            Assert.Equal("ACME", src.CatalogBrand.BrandName);
         }
     }
 }

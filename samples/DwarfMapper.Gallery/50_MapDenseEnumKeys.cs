@@ -24,6 +24,8 @@
 // [Flags] enums are refused. Their key space is the power set of their members — `Iron | Gold` is a
 // legitimate key that no member declares — so proving the declared members are in range would prove nothing.
 
+using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 namespace DwarfMapper.Gallery.Ex50

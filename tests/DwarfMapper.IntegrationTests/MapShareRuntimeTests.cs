@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
-using DwarfMapper;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
@@ -93,6 +95,7 @@ namespace DwarfMapper.IntegrationTests
             Assert.False(ReferenceEquals(badges, dst.Copied),
                 "an interface is not a guarantee, so the automatic path copies it");
             Assert.Equal(badges, dst.Copied);
+            Assert.Equal("a", Assert.Single(dst.Copied).Name); // a new list, still holding the same badge
         }
 
         [Fact]

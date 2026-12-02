@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -78,7 +79,7 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Hetero.Arms.cs::ResolveDerivedTypeArms"] = 7,
             ["MapperExtractor.Members.cs::ResolveConstructorArguments"] = 12,
             ["MapperExtractor.Members.cs::ResolveMembers"] = 26,
-            ["MapperExtractor.Members.cs::TryValidateMapValueTarget"] = 9,
+            ["MapperExtractor.Members.cs::ValidateMapValueTarget"] = 8,
             ["MapperExtractor.Phases.cs::DetectDeclaredMethodsOnRecursionCycle"] = 8,
             ["MapperExtractor.Phases.cs::DrainNestedMappingQueue"] = 8,
             ["MapperExtractor.Phases.cs::ExtractGenerateMapPairs"] = 8,
@@ -98,7 +99,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.cs::EmitSourceCoverage"] = 9,
             ["MapperExtractor.cs::EmitSourceCoverageFromConsumed"] = 8,
             ["MapperExtractor.cs::JudgeUnscopedIgnores"] = 9,
-            ["MapperExtractor.cs::ReportDirectivesNotReadHere"] = 7,
             ["MapperExtractor.cs::ReportElementWiseDirectiveGaps"] = 8,
             ["MapperExtractor.cs::ReportUnconsumed"] = 7,
             ["TransferModelShape.cs::TryMeasureMember"] = 10,

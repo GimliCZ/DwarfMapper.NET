@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 40 — [BeforeMap] hooks: run your own code before a map, without wrapping the mapper.
 // The hook is matched by SOURCE TYPE: `void Hook(TSource)` runs for every mapping method whose source is
 // assignable to that parameter, so one hook can cover a family of maps. Useful for validation or for

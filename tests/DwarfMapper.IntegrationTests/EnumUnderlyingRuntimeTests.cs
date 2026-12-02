@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // ── Safe path 1: by-name across mismatched underlying width ──────────────────
@@ -292,6 +295,14 @@ namespace DwarfMapper.IntegrationTests
             {
                 V = ELongBig.Big
             }));
+
+            // The control: the same mapper passes the widest value that DOES fit straight through, so the throw
+            // above is the overflow check firing, not a mapper that cannot map at all.
+            Assert.Equal(int.MaxValue,
+                mapper.Map(new ELongBigHolder
+                {
+                    V = (ELongBig)int.MaxValue
+                }).V);
         }
 
         // In-range enum : long → int still maps correctly.

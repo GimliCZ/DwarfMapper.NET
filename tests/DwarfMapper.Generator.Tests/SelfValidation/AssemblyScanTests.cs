@@ -18,7 +18,11 @@
 // thing they hunt for. `AllTestSourceText` — the unfiltered blob — survives only for the snapshot scan,
 // which legitimately needs to see every test method in the tree, this file's included.
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Diagnostics;
@@ -26,6 +30,7 @@ using DwarfMapper.Generator.Pipeline;
 using DwarfMapper.Generator.Registry;
 using DwarfMapper.Generator.Tests.Contracts;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -81,18 +86,14 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         public static readonly IReadOnlySet<string> Ids = new HashSet<string>(StringComparer.Ordinal);
     }
 
-// A frozen `PredatesTheChangelog` baseline used to sit here: the 76 DWARF0xx ids that existed before
-// CHANGELOG.md did, exempted from Scan9 because the file's per-id mandate could not retroactively demand
-// prose for a diagnostic that shipped before the file existed to hold it. Its own comment said it may only
-// SHRINK, and on 2026-08-21 it shrank to empty: task D-e (Issues/round20/TASKS.md) wrote all 76 entries as
-// the "initial diagnostic surface" block under CHANGELOG.md's `### Added`, and the emptied set was deleted
-// rather than kept as dead code. Scan9 now guards every live DWARF0xx id uniformly, with no exemptions.
+// A frozen `PredatesTheChangelog` baseline used to sit here: the DWARF0xx ids that existed before
+// CHANGELOG.md did, exempted from Scan9. It shrank to empty on 2026-08-21 and was deleted, so Scan9 guards
+// every live DWARF0xx id uniformly, with no exemptions. Since the 1.1.0-rc.1 restructure (2026-11-15) the
+// ids that shipped in 1.0.2-rc.1 are listed under that version's section and every later id under
+// `### New diagnostics` of the release that introduced it.
 //
-// Scope note that survives the deletion: Scan9 is DWARF0xx only, deliberately. The DWARFR (registry)
-// family is announced in CHANGELOG.md as the range "DWARFR01–DWARFR10" (see the `### Added` entry for
-// ISSUE-047) — a per-id substring scan would fail on DWARFR02..08 despite the family being fully
-// announced. Do not "fix" that by adding DWARFR ids to Scan9; the range notation is the intended
-// announcement.
+// Scope note: Scan9 reads DiagnosticDescriptors only, so it checks DWARF0xx ids. The changelog names every
+// DWARFR (registry) id individually as well, but nothing enforces that yet.
 
     public sealed class AssemblyScanTests
     {
@@ -814,7 +815,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 changelogText);
 
             Assert.True(missing.Count == 0,
-                "Diagnostic id(s) with no CHANGELOG.md entry (add one under the current Unreleased heading — a " + "new/retired/re-severitied diagnostic id is a user-visible change per the file's own " + "preamble):\n" + string.Join("\n", missing));
+                "Diagnostic id(s) with no CHANGELOG.md entry (add one under `### New diagnostics` of the release being prepared — a " + "new/retired/re-severitied diagnostic id is a user-visible change per the file's own " + "preamble):\n" + string.Join("\n", missing));
         }
 
         /// <summary>
@@ -1019,7 +1020,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                     var category = parts[1].Trim();
                     var severity = parts[2].Trim();
 
-                    result[id] = new ReleaseRow(id, category, severity);
+                    result[id] = new ReleaseRow(category, severity);
                 }
             }
 
@@ -1030,6 +1031,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // AnalyzerReleases parser
         // ─────────────────────────────────────────────────────────────────────────
 
-        private sealed record ReleaseRow(string Id, string Category, string Severity);
+        // Keyed by its id in the dictionary ParseAnalyzerReleases returns, so the row does not repeat it.
+        private sealed record ReleaseRow(string Category, string Severity);
     }
 }

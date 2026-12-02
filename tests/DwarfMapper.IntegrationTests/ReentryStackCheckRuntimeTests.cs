@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Threading;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // One chain type pair per mapper below: every declared map is also registered with the ambient facade, and two
@@ -166,12 +170,16 @@ namespace DwarfMapper.IntegrationTests
     ///     </para>
     ///     <para>
     ///         Each case runs on a thread with a stack of one megabyte, so the three platforms agree on how much
-    ///         stack there is; the chain is far deeper than that stack can hold.
+    ///         stack there is; the chain is far deeper than that stack can hold. Each case also maps a chain that
+    ///         stack DOES hold, level for level, so a check that refused every re-entry would fail here too.
     ///     </para>
     /// </summary>
     public class ReentryStackCheckRuntimeTests
     {
         private const int Depth = 200_000;
+
+        /// <summary>A re-entry the one-megabyte stack holds through every shape below.</summary>
+        private const int HeldDepth = 500;
 
         private const int StackBytes = 1024 * 1024;
 
@@ -185,12 +193,24 @@ namespace DwarfMapper.IntegrationTests
             return thrown;
         }
 
-        private static T Chain<T>(Func<int, T?, T> link)
+        private static T Chain<T>(Func<int, T?, T> link, int depth = Depth)
             where T : class
         {
-            T? head = null;
-            for (var i = 0; i < Depth; i++) head = link(i, head);
-            return head!;
+            var head = link(0, null);
+            for (var i = 1; i < depth; i++) head = link(i, head);
+            return head;
+        }
+
+        /// <summary>
+        ///     Walks a mapped chain from its head against <see cref="Chain{T}" />'s numbering: the head carries the
+        ///     deepest index, each level one less, <paramref name="levels" /> levels in all.
+        /// </summary>
+        private static void AssertLevelForLevel<T>(T? head, Func<T, int> value, Func<T, T?> next, int levels)
+            where T : class
+        {
+            var level = 0;
+            for (var cur = head; cur is not null; cur = next(cur)) Assert.Equal(levels - 1 - level++, value(cur));
+            Assert.Equal(levels, level);
         }
 
         [Fact]
@@ -207,6 +227,12 @@ namespace DwarfMapper.IntegrationTests
             var chain = Chain<ReB>((i, next) => new ReB { V = i, Child = new ReBChild { Back = next } });
 
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReAdoptedMapper().Map(chain)));
+
+            // A chain the stack holds maps level for level, each back edge through the child the adopted method built.
+            var held = Chain<ReB>((i, next) => new ReB { V = i, Child = new ReBChild { Back = next } }, HeldDepth);
+            ReBDto? mapped = null;
+            Assert.Null(ThrownOnASmallStack(() => mapped = new ReAdoptedMapper().Map(held)));
+            AssertLevelForLevel(mapped, d => d.V, d => d.Child?.Back, HeldDepth);
         }
 
         [Fact]
@@ -217,6 +243,16 @@ namespace DwarfMapper.IntegrationTests
 
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReAfterMapper().Map(plain)));
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReAfterPreserveMapper().Map(preserved)));
+
+            // Chains the stack holds map level for level through the hook, in both modes.
+            var heldPlain = Chain<ReC>((i, next) => new ReC { V = i, Next = next }, HeldDepth);
+            var heldPreserved = Chain<ReD>((i, next) => new ReD { V = i, Next = next }, HeldDepth);
+            ReCDto? mappedPlain = null;
+            ReDDto? mappedPreserved = null;
+            Assert.Null(ThrownOnASmallStack(() => mappedPlain = new ReAfterMapper().Map(heldPlain)));
+            Assert.Null(ThrownOnASmallStack(() => mappedPreserved = new ReAfterPreserveMapper().Map(heldPreserved)));
+            AssertLevelForLevel(mappedPlain, d => d.V, d => d.Next, HeldDepth);
+            AssertLevelForLevel(mappedPreserved, d => d.V, d => d.Next, HeldDepth);
         }
 
         [Fact]
@@ -225,6 +261,12 @@ namespace DwarfMapper.IntegrationTests
             var chain = Chain<ReE>((i, next) => new ReE { V = i, Next = next });
 
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReUseSetNullMapper().Map(chain)));
+
+            // A chain the stack holds maps level for level: an acyclic chain gives SetNull nothing to cut.
+            var held = Chain<ReE>((i, next) => new ReE { V = i, Next = next }, HeldDepth);
+            ReEDto? mapped = null;
+            Assert.Null(ThrownOnASmallStack(() => mapped = new ReUseSetNullMapper().Map(held)));
+            AssertLevelForLevel(mapped, d => d.V, d => d.Next, HeldDepth);
         }
 
         [Fact]
@@ -233,6 +275,12 @@ namespace DwarfMapper.IntegrationTests
             var chain = Chain<ReF>((i, next) => new ReF { V = i, Next = next });
 
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReUpdateMapper().Update(chain, new ReFDto())));
+
+            // A chain the stack holds is written into the given destination level for level.
+            var held = Chain<ReF>((i, next) => new ReF { V = i, Next = next }, HeldDepth);
+            var mapped = new ReFDto();
+            Assert.Null(ThrownOnASmallStack(() => new ReUpdateMapper().Update(held, mapped)));
+            AssertLevelForLevel(mapped, d => d.V, d => d.Next, HeldDepth);
         }
 
         [Fact]
@@ -241,6 +289,12 @@ namespace DwarfMapper.IntegrationTests
             var chain = Chain<ReG>((i, next) => new ReG { V = i, Next = next });
 
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReAmbientMapper().Map(chain)));
+
+            // A chain the stack holds maps level for level through the facade.
+            var held = Chain<ReG>((i, next) => new ReG { V = i, Next = next }, HeldDepth);
+            ReGDto? mapped = null;
+            Assert.Null(ThrownOnASmallStack(() => mapped = new ReAmbientMapper().Map(held)));
+            AssertLevelForLevel(mapped, d => d.V, d => d.Next, HeldDepth);
         }
 
         [Fact]
@@ -249,22 +303,25 @@ namespace DwarfMapper.IntegrationTests
             var chain = Chain<ReH>((i, next) => new ReH { V = i, Next = next });
 
             Assert.IsType<InsufficientExecutionStackException>(ThrownOnASmallStack(() => new ReSpanMapper().MapSpan(new[] { chain }, new ReHDto[1])));
+
+            // A chain the stack holds maps level for level, one single-element span per level.
+            var held = Chain<ReH>((i, next) => new ReH { V = i, Next = next }, HeldDepth);
+            var mapped = new ReHDto[1];
+            Assert.Null(ThrownOnASmallStack(() => new ReSpanMapper().MapSpan(new[] { held }, mapped)));
+            AssertLevelForLevel(mapped[0], d => d.V, d => d.Next, HeldDepth);
         }
 
         // The check does not stand in the way of a re-entry the stack can hold: 500 levels map, level for level.
         [Fact]
         public void A_chain_the_stack_can_hold_is_mapped_through_the_converter()
         {
-            ReA? chain = null;
-            for (var i = 0; i < 500; i++) chain = new ReA { V = i, Next = chain };
+            var chain = Chain<ReA>((i, next) => new ReA { V = i, Next = next }, HeldDepth);
             ReADto? mapped = null;
 
-            var thrown = ThrownOnASmallStack(() => mapped = new ReUseMapper().Map(chain!));
+            var thrown = ThrownOnASmallStack(() => mapped = new ReUseMapper().Map(chain));
 
             Assert.Null(thrown);
-            var levels = 0;
-            for (var cur = mapped; cur is not null; cur = cur.Next) Assert.Equal(499 - levels++, cur.V);
-            Assert.Equal(500, levels);
+            AssertLevelForLevel(mapped, d => d.V, d => d.Next, HeldDepth);
         }
     }
 }

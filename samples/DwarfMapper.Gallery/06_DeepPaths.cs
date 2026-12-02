@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 06 — Deep property access ("lambda territory").
 // This is what AutoMapper/Mapster express with a lambda: `o.MapFrom(s => s.Customer.Address.City)`.
 // DwarfMapper reads through the graph with a dotted *string path* instead — there is no closure to carry into
 // an attribute, so the path is a literal. The leaf goes through the same conversion rules as any member.
 //   AutoMapper:  .ForMember(d => d.City, o => o.MapFrom(s => s.Customer.Address.City))
 //   DwarfMapper: [MapProperty("Customer.Address.City", nameof(OrderSummary.City))]
-// A nullable hop on the path surfaces DWARF044 (a visible suggestion), so it's never a silent NRE.
+// A nullable hop on the path reports the warning DWARF044, so it's never a silent NRE.
 
 namespace DwarfMapper.Gallery.Ex06
 {

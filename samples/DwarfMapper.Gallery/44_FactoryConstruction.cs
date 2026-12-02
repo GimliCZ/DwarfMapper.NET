@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 44 — [MapConstructor<TSource, TTarget>]: build the destination with your own factory.
 // Pair-scoped, declared on the MAPPER rather than on the type — so a type you do not own can still be
 // constructed your way. The factory runs first; every settable member is then assigned as usual, while

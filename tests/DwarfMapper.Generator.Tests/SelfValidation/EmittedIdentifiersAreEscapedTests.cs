@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using DwarfMapper.Generator.Tests.Contracts;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -438,7 +443,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         [
             "new MemberMap(", "new MapMethodModel(", "new MapperClassModel(", "new SynthesizedMethod(",
             "new HookCall(", "new DerivedTypeArm(", "new RoundTripPair(", "new HandWrittenProvide(",
-            "new ProjectionMemberMap(", "new Assignment(", "new FlattenGraphDirective(",
+            "new ProjectionMemberMap(", "new Assignment(",
             "ValueExpression:", "SourceAccessExpression:", "ParameterTypeSignature:", "ReturnTypeSignature:",
             "ExtraParameters:"
         ];

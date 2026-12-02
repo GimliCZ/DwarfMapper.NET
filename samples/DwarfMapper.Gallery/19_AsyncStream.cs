@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
 // 19 — Streaming a mapped sequence without materializing it. Declare
 // `IAsyncEnumerable<D> Map(IAsyncEnumerable<S>)` and the generator emits an async iterator that yields each
 // converted element as it arrives, so back-pressure is preserved and the whole sequence never exists at once.

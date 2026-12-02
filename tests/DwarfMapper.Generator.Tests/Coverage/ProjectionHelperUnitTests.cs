@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for two MapperExtractor.Projection helpers whose remaining arms no projection fixture can reach, widened
 // from private to internal for the purpose (owner ruling 2026-09-13: extract, expose, test — no deletion):

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.EnumFitsIntegral — a non-enum type (no underlying type) never fits an integral (+1 more)
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.EnumFitsIntegral / IntegralFitsEnum, extracted from ResolveProjectionExpr's enum and
 // integral cast checks (per-branch rule: extract and test directly). The projection only asks them about real enums,

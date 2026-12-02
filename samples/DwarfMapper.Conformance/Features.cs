@@ -1,7 +1,10 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
 
 namespace DwarfMapper.Conformance
 {
@@ -414,7 +417,7 @@ namespace DwarfMapper.Conformance
         }
 
         [AfterMap]
-        private static void After(F15S s, F15D d)
+        private static void After(F15D d)
         {
             d.Touched = 99;
         }
@@ -1031,6 +1034,9 @@ namespace DwarfMapper.Conformance
         // Without the option this is DWARF001: LegacyId has no source. With it, the obsolete member is neither
         // required nor populated — and needs no [MapIgnore] to say so.
         public partial F34D Map(F34S s);
+
+        // The update-into form: the obsolete member is neither written nor required here either.
+        public partial void Update(F34S s, F34D d);
     }
 
 // ── F35 [MapConstructor<S,T>] pair-scoped factory ────────────────────────────

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ValidateDenseEnumDirectives — ignore conflict (DWARF012), MapValue conflict beside another refusal (DWARF105) (+1 more)
+using System;
 using System.Globalization;
+using System.Linq;
+using Xunit;
 
 // Two conflicts [MapDenseEnumKeys] must refuse rather than resolve silently, each reached by nothing before:
 // - the member is also ignored: the prologue reports the ignore/explicit conflict instead of planning a fill;

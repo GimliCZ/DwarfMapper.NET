@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using Xunit;
+
 // fixture DTO names keep the I-prefix of the interface they stand in for
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

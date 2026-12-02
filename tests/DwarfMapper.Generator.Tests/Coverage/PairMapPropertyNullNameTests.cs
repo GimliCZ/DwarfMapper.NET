@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ReadPairMapProperties — null source/target name reports DWARF009/DWARF008 like empty; When/Use = null means none
+using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Tests for MapperExtractor.Pairs.cs's ReadPairMapProperties.
 //   - Regression: [MapProperty<S,T>(null!, "B")] and [MapProperty<S,T>("A", null!)] name no member, yet they vanished

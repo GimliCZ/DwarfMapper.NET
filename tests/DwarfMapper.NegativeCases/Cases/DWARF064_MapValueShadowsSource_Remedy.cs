@@ -6,7 +6,7 @@
 //       the source member is deliberate.
 //
 //       `EXPECT: none` is the whole assertion, and it is a stronger one than it looks. It failed before the
-//       fix that accompanies it: TryValidateMapValueTarget consulted only whether a same-named source member
+//       fix that accompanies it: ValidateMapValueTarget consulted only whether a same-named source member
 //       existed and never whether the mapper had disowned it, so the attribute changed nothing and this file
 //       would still have reported DWARF064. The set is EXACT, so it also catches the opposite failure — a
 //       remedy that silences the diagnostic by breaking the mapping would surface as some other id here

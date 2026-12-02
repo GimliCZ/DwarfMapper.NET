@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Threading.Tasks;
 using DwarfMapper;
 using DwarfMapper.AotSample;
 
@@ -158,11 +163,17 @@ var chain5Root = new AotNode
 };
 var chain5Dto = depthMapper.Map(chain5Root);
 var count = 0;
-for (var n = chain5Dto; n is not null; n = n.Next) count++;
-Console.WriteLine($"depth-guarded chain5: mapped {count} nodes (expected 5)");
-if (count != 5)
+var chain5Sum = 0;
+for (var n = chain5Dto; n is not null; n = n.Next)
 {
-    Console.WriteLine("ERROR: chain5 count wrong");
+    count++;
+    chain5Sum += n.V;
+}
+
+Console.WriteLine($"depth-guarded chain5: mapped {count} nodes (expected 5)");
+if (count != 5 || chain5Sum != 15)
+{
+    Console.WriteLine($"ERROR: chain5 wrong (count {count}, value sum {chain5Sum}, expected 5 and 15)");
     return 1;
 }
 
@@ -224,6 +235,25 @@ try
 catch (DwarfMappingDepthException)
 {
     Console.WriteLine("none-mode collection depth: DwarfMappingDepthException (not StackOverflow) — correct");
+}
+
+// Within MaxDepth the same mapper succeeds and carries both the value and the collection edge across.
+var cdShallow = new AotCollNode
+{
+    V = 1,
+    Kids = new List<AotCollNode>
+    {
+        new()
+        {
+            V = 2
+        }
+    }
+};
+var cdShallowDto = collDepthMapper.Map(cdShallow);
+if (cdShallowDto.V != 1 || cdShallowDto.Kids is not { Count: 1 } || cdShallowDto.Kids[0].V != 2)
+{
+    Console.WriteLine("ERROR: none-mode collection mapping within depth lost a value or the Kids edge");
+    return 1;
 }
 
 // ── Preserve mode: 2-node cycle — topology reconstruction (Plan 19 Part C2) ───
@@ -335,10 +365,10 @@ if (snCollResult.V != 1 ||
 }
 
 // OnCycle=SetNull writes null into a slot the annotations call non-null; that is what this checks
-// ReSharper disable once ConditionIsAlwaysTrueOrFalse
-if (snCollResult.Children[0].Children is null ||
-    snCollResult.Children[0].Children!.Count != 1 ||
-    snCollResult.Children[0].Children![0] is not null)
+var backEdges = snCollResult.Children[0].Children;
+if (backEdges is null ||
+    backEdges.Count != 1 ||
+    backEdges[0] is not null)
 {
     Console.WriteLine("ERROR: setnull collection back-edge not nulled");
     return 1;
@@ -431,6 +461,13 @@ if (fgResult.Nodes.Any(n => n.Next is not null))
     return 1;
 }
 
+// Both nodes arrive, each with its own name (breadth-first from the entry: alpha, then beta)
+if (fgResult.Nodes[0].Name != "alpha" || fgResult.Nodes[1].Name != "beta")
+{
+    Console.WriteLine("ERROR: flatten-graph node names wrong");
+    return 1;
+}
+
 Console.WriteLine("flatten-graph cycle: 2 nodes, edges nulled (topology degradation correct, AOT-safe)");
 
 // ── [MapDerivedType] polymorphic dispatch (Plan 21 AOT gate) ──────────────────
@@ -447,12 +484,24 @@ if (dogResult.Name != "Rex")
     return 1;
 }
 
+if (dogResult.Breed != "Husky")
+{
+    Console.WriteLine("ERROR: poly Dog Breed wrong");
+    return 1;
+}
+
 var catResult = polyMapper.Map(new AotPolyCat
 {
     Name = "Luna",
     Lives = 9
 });
 Console.WriteLine($"poly Cat: Name={catResult.Name}");
+if (catResult.Name != "Luna" || catResult.Lives != 9)
+{
+    Console.WriteLine("ERROR: poly Cat Name or Lives wrong");
+    return 1;
+}
+
 try
 {
     polyMapper.Map(new AotPolyUnknown
@@ -543,6 +592,12 @@ if (fileDtos.Count != 2)
 if (folderDtos.Any(f => f.Children is not null))
 {
     Console.WriteLine("ERROR: hetero-flatten FolderDto.Children not null (topology not degraded)");
+    return 1;
+}
+
+if (folderDtos.Any(f => f.Parent is not null) || fileDtos.Any(f => f.Parent is not null))
+{
+    Console.WriteLine("ERROR: hetero-flatten Parent not null (topology not degraded)");
     return 1;
 }
 
@@ -718,7 +773,7 @@ Console.WriteLine($"async stream: mapped {asyncCollected.Count} elements lazily 
 // This assembly registers (Source, Target), so the direct call is bound to SampleMapper by a generated interceptor.
 // The generic helper cannot be bound - its type arguments are type parameters - so it runs the registry path. Under
 // NativeAOT both must work, and they must agree.
-static TDestination LookedUp<TSource, TDestination>(TSource source) => Dwarf.Map<TSource, TDestination>(source);
+static TDestination LookedUp<TSource, TDestination>([DisallowNull] TSource source) => Dwarf.Map<TSource, TDestination>(source);
 
 var bound = Dwarf.Map<Source, Target>(new Source
 {

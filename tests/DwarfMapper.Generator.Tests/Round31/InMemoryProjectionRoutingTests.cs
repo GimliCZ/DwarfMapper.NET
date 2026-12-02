@@ -148,7 +148,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         {
             var (asm, errors) = GeneratorTestHarness.EmitAssembly(source);
             Assert.True(asm is not null, "emit failed: " + string.Join(",", errors.Select(e => e.Id)));
-            var s = asm!.GetType(ns + ".S", throwOnError: true)!;
+            var s = asm.GetType(ns + ".S", throwOnError: true)!;
             var m = asm.GetType(ns + ".M", throwOnError: true)!;
             var data = (IEnumerable)asm.GetType(ns + ".Seed", throwOnError: true)!.GetMethod("Data")!.Invoke(null, null)!;
             var project = m.GetMethod("Project")!;

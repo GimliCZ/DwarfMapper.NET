@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
 using DwarfMapper;
+using Xunit;
 // a consumer namespace on purpose: the registry has to work from outside DwarfMapper.*
 // ReSharper disable once CheckNamespace
 namespace RegistryProto
@@ -79,6 +81,12 @@ namespace RegistryProto
             Assert.Equal(42.5m, dto.Total);
             Assert.Equal("Ada Lovelace", summary.FullName);
             Assert.Equal(42.5m, summary.Total);
+
+            // The [MapIgnore]d secret is a checked silence, as the consumer corpus keeps its own: the source does
+            // carry one, and neither target declares a member it could reach.
+            Assert.Equal("hunter2", order.Secret);
+            Assert.DoesNotContain(nameof(Order.Secret), typeof(OrderDto).GetProperties().Select(p => p.Name));
+            Assert.DoesNotContain(nameof(Order.Secret), typeof(OrderSummary).GetProperties().Select(p => p.Name));
         }
 
         [Fact]

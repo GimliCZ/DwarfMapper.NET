@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests.Round31
 {
@@ -49,12 +52,12 @@ namespace DwarfMapper.IntegrationTests.Round31
             RuntimeHelpers.RunModuleConstructor(typeof(StaticMapMappers).Module.ModuleHandle);
         }
 
-        private static TDestination LookedUp<TSource, TDestination>(TSource source)
+        private static TDestination LookedUp<TSource, TDestination>([DisallowNull] TSource source)
         {
             return Dwarf.Map<TSource, TDestination>(source);
         }
 
-        private static void LookedUpMerge<TSource, TDestination>(TSource source, TDestination destination)
+        private static void LookedUpMerge<TSource, TDestination>([DisallowNull] TSource source, [DisallowNull] TDestination destination)
         {
             Dwarf.Map(source, destination);
         }

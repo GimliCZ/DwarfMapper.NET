@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -31,7 +35,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var d = diagnostics.FirstOrDefault(x => x.Id == id);
             Assert.NotNull(d);
-            return d!.GetMessage(CultureInfo.InvariantCulture);
+            return d.GetMessage(CultureInfo.InvariantCulture);
         }
 
         // ── Projection: the three DWARF028 refusal sites and the DWARF070 dedupe ─────────────────────────────

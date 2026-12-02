@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     /// <summary>Sealed, get-only: provable on its own, so the SHARE is what the attribute forces, not the element.</summary>
@@ -108,6 +112,10 @@ namespace DwarfMapper.IntegrationTests
             // intermediate cannot change what the target points at.
             Assert.Same(src.Badges, direct.Badges);
             Assert.Same(chained.Badges, direct.Badges);
+
+            // The plain member beside the shared one arrives the same way by both routes.
+            Assert.Equal(src.Id, chained.Id);
+            Assert.Equal(src.Id, direct.Id);
         }
 
         [Fact]

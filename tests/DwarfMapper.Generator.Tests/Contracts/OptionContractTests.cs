@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.Contracts
 {
@@ -402,10 +406,66 @@ namespace DwarfMapper.Generator.Tests.Contracts
             // "picks one alternative" apart from "enumerates the domain", so the rule is proven on data the
             // library does not yet contain.
             // The default is read off a fresh instance, exactly as OptionCatalog.Build() reads the attribute's.
-            var property = typeof(ThreeWayHolder).GetProperty(nameof(ThreeWayHolder.Mode))!;
+            var property = typeof(ThreeWayHolder).GetProperty(nameof(ThreeWayHolder.Mode));
+            Assert.NotNull(property);
             var domain = OptionCatalog.ValueDomain(property, property.GetValue(new ThreeWayHolder()));
 
-            Assert.Equal<string>(["ThreeWay.Second", "ThreeWay.Third"], domain);
+            Assert.Equal<string>(
+                [$"{nameof(ThreeWay)}.{nameof(ThreeWay.Second)}", $"{nameof(ThreeWay)}.{nameof(ThreeWay.Third)}"],
+                domain);
+        }
+
+        [Fact]
+        public void No_option_is_probed_at_its_own_default()
+        {
+            // A probe that sets an option to the value it already has is byte-identical to the baseline at every
+            // endpoint, so every cell it reaches reads Silent whatever the generator does — the mistake the
+            // hand-written list made for RequiredMapping. ValueDomain leaves the default out by construction, but a
+            // [DwarfSurfaceProbe(Value = ...)] override REPLACES the domain, and ValidateProbeClaims checks the size
+            // of the domain it replaces, never the value. This holds each row to the default the catalogue recorded.
+            var atDefault = OptionCatalog.Options
+                .Where(o => string.Equals(o.ValueLabel, Spell(OptionProperty(o.Name), o.Default), StringComparison.Ordinal))
+                .Select(o => o.NonDefault)
+                .ToList();
+
+            Assert.True(atDefault.Count == 0,
+                "Option probe(s) set to the value the option already has, so every cell they reach reads Silent by " +
+                "construction: " + string.Join(", ", atDefault) + ".");
+
+            // Non-vacuity: Spell writes each kind of value the catalogue holds exactly as ValueDomain writes a probe of
+            // it. Two notations that never meet would let the comparison above pass over anything.
+            var flag = OptionProperty(nameof(DwarfMapperAttribute.CaseInsensitive));
+            var depth = OptionProperty(nameof(DwarfMapperAttribute.MaxDepth));
+            var mode = typeof(ThreeWayHolder).GetProperty(nameof(ThreeWayHolder.Mode));
+            Assert.NotNull(mode);
+            Assert.Contains(Spell(flag, true), OptionCatalog.ValueDomain(flag, false));
+            Assert.Contains(Spell(depth, 8), OptionCatalog.ValueDomain(depth, 7));
+            Assert.Contains(Spell(mode, ThreeWay.Third), OptionCatalog.ValueDomain(mode, ThreeWay.First));
+        }
+
+        private static PropertyInfo OptionProperty(string name)
+        {
+            var property = typeof(DwarfMapperAttribute).GetProperty(name);
+            Assert.NotNull(property);
+            return property;
+        }
+
+        /// <summary>
+        ///     A value of <paramref name="property" /> written as <see cref="OptionCatalog.ValueDomain" /> writes a probe:
+        ///     the bool literal, the invariant integer, or <c>Type.Member</c>.
+        /// </summary>
+        private static string Spell(PropertyInfo property, object? value)
+        {
+            var t = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            return value switch
+            {
+                bool b => b ? "true" : "false",
+                int i => i.ToString(CultureInfo.InvariantCulture),
+                _ when t.IsEnum => $"{t.Name}.{value}",
+                _ => throw new InvalidOperationException(
+                    $"No spelling for a value of {property.Name} ({t.Name}): ValueDomain has no probe strategy for " +
+                    "it either. Add both.")
+            };
         }
 
         private static string Describe(IEnumerable<Diagnostic> diagnostics)

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 41 — [AutoNest(false)]: turn OFF nested-mapper synthesis for one method.
 // A [DwarfMapper] class synthesises maps for nested object members automatically. Occasionally one method
 // should not: the nested type is mapped elsewhere, or you want the member left at its default rather than
@@ -67,7 +69,7 @@ namespace DwarfMapper.Gallery.Ex41
 
             var full = mapper.ToDto(forge);
             var summary = mapper.ToSummary(forge);
-            Console.WriteLine($"41 Auto-nest override -> full anvil {full.Anvil?.Mass}, summary '{summary.Name}'");
+            Console.WriteLine($"41 Auto-nest override -> full '{full.Name}' with anvil {full.Anvil?.Mass}, summary '{summary.Name}'");
         }
     }
 }

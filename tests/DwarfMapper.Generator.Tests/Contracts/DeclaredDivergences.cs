@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace DwarfMapper.Generator.Tests.Contracts
 {
     /// <summary>
@@ -104,8 +108,12 @@ namespace DwarfMapper.Generator.Tests.Contracts
         ///         unreachable form as DWARF090 with the pair-scoped remedy named in the message (<c>D1</c>/<c>D2</c>,
         ///         then <c>D6</c>, which is why <c>D6</c> is no longer one of the thirteen).
         ///     </para>
+        ///     <para>
+        ///         Read-only to every reader. A row is added by editing this initializer, in a commit that says why;
+        ///         a gate able to add one at run time could excuse its own divergence.
+        ///     </para>
         /// </summary>
-        public static readonly Dictionary<string, Divergence> Reasons = new(StringComparer.Ordinal)
+        public static readonly IReadOnlyDictionary<string, Divergence> Reasons = new Dictionary<string, Divergence>(StringComparer.Ordinal)
         {
             // The MaxDepth row lived here - the last one - and is FIXED (round 35, T14), and it had been filed under
             // the wrong heading all along. It read "silent at the span and async-stream endpoints: the fixture pair is
@@ -242,7 +250,7 @@ namespace DwarfMapper.Generator.Tests.Contracts
             // so the object-initializer argument that makes SkipNullSourceMembers untranslatable here (D6/D7)
             // never reached it. NOT structurally inapplicable, and the entry always said so.
             //
-            // The validation is the create map's own, HOISTED rather than copied: TryValidateMapValueTarget is
+            // The validation is the create map's own, HOISTED rather than copied: ValidateMapValueTarget is
             // one statement of the sequence (collision, ignore, constructor parameter, dotted path, unwritable
             // target, and the DWARF064 shadow report) that both resolvers call. A second copy bolted onto the
             // projection path would have closed the finding and left the shape.

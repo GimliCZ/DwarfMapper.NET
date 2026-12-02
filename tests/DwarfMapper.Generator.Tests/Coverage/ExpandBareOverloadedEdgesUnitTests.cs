@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ExpandBareOverloadedEdges — bare overloaded call-graph edge expands to every declared overload but the caller
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapperExtractor.ExpandBareOverloadedEdges, extracted from DetectDeclaredMethodsOnRecursionCycle (owner
 // ruling 2026-09-13: extract, expose, test — no deletion). The loop existed three times — inline for members, inline for

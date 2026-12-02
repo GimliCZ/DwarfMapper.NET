@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Unit tests for MapperExtractor.TryRenderMapValueConstant, extracted from the create map's and the projection's inline
 // "was this [MapValue] constant pre-rendered?" tests (per-branch rule: extract and test directly). The projection only

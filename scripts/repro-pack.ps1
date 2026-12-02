@@ -34,9 +34,9 @@ try {
     $packA = Join-Path ([IO.Path]::GetTempPath()) "dwarf-pack-a-$PID"
     $packB = Join-Path ([IO.Path]::GetTempPath()) "dwarf-pack-b-$PID"
 
+    # DwarfMapper.Testing is IsPackable=false until its first publish, as in ci.yml's reproducible-build job.
     $projects = @(
-        'src/DwarfMapper/DwarfMapper.csproj',
-        'src/DwarfMapper.Testing/DwarfMapper.Testing.csproj'
+        'src/DwarfMapper/DwarfMapper.csproj'
     )
 
     Write-Host "== Throwaway worktree at $stamp ==" -ForegroundColor Cyan

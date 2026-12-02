@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 17 — Mapping onto an EXISTING instance instead of constructing one. Declare a two-parameter partial method
 // and the target's identity is preserved — the object you passed in is the object that was mutated, which is
 // what you need for a tracked entity, a pooled object, or a pre-allocated buffer.

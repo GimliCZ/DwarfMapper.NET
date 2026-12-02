@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
 using DwarfMapper.CompilerTests.TypeGraphs;
+using Xunit;
 
 namespace DwarfMapper.CompilerTests
 {

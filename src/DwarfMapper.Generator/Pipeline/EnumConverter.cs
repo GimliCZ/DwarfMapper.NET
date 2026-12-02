@@ -1,7 +1,9 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using DwarfMapper.Generator.Core;

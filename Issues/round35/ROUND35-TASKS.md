@@ -39,7 +39,16 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
 | T21 | A class whose only constructor takes one parameter of its own type is refused (DWARF026). | **not a defect** - a deliberate, tested rule (`AnnotatedConstructorUnusableTests`: "COPY constructor"); see Notes |
 | T22 | **A record carrying `[DwarfMapper]` or `[GenerateMap]` is ignored without a diagnostic.** Met while testing T20. | **done** - DWARF120, see Notes |
 | T23 | **Multi-version generator, and C# 15 union mapping on the Roslyn 5.12 build** (the owner, 2026-11-14: "Prepare multiversion and if detected .net 11 enable Union mapping ... with tests"). Design: `docs/superpowers/specs/2026-11-14-multiversion-generator-union-mapping-design.md`. | **done on its own branch** (`feat/round35-t23`) - see Notes |
+| T25 | **DwarfMapper against today's Mapperly and Mapster** (the owner, 2026-11-14: "run entire performance and usage comparison against dwarf mapper? Afcource up to date versions (not automaller afcourse) ... Target will be performance, security, validations, docs and samples validations"). Design: `docs/superpowers/specs/2026-11-15-current-competitor-comparison-design.md`. | **measured** (`feat/round35-t25`, stacked on T23) - see Notes |
 | T24 | **A performance comparison of union mapping** ("After that prepare performance comparison testing"). Same design document. | **done on T23's branch** - `benchmarks/DwarfMapper.UnionBenchmarks`, results in `benchmarks/results/2026-11-14-round35-t24-union-mapping.md`; see Notes |
+| T26 | **Release readiness for the next NuGet upload** (the owner, 2026-11-15: "For the nuget, I am pretty sure we should do an update in close future"). The version, the CHANGELOG, the analyzer release files, the release procedure and every claim about releases made true before a tag. | done on this branch (1.1.0-rc.1, DwarfMapper.Testing in the release on purpose); see Notes, "T26-T33 outcome" |
+| T27 | **README.md as the package page** (the owner: "I saw for example in readme some old mid statistics from old tests, that are probably not that apropriate to have"). Broken first-screen rendering, relative links NuGet cannot resolve, stale statistics, overclaims, internal noise. | done on this branch; see Notes, "T26-T33 outcome" |
+| T28 | **The two security documents**: one policy page, one claim register, no contradiction between them. | done on this branch, Trust model stays in the root file (tests read it there); see Notes |
+| T29 | **`docs/diagnostics.md` in product terms**: present-tense entries under one rule for history, no round/task/finding labels, no ledger links, no benchmark figures, two rendering defects and one contradiction. | done on this branch; see Notes |
+| T30 | **The how-to guides**: versions, the testing package, the packaging story told once, a sample region that stops before its call, the index. | done on this branch; see Notes |
+| T31 | **The core docs**: wrong enum advice in the migration material, COMPARISON's performance section rebuilt around the current run, PERFORMANCE.md's views story, the dated plan and research files, the API reference renderer. | done on this branch; see Notes |
+| T32 | **Samples, benchmarks and contributor notes**: stale comments and SDK images, the Gallery's hand-written headings, a samples index, subject names for round-named files. | done on this branch except the renames (result documents quote the class names); see Notes |
+| T33 | **Repository layout as an outsider sees it**: `Issues/` and `docs/superpowers/` under one clearly internal folder, user docs stop linking into round ledgers, `benchmarks/results/` indexed. | done on this branch as D3 decided (de-linked, not moved); see Notes |
 
 ## Notes
 
@@ -607,3 +616,356 @@ measured result and, where code changes, a RED -> GREEN test in the same commit.
   the coverage floors and Codecov merge them under it - so the 5.12 project sets it from `AssemblyIdentity.props`,
   where CycloneDX does not read; 6.2.0 then completes on the solution (98 components). `ProjectFileAssemblyNameTests`
   (RED on the old files) reads project files the way CycloneDX does.
+- **T25 (2026-11-15, `feat/round35-t25`, stacked on T23).** Against the latest stable releases - Mapperly 4.3.1, Mapster
+  10.0.14 (T9's bump, cherry-picked with BenchmarkDotNet 0.15.8) - without AutoMapper, at the owner's direction.
+  Write-up: `benchmarks/results/2026-11-15-round35-t25-comparison.md`; `docs/COMPARISON.md` gains the current
+  performance table and the validation and security matrices.
+  - **Performance**, Windows and Linux, one run each: DwarfMapper ahead where it has a path the others lack (blit
+    2.1-2.3x, value-element list 2.4-2.8x, SIMD widen, nested fills), level on flat/flatten/nested/by-name enum,
+    Mapperly 17 % ahead on the reference array on Windows (the documented null-guard trade); platform-dependent: the
+    dictionary (2.3x Windows, 1.16x Linux). Mapster 1.5-3.5x on single objects.
+  - **The Linux by-value enum gap** (2.1x Mapperly on Linux, level on Windows) is a measurement artefact, not the
+    emitted code (`benchmarks/comparison-probes/enum-gap`). It is the same on runtimes 10.0.1 and 10.0.15. The JIT
+    output of the two methods differs only by DwarfMapper's `ThrowIfNull`. In the probe, the method without any check
+    (Mapperly's 73 bytes) measured 5.5 ns in one Linux process and 19.6 ns in the next, while every variant is within
+    0.3 ns on Windows on the same CPU. The emitted check stays.
+  - **Validation** (`benchmarks/comparison-probes/validation`, 8 mistakes x 3 libraries + Mapster strict): DwarfMapper
+    5 build errors and 2 warnings; Mapperly 1 error and 5 warnings, each warned case compiling to a mapper whose output
+    is quietly wrong; Mapster nothing before run time.
+  - **Security** (`benchmarks/comparison-probes/security`, one process per cell): no input ends a DwarfMapper process
+    (depth guard, stack check), but a 100,000-deep chain is refused; Mapperly and Mapster overflow the stack on a cycle
+    and on re-entry; Mapster fails under NativeAOT on its first map.
+  - **Docs and samples**: 0 dead relative file links in 230 Markdown files; 28 dead anchors, all in one round-20
+    document; the Gallery (the examples README quotes) is built in CI but never run.
+  - **Found and fixed here**: BenchmarkDotNet 0.15.8 cannot run .NET 11 (the union suite stays on 0.14.0); the cherry-
+    picked BenchmarkDotNet lock file failed locked-mode restore (NU1004, it named T9's DependencyInjection 10.0.15).
+  - **Left, proposed in the write-up**: the probes as DifferentialTests tests; the Gallery run and its output pinned in
+    CI; the link check as a test.
+- **Documentation review (2026-11-15), the source of T26-T33.** Four read-only reviews of every user-facing document
+  (README/CONTRIBUTING/security; docs/; diagnostics and how-tos; samples, benchmarks, CHANGELOG, layout), the key claims
+  re-checked by hand. Line numbers are as of `feat/round35-t25` at the review. Ground rules for every task:
+  - **The pipeline owns part of the text.** Code fences in the 19 documents of `src/DwarfMapper.DocTooling/DocSet.cs`
+    are injected from sample regions (`DocsAreSnippetCurrentTests`), the options tables and the Gallery index are
+    rendered, and `docs/generated/*` is rebuilt by `GeneratedDocsAreCurrentTests`. A wrong code block or table is
+    fixed in its sample, renderer or XML doc - never in the Markdown. Only prose outside the markers is hand-written.
+  - **README.md is packed into both packages**, and the package-size ceilings are exact KB: re-measure and re-pin in
+    the same commit as any README change (`readme-moves-package-size`). *Superseded 2026-11-15: the owner removed the
+    size restriction; see "Inspection round" below.*
+  - **Published facts** (api.nuget.org, 2026-11-15): DwarfMapper 1.0.0-rc.1, 1.0.1-rc.1, 1.0.2-rc.1, all pushed by
+    hand (no tag, no GitHub Release, no SBOM or attestation); DwarfMapper.Testing never. 1.0.2-rc.1 was packed from
+    `fed98c4c` (2026-08-03): one generator in `analyzers/dotnet/cs`, 82 diagnostic ids (DWARF001-077 live, DWARFR01-09).
+    Since then: 50 new ids (DWARF078-120 but 102, DWARFR10-17), unions, the two-build package.
+  - **Owner decisions** (the tasks wait on these):
+    - **D1** the next version: a minor bump (1.1.0-rc.1) fits unions, the two-build package and 50 new diagnostics.
+      `PackageValidationBaselineVersion` stays 1.0.2-rc.1.
+    - **D2** publish DwarfMapper.Testing in that release, or exclude it (`IsPackable=false`). `release.yml` packs the
+      whole solution and pushes every `.nupkg`, so today the next tag publishes it with no decision recorded. Until it
+      is published, `[RoundTrip]` - a headline feature, a no-op without the package - is unreachable from NuGet.
+    - **D3** move `Issues/` (127 files) and `docs/superpowers/` (52) under one internal folder, e.g. `maintainers/`
+      (scripts/gate-checks.ps1:75 reads `Issues/ledgers/equivalent-mutants.md`; move it along).
+    - **D4** COMPARISON.md:295/302 says the dictionary lead "must not be reintroduced" while PERFORMANCE.md:224-230
+      quotes it per platform - rule which stands.
+    - **D5** AutoMapper 14's default depth: MIGRATION.md:146 says no default limit, the `MaxDepth` XML doc
+      (src/DwarfMapper/DwarfMapperAttribute.cs:268) says it matches AutoMapper's default.
+  - **Decisions taken (2026-11-15, the owner: "proceed", autonomous). D1 and D5 had a recorded recommendation; D2,
+    D3 and D4 were decided here by the data below and need the owner's confirmation. Not one commit per decision:
+    D2's wording runs through the README, CHANGELOG, RELEASING and the how-tos, so reverting D2 means
+    `IsPackable=false` on DwarfMapper.Testing plus a sweep for "from 1.1.0-rc.1"; D3 is the two folder READMEs.**
+    **Owner, 2026-11-15, after reading the result: "I see no reason to not push testing. [1.1.0-rc.1] is ok." - D2
+    confirmed (DwarfMapper.Testing ships with 1.1.0-rc.1) and the condensed CHANGELOG section approved.**
+    - D1 **1.1.0-rc.1** (the recommendation).
+    - D2 **publish DwarfMapper.Testing with 1.1.0-rc.1**, recorded as an explicit step in docs/RELEASING.md and the
+      CHANGELOG rather than left to `release.yml`'s "push every .nupkg" - so the tag publishes it on purpose. Not
+      `IsPackable=false`: the package-size gate, package validation and the consumer tests pack it. Revert = one
+      `IsPackable=false` plus the RELEASING step.
+    - D3 **no move**: 110+ tracked files reference `Issues/`/`docs/superpowers/` (ci.yml x9, six stryker configs,
+      housekeeping.ps1, gate-checks.ps1, codecov.yml, DocSet.cs, scan tests, shipped XML docs) and so do the owner's
+      local hooks. Instead: user docs and the shipped XML docs stop linking into them, and each gets a README that
+      says it is the maintainers' record.
+    - D4 the existing ruling stands (memory `benchmark-figures-platform-dependent`: never quote the dictionary ratio
+      unqualified). COMPARISON's T25 table may show the row with both platforms and the reason (it is Mapperly's
+      Windows dictionary path); no bold, no headline. PERFORMANCE.md §6 says exactly that.
+    - D5 settled from AutoMapper 14.0.0's own XML docs: `MaxDepth` is opt-in ("For self-referential types, limit
+      recurse depth"), no default. MIGRATION.md is right; the `MaxDepth` XML doc's "matching ... AutoMapper defaults"
+      is wrong (System.Text.Json's default of 64 is right).
+  - **Found and fixed during the review** (not a task): 22 XML-doc crefs the IDE reported as unresolved while CI stayed
+    green - 18 `cref="System.X"` (the owner's hint) and 4 found by building both generator projects with documentation
+    on (`42a99c5`, `ccc046d`; memory `ide-only-cref-errors`).
+- **T26 release readiness.**
+  - Version: bump `<Version>` (Directory.Build.props:71); version strings in README:24, :1026, :1157, :1197,
+    SECURITY.md:4, docs/howto/README.md:68, docs/howto/common-changes.md:24-28 - better, drop the number from prose.
+  - CHANGELOG.md: one `[Unreleased]` of 2,045 lines / 200 KB, no version sections. Add `[1.0.0-rc.1]`, `[1.0.1-rc.1]`,
+    `[1.0.2-rc.1]` (dates from nuget.org); condense the rest into `[next]` (Highlights, Breaking, Security, New
+    diagnostics one line each, Fixed; "DwarfMapper.Testing: first release" if D2 says so); fresh empty `[Unreleased]`.
+    Wrong today: :1915-1918 "has never shipped"; :2046-2049 "No security-relevant change" (the stack-overflow fixes
+    :61-72, DWARF118 :83-88, :117-120 are); "Fixed:"/"New:"/"Security:" entries under Changed (:39, :43, :56, :61, :73,
+    :83); stale :2037 (pin 10.0.101), :2033 (continue-on-error removed), :11-12, :653 vs :246-252, :665 vs :462, :224,
+    "1.1.0-rc5" :1148; internal noise (87 "round N", 41 task ids, commit `4190ace`, links into Issues/).
+  - Release body: `release.yml:81-95/123` passes the section through `GITHUB_ENV` into `--notes "$NOTES"` - 200 KB is
+    over GitHub's 125,000-character body and Linux's 128 KiB argument limit. Switch to `--notes-file` and rehearse.
+  - AnalyzerReleases: Shipped.md is empty by a stable-only policy while PublicAPI.Shipped.txt marks the never-published
+    Testing package shipped. Add `## Release 1.0.2-rc.1` (the 82 ids) and `## Release <next>` (the 50), reset Unshipped;
+    give DWARF068/069 titles, mark DWARF102 retired.
+  - docs/RELEASING.md: tag example :81-86 is the published 1.0.2-rc.1 (use `vX.Y.Z`); missing steps: version bump,
+    baseline move after publishing, CHANGELOG section (the release job exits 1 without it), AnalyzerReleases, the D2
+    decision; say the three hand-pushed rcs cannot be verified (and consider deprecating them on nuget.org); split the
+    consumer-verification half (user material, README links it 3x) from the maintainer checklist; :67-73 task history.
+  - Claims to qualify: README:921-931, :1034-1035, :1156-1157 (names tag `v1.0.2-rc.1`, which does not exist), :1199;
+    SECURITY.md:134-136 ("released packages ship with an SBOM ... provenance") - true from the first tagged release on.
+  - SECURITY.md:8-9 "nothing published to compare it against": state supported versions (latest nuget.org + master).
+  - Help links point at `blob/master` (DiagnosticDescriptors.cs:15-16); consider tag-pinned links; DWARFR descriptors
+    have none.
+- **T27 README.md.**
+  - Rendering (first screen on nuget.org): `**bold**` spans split across lines show as asterisks - :18-19, :30-31,
+    :433-435, :568-569, :598-599, :847-848; rejoin each. 27 relative links do not resolve on nuget.org: make them
+    absolute GitHub URLs (:1192 already is).
+  - Stale statistics: the performance study :942-1000 (BenchmarkDotNet 0.14.0, `Job=short`, 3 iterations, one machine,
+    round 29; already in docs/PERFORMANCE.md) - delete, keep three sentences on DWARF103/DWARF101 and a link; :901,
+    :1070 "78 runtime assertions" (hand-counted, drifted 47-72-75-78) - drop the number; :1208 the quality-gates
+    footnote - keep "badges are live CI figures", move the rest (and its Issues/ links) to CONTRIBUTING.
+  - Wrong or overclaimed: :117-118, :917 "every source member must be consumed" (source side is opt-in,
+    `RequiredMapping = Both`, DWARF039 Info); :85-86, :913-914 over-posting (by-name matching wires a same-named field;
+    at a trust boundary `AutoMatchMembers = false`, DWARF072 - link docs/SECURITY.md); :72, :87, :915
+    "`Unsafe`"/"provably-safe unsafe" (Unsafe is banned in shipped assemblies, BannedSymbols.txt:9 - say "proof-gated
+    blit"); :66, :41-43 Mapperly's RMG012 is on by default; :69-74 "pulls ahead only where blittable" (also
+    dictionaries and graph fills; Mapperly 17 % ahead on reference arrays on Windows) - keep it qualitative and link
+    COMPARISON; :222 "once it's on nuget.org" (it is); :13, :28, :49-51, :819-822, :841, :853, :1022 the Testing package
+    (D2); :1029-1032 "DevelopmentDependency" (no effect on the shipped package); :486-487 "(documented follow-up)".
+  - Samples (fix the sources): :1141-1151 a stray `}` - samples/DwarfMapper.Gallery/ex15/dtos/PersonDto.cs `// </snippet>`
+    after the namespace brace; :225-245, :828-839, :855-866 none shows the call - widen regions around
+    Gallery/16_MapToRegistry.cs:67-71, 25_RoundTrip.cs:50, 26_InformedDumps.cs:52; :414 back the fence with
+    Conformance/Features.cs:599.
+  - Internal noise: :343-344 links a June design spec - point at docs/diagnostics.md#registry-diagnostics-mapto; :956,
+    :966-976 round-29 raw output; :1078-1152 "Roadmap" is a changelog - delete or list what is next; :1064-1065 layout
+    misses UnionBenchmarks, comparison-probes, results.
+  - CONTRIBUTING.md: :34 "(round 35 T23)"; :52 the full-ci paragraph (needs triage rights; "round-closing" jargon);
+    :11 an older SDK fails at SDK resolution, not NETSDK1045.
+- **T28 security documents.** Root SECURITY.md and docs/SECURITY.md duplicate the CVE-2026-32933 story, the
+  reflection-free claim, the report address and two claim lists; they contradict on reflection (root :21 omits the
+  Testing caveat of docs :93-100), on `unsafe` (root :22-24, :152-153 vs root :42), and on release SBOMs (root
+  :134-136). Make the root a policy page (versions, reporting, scope, response times); move "Trust model" and
+  "Auditing" into docs/SECURITY.md's register with the scan that checks "Held by" names (ClaimMechanismScanTests).
+  docs/SECURITY.md:19 lists one suppressed advisory of three (also GHSA-6vhm-j9h7-f9gh, GHSA-gpwp-5797-mjff) and :7-8
+  contradicts :19; :28-31 the AutoValidate story is obsolete. Link `.oss-scanner/threat_model.md`. Keep :73-78 (the
+  endpoint-parity notice for the published rcs).
+- **T29 docs/diagnostics.md.** Accurate: all 115 ids, titles and severities (DiagnosticProseIsCurrentTests); the 17
+  DWARFR rows match RegistryDiagnostics.cs but nothing guards that table. **Rule for every entry:** present tense - what
+  triggers it, why this severity, the fix, when it stays quiet; a before/after note only if it crossed a published
+  version, written as a version, one sentence; never round/task/finding ids, paths into Issues/ or docs/superpowers/,
+  test or classifier vocabulary, internal type names, benchmark figures, or anecdotes from the maintainer's
+  migrations. Apply to the DWARFR table too.
+  - :1488-1495, :1672-1681 the matrix column "What the matrix measures"; :1491 labels the recommended remedy
+    "Refused" and links B19 - call the column "Result", write "applied; also reports DWARF038".
+  - Labels: :68, :418, :586, :632, :679, :687, :702, :1971, :2172; "finding D1-D14" :1440, :1444, :1458, :1473, :1578,
+    :1583, :1602, :1622. Ledger links :1141, :1491, :2052, :2133.
+  - Figures: DWARF101 :2052-2056, DWARF103 :2132-2143, :2150 - one sentence on the mechanism plus a PERFORMANCE link.
+  - Anecdotes :68-71, :989, :1034-1036, :1077-1081, :1146-1147, :1153, :1192-1193, :1235, :2014, :2437, :2403-2405;
+    "used to" history in ~20 places incl. the "What used to happen" table :1533-1539, :698, :1287-1291, :1326, :1405,
+    :1760, :1913, :1941, :2606, :2654, and 9 DWARFR rows (R02: "a project that built yesterday ...").
+  - "Until round 35 ..." :847-848, :2723-2726, :2737-2738, :2770-2772, :2778-2780 - "Before <version>" or delete.
+  - Internal names :2159 `CanReinterpret`, :2182 `TransferModelShape`, :2154-2155, :107-109.
+  - Contradiction :578 DWARF065 "Collections are always rebuilt" vs DWARF074 keyed merge (`[MapCollectionKey]`); the
+    same omission in migrate-from-automapper.md:318, migrate-from-mapster.md:133-134, migrate-from-handwritten.md:139-141.
+  - Rendering: :1961-1964 and :2016-2023 a paragraph directly above `---` renders as a heading - blank line before it.
+  - Polish: :4-9 three pages then "Both"; 084/085 before 082/083; DWARFR table order and severity on 6 of 17 rows;
+    `---` separators stop after DWARF108; :11 says "each build error" (help links exist for DWARF### only).
+- **T30 how-to guides.**
+  - migrate-from-mapperly.md:104-105 "~2x on widening" - the current run says 1.2-1.3x (blit 2.1-2.3x holds).
+  - Testing package (D2): common-changes.md:16-22, :173-174; migrate-from-automapper.md:299; -mapperly.md:92, :102;
+    -mapster.md:119; -handwritten.md:125 - lead with the old-vs-new equivalence test until it is published.
+  - Packaging told once: diagnostics.md:947-949 (DWARF078) and migrate-from-automapper.md:71 contradict
+    common-changes.md:24 ("a single reference") - "each project that declares mappers needs its own PackageReference".
+    common-changes.md:32-42 the from-source recipe misses `InterceptorsNamespaces;DwarfMapper.Generated` and
+    `CompilerVisibleProperty PublishAot` (or: import src/DwarfMapper/build/DwarfMapper.props), wires only the 5.0 build.
+  - common-changes.md:189-201 "verify ad-hoc" shows no verify call - widen region `informed-dumps`
+    (Gallery/26_InformedDumps.cs) to lines 50-63 (README:855 has the same gap).
+  - docs/howto/README.md:2-4, :18 "three questions" then four; ambient-cross-assembly-maps.md is not listed.
+  - common-changes.md:162-163 "full catalog in MIGRATION.md" - link diagnostics.md; :137-138 "no severity override"
+    vs diagnostics.md:24.
+  - deploy-and-optimize.md:25 "allocation zero" (Preserve allocates one dictionary per call); :23, :80
+    DevelopmentDependency; :125 "2.3-3.3x" has no source; :66 "rejected by ILC 10.0.1" - re-verify or date.
+  - Small: automapper.md:37-38, :49, :347 "a real ~300-map migration"; :255 README link without anchor; mapster.md:130
+    "silently dropped" (DWARF071/033 report); handwritten.md:72 `nameof(Order.PasswordHash)` should be `OrderDto`;
+    CI job names in README:47, common-changes.md:45, deploy-and-optimize.md:74-76; ambient-cross-assembly-maps.md:1
+    lacks the SPDX header, :74-75 "as this repository's tests do".
+  - Duplication: the guides' tables restate MIGRATION.md - keep steps in the guides, link MIGRATION for the rows.
+- **T31 core docs.**
+  - MIGRATION.md:139 and migrate-from-automapper.md:44, :262 advise `EnumStrategy = ByValue` "for AutoMapper's
+    default": AutoMapper 14 maps defined members BY NAME (EnumOrderSensitivityTests.AutoMapper_maps_by_name_as_well) -
+    the advice introduces the reorder bug it claims to prevent. Delete. :44-46 add CVE-2026-128081/-128082 (not stopped
+    by MaxDepth). :2 "methodics" -> "guide"; :263 vs COMPARISON:52.
+  - COMPARISON.md: :73, :104 "Mapperly reaches the same conclusion by default" - measured only under
+    `[MapEnum(ByName)]`; its default is a cast. :114-116 Mapster is in the harness since 2026-08-26. :54 AutoMapper's
+    depth cap is opt-in. :17-29 "left out at the owner's direction" - "AutoMapper 14.0.0 is not re-measured: the last
+    MIT release, unchanged, three open advisories". :308-435 rebuild the performance section around the 2026-11-15
+    table (add Flatten, Enum by name, List, Widen), delete the old table :318-335, keep three reading notes rewritten
+    (blit size curve, the reference-array null-guard trade, enum strategies), link the August sweep for AutoMapper
+    figures only; session language :287, :367-368, :372, :398, :412, :450, :489, :530; :315 "none run in CI" (allocations
+    are gated nightly); :22 the union table was measured 2026-11-14 (date it); :498-532 the AOT block (ILC 10.0.1) -
+    date it and drop the ISA claim, or re-run; :188-189 vs :183; :175-183 competitor cells nothing here verifies;
+    :191-245 repeats MIGRATION §0.
+  - PERFORMANCE.md: :108-127 views were built and WITHDRAWN on 2026-09-07 (a view of a mutable source can return a
+    record that never existed) - say so; the file is a struct-DTO study under the name an evaluator opens: fold §2a and
+    §5 into diagnostics.md#dwarf103, §6 into COMPARISON, move the rest to docs/research/ (update DocSet.cs, README:957,
+    :972, :996, diagnostics.md:2056, :2141).
+  - CORRECTNESS.md:137 points at IMPROVEMENT-PLAN.md; :121 "before round 35".
+  - Delete or move as dated history: docs/IMPROVEMENT-PLAN.md (plans DWARF059-062 that now mean other things; :16, :130
+    contradict diagnostics.md:25-28) - drop its SuppressionAdviceTests.cs:32-33 exemption; docs/research/* (June
+    numbers; RESEARCH.md:27 **exposes a home-directory path**; `_raw-harvest.jsonl` missing) - fix the
+    DocPipelinePropertyTests.cs:11 comment.
+  - Generated docs (fix the sources): `ApiReferenceRenderer` drops `<typeparamref>`, generic arity and `<code>`, and
+    lists members inherited from System.Attribute/System.Exception (api-reference :167, :254, :295, :301, :305, :320,
+    :347, :443, :550, :560); the `GenerateMapAttribute` XML doc should name DWARF060; `RenderDiagnosticsIndex` leaves out
+    the 17 DWARFR ids and should say "default severity"; `RenderOptionMatrix`'s legend conflates refusal with intended
+    diagnostics (AutoNest-005, ImplicitConversions-038, AutoMatchMembers-072, RequiredMapping-039).
+  - options.md: :4 "every knob" omits [MapTo], [ProvidesMap], [UsesMap], [DwarfMapperValidationRoot], MapConfig; link
+    the generated reference and matrix; :86 "v1:".
+- **T32 samples, benchmarks, contributor notes.**
+  - Gallery: 26_InformedDumps.cs:11 `ObjectFactory` -> `ObjectFactoryV2`; 21_BlittableSimd.cs:3 "the one place
+    DwarfMapper is faster" -> "one of the places"; 06_DeepPaths.cs:9 DWARF044 is a Warning; 27_PatchMerge.cs:43-44
+    indentation; 25_RoundTrip.cs comment `(seed, count)` -> `(seed, iterations)`. README.md:189 broken text, :734 #51's
+    heading disagrees with the generated index (:46), :13-15 round-27 noise: render the section headings from the
+    example catalogue (`GalleryIndexRenderer`) so they cannot drift. DocSet.cs lists the Gallery README twice (:19,
+    :37).
+  - Add `samples/README.md`: AotSample (the AOT gate), AotBench (built, never run), Conformance ("every feature" is no
+    longer true: no [MapShare], [MapClone], Dwarf.Map, [MapDenseEnumKeys], unions), Gallery, Unions.
+  - Benchmarks: comparison-probes/README.md:18, security/run.sh:5, validation/run.sh:5 name sdk:10.0.101 (the pin is
+    10.0.404, rollForward disable); Benchmarks/README.md:57 and DifferentialTests/README.md:110 Mapster 10.0.8 ->
+    10.0.14; Benchmarks/README.md:45-47 "CI does not run benchmarks" (nightly smoke gates allocations); :7-20 the
+    scenario table misses eight categories and the other classes; :68-69 three suppressed advisories, not one;
+    `Round31*.cs`, `Round33*.cs`, `Round35SpanWidenBenchmarks.cs` and "round 35 T24/T25" in READMEs - name by subject;
+    `comparison-probes/linkcheck.py` is a repo-wide link checker - move to scripts/ (and make it the T25 link test).
+  - conformance/results: only the newest file is read (scripts/conformance-gate.sh:76, floor 78) - keep one floor (or
+    the number in the script), drop the dated copies, add a README.
+  - tests notes: CorpusTests/CORPUS.md:50-51 (`SkipNullSourceMembers` exists now), :17 date the survey;
+    ConsumerTests/README.md:36-43, :51 (23 assertions, CleanCorpus missing), :70; CleanCorpus/PATTERN-PROVENANCE.md:30
+    "this session"; CONVERSION-NOTES.md:25 dangling "see below", numbering 4 -> 7 (:115).
+- **T33 repository layout** (D3). User docs linking into internal trees: Issues/ - README:956, :1208;
+  PERFORMANCE.md:20-24, :166, :240; diagnostics.md:1141, :1491, :2052, :2133; RELEASING.md:70; CHANGELOG :538, :614,
+  :682, :1913, :2057. docs/superpowers/ - README:344, IMPROVEMENT-PLAN.md:63. benchmarks/results/ - COMPARISON.md:21,
+  :124, :301, :388, :415, :422, :449; UnionBenchmarks README:41; probes README:7; CHANGELOG :54, :172. Keep
+  benchmarks/results/ (the evidence) with an index marking current vs superseded, subject file names, and the four
+  process measurements (test-host memory, test start-up, mutation legs, the fusedchat build share - **names the owner's
+  private app**) moved to the internal folder. `.oss-scanner/` stays (the scanner reads that path,
+  OssScannerImageTests). Also visible at the root: tracked `.claude/hooks`, `.mcp.json`, six `stryker-config*.json`.
+- **T26-T33 outcome (2026-11-15, `feat/round35-t25`).** Prose split by file across four read-only-build helpers
+  (diagnostics.md; how-tos + MIGRATION; COMPARISON/PERFORMANCE/CORRECTNESS/options; SECURITY x2 + CONTRIBUTING) and
+  one for the CHANGELOG; code, README, release files, samples and renderers done here. What landed:
+  - **T26:** `<Version>` 1.1.0-rc.1 (baseline stays 1.0.2-rc.1; lock files regenerated by restore). CHANGELOG
+    restructured: empty `[Unreleased]`, `[1.1.0-rc.1]` 35 KB (Highlights, 18 Breaking changes, Security, 50 New
+    diagnostics, Added, Changed, Fixed), `[1.0.2-rc.1]`/`[1.0.1-rc.1]`/`[1.0.0-rc.1]` with nuget.org dates; all 132
+    live ids named (the old "initial diagnostic surface" block listed DWARF078-085 as shipped and missed five ids
+    and every DWARFR); the old text verbatim in `Issues/history/CHANGELOG-detail-1.1.0-rc.1.md`. `release.yml`
+    writes the notes to a file (`--notes-file`) and fails over 125,000 characters. RELEASING.md: a before/tag/after
+    checklist (version, CHANGELOG, analyzer tracking, which packages ship, baseline move, lock regen) and which
+    versions can be verified. AnalyzerReleases: DWARF068/069 titles, DWARF102 marked reserved; **the stable-only
+    Shipped policy kept** (recorded in Shipped.md; moving the 82 ids buys nothing while every release is a prerelease).
+  - **T27:** README rendering (every split `**`), 30 relative links made absolute, the round-29 performance study
+    deleted (three sentences + link remain), the Roadmap (a changelog) deleted with its two snippets moved into a new
+    "Configuring a pair without partial methods" section, overclaims fixed (source side opt-in, over-posting with
+    `AutoMatchMembers = false`, no `Unsafe`, Mapperly warns by default, "ahead on some collection shapes" with the
+    reference-array trade, CS1061 names `ToRuneDto`), Testing "from 1.1.0-rc.1", quality-gates footnote to
+    CONTRIBUTING, layout updated. **Kept "78 runtime assertions"**: `ConformanceArtifactScanTests` derives it from the
+    sample, so it cannot drift (the finding assumed it was hand-maintained).
+  - **T28:** root SECURITY.md is the policy page; **the Trust model stays in it** (SecurityDocIsCurrentTests and
+    SecuritySurfaceObligationTests read it there, `.oss-scanner/threat_model.md` points at it); Auditing moved to
+    docs/SECURITY.md; the reflection/`unsafe`/SBOM contradictions removed; three advisories listed.
+  - **T29:** done as specified; headings, titles and severities byte-identical; DWARFR02's wrong `[MapIgnore]` remedy
+    removed (nothing on the destination side clears it).
+  - **T30, T31:** done; AOT block re-sourced from the only recorded AOT run (2026-07-24) - the 2026-06 figures had no
+    results file. IMPROVEMENT-PLAN.md -> `Issues/history/`, `docs/research/` -> `Issues/research/` (the
+    SuppressionAdviceTests exemption deleted with it). ApiReferenceRenderer: `typeparamref`/`paramref`, cref arity,
+    `<code>` and framework-inherited members (TypeId, Exception.*) fixed, four RED->GREEN tests. Diagnostics index
+    renders the 17 DWARFR ids and says "default severity" (regression assertion in The_generators_are_not_vacuous).
+    Option-matrix legend separates refusal from an option's intended diagnostic. MaxDepth XML doc (D5),
+    GenerateMapAttribute names DWARF060, MapCollectionKey/ProvidesMap docs lose round labels.
+  - **T32:** Gallery sources (round-trip, informed-dumps and map-to regions now show the call; stray `}` in the
+    co-located region; four comments); Gallery section heads pinned to the catalogue by
+    `Gallery_section_heads_follow_the_example_catalogue` (it caught #51's drifted title on its first run); DocSet's
+    duplicate entry; `samples/README.md`; probe READMEs on SDK 10.0.404; Benchmarks README categories, smoke gate,
+    advisories, Mapster 10.0.14; test notes. **Not renamed:** the `Round3x*` benchmark classes - result documents
+    quote them in their reproduce steps; the README now explains the names. Conformance dated results kept (the gate's
+    ratchet reads the previous file).
+  - **T33:** as D3 decided: `Issues/README.md` and `docs/superpowers/README.md` mark them internal; user docs and
+    shipped XML docs no longer link into them (ExcludeFromCodeCoverage justification strings still cite Issues/ -
+    attribute metadata, not docs); `benchmarks/results/README.md` indexes current vs superseded; the four process
+    measurements moved to `Issues/round34/measurements/`; the owner's app named only in Issues/ (it remains in git
+    history and in ~90 ledger lines - owner's call whether to scrub).
+  - Mutation-scope audit re-measured (DocTooling 56.2 % -> 54.0 %: the renderer growth is outside the leg's globs).
+- **Inspection round (2026-11-15), Rider/ReSharper findings, on `feat/round35-inspections` (stacked on t25).**
+  - **Owner rulings that day.** Unused fixture and sample members are made USED (read in an assertion, a check or the
+    sample's own output), never suppressed in .DotSettings. Null flow is obvious and enforced, never forgiven with `!`;
+    "if any generics or polyfills can simplify the code, testing or improve readability, I am ok with it". And
+    "Size of the library should not be restriction ... I meant removing size restrictions of project entirely".
+  - **Done.** Round 1 (`72177416`: redundant usings, qualifiers, `!`, unused locals, invalid XML docs; 1,225 -> 991
+    warnings) and the AotSample pilot (`ca3b73bb`). The nullable work (`65be4e5a`): measured first - the generator
+    compiled against net10.0's annotated BCL has ONE real nullable warning (CS8601, a refused `[MapValue]` target's
+    type behind `= null!`), fixed by type; netstandard2.0 polyfills (NotNullWhen, RequiredMember,
+    CompilerFeatureRequired) as the second sanctioned coverage-exclusion category (R3 pin 9 -> 12); generator `!`
+    71 -> 20. The package-size gate removed (the commit carrying this note): the CI job is `package-consumer` now and
+    keeps its two steps that were never about size (pack; the pinned SDK loads only the Roslyn 5.0 generator build),
+    `Assert-PackageSizeWithinCeiling` and its 700-line measurement history leave `scripts/gate-checks.ps1` (git keeps
+    them), CiGateScanTests names the renamed job.
+  - **Owner decisions open.** (1) The ~380 ReSharper null-flow warnings in the netstandard2.0 projects are guesses
+    about the unannotated BCL (the net10 compile disagrees with all of them): a net10 "nullability twin" project in
+    the solution would make the compiler enforce null flow against the annotated BCL on every build; the IDE noise
+    would remain. (2) `Dwarf.Map`'s `source!` follows the registry's `Func<object, object>` delegate type (shipped
+    API); every probed path already throws ArgumentNullException for a `[GenerateMap]` pair. (3) The package-size
+    gate also caught "something unintended started shipping"; an exact entry-list check would keep that without any
+    size restriction - proposed, not built.
+  - **Done since (2026-11-16).** Unused members made used: samples (`392f8881`, with GalleryExamplesRunTests), the
+    conformance run that includes the dirty-path controls (`cfc0b432`, 78 -> 85), fixtures read by reflection named
+    (`09495caa`), consumer tests (`2ad7d744`), benchmarks (`fe1c54a5`), the test projects (`52b038ac`); explicit usings
+    only (`eecef515`, `760c9fb1`); the residual classes (`4e170e50`); the Gallery guides' namespaces (the owner's fix:
+    all seven in `DwarfMapper.Gallery` - in a folder that is not a namespace provider ReSharper accepts exactly the
+    parent namespace, and flagged even `DwarfMapper.Gallery.G30` - with each guide's example class named for its file,
+    since six public `Example` classes cannot share one namespace). Warnings 991 -> 535 (from the 1,225 baseline).
+    Undone on the way: 18 floating top-level `<para>` blocks round 1 left in place of stale `<param>` tags, and seven
+    `// ReSharper disable once` comments that suppressed nothing.
+  - **Left, classified (535).** Null-flow guesses (449: the netstandard2.0 BCL, AutoMapper's fluent API, LINQ query
+    syntax, `object[]` theory rows); two-build artifacts (the Roslyn 5.0 halves of shared partial methods 14,
+    `DeclaredEndpoint` 5, `TrackingNames`, `MatrixCell`); benchmark code that mirrors emitted code or is quoted in
+    results files (InconsistentNaming 27, the `item is null ? null! :` probes); fuzzer payloads repaired with `??=`;
+    the public runtime guards for nullable-oblivious callers; the registry's lock-free read; CheckNamespace 1 - the
+    Roslyn512 `GeneratorRunner`, declared in `DwarfMapper.Generator.Tests.Framework` so the files linked in from
+    Generator.Tests find it unqualified; shapes under test (a private-ctor
+    probe, phantom type parameters, an explicit `Disable` cell, a recursion bound).
+  - **A silent drop found on the way, now DWARF071 (the commit carrying this bullet).** A homogeneous `[FlattenGraph]`
+    builds every node from the DECLARED node type, so a derived node lost the members declared below it - pinned at
+    run time by `EdgeKind_InterfaceBaseEdge_traversed_homo` - and DWARF071, the rule for that drop, is raised only in
+    the auto-nest arm, which the flat-node helper never passes through. Measured: IntegrationTests' compilation
+    reported DWARF071 for the auto-nest control and nothing for `IEkMapper`. Now raised on the homogeneous path (Info).
+    The remedy it names needs an arm for the concrete node type too (DWARF119); `EdgeKind_InterfaceBaseEdge_with_a_
+    MapDerivedType_arm_keeps_the_derived_members` proves the remedy keeps `Extra`. Hardening the quiet controls also
+    showed `PolymorphicDropDiagnosticTests.MapDerivedType_dispatch_reports_nothing` passing on a DWARF119 refusal since
+    round 35; it has its base arm now and asserts no error. A product change on the inspections branch, in its own
+    commit so it can be taken or left alone.
+  - **Owner decisions open (added).** (4) `FlattenGraphDirective`'s four fields and `TransferModelShape.Verdict.SuggestIn`
+    are dead model data; removing them is a model change. (5) MapConfigRuntimeTests' `[UsedImplicitly]` names a
+    compile-time reader (the generator's completeness check), wider than the "reflective readers" ruling. (6) The
+    Conformance F15 hook is the one-parameter `[AfterMap]` form now - its first runtime use; the two-parameter form
+    stays covered by IntegrationTests' hooks.
+  - **Owner rulings 2026-11-16.** The DWARF071 fix stays on this branch. Dead model data goes - "unused code should
+    result [in an] error" (`645c420c`: FlattenGraphDirective, Verdict.SuggestIn). `Dwarf.Map`'s `source!` (decision 2)
+    is a polyfill-attribute case: `[DisallowNull]` on `Dwarf.Map` and `IDwarfMapper.Map<TSource, TDestination>` (the
+    commit carrying this bullet). F15 accepted. The null-flow class (decision 1) should be answered the same way if
+    it can be: attribute polyfills annotate our own methods, not the netstandard2.0 BCL the guesses are about, so the
+    candidate is annotated reference assemblies - to be measured before anything is adopted.
+  - **Null-flow, measured (2026-11-16).** TunnelVisionLabs.ReferenceAssemblyAnnotator (MIT, bundles Mono.Cecil, MIT;
+    last release 2020-07-30, never out of prerelease) works: the netstandard2.0 generator build then refuses an
+    unchecked `TryGetValue` out value (CS8602), and the generator itself has ZERO violations against .NET 10's BCL
+    annotations. ReSharper's guesses do not move (282 -> 285, cold cache): its inspector keeps the plain references,
+    so no route removes the IDE noise - only the compiler can become the enforcer. Owner: no out-of-scope dependency;
+    the recommended route is a second, never-packed `net10.0` target in the same projects (same sources, annotated
+    BCL, polyfills excluded) - to be measured (warnings and build time) before adoption. The unused-code analyzer was
+    proposed and dropped by the owner.
+  - **Carry-forward from the generated-code complexity pass (2026-11-16, not release blockers).** Emitted with
+    EmitCompilerGeneratedFiles for the samples, IntegrationTests and FusedChat (2,603 methods, tool and data in
+    ~/.dwarf-tools/gencx): 99.7 % at cyclomatic complexity <= 10; the outliers are FlattenGraph traversals, whose
+    complexity is one guarded enqueue per edge kind. Two emission insufficiencies, neither a correctness defect:
+    (1) under `[MapNullSkip]` a member mapped through another declared method gets the skip guard AND the nested
+    map's null ternary - `if (s.A is not null) t.A = s.A is null ? null : ToA(s.A);`, three reads and a dead branch
+    (FusedChat 6 sites + 3 guarded with `x!`; the corpus has none - a corpus hole to close with the fix);
+    (2) collection helpers are cached by the DECLARED target type, so IList/ICollection/IEnumerable/IReadOnlyList
+    targets each get an identical `List<T>` helper (likewise HashSet and the immutables; 7 duplicates in the
+    corpus) - key the cache on the emitted shape. Each fix ships RED -> GREEN.

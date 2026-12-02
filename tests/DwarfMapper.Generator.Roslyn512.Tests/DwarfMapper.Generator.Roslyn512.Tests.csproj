@@ -38,9 +38,6 @@
         <ProjectReference Include="..\..\src\DwarfMapper.Testing\DwarfMapper.Testing.csproj"/>
         <ProjectReference Include="..\..\src\DwarfMapper.Generator.Roslyn512\DwarfMapper.Generator.Roslyn512.csproj"/>
     </ItemGroup>
-    <ItemGroup>
-        <Using Include="Xunit"/>
-    </ItemGroup>
     <!-- The golden corpus and its fingerprint, LINKED rather than copied: a corpus case added there is a row here. The
          one piece not linked is the runner, which in Generator.Tests compiles through that project's harness; this
          project's GeneratorRunner builds the same compilation with Roslyn 5.12. -->

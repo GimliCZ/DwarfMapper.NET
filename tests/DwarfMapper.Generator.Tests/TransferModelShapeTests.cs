@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -152,7 +157,7 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>
         ///     The baseline. <c>{int, long}</c> is 16 B: the int at 0, the long at 8 because it is 8-aligned.
-        ///     Under the 32 B line, so no <c>in</c> suggestion, and nothing was estimated.
+        ///     Small enough to copy by value, and nothing was estimated.
         /// </summary>
         [Fact]
         public void Eligible_for_a_plain_dto_of_value_members()
@@ -162,7 +167,6 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Equal(TransferModelShape.Outcome.Eligible, verdict.Kind);
             Assert.Equal(16, verdict.Size);
-            Assert.False(verdict.SuggestIn);
             Assert.False(verdict.SizeIsUpperBound);
             Assert.Empty(verdict.Reason);
         }
@@ -434,9 +438,9 @@ namespace DwarfMapper.Generator.Tests
         // ─── The size thresholds ─────────────────────────────────────────────────
 
         /// <summary>
-        ///     All four edges of the two thresholds, pinned from both sides: 32 is silent, 33 asks for
-        ///     <c>in</c>, 64 still asks for <c>in</c>, 65 is <c>TooLarge</c>. An off-by-one in either
-        ///     comparison moves exactly one of these rows.
+        ///     The one size threshold, pinned from both sides: 64 is copied by value, 65 is <c>TooLarge</c>. An
+        ///     off-by-one in the comparison moves exactly one of these rows. 32 and 33 pin the size count either
+        ///     side of the line the spec draws there, which nothing applies (<c>DWARF103</c> reports every band).
         /// </summary>
         /// <remarks>
         ///     The expected outcome travels as a <see langword="bool" /> rather than as
@@ -444,11 +448,11 @@ namespace DwarfMapper.Generator.Tests
         ///     xunit theory method cannot take a parameter of a less accessible type (CS0051).
         /// </remarks>
         [Theory]
-        [InlineData(32, false, false)]
-        [InlineData(33, false, true)]
-        [InlineData(64, false, true)]
-        [InlineData(65, true, false)]
-        public void Size_thresholds_hold_at_both_edges(int bytes, bool tooLarge, bool suggestIn)
+        [InlineData(32, false)]
+        [InlineData(33, false)]
+        [InlineData(64, false)]
+        [InlineData(65, true)]
+        public void Size_thresholds_hold_at_both_edges(int bytes, bool tooLarge)
         {
             var verdict = ClassifyType(BytesClass(bytes));
 
@@ -456,7 +460,6 @@ namespace DwarfMapper.Generator.Tests
                 tooLarge ? TransferModelShape.Outcome.TooLarge : TransferModelShape.Outcome.Eligible,
                 verdict.Kind);
             Assert.Equal(bytes, verdict.Size);
-            Assert.Equal(suggestIn, verdict.SuggestIn);
         }
 
         // ─── Refusals ────────────────────────────────────────────────────────────
@@ -804,8 +807,7 @@ namespace DwarfMapper.Generator.Tests
         public void Refuses_an_open_generic_type()
         {
             var verdict = ClassifyType(
-                "namespace T { public sealed class Dto<TValue> { public TValue Value { get; set; } } }",
-                "Dto");
+                "namespace T { public sealed class Dto<TValue> { public TValue Value { get; set; } } }");
 
             Assert.Equal(TransferModelShape.Outcome.NotEligible, verdict.Kind);
             Assert.Contains("generic", verdict.Reason, StringComparison.Ordinal);

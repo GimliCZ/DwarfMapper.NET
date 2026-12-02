@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // fixture names carry the NNE (nullable-to-nullable enum) scenario prefix
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.IntegrationTests

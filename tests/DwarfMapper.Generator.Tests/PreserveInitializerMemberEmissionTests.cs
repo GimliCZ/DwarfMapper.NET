@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // Under ReferenceHandling = Preserve a recursion-capable method is emitted in register-before-populate form: construct,
 // register, then assign members. That emitter assigned EVERY member after construction — so any init-only or
 // required destination member was CS8852 / CS9035 in the consumer's .g.cs, accepted without a word, as soon as the

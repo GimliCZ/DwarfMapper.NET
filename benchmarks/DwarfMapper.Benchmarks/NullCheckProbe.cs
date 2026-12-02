@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Engines;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
@@ -58,6 +60,7 @@ namespace DwarfMapper.Benchmarks
         // and a per-element difference of a few nanoseconds is unresolvable. This probe asks a per-element
         // question, so it stays where a per-element answer survives.
         [Params(100, 1_000, 10_000)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]

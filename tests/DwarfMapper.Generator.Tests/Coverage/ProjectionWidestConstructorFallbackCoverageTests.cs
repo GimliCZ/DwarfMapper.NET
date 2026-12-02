@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ChooseProjectionConstructor — get-only target falls back to the widest public ctor
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Projection.cs's ChooseProjectionConstructor fallback. When the selector's answer is
 // a parameterless constructor ([DwarfMapperConstructor] on it) but member-init cannot carry the target, because every

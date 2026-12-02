@@ -6,14 +6,15 @@
 //       struct worth having — the array is still one allocation instead of N — it is merely too big to copy
 //       by value at every call. Nine longs is 72 bytes.
 //
-//       IT IS THE FLAG'S TRAP THAT MAKES THIS ROW LOAD-BEARING. `Verdict.SuggestIn` is a BAND flag, true
-//       between 32 and 64 bytes and FALSE on TooLarge, so a report reading it alone would print the `in`
-//       advice for a 40-byte model and omit it for a 72-byte one — dropping it for exactly the types that
-//       need it most. The site reads `Kind == TooLarge`, which is the OTHER half of that trap: reading
+//       IT IS THE FLAG'S TRAP THAT MAKES THIS ROW LOAD-BEARING. The classifier's old `SuggestIn` was a BAND
+//       flag, true between 32 and 64 bytes and FALSE on TooLarge (removed since: nothing read it), so a report
+//       reading it alone would have printed the `in` advice for a 40-byte model and omitted it for a 72-byte one
+//       — dropping it for exactly the types that need it most. The site reads `Kind == TooLarge`, which is the OTHER half of that trap: reading
 //       `TooLarge || SuggestIn` advises `in` at 40 bytes too, and the measurement does not support it (a
-//       64-byte struct still beat its class by value, 26.4 ns against 29.9 ns). The spec tiers the bands
-//       ≤32 B silent, 32-64 B Info, >64 B suggest `in`, and the project owner ruled that tiering reasonable
-//       (Issues/round29/RESEARCH-hardware-mode.md section 8, ruling (b); the measurement is section 7).
+//       64-byte struct still beat its class by value, 26.4 ns against 29.9 ns). The spec tiered the bands
+//       <=32 B silent, 32-64 B Info, >64 B suggest `in`; the project owner ruled the `in` tiering reasonable
+//       (Issues/round29/RESEARCH-hardware-mode.md section 8, ruling (b); the measurement is section 7) and, on
+//       2026-11-16, that no band is silent - every band is reported.
 //       This file fails if the top band
 //       ever loses the advice; its middle-band sibling in TransferModelDiagnosticTests fails if the middle
 //       band gains it.

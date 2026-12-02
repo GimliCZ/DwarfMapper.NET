@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // [MapProperty(StringFormat = "...")] — format a value into a string with an explicit .NET format, always

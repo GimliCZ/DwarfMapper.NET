@@ -2,6 +2,7 @@
 
 using System;
 using BenchmarkDotNet.Attributes;
+using JetBrains.Annotations;
 
 namespace DwarfMapper.Benchmarks
 {
@@ -38,6 +39,7 @@ namespace DwarfMapper.Benchmarks
         private ushort[] _ushorts = null!;
 
         [Params(16, 1024)]
+        [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
         public int N { get; set; }
 
         [GlobalSetup]

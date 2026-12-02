@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Xunit;
+
 namespace DwarfMapper.Generator.Roslyn512.Tests.Golden
 {
     /// <summary>

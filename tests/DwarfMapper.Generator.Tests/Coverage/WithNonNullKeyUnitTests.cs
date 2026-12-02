@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.WithNonNullKey — null-keyed items are skipped while the rest keep order and key
+using System;
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit test for MapperExtractor.WithNonNullKey, extracted from ReadDerivedTypeAttributes' skip of an attribute with no
 // class (per-branch rule: a branch no compilation reaches is extracted and tested directly). Roslyn gives every

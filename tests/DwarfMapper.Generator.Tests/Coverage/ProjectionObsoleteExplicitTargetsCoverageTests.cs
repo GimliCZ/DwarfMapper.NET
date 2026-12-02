@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.ResolveProjectionMembers — an obsolete destination member stays when targeted by [MapProperty]/[MapValue]
+using System;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 // Coverage suite for MapperExtractor.Projection.cs's ResolveProjectionMembers under IgnoreObsoleteMembers. An obsolete
 // destination member is dropped from the projection unless a directive targets it explicitly. Opting a retired member

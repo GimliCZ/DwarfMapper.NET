@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapMethodModel.ElementMember — no-element-member fallback (async-stream/span models always have one)
+using System;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
+using Xunit;
 
 // Unit tests for MapMethodModel.ElementMember, which replaced the `Members.Count > 0 ? Members[0] : null` and the
 // `elem?.X ?? default` chains that EmitAsyncStreamMapMethod and EmitSpanMapMethod spelled at every field they read

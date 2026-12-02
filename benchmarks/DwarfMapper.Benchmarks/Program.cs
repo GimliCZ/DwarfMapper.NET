@@ -1,6 +1,9 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 using AutoMapper;
@@ -11,6 +14,7 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using DwarfMapper;
 using DwarfMapper.Benchmarks;
+using JetBrains.Annotations;
 using Mapster;
 
 // `args` MUST be forwarded. Without it BenchmarkRunner silently ignores every command-line switch, so
@@ -61,6 +65,7 @@ internal static class SmokeConfig
 // Nullable on BOTH sides. The payload factory draws null for a nullable position ~15% of the time; a
 // non-nullable annotation would be a lie reflection assigns straight through, and the mapper would emit no
 // null handling — i.e. we would measure the branch-free path while feeding it nullable data.
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public sealed class FlatSrc
 {
     public int Id { get; set; }
@@ -88,6 +93,7 @@ public sealed class FlatDst
 // `MapFlat(FlatSrc s)` — CS8604, with no DWARF diagnostic explaining it. That is a mapper-contract question
 // (what should a nullable nested reference into a non-nullable partial-method parameter do?) and does not
 // belong in a throughput benchmark. Null MEMBERS still flow: FlatSrc.Name inside Inner can be null.
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public sealed class NestedSrc
 {
     public int Id { get; set; }
@@ -139,6 +145,7 @@ public sealed class ListDst
 }
 
 // Layout-identical struct pair → DwarfMapper emits the SIMD reinterpret blit; competitors copy field-by-field.
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public struct Vec3Src
 {
     public float X { get; set; }
@@ -273,6 +280,7 @@ public sealed class FlCustomer
     public string? Email { get; set; } = "";
 }
 
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public sealed class FlOrder
 {
     public int Id { get; set; }
@@ -306,6 +314,7 @@ public enum BenchStatusDto
     Active
 }
 
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public sealed class EnumSrc
 {
     public int Id { get; set; }
@@ -341,6 +350,7 @@ public sealed class DictDst
 // realistic choice benchmarked here is NullSubstitute, which emits a genuine `s.Name ?? "<sub>"` coalesce on
 // the hot path — so this measures the null-CHECK cost, not a branch-free copy. DwarfMapper-only coverage.
 // Payload draws null ~15% of the time (ObjectFactoryV2), so the coalesce actually fires.
+[UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // populated by ObjectFactoryV2 (RealisticPayloads) through reflection
 public sealed class NmSrc
 {
     public int Id { get; set; }
@@ -667,6 +677,7 @@ public class MapperBenchmarks
     private Vec3Ren[] _spanBlitScalarDst = null!;
 
     [Params(1000)]
+    [UsedImplicitly] // set by BenchmarkDotNet's [Params] through reflection
     public int N { get; set; }
 
     /// <summary>Length of every payload ring. A power of two so the cycling index is a mask.</summary>
@@ -833,6 +844,53 @@ public class MapperBenchmarks
             c.CreateMap<NfOrder, NfOrderDto>();
         });
         _auto = cfg.CreateMapper();
+
+        VerifyMappedPayloads();
+    }
+
+    // The arms whose output no benchmark reads are mapped once here and checked against their payloads, outside
+    // every measured method. A benchmark that silently mapped the wrong thing - an empty collection, a dropped
+    // member - would still report a healthy-looking time, as the degenerate-draw guard above says of the payloads.
+    private void VerifyMappedPayloads()
+    {
+        Verify(_dwarf.MapArray(_array).Items.Length == N, "Array");
+        Verify(_dwarf.MapSeq(_seq).Items.Length == N, "Seq");
+
+        var scalar = _dwarf.MapBlitScalar(_blit).Items;
+        Verify(scalar.Length == N
+               && BitConverter.SingleToInt32Bits(scalar[^1].X) == BitConverter.SingleToInt32Bits(_blit.Items[^1].X)
+               && BitConverter.SingleToInt32Bits(scalar[^1].Y) == BitConverter.SingleToInt32Bits(_blit.Items[^1].Y)
+               && BitConverter.SingleToInt32Bits(scalar[^1].Z) == BitConverter.SingleToInt32Bits(_blit.Items[^1].Z),
+            "BlitScalar");
+        Verify(_dwarf.MapBlitList(_blit).Items.Count == N, "BlitList");
+        Verify(_dwarf.MapBlitListScalar(_blit).Items.Count == N, "BlitListScalar");
+
+        Verify(_dwarf.MapNullMismatch(_nm[0]).Id == _nm[0].Id, "NullMismatch");
+        Verify(_dwarf.MapSet(_set).V.SetEquals(_set.V), "Set");
+        Verify(_dwarf.MapImmutable(_imm).V.SequenceEqual(_imm.V), "Immutable");
+
+        // The share arms: the forced and the proven share hand the SAME list over; the two twins rebuild an equal one.
+        Verify(ReferenceEquals(_dwarf.MapShare(_share).Badges, _share.Badges), "MapShare");
+        Verify(_dwarf.MapShareCopy(_shareCopy).Badges.Count == N, "MapShareCopy");
+        Verify(_dwarf.MapAutoShare(_autoShare).Badges == _autoShare.Badges, "AutoShare");
+        var copied = _dwarf.MapAutoShareCopy(_autoShareCopy).Badges;
+        Verify(copied.Length == N
+               && string.Equals(copied[^1].Name, _autoShareCopy.Badges[^1].Name, StringComparison.Ordinal)
+               && copied[^1].Weight == _autoShareCopy.Badges[^1].Weight,
+            "AutoShareCopy");
+
+        Verify(_dwarf.MapDense(_dense).Id == _dense.Id, "DenseEnum");
+        var denseDict = _dwarf.MapDenseDict(_denseDict);
+        Verify(denseDict.Id == _denseDict.Id && denseDict.Yield.Count == _denseDict.Yield.Count, "DenseEnumDict");
+    }
+
+    private static void Verify(bool ok, string arm)
+    {
+        if (!ok)
+        {
+            throw new InvalidOperationException(
+                $"{arm}: the mapped result does not match its payload - the benchmark would time the wrong thing.");
+        }
     }
 
     // ── Flat ──────────────────────────────────────────────────────────────────

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -190,9 +194,10 @@ namespace DwarfMapper.Generator.Tests
         ///     Five <c>long</c>s is 40 bytes.
         ///     <para>
         ///         Fix round 3. This shipped advising <c>in</c> here, on a reading of the classifier's own
-        ///         (since corrected) doc comments; the spec tiers the bands ≤32 B silent, 32–64 B Info,
-        ///         &gt;64 B suggest <c>in</c>, and the project owner ruled that tiering reasonable
-        ///         (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)). The measurement (§7) is why: a
+        ///         (since corrected) doc comments; the spec tiered the bands ≤32 B silent, 32–64 B Info,
+        ///         &gt;64 B suggest <c>in</c>, and the project owner ruled the <c>in</c> tiering reasonable
+        ///         (<c>Issues/round29/RESEARCH-hardware-mode.md</c> §8, ruling (b)) and, on 2026-11-16, that no band
+        ///         is silent (A_collection_of_class_elements_is_told_its_element_could_be_a_struct reports 16 bytes). The measurement (§7) is why: a
         ///         64-byte struct still beat its class BY VALUE, 26.4 ns against 29.9 ns, so telling a consumer
         ///         to add an indirection at 40 bytes is advice against the numbers.
         ///     </para>
@@ -217,13 +222,13 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>
         ///     The TOP band, past 64 bytes: the one band that advises <c>in</c>, and it names the 64-byte limit
-        ///     that put it there rather than the 32-byte line that merely started the reporting. Nine
-        ///     <c>long</c>s is 72 bytes.
+        ///     that put it there (the report itself comes in every band, with the size). Nine <c>long</c>s is
+        ///     72 bytes.
         ///     <para>
-        ///         <c>SuggestIn</c> is false here — it is a BAND flag, not a ceiling — so a report reading that
-        ///         flag alone would advise <c>in</c> at 40 bytes and stay silent at 72, which is backwards. The
-        ///         answer is <c>Kind == TooLarge</c>, and this test and its middle-band sibling pin the two
-        ///         halves of it.
+        ///         The classifier used to carry a <c>SuggestIn</c> BAND flag, false here, so a report reading it
+        ///         alone would have advised <c>in</c> at 40 bytes and stayed silent at 72, which is backwards. The
+        ///         answer is <c>Kind == TooLarge</c> (the flag is gone), and this test and its middle-band sibling
+        ///         pin the two halves of it.
         ///     </para>
         /// </summary>
         [Fact]
@@ -1129,7 +1134,7 @@ namespace DwarfMapper.Generator.Tests
             var target = compilation.GetTypeByMetadataName("Demo.OrderDto");
             Assert.NotNull(target);
 
-            var verdict = TransferModelShape.Classify(target!, compilation);
+            var verdict = TransferModelShape.Classify(target, compilation);
 
             Assert.False(verdict.IsShaped);
             Assert.Equal(

@@ -8,9 +8,14 @@
         <!-- CA1032: RoundTripException and LensLawException always require diff data; parameterless/string ctors
          would produce useless objects. -->
         <NoWarn>$(NoWarn);CA5394;CA1032</NoWarn>
-        <!-- Deep-tier hook: structural pack validation only. NO PackageValidationBaselineVersion here -
-             DwarfMapper.Testing has never been published to nuget.org (verified 2026-08-21), so there is
-             no baseline package to download; add one with the first real publish. -->
+        <!-- Not published with 1.1.0-rc.1 (owner, 2026-12-02). The release packs the whole solution, so this is
+             what keeps the package out of the GitHub Release and the NuGet push (RELEASING.md, step 4). Remove it
+             with the first real publish, together with adding a PackageValidationBaselineVersion below. -->
+        <IsPackable>false</IsPackable>
+        <!-- Deep-tier hook: structural pack validation only, inert while the project is not packable. NO
+             PackageValidationBaselineVersion here - DwarfMapper.Testing has never been published to nuget.org
+             (verified 2026-08-21), so there is no baseline package to download; add one with the first real
+             publish. -->
         <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>
     <ItemGroup>

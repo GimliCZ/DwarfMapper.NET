@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.Specialized;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using DwarfMapper.Generator.Registry;
 using DwarfMapper.Testing;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -302,7 +307,7 @@ namespace DwarfMapper.Generator.Tests
         public static (ImmutableArray<Diagnostic> Diagnostics, string GeneratedSource,
             ImmutableArray<Diagnostic> CompilationErrors) RunAllWithCompilationErrors(string source)
         {
-            var compilation = BuildCompilation("DwarfMapperTestAsm", source, NullableContextOptions.Disable);
+            var compilation = BuildCompilation("DwarfMapperTestAsm", source);
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(),
                 new MapToGenerator());
@@ -652,9 +657,9 @@ namespace DwarfMapper.Generator.Tests
         ///     Compilations this thread has built, so a test can hold a helper to compiling its source once (round 34 E7,
         ///     <c>CompileOnceTests</c>). Per thread because tests run in parallel; a test's body runs on one thread.
         /// </summary>
-        internal static int CompilationsOnThisThread => compilationsOnThisThread;
+        internal static int CompilationsOnThisThread => _compilationsOnThisThread;
 
-        [ThreadStatic] private static int compilationsOnThisThread;
+        [ThreadStatic] private static int _compilationsOnThisThread;
 
         /// <summary>
         ///     The multi-tree form. Tree order is the order the compiler sees the files in, which is the order it
@@ -666,7 +671,7 @@ namespace DwarfMapper.Generator.Tests
             NullableContextOptions nullable = NullableContextOptions.Disable,
             bool allowUnsafe = false)
         {
-            compilationsOnThisThread++;
+            _compilationsOnThisThread++;
             // Derive from an EMPTY baseline that already carries this exact (name, options, references) triple,
             // rather than calling CSharpCompilation.Create per test. Caching the MetadataReference objects
             // (References, above) stopped the disk reads; it did not stop Roslyn rebuilding a ReferenceManager

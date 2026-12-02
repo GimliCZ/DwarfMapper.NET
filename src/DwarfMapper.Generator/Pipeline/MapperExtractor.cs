@@ -1,5 +1,9 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -675,12 +679,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The type that stops code at namespace scope in the same assembly from naming <paramref name="type" />:
-        ///     the first of <paramref name="type" /> and the types it is nested in, innermost first, whose
-        ///     accessibility is not <c>public</c>, <c>internal</c> or <c>protected internal</c>. <see langword="null" />
-        ///     when every link is reachable, so the assembly's top-level generated classes can name it.
-        /// </summary>
-        /// <summary>
         ///     A nested type's name qualified by its CONTAINING types and nothing else — <c>Outer.Inner.M</c> — which is
         ///     how a reader finds it in their own file. <see cref="SymbolDisplayFormat.MinimallyQualifiedFormat" />
         ///     prints a nested type as its bare name, which names the wrong thing when two types nest an <c>M</c>.
@@ -689,6 +687,12 @@ namespace DwarfMapper.Generator.Pipeline
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypes,
             genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters);
 
+        /// <summary>
+        ///     The type that stops code at namespace scope in the same assembly from naming <paramref name="type" />:
+        ///     the first of <paramref name="type" /> and the types it is nested in, innermost first, whose
+        ///     accessibility is not <c>public</c>, <c>internal</c> or <c>protected internal</c>. <see langword="null" />
+        ///     when every link is reachable, so the assembly's top-level generated classes can name it.
+        /// </summary>
         internal static INamedTypeSymbol? FirstUnnameableLink(INamedTypeSymbol type)
         {
             for (var current = type; current is not null; current = current.ContainingType)
@@ -899,9 +903,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return symbol.GetAttributes()
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreFqn))
-                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value as string : null)
-                .Where(s => s is not null)
-                .Select(s => s!);
+                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
+                .OfType<string>();
         }
 
         /// <summary>
@@ -912,9 +915,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return symbol.GetAttributes()
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreSourceFqn))
-                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value as string : null)
-                .Where(s => s is not null)
-                .Select(s => s!);
+                .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
+                .OfType<string>();
         }
 
         /// <summary>
@@ -1230,7 +1232,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         /// <param name="method">The create-map, update-into, projection, span or async-stream method.</param>
-        /// <param name="compilation">Handed to <see cref="ReadDerivedTypeAttributes" />, which takes one.</param>
         /// <param name="srcType">The pair's source type — the element type at the two element-wise endpoints.</param>
         /// <param name="tgtType">The pair's target type — the element type at the two element-wise endpoints.</param>
         /// <param name="endpoint">
@@ -1249,7 +1250,6 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="diagnostics">The list every arm appends to.</param>
         private static void ReportDirectivesNotReadHere(
             IMethodSymbol method,
-            Compilation compilation,
             ITypeSymbol srcType,
             ITypeSymbol tgtType,
             MapEndpointKind endpoint,

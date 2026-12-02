@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // Competitor-parity edge cases that compile-time checks cannot prove: narrowing overflow ACTUALLY
@@ -304,6 +309,21 @@ namespace DwarfMapper.IntegrationTests
                 }
             };
             Assert.Throws<OverflowException>(() => new Ec_ListNarrowMapper().Map(src));
+
+            // In range, the same element route maps exactly: the throw above is the overflow, not the route.
+            var fits = new Ec_ListNarrowMapper().Map(new Ec_LongListSrc
+            {
+                V = new List<long>
+                {
+                    1,
+                    int.MaxValue
+                }
+            });
+            Assert.Equal(new[]
+                {
+                    1, int.MaxValue
+                },
+                fits.V);
         }
 
         [Fact]
@@ -317,6 +337,16 @@ namespace DwarfMapper.IntegrationTests
                 }
             };
             Assert.Throws<OverflowException>(() => new Ec_NestNarrowMapper().Map(src));
+
+            // In range, the same nested route maps exactly: the throw above is the overflow, not the route.
+            var fits = new Ec_NestNarrowMapper().Map(new Ec_NestSrc
+            {
+                Inner = new Ec_LongHolder
+                {
+                    V = int.MaxValue
+                }
+            });
+            Assert.Equal(int.MaxValue, fits.Inner.V);
         }
 
         [Fact]
@@ -327,6 +357,13 @@ namespace DwarfMapper.IntegrationTests
                 V = (long)int.MaxValue + 1
             };
             Assert.Throws<OverflowException>(() => new Ec_CtorNarrowMapper().Map(src));
+
+            // In range, the same constructor argument maps exactly: the throw above is the overflow, not the route.
+            Assert.Equal(int.MaxValue,
+                new Ec_CtorNarrowMapper().Map(new Ec_CtorSrc
+                {
+                    V = int.MaxValue
+                }).V);
         }
 
         [Fact]
@@ -340,6 +377,16 @@ namespace DwarfMapper.IntegrationTests
                 }
             };
             Assert.Throws<OverflowException>(() => new Ec_DictNarrowMapper().Map(src));
+
+            // In range, the same dictionary value maps exactly: the throw above is the overflow, not the route.
+            var fits = new Ec_DictNarrowMapper().Map(new Ec_DictLongSrc
+            {
+                M = new Dictionary<string, long>
+                {
+                    ["a"] = int.MaxValue
+                }
+            });
+            Assert.Equal(new KeyValuePair<string, int>("a", int.MaxValue), Assert.Single(fits.M));
         }
 
         [Fact]
@@ -375,6 +422,7 @@ namespace DwarfMapper.IntegrationTests
                     Id = 1
                 },
                 42L);
+            Assert.Equal(1, d.Id); // the source's own member still maps beside the extra parameter
             Assert.Equal(42, d.Seq);
             // ...and overflow throws, just like any other narrowing.
             Assert.Throws<OverflowException>(() =>
@@ -397,6 +445,52 @@ namespace DwarfMapper.IntegrationTests
             Assert.Empty(d.A);
             Assert.NotNull(d.D);
             Assert.Empty(d.D);
+
+            // The control: given collections, the same map copies their elements into new instances - so the empty
+            // ones above come from the nulls, not from a map that ignores its source.
+            var src = new Ec_NullCollSrc
+            {
+                L = new List<int>
+                {
+                    1,
+                    2
+                },
+                H = new HashSet<int>
+                {
+                    3,
+                    4
+                },
+                A = new[]
+                {
+                    5,
+                    6
+                },
+                D = new Dictionary<string, int>
+                {
+                    ["k"] = 7
+                }
+            };
+            var full = new Ec_NullCollMapper().Map(src);
+            Assert.Equal(new[]
+                {
+                    1, 2
+                },
+                full.L);
+            Assert.Equal(new HashSet<int>
+                {
+                    3, 4
+                },
+                full.H);
+            Assert.Equal(new[]
+                {
+                    5, 6
+                },
+                full.A);
+            Assert.Equal(new KeyValuePair<string, int>("k", 7), Assert.Single(full.D));
+            Assert.NotSame(src.L, full.L);
+            Assert.NotSame(src.H, full.H);
+            Assert.NotSame(src.A, full.A);
+            Assert.NotSame(src.D, full.D);
         }
 
         [Fact]

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: TypeInterfaces.IsIntegral — integral/non-integral special types, class, enum, struct, Guid (+3 more)
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 // Coverage suite for DwarfMapper.Generator.Pipeline.TypeInterfaces.
 // Techniques: unit (Roslyn symbol-based), adversary, defensive, fuzzy (oracle), fixture.

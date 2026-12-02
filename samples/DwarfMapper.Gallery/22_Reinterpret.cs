@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 22 — The opt-in escape hatch from example 21's automatic proof.
 //
 // The AUTOMATIC bulk copy needs matching field names as well as matching layout, so a struct whose fields

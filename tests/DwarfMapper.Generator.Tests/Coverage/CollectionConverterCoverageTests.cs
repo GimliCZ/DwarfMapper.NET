@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: CollectionConverter.IsMutableReferenceCollection — HashSet/ISet/IReadOnlySet arms (+4 more)
+using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Coverage suite for CollectionConverter's small named classification predicates — pure functions over
 // TargetKind, tested directly the same way BlittableProofCoverageTests tests CanReinterpret's siblings.

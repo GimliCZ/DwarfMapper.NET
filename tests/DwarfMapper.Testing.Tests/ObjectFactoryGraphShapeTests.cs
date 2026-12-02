@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using JetBrains.Annotations;
+using Xunit;
 
 namespace DwarfMapper.Testing.Tests
 {
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class LoopNode
     {
         public int Id { get; set; }
@@ -12,6 +18,7 @@ namespace DwarfMapper.Testing.Tests
         public LoopNode? Self { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class CycleNode
     {
         public int Id { get; set; }
@@ -26,6 +33,7 @@ namespace DwarfMapper.Testing.Tests
         public DiamondChild? Right { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class DiamondChild
     {
         public int Id { get; set; }
@@ -67,6 +75,7 @@ namespace DwarfMapper.Testing.Tests
     {
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class WithPublicField
     {
         public int Plain;
@@ -77,16 +86,21 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>A record struct, so equality comes for free and CA1815 is satisfied honestly.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public record struct Point
     {
         public int X { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class HasCollections
     {
         public List<int> Numbers { get; set; } = new();
 
-        public Dictionary<string, int> Lookup { get; set; } = new();
+        // Nullable because the factory draws null for a reference member below the root whatever its annotation.
+        // The initializer stays: a factory that skipped the member would then leave it EMPTY, which the
+        // never-left-empty test below still catches, rather than null, which it skips.
+        public Dictionary<string, int>? Lookup { get; set; } = new();
     }
 
     // CA1028 asks for an Int32 underlying type; ULONG IS THE POINT HERE. The factory branch under test
@@ -105,6 +119,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>A class whose only constructor is private: the factory has no public way to build one.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class NoPublicConstructor
     {
         private NoPublicConstructor()
@@ -115,6 +130,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>A user generic CLASS: not a collection, not a dictionary, not an interface.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public class GenericBox<T>
     {
         public T? Value { get; set; }
@@ -126,6 +142,7 @@ namespace DwarfMapper.Testing.Tests
     ///     copy, so a test can see whether <c>Label</c> was drawn again afterwards. <c>Count</c> and
     ///     <c>CountFromCtor</c> are the same pair for a public FIELD.
     /// </summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class CtorAndSetter
     {
         public int Count;
@@ -151,6 +168,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>Two public constructors that leave distinct marks, so a test can see which one ran.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public sealed class TwoConstructors
     {
         public TwoConstructors()
@@ -173,6 +191,7 @@ namespace DwarfMapper.Testing.Tests
     ///     A struct with a declared constructor. Its implicit default is a second way to build it, and one that
     ///     reflection does not list. Only the declared constructor sets <c>FromCtor</c>.
     /// </summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members populated by ObjectFactoryV2's reflection
     public readonly record struct StructWithCtor
     {
         public StructWithCtor(int value)
@@ -703,7 +722,6 @@ namespace DwarfMapper.Testing.Tests
                     ObjectFactoryV2.Create(typeof(HasCollections), new Random(seed), 0));
 
                 // the factory assigns through reflection and may leave this null; that is the case being skipped
-                // ReSharper disable once ConditionIsAlwaysTrueOrFalse
                 if (made.Lookup is null)
                 {
                     continue;

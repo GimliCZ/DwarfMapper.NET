@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests
 {
@@ -466,7 +469,7 @@ namespace DwarfMapper.Generator.Tests
         public void A_malformed_MapValue_is_refused_at_the_projection_by_the_create_maps_own_guard()
         {
             // DWARF042 ("neither a constant value nor Use=") and DWARF040 (the constant does not fit) are the
-            // create map's guards, and the projection reaches them through TryValidateMapValueTarget rather than
+            // create map's guards, and the projection reaches them through ValidateMapValueTarget rather than
             // through a copy. Both endpoints asserted in one source so a guard that stopped being shared shows up
             // as a missing id rather than as a passing test somewhere else.
             GeneratorAssert.Reports(Flat +

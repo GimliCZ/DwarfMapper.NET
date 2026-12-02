@@ -1,6 +1,8 @@
 #nullable enable
+*REMOVED*DwarfMapper.DwarfRefContext.TryGetReference(object! src, out object! existing) -> bool
 DwarfMapper.Dwarf
 DwarfMapper.DwarfCollectionMap
+DwarfMapper.DwarfRefContext.TryGetReference(object! src, out object? existing) -> bool
 DwarfMapper.MapCloneAttribute
 DwarfMapper.MapCloneAttribute.MapCloneAttribute() -> void
 DwarfMapper.MapDenseEnumKeysAttribute

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // The directives written on a declared partial apply wherever its pair is mapped (round 35 T2).
@@ -109,7 +112,7 @@ namespace DwarfMapper.IntegrationTests
             };
         }
 
-        private static void AssertAsTheMethodMapsIt(NdpItemDto direct, NdpRootDto nested)
+        private static void AssertAsTheMethodMapsIt(NdpItem item, NdpItemDto direct, NdpRoot root, NdpRootDto nested)
         {
             // The reference: the declared method, called directly.
             Assert.Equal((1, 0, 201, 7), (direct.Kept, direct.Dropped, direct.New, direct.Fixed));
@@ -119,27 +122,40 @@ namespace DwarfMapper.IntegrationTests
             Assert.Equal((2, 0, 202, 7), (kid.Kept, kid.Dropped, kid.New, kid.Fixed));
             var cell = Assert.Single(nested.Row);
             Assert.Equal((3, 0, 203, 7), (cell.Kept, cell.Dropped, cell.New, cell.Fixed));
+
+            // Each of those zeros is the [MapIgnore] at work, not a value that happened to match: every source
+            // carried a Dropped of its own, and none of them arrived.
+            Assert.NotEqual(item.Dropped, direct.Dropped);
+            Assert.NotEqual(root.Child.Dropped, nested.Child.Dropped);
+            Assert.NotEqual(root.Kids[0].Dropped, kid.Dropped);
+            Assert.NotEqual(root.Row[0].Dropped, cell.Dropped);
         }
 
         [Fact]
         public void Without_reference_handling_a_nested_pair_maps_as_its_declared_method_does()
         {
             var mapper = new NdpNoneMapper();
-            AssertAsTheMethodMapsIt(mapper.MapItem(Item(1)), mapper.Map(Root()));
+            var item = Item(1);
+            var root = Root();
+            AssertAsTheMethodMapsIt(item, mapper.MapItem(item), root, mapper.Map(root));
         }
 
         [Fact]
         public void Under_Preserve_a_nested_pair_maps_as_its_declared_method_does()
         {
             var mapper = new NdpPreserveMapper();
-            AssertAsTheMethodMapsIt(mapper.MapItem(Item(1)), mapper.Map(Root()));
+            var item = Item(1);
+            var root = Root();
+            AssertAsTheMethodMapsIt(item, mapper.MapItem(item), root, mapper.Map(root));
         }
 
         [Fact]
         public void Under_SetNull_a_nested_pair_maps_as_its_declared_method_does()
         {
             var mapper = new NdpSetNullMapper();
-            AssertAsTheMethodMapsIt(mapper.MapItem(Item(1)), mapper.Map(Root()));
+            var item = Item(1);
+            var root = Root();
+            AssertAsTheMethodMapsIt(item, mapper.MapItem(item), root, mapper.Map(root));
         }
     }
 }

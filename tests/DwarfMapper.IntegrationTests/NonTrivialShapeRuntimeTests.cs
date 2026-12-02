@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // IMPROVEMENT-PLAN item 9: the power-set fuzz pools contain only mutable classes and one trivial struct,
@@ -140,6 +143,8 @@ namespace DwarfMapper.IntegrationTests
                 Y = "z"
             });
             Assert.Equal(new NtRecStruct(7, "z"), r);
+            Assert.Equal(7, r.X); // and member by member, so a failure names the member that went wrong
+            Assert.Equal("z", r.Y);
         }
 
         [Fact]

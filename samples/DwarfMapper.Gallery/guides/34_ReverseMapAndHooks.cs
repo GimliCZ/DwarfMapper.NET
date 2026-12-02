@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+
 // 34 — Three features the migration guides reach for that no earlier example covers: an inverse map declared
 // once, a dependency reaching a converter, and an imperative tail for what you cannot say declaratively.
 //
@@ -8,7 +10,7 @@
 // OrderReceipt. RatedOrderMapper may share OrderDto because a mapper with constructor dependencies is not
 // ambient-registered at all (DWARF062, Info).
 
-namespace DwarfMapper.Gallery.Guides.G34
+namespace DwarfMapper.Gallery
 {
     /// <summary>A dependency a converter needs — the thing a static method cannot reach.</summary>
     public interface IRateService
@@ -80,7 +82,7 @@ namespace DwarfMapper.Gallery.Guides.G34
         Tier.Guides,
         "Inverse maps, injected dependencies, and hooks",
         Shows = "`[ReverseMap]`, a primary-constructor dependency in a `Use=` converter, and `[AfterMap]`")]
-    public static class Example
+    public static class ReverseMapAndHooksExample
     {
         public static void Run()
         {
@@ -109,7 +111,7 @@ namespace DwarfMapper.Gallery.Guides.G34
             });
 
             Console.WriteLine(
-                $"34 Reverse/ctor/hook  -> round-trip {back.FullName}, rated {rated.Total}, {stamped.Source} {stamped.Checksum}");
+                $"34 Reverse/ctor/hook  -> round-trip {back.FullName}, rated {rated.Total}, #{stamped.Id} {stamped.Source} {stamped.Checksum}");
         }
     }
 }

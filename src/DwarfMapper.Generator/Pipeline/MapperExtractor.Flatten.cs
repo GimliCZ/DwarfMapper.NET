@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -147,7 +151,7 @@ namespace DwarfMapper.Generator.Pipeline
             string dottedPath,
             Compilation compilation,
             bool allowNonPublic,
-            out ITypeSymbol? leafType,
+            [NotNullWhen(true)] out ITypeSymbol? leafType,
             out bool nullableHop,
             out string badSegment)
         {
@@ -187,13 +191,6 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // The settings' values under the names this body has always used (round 31 T08).
             var compilation = settings.Compilation;
-            var enumPolicy = settings.EnumPolicy;
-            var nullStrategy = settings.NullStrategy;
-            var autoNest = settings.Options.AutoNest;
-            var nullAsNull = settings.Options.NullAsNull;
-            var isPreserve = settings.Options.IsPreserve;
-            var isSetNull = settings.Options.IsSetNull;
-            var implicitConversions = settings.Options.ImplicitConversions;
             var allowNonPublic = settings.Options.AllowNonPublic;
             // Resolve the source (simple or dotted) to its leaf type.
             ITypeSymbol? uSrc;
@@ -281,7 +278,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             if (TryResolveConversion(settings,
-                    uSrc!,
+                    uSrc,
                     leafType,
                     useMethod,
                     allMethods,
@@ -302,7 +299,7 @@ namespace DwarfMapper.Generator.Pipeline
                     uConv,
                     uNullH,
                     uNeedsCtx,
-                    SourceMayBeNullRef(uSrc!),
+                    SourceMayBeNullRef(uSrc),
                     UnflattenIntermediateFqn: rootFqn,
                     // The call-graph edge's overload disambiguator, as on every other member site: without it a leaf
                     // converted by an overloaded `Map` that IS the caller fanned out to every overload but the caller,
@@ -417,11 +414,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.CollectionKeyInvalid,
                         location,
-                        $"[MapCollectionKey] member '{collectionMember}' requires the same element type on source and destination (v1); got '{srcElem!.ToDisplayString()}' and '{tgtElem!.ToDisplayString()}'"));
+                        $"[MapCollectionKey] member '{collectionMember}' requires the same element type on source and destination (v1); got '{srcElem.ToDisplayString()}' and '{tgtElem.ToDisplayString()}'"));
                     continue;
                 }
 
-                var keyType = ReadableMembers(tgtElem!, compilation, allowNonPublic)
+                var keyType = ReadableMembers(tgtElem, compilation, allowNonPublic)
                     .Where(m => StringComparer.Ordinal.Equals(m.Name, keyMember))
                     .Select(m => (ITypeSymbol?)m.Type)
                     .FirstOrDefault();
@@ -429,7 +426,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.CollectionKeyInvalid,
                         location,
-                        $"[MapCollectionKey] key '{keyMember}' is not a readable member of element type '{tgtElem!.ToDisplayString()}'"));
+                        $"[MapCollectionKey] key '{keyMember}' is not a readable member of element type '{tgtElem.ToDisplayString()}'"));
                     continue;
                 }
 
@@ -455,7 +452,7 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
-        private static bool IsListOfT(ITypeSymbol? type, out ITypeSymbol? element)
+        private static bool IsListOfT(ITypeSymbol? type, [NotNullWhen(true)] out ITypeSymbol? element)
         {
             if (type is INamedTypeSymbol { Name: "List", TypeArguments.Length: 1 } nt && KnownNames.IsNamespace(nt.ContainingNamespace, "System.Collections.Generic"))
             {
@@ -604,7 +601,7 @@ namespace DwarfMapper.Generator.Pipeline
             string name,
             string ns,
             int arity,
-            out ITypeSymbol? firstArg)
+            [NotNullWhen(true)] out ITypeSymbol? firstArg)
         {
             firstArg = null;
             if (t is INamedTypeSymbol n && n.Name == name && n.TypeArguments.Length == arity && KnownNames.IsNamespace(n.ContainingNamespace, ns))
@@ -618,22 +615,20 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Resolves and validates [FlattenGraph] directives for a single method, synthesizes
-        ///     the required BFS traversal and flat-node helpers, and returns the resolved directives
-        ///     plus the MemberMap entries to inject into the method's normal member list.
+        ///     the required BFS traversal and flat-node helpers, and returns the MemberMap entries to inject into
+        ///     the method's normal member list - one per directive that resolved.
         ///     <para>
         ///         Mutates: <paramref name="synthesized" /> (adds helpers), <paramref name="consumedTargets" />
         ///         (adds target collection member names so ResolveMembers skips them).
         ///     </para>
         /// </summary>
-        private static (List<FlattenGraphDirective> Directives, List<MemberMap> InjectedMembers)
-            ResolveFlattenGraphDirectives(
+        private static List<MemberMap> ResolveFlattenGraphDirectives(
                 IReadOnlyList<(string SourceNavigation, string TargetCollection)> rawDirectives,
                 FlattenGraphRequest req,
                 List<DiagnosticInfo> diagnostics,
                 Dictionary<string, SynthesizedMethod> synthesized,
                 HashSet<string> consumedTargets)
         {
-            var directives = new List<FlattenGraphDirective>();
             var injected = new List<MemberMap>();
 
             // DWARF087: one destination collection, one directive. Both branches below end in `injected.Add`
@@ -653,9 +648,8 @@ namespace DwarfMapper.Generator.Pipeline
             var seenTargets = new HashSet<string>(StringComparer.Ordinal);
 
             // Every directive is resolved against the same request (built by the caller) and writes into the same
-            // six collections. Which side a name falls on was measured -- see FlattenGraphRequest.
-            var acc = new FlattenGraphAccumulators(directives,
-                injected,
+            // five collections. Which side a name falls on was measured -- see FlattenGraphRequest.
+            var acc = new FlattenGraphAccumulators(injected,
                 diagnostics,
                 synthesized,
                 consumedTargets,
@@ -666,7 +660,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ResolveOneFlattenGraphDirective(req, acc, srcNavName, tgtCollName);
             }
 
-            return (directives, injected);
+            return injected;
         }
 
         /// <summary>

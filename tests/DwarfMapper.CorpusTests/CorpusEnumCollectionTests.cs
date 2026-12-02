@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
 namespace DwarfMapper.CorpusTests
 {
     // Real-world mapping parity corpus — Group 2: enums + collections. Mirrors Mapperly enum-strategy
@@ -251,6 +255,13 @@ namespace DwarfMapper.CorpusTests
                     2, 1
                 },
                 d.Items.Select(i => i.Qty).ToArray());
+            // The element DTO has no member for the price, so the map drops it - and leaves it on the source items.
+            Assert.DoesNotContain(nameof(Ce_LineItem.Price), typeof(Ce_LineItemDto).GetProperties().Select(p => p.Name));
+            Assert.Equal(new[]
+                {
+                    9.99m, 4.00m
+                },
+                src.Items.Select(i => i.Price).ToArray());
         }
 
         [Fact]

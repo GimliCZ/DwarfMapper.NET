@@ -220,7 +220,6 @@ namespace DwarfMapper.Generator.Pipeline
                 return name;
             }
 
-            var len = plan.Length.ToString(CultureInfo.InvariantCulture);
             var off = offset.ToString(CultureInfo.InvariantCulture);
             var upper = ((long)offset + plan.Length).ToString(CultureInfo.InvariantCulture);
             // A NULLABLE parameter for a reference source, on the collection/dictionary helpers' precedent and

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -139,7 +142,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (IsExactNamedTypeHelper(tgtCollType, "List", "System.Collections.Generic", 1, out var listElem))
             {
-                nodeDtoType = listElem!;
+                nodeDtoType = listElem;
                 needsToArray = false;
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -148,7 +151,7 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var rlElem))
             {
-                nodeDtoType = rlElem!;
+                nodeDtoType = rlElem;
                 needsToArray = false; // List<T> implements IReadOnlyList<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -157,7 +160,7 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var icElem))
             {
-                nodeDtoType = icElem!;
+                nodeDtoType = icElem;
                 needsToArray = false; // List<T> implements ICollection<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -166,12 +169,12 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var ircElem))
             {
-                nodeDtoType = ircElem!;
+                nodeDtoType = ircElem;
                 needsToArray = false; // List<T> implements IReadOnlyCollection<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType, "IList", "System.Collections.Generic", 1, out var ilElem))
             {
-                nodeDtoType = ilElem!;
+                nodeDtoType = ilElem;
                 needsToArray = false; // List<T> implements IList<T>
             }
             else if (IsExactNamedTypeHelper(tgtCollType,
@@ -180,7 +183,7 @@ namespace DwarfMapper.Generator.Pipeline
                          1,
                          out var ieElem))
             {
-                nodeDtoType = ieElem!;
+                nodeDtoType = ieElem;
                 needsToArray = false; // List<T> implements IEnumerable<T>
             }
             else
@@ -274,6 +277,19 @@ namespace DwarfMapper.Generator.Pipeline
             var leafMembers = new List<(string Name, ITypeSymbol Type)>();
 
             var nodeTypeNoAnnotation = nodeType.WithNullableAnnotation(NullableAnnotation.None);
+
+            // DWARF071, as for an auto-nested member: the flat-node helper below builds every node from the DECLARED
+            // node type, so a derived node met during the walk loses the members declared below it. The helper is
+            // synthesized here directly, never through HandleAutoNestedObjectMap, so nothing reported the drop. The
+            // remedy the message names is the heterogeneous branch above - [MapDerivedType] arms on this method (one for
+            // the node type itself too, DWARF119) make the walk dispatch on the runtime node - and an abstract or
+            // interface node never reaches this point.
+            if (HasDerivedTypesInCompilation(req.Compilation, nodeTypeNoAnnotation))
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.PolymorphicSourceMayDropMembers,
+                    req.Location,
+                    nodeTypeNoAnnotation.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+            }
 
             PartitionNodeMembers(req, nav, nodeMembers, nodeTypeNoAnnotation, edgeMembers, leafMembers);
 
@@ -590,13 +606,6 @@ namespace DwarfMapper.Generator.Pipeline
                 NullHandling.None,
                 false,
                 true));
-
-            // 14. Record directive (for model completeness / snapshot tests)
-            acc.Directives.Add(new FlattenGraphDirective(
-                srcNavName,
-                tgtCollName,
-                traversalHelperName,
-                converterHelperName));
         }
     }
 }

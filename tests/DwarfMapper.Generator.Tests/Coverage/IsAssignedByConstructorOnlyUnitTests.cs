@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MapperExtractor.IsAssignedByConstructorOnly — consumed param with no required-member set, never reached via a mapper
+using System;
+using System.Collections.Generic;
 using DwarfMapper.Generator.Pipeline;
+using Xunit;
 
 // Unit tests for MapperExtractor.IsAssignedByConstructorOnly, extracted from ResolveExplicitMaps' and
 // ResolveAutoMatchedMembers' identical inline tests (per-branch rule: extract and test directly). Every caller passes

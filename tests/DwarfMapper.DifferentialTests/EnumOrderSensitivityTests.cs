@@ -2,6 +2,7 @@
 
 using AutoMapper;
 using Mapster;
+using Xunit;
 
 namespace DwarfMapper.DifferentialTests
 {

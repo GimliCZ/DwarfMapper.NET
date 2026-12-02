@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using DwarfMapper.CompilerTests.TypeGraphs;
 using DwarfMapper.Generator;
@@ -7,6 +11,7 @@ using DwarfMapper.Generator.Tests.Contracts;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 using TypeKind = DwarfMapper.CompilerTests.TypeGraphs.TypeKind;
 
 namespace DwarfMapper.CompilerTests

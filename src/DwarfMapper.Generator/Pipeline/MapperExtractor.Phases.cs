@@ -1,5 +1,9 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -258,7 +262,7 @@ namespace DwarfMapper.Generator.Pipeline
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                if (!m.IsPartial || m.FlattenGraphDirectives.Count == 0)
+                if (!m.IsPartial || !m.HasFlattenGraph)
                 {
                     continue;
                 }
@@ -1424,7 +1428,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The <see cref="DeclKey" /> of the one overload <paramref name="edge" />'s converter was adopted from, when
+        ///     The <c>DeclKey</c> of the one overload <c>edge</c>'s converter was adopted from, when
         ///     resolution recorded it and the name is overloaded; otherwise <see langword="null" />, and the caller
         ///     falls back to the bare-name treatment.
         /// </summary>
@@ -1570,7 +1574,6 @@ namespace DwarfMapper.Generator.Pipeline
             // exactly as the create-map-only trio is discarded there. Before resolution, so the refusal does
             // not depend on what else this method turns out to be wrong about.
             ReportDirectivesNotReadHere(method,
-                ctx.SemanticModel.Compilation,
                 sourceType,
                 targetType,
                 MapEndpointKind.CreateMap,
@@ -2056,12 +2059,11 @@ namespace DwarfMapper.Generator.Pipeline
             // flattenGraphRawEarly was already read above (for hetero-detection); reuse it.
             var flattenGraphRaw = flattenGraphRawEarly;
             var flattenGraphConsumed = new HashSet<string>(StringComparer.Ordinal);
-            List<FlattenGraphDirective> resolvedFgDirectives;
             List<MemberMap> fgInjectedMembers;
 
             if (flattenGraphRaw.Count > 0)
             {
-                (resolvedFgDirectives, fgInjectedMembers) = ResolveFlattenGraphDirectives(
+                fgInjectedMembers = ResolveFlattenGraphDirectives(
                     flattenGraphRaw,
                     new FlattenGraphRequest(sourceType,
                         namedTargetType,
@@ -2088,7 +2090,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else
             {
-                resolvedFgDirectives = new List<FlattenGraphDirective>();
                 fgInjectedMembers = new List<MemberMap>();
             }
 
@@ -2177,7 +2178,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // ── Source-member coverage (RequiredMapping = Both) ───────────────────────────
             ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType, members,
-                ctorArgs, resolvedFgDirectives, extraParamSig, methodLocation, methodDiagStart);
+                ctorArgs, fgInjectedMembers.Count > 0, extraParamSig, methodLocation, methodDiagStart);
         }
 
         // ── Async streaming map: IAsyncEnumerable<D> Map(IAsyncEnumerable<S> src) ──
@@ -2225,7 +2226,6 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics,
                     acc.IgnorableNamesMemo);
                 ReportDirectivesNotReadHere(method,
-                    asComp,
                     asSrcElem,
                     asDstElem,
                     MapEndpointKind.AsyncStream,
@@ -2364,7 +2364,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // members and continue: a directive dropped here is dropped whether or not reference
                 // handling also refuses the endpoint.
                 ReportDirectivesNotReadHere(method,
-                    ctx.SemanticModel.Compilation,
                     projSource,
                     projTargetNamed,
                     MapEndpointKind.Projection,
@@ -2631,7 +2630,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // Before resolution, so a directive read only at another endpoint is reported whatever else
                 // this method turns out to be wrong about. An update-into does NOT reach a sibling create map.
                 ReportDirectivesNotReadHere(method,
-                    comp,
                     updSrc,
                     updTgt,
                     MapEndpointKind.UpdateInto,
@@ -3137,7 +3135,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // Before the element-wise gate and before resolution, so a directive read only at another
                 // endpoint is reported whatever else this method turns out to be wrong about.
                 ReportDirectivesNotReadHere(method,
-                    spanComp,
                     spanSrcElem,
                     spanDstElem,
                     MapEndpointKind.SpanMap,
@@ -3369,7 +3366,7 @@ namespace DwarfMapper.Generator.Pipeline
             INamedTypeSymbol targetType,
             List<MemberMap> members,
             IReadOnlyList<MemberMap> ctorArgs,
-            IReadOnlyList<FlattenGraphDirective> resolvedFgDirectives,
+            bool hasFlattenGraph,
             List<string> extraParamSig,
             LocationInfo? methodLocation,
             int methodDiagStart)
@@ -3462,7 +3459,7 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 "",
                 EquatableArray.From(ctorArgs),
-                FlattenGraphDirectives: EquatableArray.From(resolvedFgDirectives.ToArray()),
+                HasFlattenGraph: hasFlattenGraph,
                 ExtraParameters: EquatableArray.From(extraParamSig.ToArray()),
                 ParameterIsPublicType: IsEffectivelyPublic(sourceType),
                 ReturnIsPublicType: IsEffectivelyPublic(targetType),
@@ -3867,12 +3864,10 @@ namespace DwarfMapper.Generator.Pipeline
         // We also track dependency edges (nestedRegistry.SetCurrentPair) so that after the
         // drain we can compute which pairs are recursion-capable (Plan 19 C1).
         // Temporary list: collect models before we know their IsRecursionCapable flag.
-        /// <remarks>
-        ///     <paramref name="pendingNestedModels" /> is owned by the caller: this phase FILLS it and the
-        ///     recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
-        ///     anything moved, which is the check this round added after three boundary bugs found the other
-        ///     way round.
-        /// </remarks>
+        // pendingNestedModels is owned by the caller: this phase FILLS it and the
+        // recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
+        // anything moved, which is the check this round added after three boundary bugs found the other
+        // way round.
         /// <summary>
         ///     The partial mapping method this class declares for exactly <paramref name="src" /> →
         ///     <paramref name="tgt" /> - one source parameter, that return type - or <see langword="null" /> when there
@@ -4026,27 +4021,11 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                 }
 
-                // Choose construction strategy for the nested target type.
-                IMethodSymbol? nestedCtor = null;
-                var nestedObjInitOnly = false;
-                if (nestedFactory is null)
-                {
-                    nestedCtor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
-                        nestedTgt,
-                        acc.Diagnostics,
-                        nestedLocation,
-                        out nestedObjInitOnly,
-                        policy.AllowNonPublic,
-                        nestedSrc,
-                        nestedExplicit);
-                    if (nestedCtor is null)
-                    {
-                        // DWARF025/026 already reported; skip body emission for this pair.
-                        acc.NestedRegistry.ClearCurrentPair();
-                        continue;
-                    }
-                }
-
+                // Choose construction strategy for the nested target type — the generic path's shape: a factory
+                // builds the object, otherwise the selected constructor does. Whether that constructor already
+                // satisfies every `required` member is tracked as a flag, as there, because the constructor is
+                // scoped to the pattern below.
+                var nestedCtorSetsRequired = false;
                 MemberMap[] nestedCtorArgs;
                 HashSet<string> nestedConsumed;
                 HashSet<string> nestedRequiredMustInit;
@@ -4061,8 +4040,22 @@ namespace DwarfMapper.Generator.Pipeline
                     nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     nestedFactoryExcluded = nestedConsumed;
                 }
+                else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
+                             nestedTgt,
+                             acc.Diagnostics,
+                             nestedLocation,
+                             out var nestedObjInitOnly,
+                             policy.AllowNonPublic,
+                             nestedSrc,
+                             nestedExplicit) is not { } nestedCtor)
+                {
+                    // DWARF025/026 already reported; skip body emission for this pair.
+                    acc.NestedRegistry.ClearCurrentPair();
+                    continue;
+                }
                 else if (nestedObjInitOnly)
                 {
+                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                     nestedCtorArgs = Array.Empty<MemberMap>();
                     nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -4070,7 +4063,7 @@ namespace DwarfMapper.Generator.Pipeline
                 else
                 {
                     // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
-                    if (!ResolveConstructorArguments(nestedCtor!,
+                    if (!ResolveConstructorArguments(nestedCtor,
                             nestedSrc,
                             PolicySettings(policy, ctx.SemanticModel.Compilation, pairAutoNest),
                             nestedLocation,
@@ -4087,7 +4080,8 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor!, nestedTgt, nestedConsumed);
+                    nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
+                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                 }
 
                 // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
@@ -4139,7 +4133,7 @@ namespace DwarfMapper.Generator.Pipeline
                     decls.ValueProviders,
                     mapPropertyExtras: nestedExtras,
                     stringFormats: nestedStringFormats,
-                    requiredMembersAlreadySatisfied: nestedCtor is not null && CtorSetsRequiredMembers(nestedCtor),
+                    requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
                     factoryExcludedMembers: nestedFactoryExcluded,
                     ignoredSourceMembers: nestedIgnoredSources,
                     shareMembers: nestedShare,

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
@@ -223,9 +226,10 @@ namespace DwarfMapper.IntegrationTests
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static WeakReference RootAGraphDeliberately()
         {
-            var graph = BuildGraph();
-            DeliberateRoots.Add(graph);
-            return new WeakReference(graph);
+            DeliberateRoots.Add(BuildGraph());
+
+            // The handle is taken from the root itself, so what the probe watches is exactly what the list holds.
+            return new WeakReference(DeliberateRoots[^1]);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -270,7 +274,32 @@ namespace DwarfMapper.IntegrationTests
                 ? p.Map(source)
                 : ((RetainPlainMapper)mapper).Map(source);
 
+            // Checked here, inside the frame that dies on return, so the check itself roots nothing.
+            AssertWholeChainMapped(source, result);
+
             return (new WeakReference(source), new WeakReference(result));
+        }
+
+        /// <summary>
+        ///     The result is the whole chain, node for node. A map that stopped at the head would leave the rest of
+        ///     the source unwalked - never held by Preserve's identity map - and the collectability checks would pass
+        ///     for that reason alone.
+        /// </summary>
+        private static void AssertWholeChainMapped(RetainNode source, RetainNodeDto result)
+        {
+            var nodes = 0;
+            var mapped = result;
+            for (var node = source; node is not null; node = node.Next)
+            {
+                Assert.NotNull(mapped);
+                Assert.Equal(node.V, mapped.V);
+                Assert.Equal(node.Payload, mapped.Payload);
+                mapped = mapped.Next;
+                nodes++;
+            }
+
+            Assert.Null(mapped);
+            Assert.Equal(GraphLength, nodes);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

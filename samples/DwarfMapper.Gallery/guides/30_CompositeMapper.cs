@@ -5,9 +5,10 @@
 // Examples 02, 07 and 08 each show one of these in isolation; this shows them composed, which is the part
 // that actually looks intimidating in someone else's codebase.
 
+using System;
 using System.Globalization;
 
-namespace DwarfMapper.Gallery.Guides.G30
+namespace DwarfMapper.Gallery
 {
     // <snippet: composite-mapper>
     [DwarfMapper]
@@ -29,7 +30,7 @@ namespace DwarfMapper.Gallery.Guides.G30
         Tier.Guides,
         "A composite mapper",
         Shows = "rename, `Use=` conversion, and `[Flatten]` in one mapper")]
-    public static class Example
+    public static class CompositeMapperExample
     {
         public static void Run()
         {
@@ -45,7 +46,7 @@ namespace DwarfMapper.Gallery.Guides.G30
                 }
             });
 
-            Console.WriteLine($"30 Composite mapper   -> {dto.Name}, {dto.Total}, {dto.City} {dto.Zip}");
+            Console.WriteLine($"30 Composite mapper   -> #{dto.Id} {dto.Name}, {dto.Total}, {dto.City} {dto.Zip}");
         }
     }
 }

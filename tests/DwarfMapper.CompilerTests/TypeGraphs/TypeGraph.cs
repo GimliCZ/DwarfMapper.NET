@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 // enum members deliberately carry the BCL interface names they classify
 // ReSharper disable InconsistentNaming
 namespace DwarfMapper.CompilerTests.TypeGraphs

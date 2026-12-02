@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using Xunit;
+
 // Covers: MapperExtractor.ReadMapNullSkip — explicit false carve-out and non-bool-argument fallback to enabled
 // ReadMapNullSkip reads a method-scoped [MapNullSkip] / [MapNullSkip(bool)]: no argument means enabled (the constructor's
 // default), a bool means itself. Two outcomes had never executed: an explicit `false` that carves one method out of a

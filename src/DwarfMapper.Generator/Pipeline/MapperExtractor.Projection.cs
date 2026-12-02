@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
@@ -155,6 +159,34 @@ namespace DwarfMapper.Generator.Pipeline
         ///     single context object: facts computed once per projection method and never written. The diagnostics list
         ///     stays a separate parameter because it is a SINK, exactly as MemberResolutionContext keeps it out.
         /// </summary>
+        /// <param name="Compilation">
+        ///     The compilation every type question is asked against — implicit conversions,
+        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// </param>
+        /// <param name="Location">The declaration site every diagnostic raised here is reported at.</param>
+        /// <param name="EnumPolicy">
+        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused: it compiles to a switch, and a switch is
+        ///     not something a query provider can translate.
+        /// </param>
+        /// <param name="Comparer">
+        ///     The member-name comparer in force (<c>CaseInsensitive</c> / <c>NameConvention</c>), computed once at
+        ///     the top-level call site and carried into every nested-object and constructor resolver, so it applies
+        ///     at all depths (C4).
+        /// </param>
+        /// <param name="AutoNest">
+        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
+        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting off
+        ///     means one thing at both endpoints.
+        /// </param>
+        /// <param name="NullAsNull">
+        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually hold
+        ///     a null — a null source collection projects to <see langword="null" /> rather than to an empty one; it
+        ///     degrades to the documented <c>AsEmpty</c> default where the target cannot.
+        /// </param>
+        /// <param name="ImplicitConversions">
+        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
+        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
+        /// </param>
         private sealed record ProjectionRequest(
             Compilation Compilation,
             LocationInfo? Location,
@@ -164,7 +196,7 @@ namespace DwarfMapper.Generator.Pipeline
             bool NullAsNull,
             bool ImplicitConversions);
 
-                private static bool IsQueryable(ITypeSymbol type, out ITypeSymbol element)
+        private static bool IsQueryable(ITypeSymbol type, out ITypeSymbol element)
         {
             element = type;
             if (type is INamedTypeSymbol n && n.Name == "IQueryable" && n.TypeArguments.Length == 1 && KnownNames.IsNamespace(n.ContainingNamespace, "System.Linq"))
@@ -241,14 +273,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The effective <c>[MapIgnore]</c> set. Under <c>IgnoreObsoleteMembers</c> the target's retired
         ///     members are folded into a COPY of it, never into the caller's.
         /// </param>
-        /// <param name="compilation">The compilation every member enumeration and type question runs against.</param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
-        /// <param name="diagnostics">
-        ///     Diagnostic sink. An untranslatable member appends <c>DWARF028</c> naming the member and the reason;
-        ///     the method is then dropped rather than emitted half-filled.
-        /// </param>
-        /// <param name="options">
-        ///     The mapper's option bundle, read here exactly as the runtime resolver reads it: <c>CaseInsensitive</c>
+        /// <param name="settings">
+        ///     The resolution bundle. Its compilation is what every member enumeration and type question runs
+        ///     against; its <c>EnumStrategy</c> is threaded to the expression resolver, where <c>ByName</c> is refused
+        ///     as untranslatable; and its option bundle is read here exactly as the runtime resolver reads it: <c>CaseInsensitive</c>
         ///     and <c>NameConvention</c> fold into the one comparer that rides down into the nested and constructor
         ///     resolvers; <c>AutoNest</c> is threaded to the expression resolver, where a false value refuses an
         ///     unrequested nested pair instead of quietly synthesizing one; <c>NullAsNull</c> is the
@@ -262,13 +290,14 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>None</c> with <c>DWARF028</c> and drops the method first, because a stateful identity map
         ///     cannot live inside an expression tree.
         /// </param>
+        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
+        /// <param name="diagnostics">
+        ///     Diagnostic sink. An untranslatable member appends <c>DWARF028</c> naming the member and the reason;
+        ///     the method is then dropped rather than emitted half-filled.
+        /// </param>
         /// <param name="explicitMaps">
         ///     The <c>[MapProperty]</c> renames as (source, target, <c>Use</c>) triples. Resolved before
         ///     auto-matching, and their targets count as claimed.
-        /// </param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>, threaded to the expression resolver, where <c>ByName</c> is refused
-        ///     as untranslatable.
         /// </param>
         /// <param name="paramExpr">
         ///     The lambda parameter every source read is rooted at (<c>"__s"</c> from the one call site), so an
@@ -294,7 +323,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         /// <param name="mapValues">
         ///     The <c>[MapValue]</c> directives — a rendered constant, or a <c>Use=</c> provider call, per target.
-        ///     Validated through the same <c>TryValidateMapValueTarget</c> the create map runs, so the rule is one
+        ///     Validated through the same <c>ValidateMapValueTarget</c> the create map runs, so the rule is one
         ///     statement rather than two that can drift.
         /// </param>
         /// <param name="ignoredSourceMembers">
@@ -326,7 +355,7 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)>
                 mapValues,
             // Source members disowned by [MapIgnoreSource], by real name. Read by the DWARF064 shadow rule, which
-            // this endpoint shares with the create map through TryValidateMapValueTarget — and which reached
+            // this endpoint shares with the create map through ValidateMapValueTarget — and which reached
             // the create map's [MapIgnoreSource] set first and this one not at all, the "fixed at 1 of N sites"
             // shape. Empty means "none declared".
             HashSet<string> ignoredSourceMembers)
@@ -598,12 +627,12 @@ namespace DwarfMapper.Generator.Pipeline
             // and suppresses DWARF001 at both endpoints, and a [MapValue] that outranked a [MapProperty] at one
             // endpoint and not the other would make .Project disagree with .Map about which directive wins.
             //
-            // The validation is the create map's own, hoisted rather than copied — see TryValidateMapValueTarget.
+            // The validation is the create map's own, hoisted rather than copied — see ValidateMapValueTarget.
             // What differs here is only what this endpoint can SEE: the public-only writable set, the projection
             // source lookup, and the constructor the projection actually calls.
             foreach (var mv in mapValues)
             {
-                if (!TryValidateMapValueTarget(mv.Target,
+                if (ValidateMapValueTarget(mv.Target,
                         handled,
                         ignores,
                         ctorParamTypes.ContainsKey,
@@ -615,8 +644,7 @@ namespace DwarfMapper.Generator.Pipeline
                             ? shadowed.Name
                             : null,
                         location,
-                        diagnostics,
-                        out var mvTgtType))
+                        diagnostics) is not { } mvTgtType)
                 {
                     continue;
                 }
@@ -853,11 +881,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
         ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        /// <param name="compilation">
-        ///     The compilation every type question is asked against — implicit conversions,
-        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// <param name="req">
+        ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them. This is the method that passes it
+        ///     down: every nested-object and constructor resolver it reaches receives the same instance.
         /// </param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
@@ -867,28 +894,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Name of the TOP-LEVEL destination member this whole expression fills. Quoted by every
         ///     <c>DWARF028</c> raised beneath it, so a refusal deep inside a nested object still names the member
         ///     the reader actually wrote.
-        /// </param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a switch, and a
-        ///     switch is not something a query provider can translate.
-        /// </param>
-        /// <param name="comparer">
-        ///     C4: the case-sensitivity comparer for member name matching; passed recursively into
-        ///     nested object and ctor resolvers so CaseInsensitive propagates to all depths.
-        /// </param>
-        /// <param name="autoNest">
-        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
-        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting
-        ///     off means one thing at both endpoints.
-        /// </param>
-        /// <param name="nullAsNull">
-        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually
-        ///     hold a null — a null source collection projects to <see langword="null" /> rather than to an empty
-        ///     one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
-        /// </param>
-        /// <param name="implicitConversions">
-        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
-        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
         /// </param>
         private static string? ResolveProjectionExpr(
             ITypeSymbol srcType,
@@ -1069,13 +1074,11 @@ namespace DwarfMapper.Generator.Pipeline
                 return srcExpr;
             }
 
-            /// <summary>
-            ///     DWARF070 for the projection endpoint. Every binding reports;
-            ///     <see cref="SettleProjectionNullReports" /> keeps one per source member once the method is resolved
-            ///     and drops the ones a <c>[MapProperty(AllowNull = true)]</c> accepts. The member is named only at
-            ///     depth 0 - the member's OWN value - because an element or nested-object access reuses the member's
-            ///     name on its way down, and a statement about the member must never accept a null inside it.
-            /// </summary>
+            // DWARF070 for the projection endpoint. Every binding reports; SettleProjectionNullReports keeps one per
+            // source member once the method is resolved and drops the ones a [MapProperty(AllowNull = true)] accepts.
+            // The member is named only at depth 0 - the member's OWN value - because an element or nested-object access
+            // reuses the member's name on its way down, and a statement about the member must never accept a null
+            // inside it.
             static void ReportProjectionNullRefIntoNonNullable(
                 List<DiagnosticInfo> diagnostics,
                 LocationInfo? location,
@@ -1599,11 +1602,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
         ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        /// <param name="compilation">
-        ///     The compilation every type question is asked against — implicit conversions,
-        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// <param name="req">
+        ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them. Its comparer finds the source member
+        ///     each target member of the nested object is read from.
         /// </param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
@@ -1613,28 +1615,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Name of the TOP-LEVEL destination member this whole expression fills. Quoted by every
         ///     <c>DWARF028</c> raised beneath it, so a refusal deep inside a nested object still names the member
         ///     the reader actually wrote.
-        /// </param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a switch, and a
-        ///     switch is not something a query provider can translate.
-        /// </param>
-        /// <param name="comparer">
-        ///     C4: the case-sensitivity comparer for member name matching, propagated from the top-level
-        ///     call site so CaseInsensitive works at all nesting depths.
-        /// </param>
-        /// <param name="autoNest">
-        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
-        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting
-        ///     off means one thing at both endpoints.
-        /// </param>
-        /// <param name="nullAsNull">
-        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually
-        ///     hold a null — a null source collection projects to <see langword="null" /> rather than to an empty
-        ///     one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
-        /// </param>
-        /// <param name="implicitConversions">
-        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
-        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
         /// </param>
         private static string? ResolveProjectionNestedObjectExpr(
             INamedTypeSymbol srcType,
@@ -1827,39 +1807,16 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
         ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        /// <param name="compilation">
-        ///     The compilation every type question is asked against — implicit conversions,
-        ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
+        /// <param name="req">
+        ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them. Its comparer matches each constructor
+        ///     parameter to the source member that feeds it.
         /// </param>
-        /// <param name="location">The declaration site every diagnostic raised here is reported at.</param>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
         ///     than emit a projection missing a member.
         /// </param>
         /// <param name="tgtType">The type being constructed; its fully-qualified name is what <c>new</c> names.</param>
-        /// <param name="enumPolicy">
-        ///     The mapper's <c>EnumStrategy</c>. <c>ByName</c> is refused here: it compiles to a switch, and a
-        ///     switch is not something a query provider can translate.
-        /// </param>
-        /// <param name="comparer">
-        ///     The member-name comparer in force (<c>CaseInsensitive</c> / <c>NameConvention</c>), used to match a
-        ///     constructor parameter to the source member that feeds it.
-        /// </param>
-        /// <param name="autoNest">
-        ///     <c>[DwarfMapper(AutoNest = …)]</c>, per-method override included. When false an unrequested nested
-        ///     pair is refused with the same <c>DWARF005</c> the runtime resolver raises, so turning auto-nesting
-        ///     off means one thing at both endpoints.
-        /// </param>
-        /// <param name="nullAsNull">
-        ///     The mapper's <c>NullCollections</c> setting. When true — and only where the target can actually
-        ///     hold a null — a null source collection projects to <see langword="null" /> rather than to an empty
-        ///     one; it degrades to the documented <c>AsEmpty</c> default where the target cannot.
-        /// </param>
-        /// <param name="implicitConversions">
-        ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
-        ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
-        /// </param>
         /// <param name="explicitArgExprs">
         ///     Argument expressions already resolved from a <c>[MapProperty]</c> whose target names a parameter,
         ///     keyed by parameter name (ordinal, matching <c>ResolveConstructorArguments</c>). Empty for the
@@ -2082,9 +2039,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Recognises <c>System.Span&lt;T&gt;</c> / <c>System.ReadOnlySpan&lt;T&gt;</c>, returning the element
         ///     type and whether it is the read-only form. Used to detect zero-alloc span map methods.
         /// </summary>
-        private static bool TryGetSpanElement(ITypeSymbol t, out ITypeSymbol element, out bool isReadOnly)
+        private static bool TryGetSpanElement(ITypeSymbol t, [NotNullWhen(true)] out ITypeSymbol? element, out bool isReadOnly)
         {
-            element = null!;
+            element = null;
             isReadOnly = false;
             if (t is INamedTypeSymbol n && n.TypeArguments.Length == 1 && KnownNames.IsNamespace(n.ContainingNamespace, "System") && (string.Equals(n.Name, "Span", StringComparison.Ordinal) || string.Equals(n.Name, "ReadOnlySpan", StringComparison.Ordinal)))
             {
@@ -2100,9 +2057,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Recognises <c>System.Collections.Generic.IAsyncEnumerable&lt;T&gt;</c>, returning the element type.
         ///     Used to detect async streaming map methods.
         /// </summary>
-        private static bool TryGetAsyncEnumerableElement(ITypeSymbol t, out ITypeSymbol element)
+        private static bool TryGetAsyncEnumerableElement(ITypeSymbol t, [NotNullWhen(true)] out ITypeSymbol? element)
         {
-            element = null!;
+            element = null;
             if (t is INamedTypeSymbol n && n.TypeArguments.Length == 1 && string.Equals(n.Name, "IAsyncEnumerable", StringComparison.Ordinal) && n.ContainingNamespace is { Name: "Generic" } g && g.ContainingNamespace is { Name: "Collections" } c && c.ContainingNamespace is { Name: "System" } s && s.ContainingNamespace.IsGlobalNamespace)
             {
                 element = n.TypeArguments[0];

@@ -1,5 +1,8 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
@@ -416,7 +419,7 @@ namespace DwarfMapper.Generator.Pipeline
             // before the pass above decides whether SkipNullSourceMembers / [MapNullSkip] guards the member. Inside
             // `if (src.X is not null) dst.X = Conv(src.X);` no null reaches the converter, so that report is a false
             // positive with no per-site answer: AllowNull is, correctly, stale on a guarded member (found migrating
-            // FusedChat - SkipGuardedConverterArgTests). Taken back here, matched by the label it was made with and
+            // a consumer application - SkipGuardedConverterArgTests). Taken back here, matched by the label it was made with and
             // only within this call's own window, so a constructor argument's report for the same source member,
             // made before this call, is never touched.
             RetractGuardedConverterArgReports(result, diagnostics, diagnosticsStart);
@@ -486,7 +489,7 @@ namespace DwarfMapper.Generator.Pipeline
                               sourceType.IsReferenceType &&
                               member.SourceName.Length > 0 &&
                               TryResolveSourcePath(sourceType, member.SourceName, compilation, allowNonPublic, out var sourceMemberType, out _, out _) &&
-                              SourceMemberReachesType(sourceMemberType!, sourceType, compilation, allowNonPublic);
+                              SourceMemberReachesType(sourceMemberType, sourceType, compilation, allowNonPublic);
                 members[i] = member with
                 {
                     MustInitialize = true,
@@ -551,11 +554,13 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Diagnostic sink; a failing rule appends one entry naming it — <c>MapValueInvalid</c> for the
         ///     placement rules, <c>MapValueShadowsSource</c> for the auto-match one.
         /// </param>
-        /// <param name="targetType">
-        ///     On success, the destination member's type — what the caller renders or converts the value against.
-        ///     Meaningless when this returns <see langword="false" />.
-        /// </param>
-        private static bool TryValidateMapValueTarget(
+        /// <returns>
+        ///     The destination member's type — what the caller renders or converts the value against — or
+        ///     <see langword="null" /> when a rule refused the target (its diagnostic is already in
+        ///     <paramref name="diagnostics" />). Nullable rather than a <c>bool</c> with an <c>out</c> so the
+        ///     compiler, not a comment, keeps a refused target's type from being read.
+        /// </returns>
+        private static ITypeSymbol? ValidateMapValueTarget(
             string target,
             HashSet<string> handledTargets,
             HashSet<string> ignores,
@@ -563,17 +568,14 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, ITypeSymbol> writableByName,
             Func<string, string?> shadowedSourceMember,
             LocationInfo? location,
-            List<DiagnosticInfo> diagnostics,
-            out ITypeSymbol targetType)
+            List<DiagnosticInfo> diagnostics)
         {
-            targetType = null!;
-
             if (!handledTargets.Add(target))
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] target '{target}' conflicts with another mapping for the same member"));
-                return false;
+                return null;
             }
 
             if (ignores.Contains(target))
@@ -581,7 +583,7 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] target '{target}' is also [MapIgnore]d"));
-                return false;
+                return null;
             }
 
             if (isConstructorParameter(target))
@@ -589,7 +591,7 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] cannot target constructor parameter '{target}' yet (object-initialized members only)"));
-                return false;
+                return null;
             }
 
             if (target.IndexOf('.') >= 0)
@@ -597,15 +599,15 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] does not support a dotted target path '{target}'; assign the leaf member directly or use [MapProperty] for unflattening"));
-                return false;
+                return null;
             }
 
-            if (!writableByName.TryGetValue(target, out targetType))
+            if (!writableByName.TryGetValue(target, out var targetType))
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapValueInvalid,
                     location,
                     $"[MapValue] target '{target}' is not a writable destination member"));
-                return false;
+                return null;
             }
 
             // Item 12 (DWARF064): the [MapValue] shadows a real source member that would have auto-matched.
@@ -624,7 +626,7 @@ namespace DwarfMapper.Generator.Pipeline
                     MessageArg2: shadowed));
             }
 
-            return true;
+            return targetType;
         }
 
         /// <summary>
@@ -647,13 +649,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // The settings' values under the names this body has always used (round 31 T08).
             var compilation = settings.Compilation;
-            var enumPolicy = settings.EnumPolicy;
-            var nullStrategy = settings.NullStrategy;
-            var autoNest = settings.Options.AutoNest;
-            var nullAsNull = settings.Options.NullAsNull;
             var isPreserve = settings.Options.IsPreserve;
-            var isSetNull = settings.Options.IsSetNull;
-            var implicitConversions = settings.Options.ImplicitConversions;
             var allowNonPublic = settings.Options.AllowNonPublic;
             // Constructor parameters are matched case-insensitively by default. C# convention is camelCase
             // parameters (`name`) binding PascalCase source/target members (`Name`) — the dominant record /
@@ -921,7 +917,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Descriptor and label are the whole match because the window holds nothing else to confuse: every entry in
         ///     it was made by this call (ResolveMembers never runs inside itself, and constructor arguments are resolved
         ///     before it starts), all at this call's location, and the DWARF070s that name a destination member are made
-        ///     after this pass. Matching on <see cref="DiagnosticInfo.MemberName" /> or the location as well added two
+        ///     after this pass. Matching on <see cref="Diagnostics.DiagnosticInfo.MemberName" /> or the location as well added two
         ///     conditions no input could make false - removed under the full-coverage ruling, the window's contents pinned
         ///     by SkipGuardedConverterArgTests instead.
         /// </remarks>

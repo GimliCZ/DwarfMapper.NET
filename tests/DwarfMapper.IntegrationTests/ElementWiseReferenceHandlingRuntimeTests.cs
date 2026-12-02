@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Xunit;
+
 namespace DwarfMapper.IntegrationTests
 {
     // The element-wise endpoints (span map, async-stream map) thread the SAME shared DwarfRefContext the

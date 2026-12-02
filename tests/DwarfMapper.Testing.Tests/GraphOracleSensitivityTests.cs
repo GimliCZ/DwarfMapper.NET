@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using JetBrains.Annotations;
+using Xunit;
+
 namespace DwarfMapper.Testing.Tests
 {
     // Fixtures for the sensitivity tests. Two node shapes with the same members so that CrossTypeDiff and
@@ -7,6 +13,7 @@ namespace DwarfMapper.Testing.Tests
     // have a separate field loop), and a source/DTO pair for FlattenGraphDiff whose DTO carries every navigation
     // shape IsNavigationProperty distinguishes: a single reference, an array, and a generic collection.
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class OracleNode
     {
         public int V { get; set; }
@@ -15,6 +22,7 @@ namespace DwarfMapper.Testing.Tests
         public OracleNode? Back { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class OracleNodeDto
     {
         public int V { get; set; }
@@ -23,6 +31,7 @@ namespace DwarfMapper.Testing.Tests
         public OracleNodeDto? Back { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class FieldNode
     {
         public int V;
@@ -34,6 +43,7 @@ namespace DwarfMapper.Testing.Tests
     ///     composite rather than as a scalar. Value types are compared without being recorded in the cycle guard,
     ///     because a value cannot form a reference cycle.
     /// </summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public record struct Extent
     {
         public int W { get; set; }
@@ -41,6 +51,7 @@ namespace DwarfMapper.Testing.Tests
         public int H { get; set; }
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class HasExtent
     {
         public int Id { get; set; }
@@ -49,6 +60,7 @@ namespace DwarfMapper.Testing.Tests
     }
 
     /// <summary>The DTO half of <see cref="HasExtent" />, so the same shape can be driven across a type pair.</summary>
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class HasExtentDto
     {
         public int Id { get; set; }
@@ -68,6 +80,7 @@ namespace DwarfMapper.Testing.Tests
         Green
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class FlatNode
     {
         public int V { get; set; }
@@ -78,6 +91,7 @@ namespace DwarfMapper.Testing.Tests
 
     // CA1819: an array-typed navigation is the shape IsNavigationProperty's array arm exists for.
 #pragma warning disable CA1819
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     public class FlatDto
     {
         public int V { get; set; }
@@ -91,6 +105,7 @@ namespace DwarfMapper.Testing.Tests
     // (GetValue without index arguments throws) and a write-only property (GetValue with no getter throws).
     // Internal because CA1044 rejects a write-only property on an externally visible type; the oracle reflects
     // on public properties, so the type's own visibility does not change what it walks.
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     internal sealed class OddMembersNode
     {
         public int V { get; set; }
@@ -108,6 +123,7 @@ namespace DwarfMapper.Testing.Tests
     // A cross-type pair where the ACTUAL side cannot supply some of the expected members: `Missing` and
     // `MissingField` do not exist on it at all, and `Hidden` exists but is write-only. Internal for the same
     // CA1044 reason as OddMembersNode.
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     internal sealed class WideExpected
     {
         public int V { get; set; }
@@ -121,6 +137,7 @@ namespace DwarfMapper.Testing.Tests
         public int SharedField;
     }
 
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     internal sealed class NarrowActual
     {
         public int V { get; set; }
@@ -175,6 +192,7 @@ namespace DwarfMapper.Testing.Tests
 
     // A flatten-graph node whose collection edges may hold ANY object, not only nodes: the breadth-first search
     // has to skip a null and a non-node element in a list edge and in a dictionary's values.
+    [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)] // members walked by GraphOracleComparer's reflection
     internal sealed class LooseNode
     {
         public int V { get; set; }

@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using DwarfMapper.Generator.Tests.Framework;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 namespace DwarfMapper.Generator.Tests.SelfValidation
 {
@@ -139,8 +144,8 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
 
         private static void Emit(CSharpCompilation compilation, string path)
         {
-            var driver = CSharpGeneratorDriver.Create(new DwarfMapper.Generator.DwarfGenerator(),
-                                                      new DwarfMapper.Generator.Registry.MapToGenerator());
+            var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(),
+                                                      new Registry.MapToGenerator());
             driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
 
             using var fs = File.Create(path);
@@ -216,12 +221,12 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         {
             var dir = Path.GetDirectoryName(typeof(object).Assembly.Location);
 
-            Assert.True(!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir!, "System.Private.CoreLib.dll")),
+            Assert.True(!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "System.Private.CoreLib.dll")),
                 "Could not locate the running runtime's directory (looked beside " +
                 (typeof(object).Assembly.Location.Length == 0 ? "<single-file host>" : typeof(object).Assembly.Location) +
                 "). Without it ilverify resolves nothing and reports load failures rather than a verdict.");
 
-            return dir!;
+            return dir;
         }
     }
 }

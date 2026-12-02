@@ -4,6 +4,7 @@
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using Xunit;
 
 // LocationInfo.ToLocationOrNone replaces the inline `info?.ToLocation() ?? Location.None` at DwarfGenerator's report
 // sites (per-branch rule: a branch no compilation reaches is extracted and tested directly). Those sites only receive

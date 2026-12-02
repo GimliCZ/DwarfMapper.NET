@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 // Covers: MemberDirectives.Read — inherited metadata [MapIgnore]/[MapProperty] fall back to the [MapTo] source's own location
+using System;
 using System.Globalization;
+using System.IO;
 using DwarfMapper.Generator.Registry;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
 
 // Coverage suite for a [MapTo] source that INHERITS a member from a referenced assembly. MemberFacts.Readable walks the
 // whole base-type chain, so the base member's member-form directives are read. They come from metadata, where an
