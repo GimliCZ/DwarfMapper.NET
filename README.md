@@ -970,7 +970,8 @@ sample). CI runs it and fails if any assertion fails or the count drops.
 
 DwarfMapper treats mapping as an attack surface and a correctness surface at once:
 
-- **Zero reflection / AOT- & trim-safe.** The shipped runtime library uses no reflection or runtime emit; the optional
+- **Zero reflection / AOT- & trim-safe.** The shipped runtime library uses no reflective member access or runtime emit
+  (its one runtime-type check is the ambient registry dispatching on `GetType()`); the optional
   `DwarfMapper.Testing` package (test projects only) is reflection-based. CI runs a NativeAOT + trimming build and fails
   on any reflection fallback.
 - **Over-posting is a decision you can see.** Only members the generator resolved at build time are written, and an

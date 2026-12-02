@@ -25,9 +25,10 @@ timeline within 7 days.
 
 ## Scope
 DwarfMapper is a compile-time source generator with a small runtime library. The main `DwarfMapper` package performs
-no reflection and no runtime code generation. The optional `DwarfMapper.Testing` package does use reflection, by
-design, to build random test instances; it belongs in test projects only and is not on the mapping path (see
-[docs/SECURITY.md](docs/SECURITY.md#caveat-dwarfmappertesting)).
+no reflective member access, no `Activator` construction and no runtime code generation; its one runtime-type
+check is the ambient registry dispatching on `object.GetType()`. The optional `DwarfMapper.Testing` package does
+use reflection, by design, to build random test instances; it belongs in test projects only and is not on the
+mapping path (see [docs/SECURITY.md](docs/SECURITY.md#caveat-dwarfmappertesting)).
 
 Reports of interest include: generated code that is not memory-safe, a blit emitted for an element pair the
 generator did not prove layout-identical, or any supply-chain concern in the build/release pipeline.
@@ -96,12 +97,16 @@ assembly cannot substitute its own map for a pair another assembly already claim
 **Not guaranteed — registration order decides, and a shadowed duplicate is silent by default.** First-wins
 means the assembly that registers a pair *first* owns it, and `TryGet` does not consult the ambiguity table:
 a later duplicate is recorded but resolution does not fail. Opt into `[DwarfMapperValidationRoot]` to have
-ambiguity reported (`DWARF061`) rather than tolerated.
+ambiguity reported (`DWARF063`, a warning) rather than tolerated. That check runs at build time over the
+assemblies the root references; a duplicate that only arrives at run time, such as a plugin loaded later,
+stays first-wins and unreported, and `DwarfMapperRegistry.IsAmbiguous(typeof(S), typeof(T))` is the only way
+to see it.
 
 We consider this acceptable rather than ideal, and the reasoning is worth stating plainly: an attacker who
 can load an assembly into your process already has code execution there, and at that point the mapping table
 is not the weakest thing available to them. If your threat model includes untrusted assemblies in-process,
-turn validation on and treat ambiguity as a build failure.
+turn validation on, raise `DWARF063` to an error (`dotnet_diagnostic.DWARF063.severity = error`), and call
+`IsAmbiguous` after loading any assembly at run time.
 
 ### Accessibility is never bypassed
 
