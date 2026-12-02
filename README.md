@@ -1046,7 +1046,7 @@ it is not a requirement on consumers.)
 
 | Reference                                                   | Purpose                                                                                                                                                                                                                                                                                                                          | TFM       |
 |-------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------|
-| **`DwarfMapper`**                                           | **Everything you need in one package** — the attributes + tiny abstractions (`lib/net10.0`) **and** the Roslyn source generator + IDE code fixes bundled in the analyzer slot. Zero runtime dependencies.                                                                                                                        | `net10.0` |
+| **`DwarfMapper`**                                           | **Everything you need in one package** — the attributes + tiny abstractions (`lib/net10.0`) **and** the Roslyn source generator + IDE code fixes bundled in the analyzer slot. Zero runtime dependencies.                                                                                                                        | `net10.0`* |
 | `DwarfMapper.Testing` *(optional — **test projects only**)* | Fixture builders, seeded property-based fuzzer, round-trip verifier, informed dumps. Add to **test** projects to enable `[RoundTrip]`. On nuget.org from 1.1.0-rc.1. **It is reflection-based — do not reference it from a shipped/AOT-published assembly** (there is no build-time guard; doing so reintroduces reflection and voids the AOT-safe guarantee). | `net10.0` |
 
 ```xml
@@ -1095,7 +1095,7 @@ benchmarks/
   DwarfMapper.Benchmarks/    # BenchmarkDotNet suite (vs hand-written + Mapperly/Mapster/AutoMapper)
   DwarfMapper.UnionBenchmarks/ # C# 15 union mapping (needs the .NET 11 SDK; not in the solution)
   comparison-probes/         # validation and hostile-shape probes against Mapperly and Mapster
-  results/                   # every measurement the docs quote, indexed current vs superseded
+  results/                   # the measurements the docs quote, indexed current vs superseded
 samples/                     # see samples/README.md
   DwarfMapper.Gallery/       # runnable simple→advanced mapping examples — start here
   DwarfMapper.Unions/        # C# 15 union mapping, runnable (needs the .NET 11 SDK; not in the solution)

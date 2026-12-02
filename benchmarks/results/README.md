@@ -2,7 +2,9 @@
 
 # Benchmark results
 
-Every measurement the documentation quotes comes from a file here. Each file records its machine, runtime, job and
+Every measurement the documentation quotes comes from a file here, except the struct-DTO study in
+[`docs/PERFORMANCE.md`](../../docs/PERFORMANCE.md), whose four raw result files stay with the maintainers' records.
+Each file records its machine, runtime, job and
 method, so a figure is only comparable with figures from the same file. File names keep the date and the
 maintainers' task label they were written under; the subject is in the table.
 

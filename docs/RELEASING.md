@@ -30,7 +30,7 @@ which attaches the following to a GitHub Release:
 |---|---|
 | `DwarfMapper.X.Y.Z.nupkg` + `.snupkg` | **all-in-one** package (attributes + bundled generator + code fixes) — the only reference a normal consumer needs — plus symbols |
 | `DwarfMapper.Testing.X.Y.Z.nupkg` + `.snupkg` | testing toolkit + symbols |
-| `bom.xml` (in `sbom/`) | CycloneDX SBOM for the whole solution |
+| `bom.xml` | CycloneDX SBOM for the whole solution (written to `artifacts/sbom/`, attached as a top-level asset) |
 | `SHA256SUMS` | SHA-256 fingerprint of every `.nupkg`/`.snupkg` |
 | build-provenance attestation | keyless Sigstore signature bound to the GitHub identity |
 

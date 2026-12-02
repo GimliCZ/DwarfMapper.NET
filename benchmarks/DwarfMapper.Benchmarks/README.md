@@ -33,15 +33,17 @@ The other classes measure one feature or answer one question each: the ambient f
 the collection size sweep (`CollectionSweep`), projection and registration start-up (`Round31Benchmarks`), the
 in-memory projection twin (`Round31T15Benchmarks`), widening into lists and spans (`Round33WidenListBenchmarks`,
 `Round35SpanWidenBenchmarks`), and probes behind specific results (`CollectionReadProbe`, `FusionProbe`,
-`NullCheckProbe`, `Round33ArrayLoopProbe`). The class names stay as the result documents in
-[`../results`](../results) quote them.
+`NullCheckProbe`, `Round33ArrayLoopProbe`). These are the source file names, which the result documents in
+[`../results`](../results) quote. Four classes add a `Benchmarks` suffix to theirs (`CollectionSweepBenchmarks`,
+`CollectionReadProbeBenchmarks`, `FusionProbeBenchmarks`, `NullCheckProbeBenchmarks`), and `Round31Benchmarks.cs`
+holds three (`Round31ProjectionBenchmarks`, `Round31RegistrationStartupBenchmarks`, `Round31P8Benchmarks`).
 
 C# 15 union mapping has a suite of its own, [`../DwarfMapper.UnionBenchmarks`](../DwarfMapper.UnionBenchmarks): it
 needs the .NET 11 SDK, so it is not in the solution, which builds on the pinned SDK 10.
 
 ## Running
 
-Benchmarks require a **Release** build and are run from this directory:
+Benchmarks require a **Release** build and are run from the repository root:
 
 ```bash
 dotnet run -c Release --project benchmarks/DwarfMapper.Benchmarks
@@ -53,7 +55,7 @@ Useful filters/jobs:
 # A single scenario
 dotnet run -c Release --project benchmarks/DwarfMapper.Benchmarks -- --filter "*Blit*"
 
-# A fast smoke run (1 iteration; not for real numbers)
+# A fast smoke run (BenchmarkDotNet's ShortRun: 3 iterations; not for real numbers)
 dotnet run -c Release --project benchmarks/DwarfMapper.Benchmarks -- --job short
 ```
 

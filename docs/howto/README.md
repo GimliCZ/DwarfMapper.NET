@@ -27,8 +27,9 @@ Answer the questions that apply:
 | Hand-written mapping methods / no library | [migrate-from-handwritten.md](migrate-from-handwritten.md) |
 
 **2. New to all of them?** Read [common-changes.md](common-changes.md) first — it covers the five things that
-change *regardless* of which library you're leaving (the partial-class model, the deleted config/DI layer,
-the `DWARF001` completeness wall, the call-site change, and what AOT/trimming gives you for free). Every
+change *regardless* of which library you're leaving (referencing the packages, collapsing the runtime config
+into one partial class, moving the call sites, clearing the `DWARF001` completeness wall, and proving the swap
+was lossless). Every
 per-library guide assumes you've skimmed it.
 
 **3. Care about deployment, AOT, trimming, package size, or the GPL obligation?**
