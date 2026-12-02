@@ -92,7 +92,8 @@ runs through the registry at run time, as it always did.
   checks presence, not uniqueness. If load-order independence matters there, ask
   `DwarfMapperRegistry.IsAmbiguous(typeof(S), typeof(T))` after the plugins have loaded.
 - **Base-type resolution is a runtime fallback** — `DwarfMapperRegistry.Map` matches by the object's runtime
-  type, then walks its base types. If only `Base→Dto` is registered and you call `Map<Dto>(derivedInstance)`,
+  type, then walks its base types, then the interfaces it implements (taken only when exactly one registered
+  interface accepts the object). If only `Base→Dto` is registered and you call `Map<Dto>(derivedInstance)`,
   the **base map runs and members that exist only on the derived type are silently dropped** (the compile-time
   completeness gate can't see this). Register the derived pair, or use `[MapDerivedType]`, when derived-only
   data must survive.

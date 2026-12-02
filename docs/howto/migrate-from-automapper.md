@@ -348,19 +348,21 @@ var items = _mapper.Map<ICollection<StoreItem>>(rows);   // DwarfMapMissingExcep
 
 Two things make it easy to get wrong:
 
-1. **Two keys, often two different types.** The build-time check (`DWARF061`) validates the call site's
-   **static** argument type; the runtime registry looks the delegate up by `source.GetType()` and walks base
-   types **only — never interfaces**. A method declared `Task<ICollection<T>>` that returns a `List<T>` needs
-   *both* pairs declared. Declaring only the static one compiles and still throws.
+1. **Two interface pairs that both fit.** The build-time check (`DWARF061`) validates the call site's
+   **static** argument type; the runtime registry looks the delegate up by `source.GetType()`: the exact type,
+   then its base types, then the interfaces it implements. A method declared `Task<ICollection<T>>` that
+   returns a `List<T>` is therefore served by the `ICollection<T>` pair alone. The interface step is the only
+   ambiguous one: declare both an `ICollection<T>` and an `IEnumerable<T>` pair and a `List<T>` source matches
+   both, so the call throws and names the two candidates instead of picking one.
 2. **Declare the collection pair beside its ELEMENT pair, not beside the call site.** If the calling assembly
    does not reference the one that owns the element map, the generator cannot see that element pair's
    configuration and synthesises a fresh convention-only map, which then fails completeness. The ambient
    registry is process-wide, so declaring it beside the element map resolves the far-away call site anyway.
 
-A lazy LINQ source (`Where(...)`, `SelectMany(...)`) can never be declared at all — those are private
-`System.Linq` iterator types that no attribute can name. With `RegisterCollectionShapes = false`, materialise
-with `.ToList()` before mapping; that call is load-bearing, so say so in a comment. Under the default the
-registered shapes are keyed on `IEnumerable<TSource>`, so a `List`, an array, a `HashSet` and a lazy LINQ
-iterator are all served by the same entry.
+A lazy LINQ source (`Where(...)`, `SelectMany(...)`) is a private `System.Linq` iterator type that no attribute
+can name, but it implements `IEnumerable<T>`. With `RegisterCollectionShapes = false`, declare the pair on
+`IEnumerable<TSource>` and the interface step serves it, or materialise with `.ToList()` before mapping. Under
+the default the registered shapes are keyed on `IEnumerable<TSource>`, so a `List`, an array, a `HashSet` and a
+lazy LINQ iterator are all served by the same entry.
 
 Every one surfaces a diagnostic or has a typed alternative — none fail silently.

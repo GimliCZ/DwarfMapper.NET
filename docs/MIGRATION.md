@@ -316,10 +316,11 @@ an array, a `HashSet` and a lazy LINQ iterator are served by the same entry — 
 `_mapper.Map<ICollection<Dto>>(listOfEntities)` resolves without a separate collection pair.
 
 The rest of this section applies only with `RegisterCollectionShapes = false`. That call then throws unless
-that collection pair is declared, and **two independent gates disagree about which type to key on**: the
-build-time check reads the call site's *static* argument type, while the runtime lookup uses
-`source.GetType()` and walks base types only — never interfaces. A method declared `ICollection<T>` that
-returns `List<T>` needs both pairs.
+a collection pair the runtime lookup can reach is declared. The lookup starts from `source.GetType()` and
+tries the exact type, then its base types, then the interfaces it implements, so a method declared
+`ICollection<T>` that returns `List<T>` is served by the one `ICollection<T>` pair the build-time check
+validates. The interface step is the only ambiguous one: when two declared interface pairs both accept the
+source (`ICollection<T>` and `IEnumerable<T>`, say), the call throws and names both rather than picking one.
 
 Declare the collection pair **beside its element pair**, not beside the call site: the registry is
 process-wide, so it resolves across assemblies, whereas a pair declared where the element map is not visible
