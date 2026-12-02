@@ -30,7 +30,9 @@ Most:
 
 - What the generator emits for the run-time path, and the pipeline that decides it
   (`src/DwarfMapper.Generator/Pipeline`, `Core`, `Collections`). Emitted code lives in the consumer's assembly, so a
-  flaw there ships into every consumer.
+  flaw there ships into every consumer. `src/DwarfMapper.Generator.Roslyn512` is the same generator built for
+  Roslyn 5.12 with its union-mapping sources added; the package carries both builds, and a compiler that has
+  Roslyn 5.12 loads that one.
 - The byte-level paths: span and array copies through `MemoryMarshal.Cast`, emitted only where the element pair was
   proven layout-identical (`[Reinterpret]` is the one user override, and it is still width-checked), and
   `[MapDenseEnumKeys]`, which uses an enum key as the index into an `[InlineArray]`.
@@ -51,15 +53,16 @@ The image holds a Release build of the whole solution and has no network. `NuGet
 online, when the image was built. New projects and test files restore and build offline.
 
 - The push-time suite CI runs:
-  `dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=SurfaceMatrix&Category!=Perf"`.
+  `dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=Perf"`.
   The image's build ran it once and does not fail on a red result, because an audit of a red tree is still worth
   running. Read `/suite-outcome.txt` before anything else: it says GREEN, or RED and names the tests that were already
   failing when the image was built, so none of them is mistaken for a finding of yours.
 - What the generator emits for a shape: a test in `tests/DwarfMapper.Generator.Tests` calling
   `GeneratorTestHarness.Run(source, NullableContextOptions.Enable)` returns the diagnostics and the generated source.
 - Emitted code run against hostile values: a mapper and a test in `tests/DwarfMapper.IntegrationTests`, which compiles
-  with the real generator. `SecurityRegressionRuntimeTests` is where security regressions live, and
-  `DeepRecursionPocTests` shows the depth bound holding at 30,000 levels on a thread with a 1 MB stack.
+  with the real generator. `SecurityRegressionRuntimeTests` holds the first security regressions; later ones sit
+  beside the feature they guard, such as `AdvisoryRecursionShapesRuntimeTests` for the 2026-11-13 AutoMapper advisory
+  shapes. `DeepRecursionPocTests` shows the depth bound holding at 30,000 levels on a thread with a 1 MB stack.
 - `tests/DwarfMapper.Generator.Tests/Framework/GoldenCorpus.cs` holds more than a thousand mapping shapes with pinned
   output, and `EmittedIlIsVerifiableTests` runs ilverify over its feature cases.
 - `src/DwarfMapper.Testing` has seeded fixture builders and a property-based fuzzer that produce values for any type.
