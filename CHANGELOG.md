@@ -30,8 +30,6 @@ after 1.0.2-rc.1 was packed. A detailed per-change record is kept in the reposit
 - **One package, two generator builds.** The package carries a generator built against Roslyn 5.0 (loaded by every
   .NET 10 SDK) and one built against Roslyn 5.12 (loaded by the .NET 11 SDK, which adds union mapping). The SDK
   loads exactly one; on code without unions both emit identical output. `net11.0` projects are supported.
-- **DwarfMapper.Testing is published for the first time**: seeded fixture builders, a property-based fuzzer, a
-  round-trip verifier, structural and graph comparers, and lens-law checks for update-into maps.
 - **`Dwarf.Map`**, a static ambient call that the generator binds at compile time to the generated mapper when the
   calling project registers the pair, and falls back to the registry otherwise.
 - **New mapping capabilities:** automatic sharing of provably immutable members and `[MapShare]`, enum-keyed
@@ -296,7 +294,8 @@ Severities are the defaults; each id's trigger and remedy are in `docs/diagnosti
 - **Transfer models as structs.** `DWARF103` suggests a `readonly record struct` for a mapped collection's element
   and its code fix rewrites the type and the transfer models it inlines; `DWARF101` names a padding-free field
   order. `docs/diagnostics.md` lists the hazards of the conversion, and `docs/PERFORMANCE.md` the measurements.
-- **DwarfMapper.Testing, first published.** `ObjectFactoryV2` (seeded fixtures for every type, abstract and
+- **DwarfMapper.Testing is not published with this release.** The toolkit is built and tested in the repository
+  and will be published with a later one: `ObjectFactoryV2` (seeded fixtures for every type, abstract and
   interface substitution, `[Flags]` combinations), `Fuzzer`, `RoundTrip.Verify`, `StructuralComparer`,
   `GraphOracleComparer`, and `LensLaws.VerifyIdempotent`/`VerifyLastWriteWins`, which check an update-into map
   against a destination that already holds data and report one replay seed (`LensLawException`). Reflection-based

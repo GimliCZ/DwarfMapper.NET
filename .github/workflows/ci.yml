@@ -1074,7 +1074,8 @@ jobs:
             local out="$1"
             rm -rf "$out"
             dotnet restore DwarfMapper.NET.sln --locked-mode
-            for proj in src/DwarfMapper/DwarfMapper.csproj src/DwarfMapper.Testing/DwarfMapper.Testing.csproj; do
+            # DwarfMapper.Testing is IsPackable=false until its first publish; DwarfMapper is the shipped package.
+            for proj in src/DwarfMapper/DwarfMapper.csproj; do
               dotnet pack "$proj" -c Release -o "$out" -p:EnablePackageValidation=false
             done
           }
@@ -1128,7 +1129,8 @@ jobs:
       - name: Pack the shipped packages
         run: |
           set -euo pipefail
-          for proj in src/DwarfMapper/DwarfMapper.csproj src/DwarfMapper.Testing/DwarfMapper.Testing.csproj; do
+          # DwarfMapper.Testing is IsPackable=false until its first publish; DwarfMapper is the shipped package.
+          for proj in src/DwarfMapper/DwarfMapper.csproj; do
             dotnet pack "$proj" -c Release -o "$RUNNER_TEMP/pack" -p:EnablePackageValidation=false
           done
       # Round 35 T23: the package carries the generator twice (analyzers/dotnet/roslyn5.0/cs and roslyn5.12/cs) and
