@@ -14,6 +14,13 @@ section must stay under 125,000 characters.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A release candidate's GitHub Release is marked as a pre-release.** The release workflow created every GitHub
+  Release as a full release, so v1.1.0-rc.1 showed as the repository's latest release while nuget.org listed it as
+  a pre-release (that Release was corrected by hand). A version with a pre-release part, such as 1.2.0-rc.1, now
+  becomes a GitHub pre-release; only a version without one is a full release.
+
 ## [1.1.0-rc.1] - 2026-12-06
 
 The first release since 1.0.2-rc.1, and the first with this changelog: every entry below describes a change made
@@ -515,10 +522,9 @@ were tagged: there is no per-change record, and no SBOM or provenance attestatio
 
 <!--
 Cutting a release: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (pre-release suffix included, e.g.
-`## [1.1.0-rc.1] - 2026-11-20`) and open a fresh, empty `## [Unreleased]` above it. The release workflow
+`## [1.1.0-rc.1] - 2026-12-06`) and open a fresh, empty `## [Unreleased]` above it. The release workflow
 (.github/workflows/release.yml) matches a heading that starts with `## [` + the tag without its leading `v`, takes
 everything up to the next `## [`, and fails if that section is missing, empty, or longer than 125,000 characters.
-The 1.1.0-rc.1 heading reads "Unreleased" until the tag is cut; replace that word with the tag's date then.
 
 Every live diagnostic id must appear somewhere in this file. Scan9 in
 tests/DwarfMapper.Generator.Tests/SelfValidation/AssemblyScanTests.cs fails the build for a DWARF### id it cannot

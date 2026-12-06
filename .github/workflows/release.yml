@@ -141,10 +141,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # A '-' before any '+build' part makes the version a SemVer pre-release (1.2.0-rc.1), which nuget.org
+          # lists as one; the GitHub Release says the same, so a release candidate never becomes the repository's
+          # latest release. v1.1.0-rc.1 went out as a full release before this (ReleaseWorkflowScanTests).
+          prerelease=()
+          case "${VERSION%%+*}" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" \
             artifacts/*.nupkg artifacts/*.snupkg artifacts/SHA256SUMS artifacts/sbom/* \
             --title "$GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${prerelease[@]}"
 
   # ── nuget.org publishing via Trusted Publishing (round 31 T21, research A4) ──────────────────────────────
   # No API key is stored anywhere: NuGet/login exchanges this job's GitHub OIDC token for a ~1-hour,

@@ -8,9 +8,9 @@ DwarfMapper is in release candidate; there is no stable release yet. Two version
 
 A fix ships in the next prerelease. Older prereleases are not patched: upgrade to the latest.
 
-The three release candidates published so far, 1.0.0-rc.1 to 1.0.2-rc.1, were pushed to nuget.org by hand. They
-have no tag, no GitHub Release, no SBOM and no build-provenance attestation, so they cannot be verified against a
-build of this repository. SBOMs and build provenance apply from the first tagged release on (see *Build integrity*).
+The first three release candidates, 1.0.0-rc.1 to 1.0.2-rc.1, were pushed to nuget.org by hand. They have no tag,
+no GitHub Release, no SBOM and no build-provenance attestation, so they cannot be verified against a build of this
+repository. SBOMs and build provenance apply from 1.1.0-rc.1, the first tagged release (see *Build integrity*).
 A package obtained anywhere other than nuget.org or this repository's GitHub Releases is unsupported.
 
 ## Reporting a vulnerability

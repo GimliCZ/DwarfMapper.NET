@@ -34,6 +34,11 @@ which attaches the following to a GitHub Release:
 | `SHA256SUMS` | SHA-256 fingerprint of every `.nupkg`/`.snupkg` |
 | build-provenance attestation | keyless Sigstore signature bound to the GitHub identity |
 
+A version with a pre-release part (`vX.Y.Z-rc.N`) becomes a GitHub **pre-release**, as nuget.org lists it, so a
+release candidate is never shown as the repository's latest release; only a version without one (`vX.Y.Z`) is a full
+release. `ReleaseWorkflowScanTests` keeps the step that way: v1.1.0-rc.1 went out as a full release and was corrected
+by hand.
+
 Pushing to nuget.org is **never unattended**. It is either the `publish` job in `release.yml` — NuGet Trusted
 Publishing, approved by a human in the `release` environment (see *Publishing to nuget.org* below) — or, until
 that is switched on, a manual push. (When published to nuget.org, packages additionally receive nuget.org's own
@@ -78,7 +83,7 @@ GitHub mints automatically (the workflow already requests `id-token: write` + `a
    cut (it is bumped right after each publish, step 7). The tag overrides it anyway, but a local pack must not carry
    the number of a package already on nuget.org.
 2. **CHANGELOG.** Exactly one heading may start with `## [X.Y.Z]`. If the version already has a section (written as
-   `## [X.Y.Z] - Unreleased`, as 1.1.0-rc.1's is), replace "Unreleased" with the date and move anything that
+   `## [X.Y.Z] - Unreleased`), replace "Unreleased" with the date and move anything that
    collected under `## [Unreleased]` into it; otherwise rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
    open a fresh, empty `## [Unreleased]` above it. The release job publishes that section as the GitHub Release body
    and **fails the release** if the section is missing, empty, or over 125,000 characters. Every live diagnostic id must appear somewhere in the
