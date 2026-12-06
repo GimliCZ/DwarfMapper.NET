@@ -216,5 +216,45 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 string.Join(", ", versions.Distinct(StringComparer.Ordinal)) + "]. The tool computing a gate's " +
                 "verdict must not differ between the jobs that compute it.");
         }
+
+        /// <summary>
+        ///     The same requirement for every OTHER workflow that runs the suite. The checks above read ci.yml alone,
+        ///     and release.yml runs `dotnet test` before it packs: it had no ilverify install, so the first tag it ever
+        ///     ran on, v1.1.0-rc.1, failed both EmittedIlIsVerifiableTests facts with "ilverify is not on PATH" and
+        ///     released nothing (run 46932611257). The pin must be ci.yml's, for the reason the check above gives.
+        /// </summary>
+        [Fact]
+        public void Every_other_workflow_that_runs_the_suite_installs_ilverify_at_the_same_pin()
+        {
+            var pin = Regex.Match(Workflow(), @"dotnet tool install --global dotnet-ilverify --version ([\d.]+)");
+            Assert.True(pin.Success, "ci.yml installs no pinned ilverify, so there is no pin to compare against.");
+
+            var scanned = new List<string>();
+            var offenders = new List<string>();
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(RepoPaths.Root, ".github", "workflows"), "*.yml")
+                                          .Where(f => !string.Equals(Path.GetFileName(f), "ci.yml", StringComparison.Ordinal))
+                                          .OrderBy(f => f, StringComparer.Ordinal))
+            {
+                foreach (var (job, body) in Jobs(File.ReadAllText(file))
+                                                .Where(j => RunsTheSuite(j.Value) && !j.Value.Contains(PerfOnly, StringComparison.Ordinal)))
+                {
+                    var where = Path.GetFileName(file) + " / " + job;
+                    scanned.Add(where);
+                    var installed = Regex.Match(body, @"dotnet tool install --global dotnet-ilverify --version ([\d.]+)");
+                    if (!installed.Success || !string.Equals(installed.Groups[1].Value, pin.Groups[1].Value, StringComparison.Ordinal))
+                    {
+                        offenders.Add(where);
+                    }
+                }
+            }
+
+            // Non-vacuity: release.yml's release job runs the suite, so this scan has at least that to check.
+            Assert.Contains(scanned, s => s.StartsWith("release.yml / ", StringComparison.Ordinal));
+            Assert.True(offenders.Count == 0,
+                "workflow job(s) outside ci.yml run the test suite without installing ilverify at ci.yml's pin (" +
+                pin.Groups[1].Value + "), so EmittedIlIsVerifiableTests fail there with \"ilverify is not on PATH\": [" +
+                string.Join(", ", offenders) + "]. Add `- run: dotnet tool install --global dotnet-ilverify --version " +
+                pin.Groups[1].Value + "` before the job's `dotnet test`.");
+        }
     }
 }
