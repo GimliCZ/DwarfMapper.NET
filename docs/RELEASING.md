@@ -83,7 +83,7 @@ GitHub mints automatically (the workflow already requests `id-token: write` + `a
    cut (it is bumped right after each publish, step 7). The tag overrides it anyway, but a local pack must not carry
    the number of a package already on nuget.org.
 2. **CHANGELOG.** Exactly one heading may start with `## [X.Y.Z]`. If the version already has a section (written as
-   `## [X.Y.Z] - Unreleased`, as 1.1.0-rc.1's is), replace "Unreleased" with the date and move anything that
+   `## [X.Y.Z] - Unreleased`), replace "Unreleased" with the date and move anything that
    collected under `## [Unreleased]` into it; otherwise rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
    open a fresh, empty `## [Unreleased]` above it. The release job publishes that section as the GitHub Release body
    and **fails the release** if the section is missing, empty, or over 125,000 characters. Every live diagnostic id must appear somewhere in the

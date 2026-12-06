@@ -522,10 +522,9 @@ were tagged: there is no per-change record, and no SBOM or provenance attestatio
 
 <!--
 Cutting a release: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (pre-release suffix included, e.g.
-`## [1.1.0-rc.1] - 2026-11-20`) and open a fresh, empty `## [Unreleased]` above it. The release workflow
+`## [1.1.0-rc.1] - 2026-12-06`) and open a fresh, empty `## [Unreleased]` above it. The release workflow
 (.github/workflows/release.yml) matches a heading that starts with `## [` + the tag without its leading `v`, takes
 everything up to the next `## [`, and fails if that section is missing, empty, or longer than 125,000 characters.
-The 1.1.0-rc.1 heading reads "Unreleased" until the tag is cut; replace that word with the tag's date then.
 
 Every live diagnostic id must appear somewhere in this file. Scan9 in
 tests/DwarfMapper.Generator.Tests/SelfValidation/AssemblyScanTests.cs fails the build for a DWARF### id it cannot

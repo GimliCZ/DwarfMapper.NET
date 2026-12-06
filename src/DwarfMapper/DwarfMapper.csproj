@@ -28,15 +28,15 @@
              precisely what shipped between round 21 and round 23, unnoticed because `dotnet pack` runs
              in exactly one place, release.yml, on a version tag.
 
-             The file therefore sits at the SDK's DEFAULT name and needs no wiring at all — the remedy
+             The file therefore belongs at the SDK's DEFAULT name and needs no wiring at all — the remedy
              with the fewest moving parts, and the only one that keeps the SDK's own remediation advice
              working in place: the CP0006 message tells you to rebuild with
              /p:ApiCompatGenerateSuppressionFile=true, which WRITES to that same default name. If a
              non-default name is ever genuinely wanted, declare
              <ItemGroup><ApiCompatSuppressionFile Include="..."/></ItemGroup> — an item, never a
-             property. -->
+             property. While nothing is suppressed (as since the 1.1.0-rc.1 baseline) there is no file. -->
         <EnablePackageValidation>true</EnablePackageValidation>
-        <PackageValidationBaselineVersion>1.0.2-rc.1</PackageValidationBaselineVersion>
+        <PackageValidationBaselineVersion>1.1.0-rc.1</PackageValidationBaselineVersion>
     </PropertyGroup>
 
     <!--

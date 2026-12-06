@@ -1022,7 +1022,7 @@ jobs:
   # a strictly harder question nobody has asked yet and which is NOT claimed here.
   #
   # -p:EnablePackageValidation=false, with the reason: ApiCompat package validation is a SEPARATE existing
-  # gate that runs AfterTargets="Pack", it downloads the 1.0.2-rc.1 baseline from nuget.org (an external
+  # gate that runs AfterTargets="Pack", it downloads the baseline package from nuget.org (an external
   # input a reproducibility leg should not depend on), and its red would mean "the API changed", not "the
   # bytes moved" — the two must not be able to masquerade as each other. Those two reasons stand on their
   # own and are why the flag stays. What is NO LONGER a reason: validation was also BROKEN when this job
