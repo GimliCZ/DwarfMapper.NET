@@ -93,8 +93,11 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             return File.ReadAllText(Path.Combine(RepoPaths.Root, ".github", "workflows", "ci.yml"));
         }
 
-        /// <summary>Job name -> its YAML body, split on the two-space keys directly under <c>jobs:</c>.</summary>
-        private static Dictionary<string, string> Jobs(string yaml)
+        /// <summary>
+        ///     Job name -> its YAML body, split on the two-space keys directly under <c>jobs:</c>. Shared with
+        ///     <see cref="PackageValidationScanTests" />, so the two scans read one split of the workflow.
+        /// </summary>
+        internal static Dictionary<string, string> Jobs(string yaml)
         {
             var lines = yaml.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
             var starts = new List<(int Line, string Name)>();

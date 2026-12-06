@@ -1028,8 +1028,8 @@ jobs:
   # own and are why the flag stays. What is NO LONGER a reason: validation was also BROKEN when this job
   # was written (I15 — `dotnet pack` exited 1 on an intentional suppression wired through a property the
   # SDK never reads). I15 is fixed as of round 23 and `dotnet pack` is green on both packages, so this
-  # flag now hides nothing. Running validation somewhere nightly — rather than only at a version tag in
-  # release.yml — remains open; see I15's DONE row for why it was not folded into this job.
+  # flag now hides nothing. Since round 36 validation runs in a job of its own, package-validation, on every
+  # push - the separate verdict I15's DONE row said it needed - and no longer only at a version tag in release.yml.
   reproducible-build:
     runs-on: ubuntu-26.04
     # Nightly cron and manual dispatch only — never on push or pull_request.
@@ -1109,7 +1109,8 @@ jobs:
   # size of the library is not a restriction on an improvement. The two steps that were never about size stay.
   #
   # -p:EnablePackageValidation=false for the same reasons spelled out on the reproducible-build job:
-  # validation is a separate gate with an external nuget.org input, and one job cannot report two verdicts.
+  # validation is a separate gate with an external nuget.org input, and one job cannot report two verdicts. That
+  # gate is the package-validation job below.
   package-consumer:
     runs-on: ubuntu-26.04
     # On EVERY event, as package-size was since round 35: 0.7 min on a runner (PR #11's run 43389928831).
@@ -1147,6 +1148,56 @@ jobs:
         with:
           name: packed-packages
           path: ${{ runner.temp }}/pack
+
+  # ── Package validation: every push compared with the last published version (round 36) ───────────────
+  # DwarfMapper.csproj validates a pack against PackageValidationBaselineVersion (ApiCompat, AfterTargets="Pack").
+  # Until this job the one pack that kept validation on was release.yml's, on a version tag: reproducible-build,
+  # package-consumer and net11 turn it off, because their reds must mean "the bytes moved" or "the package does not
+  # load", never "the API changed". I15 (round 23) named the job of its own this needed and left it open, so an
+  # accidental public-API break, or a suppression the baseline no longer needs, first failed a tag; moving the
+  # baseline to 1.1.0-rc.1 (2026-12-06) had to be proven by a pack by hand. This job has that one verdict. An
+  # intentional break goes into src/DwarfMapper/CompatibilitySuppressions.xml with its reason, in the change that
+  # makes it (the SDK reads the file at that default name; see the note in DwarfMapper.csproj).
+  #
+  # A pack succeeds just as well with validation taken out of the project, and the job would then prove nothing,
+  # so it fails unless the detailed log shows the ApiCompat task finished. PackageValidationScanTests keeps this
+  # job, the project's two settings and release.yml's pack in line. On EVERY event, like package-consumer: one
+  # restore and one pack.
+  package-validation:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
+      # behaviour; the recorded baseline is what a later round tightens to an allow-list (block mode).
+      - uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '10.0.404'
+      # The restore also fetches the baseline package from nuget.org: the SDK adds a PackageDownload for it.
+      - run: dotnet restore src/DwarfMapper/DwarfMapper.csproj --locked-mode
+      - name: Pack DwarfMapper and compare it with the last published version
+        run: |
+          set -euo pipefail
+          dotnet pack src/DwarfMapper/DwarfMapper.csproj -c Release --no-restore -o "$RUNNER_TEMP/pack" \
+            -flp:"verbosity=detailed;logfile=$RUNNER_TEMP/pack.log"
+          if ! grep -q 'Done executing task "Microsoft.DotNet.ApiCompat.Task.ValidatePackageTask"' "$RUNNER_TEMP/pack.log"; then
+            echo "::error::The pack ran without package validation. DwarfMapper.csproj must keep EnablePackageValidation=true and a PackageValidationBaselineVersion."
+            exit 1
+          fi
+          echo "Package validation ran. The packages it compared:"
+          grep -oE "Loading assemblies '[^']+' \([^)]+\.nupkg\)" "$RUNNER_TEMP/pack.log" | sort -u \
+            || echo "(this SDK's log names no package it loaded; the task's finish line above is the proof)"
+      # Kept on failure only: an ApiCompat error names the member, and the detailed log shows what was compared.
+      - if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: package-validation-log
+          path: ${{ runner.temp }}/pack.log
 
   # ── Cross-platform nightly legs: windows-latest and macos-latest (round-23 S5) ────────────────────────
   # Every ordinary leg of this workflow runs on ubuntu, and the only cross-OS coverage the repo has is
