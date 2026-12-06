@@ -34,6 +34,11 @@ which attaches the following to a GitHub Release:
 | `SHA256SUMS` | SHA-256 fingerprint of every `.nupkg`/`.snupkg` |
 | build-provenance attestation | keyless Sigstore signature bound to the GitHub identity |
 
+A version with a pre-release part (`vX.Y.Z-rc.N`) becomes a GitHub **pre-release**, as nuget.org lists it, so a
+release candidate is never shown as the repository's latest release; only a version without one (`vX.Y.Z`) is a full
+release. `ReleaseWorkflowScanTests` keeps the step that way: v1.1.0-rc.1 went out as a full release and was corrected
+by hand.
+
 Pushing to nuget.org is **never unattended**. It is either the `publish` job in `release.yml` — NuGet Trusted
 Publishing, approved by a human in the `release` environment (see *Publishing to nuget.org* below) — or, until
 that is switched on, a manual push. (When published to nuget.org, packages additionally receive nuget.org's own

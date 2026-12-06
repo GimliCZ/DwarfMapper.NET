@@ -14,6 +14,13 @@ section must stay under 125,000 characters.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A release candidate's GitHub Release is marked as a pre-release.** The release workflow created every GitHub
+  Release as a full release, so v1.1.0-rc.1 showed as the repository's latest release while nuget.org listed it as
+  a pre-release (that Release was corrected by hand). A version with a pre-release part, such as 1.2.0-rc.1, now
+  becomes a GitHub pre-release; only a version without one is a full release.
+
 ## [1.1.0-rc.1] - 2026-12-06
 
 The first release since 1.0.2-rc.1, and the first with this changelog: every entry below describes a change made
