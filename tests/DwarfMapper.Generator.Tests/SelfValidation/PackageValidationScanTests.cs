@@ -40,6 +40,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// <summary>The check as a job writes it: the ran-line looked up in the pack's detailed log.</summary>
         private const string ValidationCheck = "grep -q 'Done executing task \"Microsoft.DotNet.ApiCompat.Task.ValidatePackageTask\"' \"$RUNNER_TEMP/pack.log\"";
 
+        /// <summary>The restore every ci.yml job that packs runs first: the pack builds more than the project it names.</summary>
+        private const string RestoresTheSolution = "dotnet restore DwarfMapper.NET.sln --locked-mode";
+
         /// <summary>SemVer 2.0 core with an optional pre-release part: the shape of every version published so far.</summary>
         private static readonly Regex PublishedVersion = new(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
 
@@ -82,6 +85,25 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             Assert.True(jobs.Values.Any(ValidatesThePack),
                 "No ci.yml job runs `" + PacksTheShippedProject + "` with package validation on and checks for `" + ValidationRan + "` in a detailed log, so a public-API " +
                 "break first fails the release tag. Jobs that pack: " + string.Join(", ", packing) + ".");
+        }
+
+        [Fact]
+        public void The_validating_job_restores_the_solution_its_pack_builds()
+        {
+            // Round 36: the job first restored src/DwarfMapper/DwarfMapper.csproj alone. Its pack builds the two generator
+            // builds and the code fixes as well, whose assets files that restore never wrote, so the job's rehearsal in the
+            // SDK container failed in four seconds on NETSDK1004, before validation could run: a red that says nothing
+            // about the API. Every other ci.yml job that packs restores the solution.
+            var jobs = CiToolPrerequisiteScanTests.Jobs(RepoFile(".github", "workflows", "ci.yml"));
+            var validating = jobs.Where(job => ValidatesThePack(job.Value)).ToList();
+
+            Assert.NotEmpty(validating);
+            foreach (var (name, body) in validating)
+            {
+                Assert.True(body.Contains(RestoresTheSolution, StringComparison.Ordinal),
+                    name + " packs with --no-restore after a restore other than `" + RestoresTheSolution + "`, which leaves the generator and " +
+                    "code-fix projects the pack builds without assets files (NETSDK1004).");
+            }
         }
 
         [Fact]

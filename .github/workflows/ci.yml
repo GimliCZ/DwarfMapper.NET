@@ -1178,8 +1178,10 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: '10.0.404'
-      # The restore also fetches the baseline package from nuget.org: the SDK adds a PackageDownload for it.
-      - run: dotnet restore src/DwarfMapper/DwarfMapper.csproj --locked-mode
+      # The solution's restore, as in every job that packs: the pack builds the two generator builds and the code fixes
+      # beside DwarfMapper, and a restore of DwarfMapper.csproj alone leaves their assets files missing (NETSDK1004).
+      # It also fetches the baseline package from nuget.org: the SDK adds a PackageDownload for it.
+      - run: dotnet restore DwarfMapper.NET.sln --locked-mode
       - name: Pack DwarfMapper and compare it with the last published version
         run: |
           set -euo pipefail
