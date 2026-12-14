@@ -20,6 +20,9 @@ section must stay under 125,000 characters.
   the value no longer tests the source for null a second time. The lifts' `is null ? null :` and
   `.HasValue ? ... : null`, the unwrap's `?? throw`, a shared collection's `?? Array.Empty<T>()` and the `!` on a
   converter's argument are gone there. They were branches no input could take. Behaviour is unchanged.
+- **Generated code:** one collection helper per container the generator builds. A source mapped to `List<T>`,
+  `IList<T>` and `IReadOnlyList<T>` shares one helper instead of getting three identical ones, and likewise the set
+  kinds and each immutable interface beside its concrete type. Behaviour is unchanged.
 
 ### Fixed
 

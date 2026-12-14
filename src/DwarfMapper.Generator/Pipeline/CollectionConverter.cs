@@ -317,25 +317,26 @@ namespace DwarfMapper.Generator.Pipeline
             var preserveTag = isPreserve && (IsMutableReferenceCollection(shape.Target) || elemNeedsCtx) ? "_p"
                 : elemNeedsCtx ? "_c" : "";
 
+            // Keyed on the container the body BUILDS and returns, not on the declared destination, as the dictionary
+            // helpers already are (DictionaryConverter keys on retTypeFq). EmitBody fills every list-like kind into a
+            // List<T>, every set-like kind into a HashSet<T> and each immutable interface into its concrete type, and
+            // that concrete type is the helper's return type, assignable to each interface. Keyed on the declared kind,
+            // a source mapped to List<T>, IList<T> and IReadOnlyList<T> got three identical helpers (seven duplicates
+            // in this repository's IntegrationTests, found by the generated-code complexity pass;
+            // CollectionHelperPerEmittedShapeTests). The concrete kinds keep the names they always had.
             var targetTag = shape.Target switch
             {
                 TargetKind.Array => elemFq + "[]",
-                TargetKind.List => "List<" + elemFq + ">",
-                TargetKind.HashSet => "HashSet<" + elemFq + ">",
+                TargetKind.List or TargetKind.ICollection or TargetKind.IList or TargetKind.IReadOnlyList or TargetKind.IReadOnlyCollection =>
+                    "List<" + elemFq + ">",
+                TargetKind.HashSet or TargetKind.ISet or TargetKind.IReadOnlySet => "HashSet<" + elemFq + ">",
                 TargetKind.Queue => "Queue<" + elemFq + ">",
                 TargetKind.Stack => "Stack<" + elemFq + ">",
                 TargetKind.IEnumerable => "IEnumerable<" + elemFq + ">",
-                TargetKind.ICollection => "ICollection<" + elemFq + ">",
-                TargetKind.IList => "IList<" + elemFq + ">",
-                TargetKind.IReadOnlyList => "IReadOnlyList<" + elemFq + ">",
-                TargetKind.IReadOnlyCollection => "IReadOnlyCollection<" + elemFq + ">",
-                TargetKind.ISet => "ISet<" + elemFq + ">",
-                TargetKind.IReadOnlySet => "IReadOnlySet<" + elemFq + ">",
                 TargetKind.ImmutableArray => "ImmutableArray<" + elemFq + ">",
-                TargetKind.ImmutableList => "ImmutableList<" + elemFq + ">",
-                TargetKind.IImmutableList => "IImmutableList<" + elemFq + ">",
-                TargetKind.ImmutableHashSet => "ImmutableHashSet<" + elemFq + ">",
-                _ => "IImmutableSet<" + elemFq + ">"
+                TargetKind.ImmutableList or TargetKind.IImmutableList => "ImmutableList<" + elemFq + ">",
+                // ImmutableHashSet and IImmutableSet, the two kinds left.
+                _ => "ImmutableHashSet<" + elemFq + ">"
             };
 
             var name = GeneratedNames.Collection + StableHash.Fnv1a(srcFq + "=>" + targetTag + nullTag + preserveTag);
