@@ -213,7 +213,7 @@ namespace DwarfMapper.Generator.Pipeline
                     w.Line("if (src is null) return " + emptyDict + ";");
                     if (effectivePreserve)
                     {
-                        w.Line("if (ctx.TryGetReference(src, out var __cc)) return (" + dictFq + ")__cc;");
+                        w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
                     }
 
                     w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");

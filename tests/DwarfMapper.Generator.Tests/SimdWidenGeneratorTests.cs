@@ -181,7 +181,7 @@ namespace DwarfMapper.Generator.Tests
                                """;
             var generated = GeneratorAssert.CompilesClean(src);
             Assert.DoesNotContain("__DwarfWidenL_", generated, StringComparison.Ordinal);
-            Assert.Contains("ctx.TryGetReference(src, out var __cc)", generated, StringComparison.Ordinal);
+            Assert.Contains("ctx.TryGetReference<global::System.Collections.Generic.List<long>>(src, out var __cc)) return __cc;", generated, StringComparison.Ordinal);
         }
 
         [Fact]

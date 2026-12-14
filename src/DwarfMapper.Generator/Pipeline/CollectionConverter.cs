@@ -608,7 +608,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
                     if (registerBeforeFill)
                     {
-                        e.Writer.Line("if (ctx.TryGetReference(src, out var __cc)) return (" + e.Elem + "[])__cc;");
+                        e.Writer.Line("if (ctx.TryGetReference<" + e.Elem + "[]>(src, out var __cc)) return __cc;");
                     }
 
                     e.Writer.Line("var __r = " + arrayAlloc + ";");
@@ -659,7 +659,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
                     if (registerBeforeFill)
                     {
-                        e.Writer.Line("if (ctx.TryGetReference(src, out var __cc)) return (" + e.Elem + "[])__cc;");
+                        e.Writer.Line("if (ctx.TryGetReference<" + e.Elem + "[]>(src, out var __cc)) return __cc;");
                     }
 
                     // ISSUE-019: the count is not knowable from the STATIC type, but the runtime value very often
@@ -721,7 +721,7 @@ namespace DwarfMapper.Generator.Pipeline
                 else if (registerBeforeFill)
                 {
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
-                    e.Writer.Line("if (ctx.TryGetReference(src, out var __cc)) return (" + listFq + ")__cc;");
+                    e.Writer.Line("if (ctx.TryGetReference<" + listFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + listFq + "(" + CapacityArg(shape) + ");");
                     e.Writer.Line("ctx.SetReference(src, __r);");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
@@ -795,7 +795,7 @@ namespace DwarfMapper.Generator.Pipeline
                 else if (registerBeforeFill)
                 {
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
-                    e.Writer.Line("if (ctx.TryGetReference(src, out var __cc)) return (" + setFq + ")__cc;");
+                    e.Writer.Line("if (ctx.TryGetReference<" + setFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + setFq + "(" + CapacityArg(shape) + ");");
                     e.Writer.Line("ctx.SetReference(src, __r);");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -51,7 +52,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var preserved = GeneratorAssert.CompilesClean(Source(srcT, dstT, preserve: true));
             Assert.DoesNotContain(fastHelper, preserved, StringComparison.Ordinal);
-            Assert.Contains("ctx.TryGetReference(src, out var __cc)", preserved, StringComparison.Ordinal);
+            Assert.Matches(new Regex(@"ctx\.TryGetReference<.+>\(src, out var __cc\)\) return __cc;", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture), preserved);
 
             // The control: without Preserve the very same shape is a fast path.
             Assert.Contains(fastHelper, GeneratorAssert.CompilesClean(Source(srcT, dstT, preserve: false)), StringComparison.Ordinal);

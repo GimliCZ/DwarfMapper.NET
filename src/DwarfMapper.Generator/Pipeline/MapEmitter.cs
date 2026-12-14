@@ -702,7 +702,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     method under <c>ReferenceHandling = Preserve</c>.
         ///     For synthesized private methods:
         ///     <code>
-        ///   if (ctx.TryGetReference(s, out var __dwarf_cached)) return (T)__dwarf_cached;
+        ///   if (ctx.TryGetReference&lt;T&gt;(s, out var __dwarf_cached)) return __dwarf_cached;
         ///   var __dwarf_t = new T(ctorArg1: ..., ctorArg2: ...) { InitOnlyOrRequired = ... };
         ///   ctx.SetReference(s, __dwarf_t);
         ///   __dwarf_t.Member1 = ...;
@@ -711,7 +711,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     For public partial methods (isPublicMethod=true):
         ///     <code>
         ///   // Before hooks run first (if any)
-        ///   if (__dwarf_ctx.TryGetReference(n, out var __dwarf_cached)) return (T)__dwarf_cached;
+        ///   if (__dwarf_ctx.TryGetReference&lt;T&gt;(n, out var __dwarf_cached)) return __dwarf_cached;
         ///   var __dwarf_t = new T(...);
         ///   __dwarf_ctx.SetReference(n, __dwarf_t);
         ///   __dwarf_t.Member1 = ...;
@@ -737,11 +737,13 @@ namespace DwarfMapper.Generator.Pipeline
             // When encountered again via a longer path that would exceed MaxDepth, the cached instance
             // must be returned immediately without consuming depth or throwing. The depth guard only
             // applies to genuinely-fresh nodes that have NOT been mapped yet.
-            // Cast is safe: the identity map is keyed by the source object; the value was stored
-            // by this same method, so it is always of type T.
-            sb.Append(indent).Append("    if (").Append(ctxVarName).Append(".TryGetReference(")
-                .Append(p).Append(", out var __dwarf_cached)) return (")
-                .Append(method.ReturnTypeFullName).AppendLine(")__dwarf_cached;");
+            // The lookup names T: one source can be mapped to several target types in one graph (an Order whose
+            // Buyer and Payer are one Customer, mapped to a CustomerDto and a CustomerRef), and the identity map
+            // keeps every target of a source. Round 36 B4: the untyped lookup returned whichever target the source had
+            // and `(T)__dwarf_cached` threw InvalidCastException on the second type.
+            sb.Append(indent).Append("    if (").Append(ctxVarName).Append(".TryGetReference<")
+                .Append(method.ReturnTypeFullName).Append(">(")
+                .Append(p).AppendLine(", out var __dwarf_cached)) return __dwarf_cached;");
 
             // Depth guard for synthesized recursion-capable methods only (public methods have no depth guard).
             // Condition: depth >= ctx.MaxDepth so that MaxDepth=8 allows depths 0..7 and throws at 8.
