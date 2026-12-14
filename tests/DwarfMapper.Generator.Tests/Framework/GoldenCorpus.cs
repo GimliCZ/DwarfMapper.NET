@@ -697,6 +697,77 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                                  public List<string?> Widened { get; set; } = new();
                                                              }
                                                              """, "MapToGenerator");
+
+            // [MapNullSkip] around every value expression that tests for null (round 36): the reference and value lifts,
+            // the unwrap with and without a converter, a shared collection, converter arguments that used to be
+            // forgiven, and the recursion-capable calls under Preserve and through a None-mode depth companion; MF
+            // repeats the lift and the unwrap on a destination a [MapConstructor] factory builds, whose members a loop
+            // of their own assigns. The corpus had none of these under the guard, so the null test each repeated
+            // inside it was pinned nowhere (NullSkipGuardRepeatsNoNullTestTests). Substituted is the member whose own
+            // NullSubstitute keeps it out of the guard (NullSubstituteUnderNullSkipTests).
+            yield return ("SkipGuardedValues", """
+                                               #nullable enable
+                                               using System.Collections.Generic;
+                                               using DwarfMapper;
+                                               namespace Demo;
+                                               public enum E1 { A, B }
+                                               public enum E2 { A, B }
+                                               public class Child { public int V { get; set; } }
+                                               public class ChildDto { public int V { get; set; } }
+                                               public class Leaf { public int V { get; set; } }
+                                               public class LeafDto { public int V { get; set; } }
+                                               public class A
+                                               {
+                                                   public Child? Lifted { get; set; }
+                                                   public Child Forgiving { get; set; } = new();
+                                                   public Child? Declared { get; set; }
+                                                   public Leaf? Synth { get; set; }
+                                                   public Leaf? SynthLift { get; set; }
+                                                   public E1? KindLift { get; set; }
+                                                   public E1? KindThrow { get; set; }
+                                                   public int? Count { get; set; }
+                                                   public IReadOnlyList<int>? Shared { get; set; }
+                                                   public string? Substituted { get; set; }
+                                               }
+                                               public class B
+                                               {
+                                                   public ChildDto? Lifted { get; set; }
+                                                   public ChildDto Forgiving { get; set; } = new();
+                                                   public ChildDto Declared { get; set; } = new();
+                                                   public LeafDto Synth { get; set; } = new();
+                                                   public LeafDto? SynthLift { get; set; }
+                                                   public E2? KindLift { get; set; }
+                                                   public E2 KindThrow { get; set; }
+                                                   public int Count { get; set; }
+                                                   public IReadOnlyList<int>? Shared { get; set; }
+                                                   public string Substituted { get; set; } = "";
+                                               }
+                                               [DwarfMapper]
+                                               public partial class M
+                                               {
+                                                   [MapNullSkip]
+                                                   [MapShare(nameof(B.Shared))]
+                                                   [MapProperty(nameof(A.Substituted), nameof(B.Substituted), NullSubstitute = "n/a")]
+                                                   public partial B Map(A a);
+                                                   public partial ChildDto ToChildDto(Child c);
+                                               }
+                                               public class Node { public Node? Next { get; set; } public Node Must { get; set; } = null!; }
+                                               public class NodeDto { public NodeDto? Next { get; set; } public NodeDto Must { get; set; } = null!; }
+                                               [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                                               public partial class MP { [MapNullSkip] public partial NodeDto Map(Node n); }
+                                               [DwarfMapper]
+                                               public partial class MN { [MapNullSkip] public partial NodeDto Map(Node n); }
+                                               public class FA { public Child? Lifted { get; set; } public int? Count { get; set; } }
+                                               public class FB { public ChildDto? Lifted { get; set; } public int Count { get; set; } }
+                                               [DwarfMapper(SkipNullSourceMembers = true)]
+                                               [GenerateMap<FA, FB>]
+                                               [MapConstructor<FA, FB>(nameof(Make))]
+                                               public partial class MF
+                                               {
+                                                   private static FB Make(FA a) => new FB();
+                                                   public partial ChildDto ToChildDto(Child c);
+                                               }
+                                               """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

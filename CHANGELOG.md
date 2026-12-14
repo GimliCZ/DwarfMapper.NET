@@ -14,6 +14,13 @@ section must stay under 125,000 characters.
 
 ## [Unreleased]
 
+### Changed
+
+- **Generated code:** inside the `[MapNullSkip]` / `SkipNullSourceMembers` guard (`if (src.X is not null) dst.X = ...;`)
+  the value no longer tests the source for null a second time. The lifts' `is null ? null :` and
+  `.HasValue ? ... : null`, the unwrap's `?? throw`, a shared collection's `?? Array.Empty<T>()` and the `!` on a
+  converter's argument are gone there. They were branches no input could take. Behaviour is unchanged.
+
 ### Fixed
 
 - **A release candidate's GitHub Release is marked as a pre-release.** The release workflow created every GitHub
