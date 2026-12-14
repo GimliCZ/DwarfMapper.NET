@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
 
       # ── SDK pin drift check (ISSUE-038) ─────────────────────────────────────
       # global.json pins an exact SDK with rollForward: disable, but that only constrains what the SDK
@@ -276,7 +276,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       # A mis-ordered config silently disables the leg (H4): Stryker 4.16 refuses to run when
       # thresholds.break > thresholds.low ("Threshold low must be more than or equal to threshold break")
       # AND EXITS 0 — exactly how the doctooling leg sat unrunnable-and-green from 2026-08-19 until H1
@@ -567,7 +567,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       # Pinned for the same reason as Stryker and CycloneDX: both tools' output feeds a gate (the floors
       # read ReportGenerator's Summary.json; ILVerify's verdict IS the stage), so the thing computing the
       # number must not move under the gate. Versions are the locally-verified ones.
@@ -621,7 +621,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - run: dotnet restore DwarfMapper.NET.sln --locked-mode
       - run: dotnet build DwarfMapper.NET.sln -c Release --no-restore
       # One test project at a time (-m:1). Otherwise the solution starts every project's test host at once, ten of them
@@ -676,7 +676,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - run: dotnet restore DwarfMapper.NET.sln --locked-mode
       - run: dotnet build tests/DwarfMapper.Generator.Tests/DwarfMapper.Generator.Tests.csproj -c Release --no-restore
       - run: dotnet test tests/DwarfMapper.Generator.Tests/DwarfMapper.Generator.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~FeatureCombinationFuzzTests.Full_power_set_compiles_on_every_emit_path" --blame-hang --blame-hang-timeout 75m --logger "trx" --results-directory FuzzResults
@@ -714,7 +714,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - run: dotnet restore DwarfMapper.NET.sln --locked-mode
       - shell: pwsh
         run: ./scripts/isa-matrix.ps1
@@ -739,7 +739,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       # Fails the build on any IL2xxx (trim) or IL3xxx (AOT) warning.
       #
       # PublishAot is deliberately NOT passed on the command line. The sample's csproj already sets
@@ -800,7 +800,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - run: chmod +x scripts/conformance-gate.sh
       - run: ./scripts/conformance-gate.sh linux-x64
       - name: Publish the dated conformance artifact
@@ -815,7 +815,7 @@ jobs:
   # inside THEIR compiler, and a generator built against a newer Roslyn than the host refuses to load with
   # CS9057. Measured locally: referencing 5.6.0 while building on SDK 10.0.101 fails with exactly that,
   # which is why this leg needs its own, newer SDK and cannot live in build-test. While the pin IS the newest 10.0
-  # SDK (round 35 moved it to 10.0.404, the newest of the day), this leg and build-test run on the same one; it starts
+  # SDK (round 36 moved it to 10.0.405, the newest of the day), this leg and build-test run on the same one; it starts
   # looking ahead again the day a newer 10.0 SDK ships, before the pin follows.
   #
   # BLOCKING since round 34. It was authored non-blocking, without a machine that had a newer 10.0.x SDK, to be
@@ -907,7 +907,7 @@ jobs:
   # Installed into a directory of its own: the runner image carries newer 10.0 SDKs, and with the pin dropped
   # `dotnet` picks the newest it can see. From that directory it sees only this one, and the step below proves it.
   # Locked mode stays ON and warnings stay errors. A 10.0.1xx SDK resolves its implicit AOT and trim packages at
-  # its runtime's patch - 10.0.15 for 10.0.115, the same as the pinned 10.0.404 - so the lock files hold; and an
+  # its runtime's patch - 10.0.16 for 10.0.116, the same as the pinned 10.0.405 - so the lock files hold; and an
   # older band's analyzers are a subset of the pinned one's. If either stops being true, that is this job's
   # finding, not noise to exempt.
   toolchain-floor:
@@ -960,7 +960,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
         with:
           languages: csharp
@@ -984,7 +984,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - run: dotnet tool install --global CycloneDX --version 6.2.0
       - run: dotnet CycloneDX DwarfMapper.NET.sln -o ./sbom
       # SLSA build-provenance attestation for the generated SBOM artifact.
@@ -1063,7 +1063,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       # ONE step for both rounds on purpose: if the two rounds' command lines could drift apart, the
       # comparison would be measuring two different builds and calling the difference non-determinism.
       # The output directories live under RUNNER_TEMP because `git clean -xdf` is what separates the
@@ -1126,7 +1126,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - run: dotnet restore DwarfMapper.NET.sln --locked-mode
       - name: Pack the shipped packages
         run: |
@@ -1137,7 +1137,7 @@ jobs:
           done
       # Round 35 T23: the package carries the generator twice (analyzers/dotnet/roslyn5.0/cs and roslyn5.12/cs) and
       # the SDK must load exactly one. This restores a throwaway consumer from the pack just made, with the pinned
-      # SDK (10.0.404, whose Roslyn 5.9 is above 5.0 and below 5.12), and requires the roslyn5.0 build, alone, to
+      # SDK (10.0.405, whose Roslyn 5.9 is above 5.0 and below 5.12), and requires the roslyn5.0 build, alone, to
       # load and map. The net11 job asks the same of SDK 11.
       - name: The pinned SDK loads the Roslyn 5.0 build of the generator, and only that one
         run: bash scripts/analyzer-selection-check.sh "$RUNNER_TEMP/pack" roslyn5.0
@@ -1263,7 +1263,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       # The ISSUE-038 drift assertion, per-runner. build-test proves the pin holds on ubuntu and says
       # nothing about the other two images, which is precisely the gap this job exists to close.
       # `shell: bash` is mandatory here: on windows-latest the default shell is pwsh and this is sh.

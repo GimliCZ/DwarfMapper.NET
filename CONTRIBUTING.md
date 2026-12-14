@@ -8,14 +8,14 @@ Sign your commits with `git commit -s`.
 
 ## Building & testing
 
-You need **.NET SDK 10.0.404 exactly** — the runtime, the testing toolkit and the tests target `net10.0` (the
+You need **.NET SDK 10.0.405 exactly** — the runtime, the testing toolkit and the tests target `net10.0` (the
 generators and code fixes target `netstandard2.0`, as Roslyn requires), and `global.json` pins the patch
 with `rollForward: disable`, so any other SDK, older or newer, fails at SDK resolution before the build starts.
 
 The pin is deliberate and it is strict: a source generator's output is compiler-version-sensitive, and the
 suite compares generated code byte-for-byte, so "any 10.0.x" would mean contributor and CI can disagree
 about what the build produces. CI installs the same exact version and asserts it matches `global.json`.
-If you have a different patch, install `10.0.404` alongside it (side-by-side SDKs are supported); do not
+If you have a different patch, install `10.0.405` alongside it (side-by-side SDKs are supported); do not
 loosen `global.json` locally. Bumping the pin means changing `global.json` **and** the `dotnet-version` in
 every `setup-dotnet` step that names the pinned version, in the same commit. Four CI jobs deliberately name
 another one and are not part of the bump: `roslyn-forward-compat` (`10.0.x`), `toolchain-floor` (`10.0.1xx`, the
