@@ -82,7 +82,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         ///     on purpose, to build on a newer SDK; "the committed pin is untouched", and it is still the pin the image
         ///     must match. A depth-1 checkout has HEAD's tree, so <c>git show</c> reads it there too.
         /// </summary>
-        private static string PinnedSdk(string root)
+        internal static string PinnedSdk(string root)
         {
             var path = Path.Combine(root, "global.json");
             var json = File.Exists(path) ? File.ReadAllText(path) : Git(root, "show", "HEAD:global.json");
