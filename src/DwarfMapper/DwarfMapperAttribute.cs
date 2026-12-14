@@ -140,7 +140,9 @@ namespace DwarfMapper
         ///         <c>ForAllMembers(o =&gt; o.Condition((_, _, srcMember) =&gt; srcMember != null))</c> — the common
         ///         "don't clobber data with nulls" guard when sanitizing/merging. Non-nullable value-type members
         ///         (which can never be null) are unaffected; <c>required</c> and <c>init</c>-only members are always
-        ///         assigned (they cannot be deferred) and so are unaffected too.
+        ///         assigned (they cannot be deferred) and so are unaffected too. So is a member with its own
+        ///         <c>[MapProperty(NullSubstitute = …)]</c>: the substitute says what a null becomes for that member, and
+        ///         it decides.
         ///     </para>
         /// </summary>
         public bool SkipNullSourceMembers { get; set; }

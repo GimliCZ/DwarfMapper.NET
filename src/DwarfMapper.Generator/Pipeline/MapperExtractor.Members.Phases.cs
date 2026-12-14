@@ -77,7 +77,8 @@ namespace DwarfMapper.Generator.Pipeline
         // [DwarfMapper(SkipNullSourceMembers = true)]: a null source member must keep the destination's
         // default rather than overwrite it. Mark each simple, nullable-source, post-construction-settable
         // member so the emitter guards it with `if (src.X is not null) dst.X = …;`. Non-nullable value-type
-        // sources (never null) and required/init-only/read-only targets (cannot be deferred) are left as-is.
+        // sources (never null) and required/init-only/read-only targets (cannot be deferred) are left as-is, and so
+        // is a member whose own NullSubstitute already says what a null becomes.
         /// <remarks>
         ///     Certified separable before it moved: bracing the span in place and building reported no escaping
         ///     local, so the pass declares nothing the rest of <c>ResolveMembers</c> reads. It runs LAST among the
@@ -109,9 +110,14 @@ namespace DwarfMapper.Generator.Pipeline
                 for (var i = 0; i < acc.Result.Count; i++)
                 {
                     var m = acc.Result[i];
+                    // [MapProperty(NullSubstitute = …)] names this one member and says what a null becomes there: the
+                    // more specific statement, so it decides, as a When= or [MapValue] member does (owner ruling
+                    // 2026-12-06). Guarded, `if (a.X is not null) t.X = a.X ?? "n/a";` could never apply the substitute
+                    // and kept the destination's value without a word (NullSubstituteUnderNullSkipTests).
                     if (string.IsNullOrEmpty(m.SourceName) ||
                         m.SourceName.IndexOf('.') >= 0 ||
                         m.ValueExpression is not null ||
+                        m.NullSubstituteLiteral is not null ||
                         m.UnflattenIntermediateFqn is not null ||
                         m.WhenPredicate is not null ||
                         m.SkipIfSourceNull ||

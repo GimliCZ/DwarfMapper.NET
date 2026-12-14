@@ -20,6 +20,11 @@ section must stay under 125,000 characters.
   Release as a full release, so v1.1.0-rc.1 showed as the repository's latest release while nuget.org listed it as
   a pre-release (that Release was corrected by hand). A version with a pre-release part, such as 1.2.0-rc.1, now
   becomes a GitHub pre-release; only a version without one is a full release.
+- **A member's own `NullSubstitute` applies under `[MapNullSkip]` and `SkipNullSourceMembers`.** The null skip
+  guarded that member like any other, so its substitute could never run: a null source kept the destination's value
+  instead of becoming the substitute, and nothing reported it. The substitute is the more specific statement, so the
+  skip now leaves that member alone, as it already did for `When =` and `[MapValue]` members. **This changes
+  behaviour for that combination:** a null source now stores the substitute.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
