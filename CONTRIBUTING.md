@@ -19,7 +19,7 @@ If you have a different patch, install `10.0.405` alongside it (side-by-side SDK
 loosen `global.json` locally. Bumping the pin means changing `global.json` **and** the `dotnet-version` in
 every `setup-dotnet` step that names the pinned version, in the same commit. Four CI jobs deliberately name
 another one and are not part of the bump: `roslyn-forward-compat` (`10.0.x`), `toolchain-floor` (`10.0.1xx`, the
-oldest band the README promises), `preview-sdk-canary` (`11.0.x`) and `net11` (`11.0.100`).
+oldest band the README promises), `preview-sdk-canary` (`11.0.x`) and `net11` (`11.0.101`).
 
 ```bash
 dotnet build DwarfMapper.NET.sln -c Release
