@@ -14,12 +14,27 @@ section must stay under 125,000 characters.
 
 ## [Unreleased]
 
+### Changed
+
+- **Generated code:** inside the `[MapNullSkip]` / `SkipNullSourceMembers` guard (`if (src.X is not null) dst.X = ...;`)
+  the value no longer tests the source for null a second time. The lifts' `is null ? null :` and
+  `.HasValue ? ... : null`, the unwrap's `?? throw`, a shared collection's `?? Array.Empty<T>()` and the `!` on a
+  converter's argument are gone there. They were branches no input could take. Behaviour is unchanged.
+- **Generated code:** one collection helper per container the generator builds. A source mapped to `List<T>`,
+  `IList<T>` and `IReadOnlyList<T>` shares one helper instead of getting three identical ones, and likewise the set
+  kinds and each immutable interface beside its concrete type. Behaviour is unchanged.
+
 ### Fixed
 
 - **A release candidate's GitHub Release is marked as a pre-release.** The release workflow created every GitHub
   Release as a full release, so v1.1.0-rc.1 showed as the repository's latest release while nuget.org listed it as
   a pre-release (that Release was corrected by hand). A version with a pre-release part, such as 1.2.0-rc.1, now
   becomes a GitHub pre-release; only a version without one is a full release.
+- **A member's own `NullSubstitute` applies under `[MapNullSkip]` and `SkipNullSourceMembers`.** The null skip
+  guarded that member like any other, so its substitute could never run: a null source kept the destination's value
+  instead of becoming the substitute, and nothing reported it. The substitute is the more specific statement, so the
+  skip now leaves that member alone, as it already did for `When =` and `[MapValue]` members. **This changes
+  behaviour for that combination:** a null source now stores the substitute.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

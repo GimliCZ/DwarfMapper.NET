@@ -546,6 +546,7 @@ namespace DwarfMapper.Generator.Pipeline
                     .Append('(').Append(method.EmitParameterName).AppendLine(");");
                 foreach (var member in method.Members)
                 {
+                    var nullTested = false;
                     if (member.WhenPredicate is not null)
                     {
                         sb.Append(indent).Append("    if (").Append(member.EmitWhenPredicate).Append('(')
@@ -557,13 +558,14 @@ namespace DwarfMapper.Generator.Pipeline
                         sb.Append(indent).Append("    if (").Append(method.EmitParameterName).Append('.')
                             .Append(member.EmitSourceName)
                             .Append(" is not null) __dwarf_target.").Append(member.EmitTargetName).Append(" = ");
+                        nullTested = true;
                     }
                     else
                     {
                         sb.Append(indent).Append("    __dwarf_target.").Append(member.EmitTargetName).Append(" = ");
                     }
 
-                    AppendValueExpression(sb, member, method.EmitParameterName, ctxVarName, depthPassFwd);
+                    AppendValueExpression(sb, member, method.EmitParameterName, ctxVarName, depthPassFwd, nullTested);
                     sb.AppendLine(";");
                 }
 
@@ -1578,7 +1580,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 sb.Append(indent).Append("if (").Append(paramName).Append('.').Append(member.EmitSourceName)
                     .Append(" is not null) ").Append(targetVar).Append('.').Append(member.EmitTargetName).Append(" = ");
-                AppendValueExpression(sb, member, paramName, ctxVarName, depthArg);
+                AppendValueExpression(sb, member, paramName, ctxVarName, depthArg, sourceProvenNonNull: true);
                 sb.AppendLine(";");
             }
         }
@@ -1606,12 +1608,23 @@ namespace DwarfMapper.Generator.Pipeline
         ///     method, or <c>"0"</c> from the public entry point). Only used when
         ///     <see cref="MemberMap.ConverterNeedsDepthCtx" /> is true.
         /// </param>
+        /// <param name="sourceProvenNonNull">
+        ///     True when the statement around the expression has already tested the source for null - the
+        ///     <c>[MapNullSkip]</c> / <c>SkipNullSourceMembers</c> guard, <c>if (src.X is not null) dst.X = …;</c>. Every
+        ///     arm then writes the source as the non-null value it is there: no null-preserving ternary, no
+        ///     <c>?? throw</c>, no empty-collection fallback and no <c>!</c>. Repeating the test under the guard read the
+        ///     member three times and wrote a branch no input could take
+        ///     (<c>if (s.A is not null) t.A = s.A is null ? null : ToA(s.A);</c>, found in a consumer application by the
+        ///     generated-code complexity pass); the compiler's flow analysis proves the value non-null inside the guard,
+        ///     so nothing is lost by writing it once.
+        /// </param>
         internal static void AppendValueExpression(
             StringBuilder sb,
             MemberMap member,
             string paramName,
             string ctxVarName = "ctx",
-            string depthArg = "0")
+            string depthArg = "0",
+            bool sourceProvenNonNull = false)
         {
             // [MapValue]: a raw constant/computed expression assigned verbatim — no source access.
             if (member.ValueExpression is not null)
@@ -1637,6 +1650,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     sb.Append(srcAccess).Append(".IsDefault ? ").Append(member.ShareEmptyFallback)
                         .Append(" : ").Append(srcAccess);
+                }
+                else if (sourceProvenNonNull)
+                {
+                    // Inside the null-skip guard the reference is not null, so the fallback could never be taken.
+                    sb.Append(srcAccess);
                 }
                 else
                 {
@@ -1680,18 +1698,23 @@ namespace DwarfMapper.Generator.Pipeline
                 // `Inner = s.Inner is null ? null! : ToDto(s.Inner)` for `partial ChildDto? ToDto(Child c)`.
                 // Never set unless DWARF107 was reported for the same edge (ForgiveConverterNullableReturn).
                 var resultBang = member.ConverterReturnIsNullableRef ? "!" : "";
-                if (member.NullHandling is NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving)
+                var referenceLift = member.NullHandling is NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving;
+                var call = member.EmitConverterMethod + "(" + srcAccess + (referenceLift ? "" : ".Value") + extraArgs + ")" + resultBang;
+                if (sourceProvenNonNull)
+                {
+                    // Under the null-skip guard the call is the whole value: the arm that answers null is unreachable.
+                    sb.Append(call);
+                }
+                else if (referenceLift)
                 {
                     sb.Append(srcAccess)
                         .Append(member.NullHandling == NullHandling.NullableProjectRefForgiving ? " is null ? null! : " : " is null ? null : ")
-                        .Append(member.EmitConverterMethod).Append('(').Append(srcAccess).Append(extraArgs).Append(')').Append(resultBang);
+                        .Append(call);
                 }
                 else
                 {
                     // A union destination types the null arm (MemberMap.LiftTargetFqn, round 35 T23).
-                    sb.Append(srcAccess).Append(".HasValue ? ")
-                        .Append(member.EmitConverterMethod).Append('(').Append(srcAccess).Append(".Value")
-                        .Append(extraArgs).Append(')').Append(resultBang)
+                    sb.Append(srcAccess).Append(".HasValue ? ").Append(call)
                         .Append(member.LiftTargetFqn is { } liftTarget ? " : default(" + liftTarget + "?)" : " : null");
                 }
 
@@ -1703,9 +1726,13 @@ namespace DwarfMapper.Generator.Pipeline
             switch (member.NullHandling)
             {
                 case NullHandling.ThrowIfNull:
-                    innerAccess = srcAccess + " ?? throw new global::System.InvalidOperationException(\""
-                        + (member.SourceAccessExpression is null ? "Source member '" + member.EmitSourceName : "Mapping parameter '" + member.SourceAccessExpression)
-                        + "' was null\")";
+                    // Chosen only for a Nullable<T> source, so under the null-skip guard it has a value and .Value
+                    // reads it; the throw could never be reached there.
+                    innerAccess = sourceProvenNonNull
+                        ? srcAccess + ".Value"
+                        : srcAccess + " ?? throw new global::System.InvalidOperationException(\""
+                          + (member.SourceAccessExpression is null ? "Source member '" + member.EmitSourceName : "Mapping parameter '" + member.SourceAccessExpression)
+                          + "' was null\")";
                     break;
 
                 case NullHandling.ValueOrDefault:
@@ -1759,14 +1786,17 @@ namespace DwarfMapper.Generator.Pipeline
                     // non-nullable. ConverterParamIsNonNullableRef carries that fact for the user-declared case
                     // (resolved from the user's own method signatures), so both get the '!' and CS8604 cannot
                     // survive. A null-tolerant user converter sets neither and is correctly left un-forgiven.
-                    var needsBang = member.ConverterNeedsDepthCtx || (member.SourceIsNullableRef && (GeneratedNames.IsSynthesized(member.ConverterMethod) || member.ConverterParamIsNonNullableRef));
+                    // Under the null-skip guard none of it applies: flow analysis already knows the source is not
+                    // null there, so the '!' would only be noise in a file the reader cannot edit.
+                    var needsBang = !sourceProvenNonNull &&
+                                    (member.ConverterNeedsDepthCtx || (member.SourceIsNullableRef && (GeneratedNames.IsSynthesized(member.ConverterMethod) || member.ConverterParamIsNonNullableRef)));
                     if (member.ConverterNeedsDepthCtx)
                     {
-                        // needsBang is true here by its own definition (ConverterNeedsDepthCtx is its first operand),
-                        // so the recursion-capable call always forgives its source.
+                        // needsBang is true here unless the guard proved the source non-null (ConverterNeedsDepthCtx is
+                        // its own operand), so outside the guard the recursion-capable call always forgives its source.
                         sb.Append(member.EmitConverterMethod).Append('(')
                             .Append(srcAccess)
-                            .Append('!').Append(", ")
+                            .Append(needsBang ? "!, " : ", ")
                             .Append(ctxVarName).Append(", ").Append(depthArg).Append(')').Append(callBang);
                     }
                     else

@@ -151,6 +151,11 @@ namespace DwarfMapper.Generator.Tests.Golden
                     "SkipGuardedConverterArg", "is not null"
                 },
                 {
+                    // The guard around the reference lift, with the lift's own `is null ? null :` arm gone: only the
+                    // fixed emission writes the call as the whole value. Before round 36 this line repeated the test.
+                    "SkipGuardedValues", "if (a.Lifted is not null) __dwarf_target.Lifted = ToChildDto(a.Lifted);"
+                },
+                {
                     // The lift the payload edge was missing. Deliberately the FORGIVING spelling: the plain
                     // `is null ? null :` arm is also reachable from several already-pinned shapes, whereas
                     // `is null ? null! :` can only be emitted by the arm where both ends are non-nullable-
