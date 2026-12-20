@@ -471,6 +471,17 @@ new F31M().Patch(new F31S
         Note = "sent"
     },
     f31Sent);
+// A member's own NullSubstitute is the more specific statement: under the skip, a null stores the substitute.
+var f31Substituted = new F31D
+{
+    Name = "kept",
+    Note = "kept"
+};
+new F31M().PatchWithSubstitute(new F31S
+    {
+        Name = "new"
+    },
+    f31Substituted);
 
 // CA1508 fires because the analyzer can see INTO the generated method bodies and prove these hold — which
 // is a compliment to the generator, not dead code. The assertion is the point of the conformance run.
@@ -478,6 +489,7 @@ new F31M().Patch(new F31S
 R.Check("F31 [MapNullSkip] patch keeps", f31Patched is { Name: "new", Note: "kept" });
 R.Check("F31 replace clears", f31Replaced is { Name: "new", Note: null });
 R.Check("F31 [MapNullSkip] patch writes a sent value", f31Sent is { Name: "new", Note: "sent" });
+R.Check("F31 [MapNullSkip] keeps a member's NullSubstitute", f31Substituted is { Name: "new", Note: "(none)" });
 #pragma warning restore CA1508
 
 // F32 AllowNonPublic reaches an internal constructor

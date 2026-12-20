@@ -963,6 +963,11 @@ namespace DwarfMapper.Conformance
         /// <summary>A null LEAVES the destination member alone.</summary>
         [MapNullSkip]
         public partial void Patch(F31S s, F31D d);
+
+        /// <summary>A member's own NullSubstitute beats the skip: a null becomes the substitute.</summary>
+        [MapNullSkip]
+        [MapProperty(nameof(F31S.Note), nameof(F31D.Note), NullSubstitute = "(none)")]
+        public partial void PatchWithSubstitute(F31S s, F31D d);
     }
 
 // ── F32 AllowNonPublic (internal constructor, deliberately granted) ──────────
