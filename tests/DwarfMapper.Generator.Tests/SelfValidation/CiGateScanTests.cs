@@ -82,6 +82,8 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // package-size had this row until 2026-11-15, when the owner removed size restrictions from the project; the
             // job kept its two steps that were never about size and was renamed for what they do.
             yield return ["package-consumer", "the packed package would stop being consumed at all - nothing would check " + "that the pinned SDK loads exactly one of the two generator builds it carries, the Roslyn 5.0 one, so " + "a package that loaded the wrong build, or both, would ship green"];
+            // Round 36: the pack compared with the last published version on every push, not first at a version tag.
+            yield return ["package-validation", "every pack would again be compared with the last published version only " + "in release.yml, on a version tag, so an accidental public-API break would first fail the release"];
             yield return ["cross-platform", "Windows and macOS would stop being tested at all, leaving ubuntu " + "as the only platform any suite has ever run on in CI"];
             yield return ["perf-tests", "the wall-clock ratio tests (Category=Perf) would stop running anywhere, since " + "every other leg excludes them — the ambient collection path could go back to " + "growing with the application and nothing would say so"];
             yield return ["fuzz-exhaustion", "the complete feature-combination proof (every subset of the feature set on " + "every member-assigning emit path) would stop running anywhere but a maintainer's machine, " + "as it did until round 34"];
