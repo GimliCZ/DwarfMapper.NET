@@ -29,14 +29,14 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 84 | 7 | 39,436 | 2,642 | **6.7 %** | 95.7 % |
-| `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 584 | 0 | **0 %** | — |
-| `DwarfMapper` (runtime) | 47 | 8 | 4,042 | 1,305 | **32.3 %** | 73.9 %† |
-| `DwarfMapper.DocTooling` | 11 | 5 | 1,270 | 685 | **53.9 %** | 97.4 % |
-| `DwarfMapper.CodeFixes` | 5 | 4 | 1,359 | 716 | **52.7 %** | 96.8 % |
-| `DwarfMapper.Testing` | 9 | 5 | 2,279 | 387 | **17.0 %** | 96.4 % |
+| `DwarfMapper.Generator` | 84 | 7 | 39,474 | 2,656 | **6.7 %** | 95.7 % |
+| `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 587 | 0 | **0 %** | — |
+| `DwarfMapper` (runtime) | 47 | 8 | 4,198 | 1,403 | **33.4 %** | 73.9 %† |
+| `DwarfMapper.DocTooling` | 11 | 5 | 1,301 | 701 | **53.9 %** | 97.4 % |
+| `DwarfMapper.CodeFixes` | 5 | 4 | 1,371 | 723 | **52.7 %** | 96.8 % |
+| `DwarfMapper.Testing` | 9 | 5 | 2,298 | 397 | **17.3 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **159** | **29** | **49,021** | **5,735** | **11.7 %** | |
+| **all** | **159** | **29** | **49,280** | **5,880** | **11.9 %** | |
 
 Re-measured 2026-11-16 (files only): `Model/FlattenGraphDirective.cs` leaves the generator with the dead model data
 (files 85 -> 84). It sat in no `mutate` glob, so the leg columns do not move; the line columns stand at the 2026-11-15
@@ -61,6 +61,12 @@ support - which no leg targets: that project has no Stryker config, and its focu
 recorded in T23's note in `Issues/round35/ROUND35-TASKS.md`. Every line column was re-measured with the file counts
 (the generator's and DocTooling's had not moved with their growth since round 32; the scan checks files and shares,
 not lines).
+
+Re-measured 2026-12-14 (round 36, B4): the runtime's `DwarfRefContext.cs` - inside the runtime leg's `mutate`
+globs - grew by the typed identity lookup that keeps one target per type for a source mapped to several, so the
+runtime's share rose 32.3 % -> 33.4 % and past the scan's one-point tolerance. Every other row moved only by line
+growth since round 35, within tolerance, and was re-measured with it. The line-coverage column is not re-measured
+here.
 
 Re-measured 2026-10-27 (round 34): `DwarfMapper.Testing` grew by its record-and-report of type-load failures
 (`ObjectFactoryV2`, outside every `mutate` glob) and shrank by fourteen null checks that became

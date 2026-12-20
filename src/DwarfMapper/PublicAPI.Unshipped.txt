@@ -3,6 +3,7 @@
 DwarfMapper.Dwarf
 DwarfMapper.DwarfCollectionMap
 DwarfMapper.DwarfRefContext.TryGetReference(object! src, out object? existing) -> bool
+DwarfMapper.DwarfRefContext.TryGetReference<TTarget>(object! src, out TTarget existing) -> bool
 DwarfMapper.MapCloneAttribute
 DwarfMapper.MapCloneAttribute.MapCloneAttribute() -> void
 DwarfMapper.MapDenseEnumKeysAttribute

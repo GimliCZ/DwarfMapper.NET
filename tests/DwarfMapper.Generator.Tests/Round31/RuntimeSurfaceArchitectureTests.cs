@@ -247,8 +247,13 @@ namespace DwarfMapper.Generator.Tests.Round31
                    // the concrete shape is not knowable here. An array cannot grow, which is why only it gets the
                    // indexed walk.
             ["DwarfMapperRegistry"] =
-                1 // IsInstanceOfType in the interface walk. Inverted on purpose - asking each registered interface
-                  // whether it accepts the source keeps the library trim-safe, where GetInterfaces() trips IL2075.
+                1, // IsInstanceOfType in the interface walk. Inverted on purpose - asking each registered interface
+                   // whether it accepts the source keeps the library trim-safe, where GetInterfaces() trips IL2075.
+            ["DwarfRefContext"] =
+                2 // `is TTarget` on the latest target and on each earlier one in TryGetReference<TTarget> (round 36
+                  // B4): one source can be mapped to several target types, so the Preserve identity map stores targets
+                  // as object. The lookup site knows the type it asks for, never which map stored the target - before
+                  // the fix the generated code cast whatever it found, and the second type threw InvalidCastException.
         };
 
         [Fact]

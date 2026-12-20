@@ -1281,7 +1281,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///   private PsvAnimalDto __DwarfMap_Disp_...(PsvAnimal a, DwarfRefContext ctx, int depth)
         ///   {
         ///       if (a is null) return null!;
-        ///       if (ctx.TryGetReference(a, out var __dwarf_cached)) return (PsvAnimalDto)__dwarf_cached;
+        ///       if (ctx.TryGetReference&lt;PsvAnimalDto&gt;(a, out var __dwarf_cached)) return __dwarf_cached;
         ///       if (depth >= ctx.MaxDepth) throw new DwarfMappingDepthException(...);
         ///       var __dwarf_t = a switch { PsvDog __s => __DwarfMap_Obj_PsvDog_PsvDogDto_*(ctx,depth+1), ... };
         ///       ctx.SetReference(a, __dwarf_t);
@@ -1312,8 +1312,9 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (!isUnion)
             {
-                sb.Append("        if (ctx.TryGetReference(").Append(p)
-                    .Append(", out var __dwarf_cached)) return (").Append(tgt).AppendLine(")__dwarf_cached;");
+                // Asks for the dispatch's base target type; the derived target an arm registered is assignable to it.
+                sb.Append("        if (ctx.TryGetReference<").Append(tgt).Append(">(").Append(p)
+                    .AppendLine(", out var __dwarf_cached)) return __dwarf_cached;");
             }
 
             sb.AppendLine("        if (depth >= ctx.MaxDepth)");

@@ -2,6 +2,7 @@
 
 using System;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
@@ -433,7 +434,8 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             const string wrapper = "__DwarfMap_Disp_global__Demo_Pet_global__Demo_PetDto_";
             Assert.Contains("private global::Demo.PetDto " + wrapper, run.Generated, StringComparison.Ordinal);
             Assert.Contains("        return p switch", run.Generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("ctx.TryGetReference(p,", run.Generated, StringComparison.Ordinal);
+            // No identity lookup on the wrapper's own parameter, in the typed form (round 36 B4) or the untyped one.
+            Assert.DoesNotMatch(new Regex(@"ctx\.TryGetReference(<[^()]*>)?\(p,", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture), run.Generated);
         }
 
         [Fact]
@@ -470,7 +472,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
                 """);
 
             Assert.Equal("one instance", Run(run));
-            Assert.Contains("if (ctx.TryGetReference(a, out var __dwarf_cached))", run.Generated, StringComparison.Ordinal);
+            Assert.Contains("if (ctx.TryGetReference<global::Demo.AnimalDto>(a, out var __dwarf_cached)) return __dwarf_cached;", run.Generated, StringComparison.Ordinal);
             Assert.Contains("ctx.SetReference(a, __dwarf_t);", run.Generated, StringComparison.Ordinal);
         }
 

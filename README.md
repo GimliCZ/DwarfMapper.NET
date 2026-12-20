@@ -817,8 +817,9 @@ public partial class Mapper
   threaded).
 - **`ReferenceHandling = Preserve`**: a reference-identity map (`ReferenceEqualityComparer`, register-before-populate)
   is threaded through the recursive pairs, reconstructing the **complete topology** — shared nodes, diamonds, and all
-  cycles are relinked isomorphically; two distinct-but-value-equal records are never merged. One small dictionary per
-  top-level `Map` call.
+  cycles are relinked isomorphically; two distinct-but-value-equal records are never merged. A source object reached
+  as two different target types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each,
+  shared wherever its type recurs. One small dictionary per top-level `Map` call.
 - **`OnCycle = SetNull`** (None mode only): breaks a reference cycle by **nulling the re-entrant back-edge** —
   equivalent to `System.Text.Json`'s `ReferenceHandler.IgnoreCycles`. A node already on the active mapping stack is not
   mapped again; the member pointing back to it becomes `null`, yielding a finite acyclic projection (handy for
@@ -966,7 +967,7 @@ is a single runnable app that asserts the core features at run time — flat/ren
 nested/collections, projection, all three cycle strategies, `[MapTo]`, `[Flatten]`/`[FlattenGraph]`, `[Reinterpret]`,
 hooks, `[ReverseMap]`, ambient registry, `[RoundTrip]` — plus adversarial "dirty paths" (null source →
 `ArgumentNullException`, narrowing overflow → `OverflowException` with no silent truncation, bad parse →
-`FormatException`, unguarded cycle → throw), with **85 runtime assertions** (a test keeps that figure equal to the
+`FormatException`, unguarded cycle → throw), with **86 runtime assertions** (a test keeps that figure equal to the
 sample). CI runs it and fails if any assertion fails or the count drops.
 
 ---
