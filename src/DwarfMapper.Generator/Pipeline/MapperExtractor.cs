@@ -463,7 +463,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Owned here because later phases read them; the phase below is what fills them. `nodesOnCycle`
             // is deliberately EMPTY at this point and populated inside, because it is derived from the call
             // graph the phase itself builds — ordering that the extraction made explicit.
-            var declaredNameCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            var declaredNameCount = CountHandWrittenConverters(classSymbol);
             var allCallGraph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var nodesOnCycle = new HashSet<string>(StringComparer.Ordinal);
             // Keyed like the call graph's nodes (DeclKey): an overloaded name is one entry per overload on a cycle.
@@ -677,6 +677,32 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
             return false;
+        }
+
+        /// <summary>
+        ///     The mapper's hand-written one-parameter methods, counted by name: the converters a <c>Use=</c> names and
+        ///     type matching adopts (<c>CollectMethods</c>), less the partial declarations the generator implements. The
+        ///     recursion tables key a declared map by its bare name unless the name is overloaded, and they are seeded
+        ///     with this count so that a hand-written method sharing the name is an overload too.
+        /// </summary>
+        /// <remarks>
+        ///     Without it a hand-written <c>Tag Map(int v)</c> beside the one declared <c>partial BarDto Map(Bar b)</c>
+        ///     had the declared map's key: the call to it read as <c>Map(Bar)</c> calling itself, so the hand-written
+        ///     call was routed to <c>Map(Bar)</c>'s depth companion (CS1503 in the generated file), and under Preserve a
+        ///     constructor argument it filled was refused as cyclic (DWARF030) - with or without a cycle in the graph.
+        /// </remarks>
+        private static Dictionary<string, int> CountHandWrittenConverters(INamedTypeSymbol classSymbol)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var m in classSymbol.GetMembers().OfType<IMethodSymbol>())
+                if (m is { MethodKind: MethodKind.Ordinary, ReturnsVoid: false, Parameters.Length: 1 } &&
+                    !(m.IsPartialDefinition && m.PartialImplementationPart is null))
+                {
+                    counts.TryGetValue(m.Name, out var prev);
+                    counts[m.Name] = prev + 1;
+                }
+
+            return counts;
         }
 
         /// <summary>

@@ -953,7 +953,8 @@ namespace DwarfMapper.Generator.Pipeline
         private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> nodesOnCycle, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
         {
 
-            // Count declared methods per name to detect overloads.
+            // Count declared methods per name to detect overloads - on top of the hand-written methods the count arrives
+            // seeded with (CountHandWrittenConverters), which overload a declared name as much as another declaration does.
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
