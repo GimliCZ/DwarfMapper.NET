@@ -387,8 +387,8 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void SetNull_span_map_of_a_recursion_capable_element_allocates_the_setNull_context()
         {
-            // EmitElementContext's IsSetNullMode arm (`preserve: false, setNull: true`) — the element-wise
-            // (span/async-stream) twin of EmitMethod's own SetNull context creation. IntegrationTests exercises
+            // EmitContextLocal's IsSetNullMode arm (`preserve: false, setNull: true`), reached here from the
+            // element-wise (span/async-stream) emitters rather than EmitMethod. IntegrationTests exercises
             // this shape at RUNTIME (ElementWiseReferenceHandlingRuntimeTests.EwrSetNullMapper), but that
             // project's own build-time generator invocation is invisible to coverlet — only a generator-level
             // test running the generator IN-PROCESS (GeneratorTestHarness) counts toward this assembly's

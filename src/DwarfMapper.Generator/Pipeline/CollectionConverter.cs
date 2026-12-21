@@ -1434,7 +1434,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <see cref="EmitBody" /> declares). Round 29 T0.2b: the span map's INLINE element loop shares this
         ///     rule but lives in the caller's own method body, where the shared context local is
         ///     <c>__dwarf_ctx</c> and there is no recursion depth to increment (a fresh depth-0 call per element,
-        ///     exactly like the async-stream loop's <c>EmitElementContext</c> — see <c>MapEmitter.SpanMap.cs</c>),
+        ///     exactly like the async-stream loop's <c>EmitContextLocal</c> — see <c>MapEmitter.SpanMap.cs</c>),
         ///     so that caller passes <c>", __dwarf_ctx, 0"</c> instead of accepting the default.
         /// </param>
         /// <param name="indexExpr">

@@ -2468,7 +2468,8 @@ Children; }`, is exactly the shape.
 DwarfMapper **falls back** to the plain depth-guarded body for that pair — the same code an acyclic-only
 mapper gets under the default `OnCycle = Throw`. An acyclic source still maps correctly; a genuinely cyclic
 source throws `DwarfMappingDepthException` once `MaxDepth` is exceeded, rather than terminating early by
-nulling the back-edge.
+nulling the back-edge. The fallback is for that pair alone: a cycle that also runs through a pair with a
+reference-type source and destination is still cut there.
 
 **Fix:** make the destination a reference type (a `class` or a `record class`) to get `SetNull`'s early
 termination, or leave it a value type and accept the depth-limited fallback (raise `MaxDepth` if a deep but

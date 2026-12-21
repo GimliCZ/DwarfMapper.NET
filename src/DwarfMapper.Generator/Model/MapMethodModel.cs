@@ -71,11 +71,13 @@ namespace DwarfMapper.Generator.Model
     ///     Non-empty when the method carries [MapDerivedType] annotations.
     /// </param>
     /// <param name="IsSetNullMode">
-    ///     When <c>true</c>, <c>ReferenceHandling = None</c> with <c>OnCycle = SetNull</c> is active.
-    ///     Recursion-capable reference pairs wrap their body in an on-stack guard
+    ///     When <c>true</c>, <c>ReferenceHandling = None</c> with <c>OnCycle = SetNull</c> is active; set on
+    ///     every recursion-capable method of such a mapper, whatever its own types. A recursion-capable pair
+    ///     with a reference source and a reference destination wraps its body in an on-stack guard
     ///     (<c>DwarfRefContext.TryEnterNode</c>/<c>ExitNode</c>): a re-entrant back-edge to a node
     ///     already on the active mapping stack returns <c>null</c>, breaking the cycle with a finite
-    ///     acyclic projection. The public entry creates <c>DwarfRefContext(maxDepth, setNull: true)</c>.
+    ///     acyclic projection. Every endpoint that creates a context creates
+    ///     <c>DwarfRefContext(maxDepth, setNull: true)</c>, so the guard below it has its stack.
     ///     Mutually exclusive with <see cref="IsPreserveMode"/> (Preserve ignores OnCycle).
     /// </param>
     /// <param name="IsUpdateInto">

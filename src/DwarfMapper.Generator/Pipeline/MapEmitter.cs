@@ -284,10 +284,13 @@ namespace DwarfMapper.Generator.Pipeline
             var depthPassFwd = isSynthesizedRecursive ? "depth + 1" : "0";
 
             // OnCycle = SetNull (None mode): recursion-capable reference pairs wrap their body in an
-            // on-stack guard. Gated on a reference-type source (value types are never tracked) and on
+            // on-stack guard. Gated on a reference-type source (value types are never tracked), on a
+            // reference-type destination (the guard's back-edge is `return null!;`, CS0037 against a value
+            // type - the DWARF108 fallback, which holds whether or not that diagnostic is suppressed) and on
             // recursion-capability (only re-entrant pairs need the guard). When active, the standalone
             // depth guard and before-hooks are emitted INSIDE the guarded body instead of here.
-            var willUseSetNullPath = method.IsSetNullMode && method.ParameterIsReferenceType && (isSynthesizedRecursive || isPublicWithCtx);
+            var willUseSetNullPath = method.IsSetNullMode && method.ParameterIsReferenceType && method.ReturnIsReferenceType &&
+                                     (isSynthesizedRecursive || isPublicWithCtx);
 
             // Zero-alloc span map: void Map(ReadOnlySpan<S> src, Span<D> dst).
             if (method.IsSpanMap)
@@ -390,20 +393,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── DwarfRefContext creation (public methods calling recursion-capable pairs) ─
             if (isPublicWithCtx)
             {
-                sb.Append(indent).Append("    var __dwarf_ctx = new global::DwarfMapper.DwarfRefContext(")
-                    .Append(method.MaxDepth.ToString(CultureInfo.InvariantCulture));
-                // Plan 19 C2: Preserve mode passes preserve:true to allocate the identity map.
-                if (method.IsPreserveMode)
-                {
-                    sb.Append(", preserve: true");
-                }
-                // OnCycle = SetNull (None mode) passes setNull:true to allocate the on-stack guard.
-                else if (method.IsSetNullMode)
-                {
-                    sb.Append(", preserve: false, setNull: true");
-                }
-
-                sb.AppendLine(");");
+                EmitContextLocal(sb, method, indent);
             }
 
             // ── Depth guard (non-Preserve synthesized recursion-capable methods only) ────────
@@ -970,7 +960,7 @@ namespace DwarfMapper.Generator.Pipeline
             var elem = method.ElementMember;
             if (elem.ConverterMethod is not null && elem.ConverterNeedsDepthCtx)
             {
-                EmitElementContext(sb, method, indent);
+                EmitContextLocal(sb, method, indent);
             }
 
             sb.Append(indent).Append("    await foreach (var __item in ");
@@ -994,7 +984,7 @@ namespace DwarfMapper.Generator.Pipeline
             // CS8611 the signature was also emitting; the defect itself is as old as the endpoint.
             //
             // ", __dwarf_ctx, 0" replaces the shared helper's own "ctx, depth + 1" tail, exactly as the span
-            // map's inline loop does: the context local is the one EmitElementContext declared above, and a
+            // map's inline loop does: the context local is the one EmitContextLocal declared above, and a
             // stream element is always a fresh depth-0 call. No index expression is passed — an `await foreach`
             // has no counter, and inventing one to enrich a ThrowIfNull message would change the loop shape.
             // __item is already a local, so ElementExprReadsItemTwice needs no extra binding here (that question
@@ -1020,16 +1010,23 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Emits the shared <c>DwarfRefContext</c> local for an element-wise method (span / async-stream)
-        ///     whose element converter carries the <c>(ctx, depth)</c> tail. Mirrors the public-method context
-        ///     creation in <see cref="EmitMethod" /> flag for flag: <c>preserve: true</c> under
-        ///     <see cref="MapMethodModel.IsPreserveMode" />, <c>setNull: true</c> under
-        ///     <see cref="MapMethodModel.IsSetNullMode" />, plain depth guard otherwise. ONE context per call,
-        ///     shared across every element — the same identity-map scope the top-level collection conversion
-        ///     already gives a <c>List&lt;T&gt;</c> map, so element-wise endpoints preserve references ACROSS
-        ///     elements, not merely inside each one.
+        ///     Emits the <c>__dwarf_ctx</c> local an endpoint shares with every helper it calls: a public create map
+        ///     that reaches a recursion-capable pair, an update-into method with such a member, and an element-wise
+        ///     method (span / async-stream) whose element converter carries the <c>(ctx, depth)</c> tail. The ONE
+        ///     construction site, so no endpoint can build its context in another mode than its helpers run:
+        ///     <c>preserve: true</c> under <see cref="MapMethodModel.IsPreserveMode" /> (Plan 19 C2: allocates the
+        ///     identity map), <c>setNull: true</c> under <see cref="MapMethodModel.IsSetNullMode" /> (allocates the
+        ///     on-stack guard), the plain depth guard otherwise. ONE context per call, shared across every member
+        ///     and element — the same identity-map scope the top-level collection conversion already gives a
+        ///     <c>List&lt;T&gt;</c> map, so element-wise endpoints preserve references ACROSS elements, not merely
+        ///     inside each one.
         /// </summary>
-        private static void EmitElementContext(StringBuilder sb, MapMethodModel method, string indent)
+        /// <remarks>
+        ///     Update-into had a copy of its own that passed the depth alone, so its helpers ran their protocol
+        ///     against a context that ignored it: under Preserve a shared source became two targets, and under
+        ///     SetNull a cycle ran to the depth exception instead of being cut (round 37, E-08).
+        /// </remarks>
+        private static void EmitContextLocal(StringBuilder sb, MapMethodModel method, string indent)
         {
             sb.Append(indent).Append("    var __dwarf_ctx = new global::DwarfMapper.DwarfRefContext(")
                 .Append(method.MaxDepth.ToString(CultureInfo.InvariantCulture));
@@ -1093,9 +1090,27 @@ namespace DwarfMapper.Generator.Pipeline
             const string ctxVar = "__dwarf_ctx";
             if (anyCtx)
             {
-                sb.Append(indent).Append("    var ").Append(ctxVar)
-                    .Append(" = new global::DwarfMapper.DwarfRefContext(")
-                    .Append(method.MaxDepth.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+                EmitContextLocal(sb, method, indent);
+
+                // The root of the update is in the context before any member runs, as a create map's root is, and
+                // on the same gate (a value-type source is never tracked). Under Preserve the source resolves to the
+                // destination being updated, so a back-reference to it (doc.Owner == folder) points at that instance
+                // instead of mapping a second copy. Under SetNull the source is on the stack, so the back-reference
+                // is cut where the create map cuts it. No ExitNode pairs the entry: the context is this call's own
+                // local, and its stack ends with the call.
+                if (method.ParameterIsReferenceType)
+                {
+                    if (method.IsPreserveMode)
+                    {
+                        sb.Append(indent).Append("    ").Append(ctxVar).Append(".SetReference(").Append(src).Append(", ")
+                            .Append(dst).AppendLine(");");
+                    }
+                    else if (method.IsSetNullMode)
+                    {
+                        sb.Append(indent).Append("    _ = ").Append(ctxVar).Append(".TryEnterNode(").Append(src)
+                            .AppendLine(");");
+                    }
+                }
             }
 
             foreach (var before in method.EmitBeforeHooks)

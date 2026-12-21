@@ -80,11 +80,15 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         // ── OnCycle = SetNull post-processing (None mode) ────────────────────────
-        // After recursion-capability is finalised, flag every recursion-capable method so the
-        // emitter wraps its body in the on-stack guard (TryEnterNode/ExitNode) and the public
-        // entry allocates DwarfRefContext(maxDepth, setNull: true). Only reference-type pairs
-        // can form a reference cycle, so value-type sources are left untouched (they keep the
-        // plain depth-guarded None body — a struct cannot be its own ancestor on the stack).
+        // After recursion-capability is finalised, flag every recursion-capable method: the emitter
+        // wraps the body of a reference-to-reference pair in the on-stack guard (TryEnterNode/ExitNode),
+        // and every endpoint that creates a context allocates DwarfRefContext(maxDepth, setNull: true).
+        // The flag is set whatever the method's own types are. A struct cannot be its own ancestor on
+        // the stack, so a value-type source keeps the plain depth-guarded body (EmitMethod's
+        // willUseSetNullPath reads the source and destination types), but the pairs BELOW it can cycle,
+        // and their guard runs against the context this method creates. Reading the parameter type here
+        // left a struct-source endpoint (and, before B33, every span and async-stream endpoint) with a
+        // context that had no stack: a cycle in a member ran to the depth exception instead of being cut.
         // This is the None-mode analogue of the Preserve post-pass above, but far simpler:
         // construction is unchanged (no register-before-populate, no DWARF030, no dispatch
         // wrapper) — the guard only nulls a re-entrant back-edge.
@@ -110,49 +114,35 @@ namespace DwarfMapper.Generator.Pipeline
                     continue; // only pairs that can re-enter
                 }
 
-                // Value types never form ref cycles — but the span / async-stream models record their
-                // PARAMETER (a span struct / IAsyncEnumerable) here, not their ELEMENT, and it is the
-                // element pair whose converter carries the on-stack guard. Without this exemption the
-                // element-wise emitters allocated their shared DwarfRefContext without `setNull: true`,
-                // so the guard the converter runs had no stack set behind it.
-                if (!m.ParameterIsReferenceType && !m.IsSpanMap && !m.IsAsyncStreamMap)
-                {
-                    continue;
-                }
-
                 // ── DWARF108: the on-stack guard's back-edge is `return null!;`
                 // (MapEmitter.EmitSetNullGuardedBody), which does not compile against a
                 // non-nullable value-type destination (CS0037). Span / async-stream / update-into /
                 // projection / derived-dispatch / top-level-collection models never reach that
                 // emitter at all — EmitMethod returns out of each of them before the SetNull
-                // section — so only the ordinary object-pair shape (a synthesized nested mapper or
-                // a public entry) is actually at risk here.
-                var reachesSetNullGuard = !m.IsSpanMap && !m.IsAsyncStreamMap && !m.IsUpdateInto &&
-                                          !m.IsProjection && !m.IsTopLevelCollectionConversion &&
+                // section — and neither does a value-type source, which is never put on the stack,
+                // so only the ordinary object pair with a reference source (a synthesized nested
+                // mapper or a public entry) is actually at risk here.
+                var reachesSetNullGuard = m.ParameterIsReferenceType && !m.IsSpanMap && !m.IsAsyncStreamMap &&
+                                          !m.IsUpdateInto && !m.IsProjection && !m.IsTopLevelCollectionConversion &&
                                           m.DerivedTypeArms.Count == 0;
-                if (reachesSetNullGuard && !m.ReturnIsReferenceType)
+                if (reachesSetNullGuard && !m.ReturnIsReferenceType && !setNullSuppressed)
                 {
                     // classLocation (the [DwarfMapper] class identifier), not null: this diagnostic is about
                     // the `OnCycle = SetNull` the user wrote, not about a synthesized helper method with no
                     // source position of its own — the right target on its own merits, independent of
                     // suppression mechanics.
-                    if (!setNullSuppressed)
-                    {
-                        diagnostics.Add(new DiagnosticInfo(
-                            DiagnosticDescriptors.OnCycleSetNullRequiresReferenceTarget,
-                            classLocation,
-                            m.MethodName,
-                            MessageArg2: m.ReturnTypeFullName));
-                    }
-
-                    // Falls back to the plain depth-guarded body EVEN WHEN the diagnostic is suppressed: unlike
-                    // DWARF076 (where suppression accepts the shallow copy as-is), the fallback here is a
-                    // correctness requirement, not a stylistic one — the on-stack guard's `return null!;`
-                    // does not compile against this destination (CS0037) regardless of whether the user
-                    // wants to hear about it.
-                    continue; // leave IsSetNullMode=false.
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.OnCycleSetNullRequiresReferenceTarget,
+                        classLocation,
+                        m.MethodName,
+                        MessageArg2: m.ReturnTypeFullName));
                 }
 
+                // Flagged even so. The pair's OWN body falls back to the plain depth-guarded body EVEN WHEN
+                // the diagnostic is suppressed - unlike DWARF076 (where suppression accepts the shallow copy
+                // as-is), the fallback is a correctness requirement: the guard's `return null!;` does not
+                // compile against this destination (CS0037), which EmitMethod's willUseSetNullPath reads.
+                // But as an endpoint it still creates the context its callees guard against.
                 methods[i] = m with
                 {
                     IsSetNullMode = true
@@ -3297,7 +3287,7 @@ namespace DwarfMapper.Generator.Pipeline
                     SpanTargetElementFullName: spanDstElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
                     // The create and update models carry MaxDepth and these did not, which was an omission
                     // relative to its siblings. Since B33 it is READ: when the element converter carries the
-                    // (ctx, depth) tail, EmitElementContext sizes the shared DwarfRefContext from this value,
+                    // (ctx, depth) tail, EmitContextLocal sizes the shared DwarfRefContext from this value,
                     // and a cyclic element under None throws DwarfMappingDepthException at exactly this depth
                     // (pinned in ElementWiseReferenceHandlingRuntimeTests). The MaxDepth OPTION divergence in
                     // DeclaredDivergences.Reasons["MaxDepth"] is still open for the non-ctx-tailed case — a
