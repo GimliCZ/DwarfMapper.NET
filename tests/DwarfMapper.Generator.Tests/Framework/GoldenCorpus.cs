@@ -845,6 +845,28 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                              private static OrderDto Create(Order o) => new OrderDto { Tag = "made" };
                                                          }
                                                          """, "DwarfGenerator");
+
+            // Deferred members under OnCycle = SetNull (round 37). The create map of a recursive pair writes its When
+            // member after construction, inside the guard; the update-into writes its When-guarded recursive member
+            // with the context and depth 0. The mutation run over E-04, which touched both calls, found their text
+            // pinned by no golden case: an empty indentation, or an empty depth argument, changed no test result.
+            yield return ("SetNullDeferredMembers", """
+                                                    #nullable enable
+                                                    using DwarfMapper;
+                                                    namespace Demo;
+                                                    public class Node { public int V { get; set; } public string? Label { get; set; } public Node? Next { get; set; } }
+                                                    public class NodeDto { public int V { get; set; } public string? Label { get; set; } public NodeDto? Next { get; set; } }
+                                                    [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                                    public partial class M
+                                                    {
+                                                        private static bool Labelled(Node n) => n.Label is not null;
+                                                        private static bool Linked(Node n) => n.Next is not null;
+                                                        [MapProperty(nameof(Node.Label), nameof(NodeDto.Label), When = nameof(Labelled))]
+                                                        public partial NodeDto Map(Node n);
+                                                        [MapProperty(nameof(Node.Next), nameof(NodeDto.Next), When = nameof(Linked))]
+                                                        public partial void Update(Node n, NodeDto d);
+                                                    }
+                                                    """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

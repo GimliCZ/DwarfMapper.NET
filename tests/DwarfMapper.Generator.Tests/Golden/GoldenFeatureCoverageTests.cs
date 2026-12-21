@@ -218,6 +218,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                 {
                     // The factory-built target gets its intermediate before the leaf is written.
                     "ConstructorFactoryUnflatten", "if (__dwarf_target.Address is null) __dwarf_target.Address = new "
+                },
+                {
+                    // The create map's When member, written after construction inside the SetNull guard's `try`.
+                    "SetNullDeferredMembers", "            if (Labelled(n)) __dwarf_target.Label = n.Label;"
                 }
             };
         }
