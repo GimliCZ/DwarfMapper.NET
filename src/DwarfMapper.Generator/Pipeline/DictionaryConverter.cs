@@ -168,7 +168,10 @@ namespace DwarfMapper.Generator.Pipeline
                     break;
             }
 
-            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(Fq(srcType) + "=>" + retTypeFq + nullTag + preserveTag);
+            // Keyed on the source's inner annotations too, as the collection helpers are: `Dictionary<string, string?>` and
+            // `Dictionary<string, string>` print alike in the plain format but need two bodies and two parameter types
+            // (round 37, C-01).
+            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(FqNullableKey(srcType) + "=>" + retTypeFq + nullTag + preserveTag);
             if (synth.ContainsKey(name))
             {
                 return name;
@@ -546,11 +549,6 @@ namespace DwarfMapper.Generator.Pipeline
                 yield return i;
         }
 
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
         /// <summary>
         ///     Formats a type argument with nullable annotation preserved (e.g. <c>List&lt;int&gt;?</c>).
         ///     Used for key/value type arguments in the generated dict type name.
@@ -566,8 +564,17 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static string FqNullableParam(ITypeSymbol t)
         {
-            var stripped = t.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-            return stripped.ToDisplayString(NullableFullyQualifiedFormat) + "?";
+            return FqNullableKey(t) + "?";
+        }
+
+        /// <summary>
+        ///     The source type a dict helper's name is keyed on: <see cref="FqNullableParam" /> without the outer
+        ///     <c>?</c>. Inner annotations are printed; a type without one prints exactly as the plain fully qualified
+        ///     format, which the name was keyed on before round 37 (C-01), so its helper keeps its name.
+        /// </summary>
+        private static string FqNullableKey(ITypeSymbol t)
+        {
+            return t.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(NullableFullyQualifiedFormat);
         }
 
         // the members deliberately carry the BCL interface names they classify

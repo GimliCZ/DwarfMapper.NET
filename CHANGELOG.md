@@ -36,6 +36,14 @@ section must stay under 125,000 characters.
   every node, with no diagnostic, and a target without a usable constructor did not compile (CS7036 in the generated
   file). The factory now constructs the target, as it already did by default and under `Preserve`. Fix: if a mapper
   relied on the skipped factory under `SetNull`, remove its `[MapConstructor]`.
+- **A source collection with nullable elements, or a source dictionary with nullable values, gets its own helper.**
+  `List<string?>` and `List<string>` mapped to the same destination shared one generated helper, built for whichever
+  member was mapped first (`Dictionary<string, string?>` and `Dictionary<string, string>` likewise). After the plain
+  member, a null element of the nullable one reached the non-nullable destination without the null handling
+  `NullStrategy` asks for (`Throw` by default). The only sign, in either order, was CS8620 inside the generated file.
+  Each source now gets its own helper, and a null is handled as it already was when the nullable member was mapped
+  first or alone. Fix: if a mapper relied on the null passing through, make the destination element or value nullable
+  (`List<string?>`).
 
 ### Changed
 

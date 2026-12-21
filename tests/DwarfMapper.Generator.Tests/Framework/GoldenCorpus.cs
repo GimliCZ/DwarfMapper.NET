@@ -867,6 +867,32 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                         public partial void Update(Node n, NodeDto d);
                                                     }
                                                     """, "DwarfGenerator");
+
+            // A plain and a nullable-element source of one shape, mapped to one destination (round 37, C-01). The
+            // helpers were named on the plain type, so the member mapped first wrote one helper for both. No golden
+            // case had the two side by side: every corpus source of a shape carried one annotation.
+            yield return ("CollectionHelperPerNullableSource", """
+                                                               #nullable enable
+                                                               using System.Collections.Generic;
+                                                               using DwarfMapper;
+                                                               namespace Demo;
+                                                               public class Src
+                                                               {
+                                                                   public List<string> A { get; set; } = new();
+                                                                   public List<string?> B { get; set; } = new();
+                                                                   public Dictionary<string, string> C { get; set; } = new();
+                                                                   public Dictionary<string, string?> D { get; set; } = new();
+                                                               }
+                                                               public class Dst
+                                                               {
+                                                                   public List<string> A { get; set; } = new();
+                                                                   public List<string> B { get; set; } = new();
+                                                                   public Dictionary<string, string> C { get; set; } = new();
+                                                                   public Dictionary<string, string> D { get; set; } = new();
+                                                               }
+                                                               [DwarfMapper]
+                                                               public partial class M { public partial Dst Map(Src s); }
+                                                               """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

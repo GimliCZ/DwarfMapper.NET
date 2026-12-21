@@ -222,6 +222,11 @@ namespace DwarfMapper.Generator.Tests.Golden
                 {
                     // The create map's When member, written after construction inside the SetNull guard's `try`.
                     "SetNullDeferredMembers", "            if (Labelled(n)) __dwarf_target.Label = n.Label;"
+                },
+                {
+                    // The nullable-value dictionary has its own helper: shared with the plain one, its parameter was
+                    // the plain type.
+                    "CollectionHelperPerNullableSource", "global::System.Collections.Generic.Dictionary<string, string?>? src"
                 }
             };
         }

@@ -339,7 +339,11 @@ namespace DwarfMapper.Generator.Pipeline
                 _ => "ImmutableHashSet<" + elemFq + ">"
             };
 
-            var name = GeneratedNames.Collection + StableHash.Fnv1a(srcFq + "=>" + targetTag + nullTag + preserveTag);
+            // Keyed on the source as the helper's parameter declares it, inner annotations included. `List<string?>` and
+            // `List<string>` print alike in the plain format, yet their bodies differ (the nullable one null-tests each
+            // element) and so do their parameter types. Keyed on the plain name, the member mapped first wrote the helper
+            // for both (round 37, C-01). A source without an inner annotation prints as it did, so its helper keeps its name.
+            var name = GeneratedNames.Collection + StableHash.Fnv1a(FqNullableKey(srcType) + "=>" + targetTag + nullTag + preserveTag);
             if (synth.ContainsKey(name))
             {
                 return name;
@@ -1763,10 +1767,18 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static string FqNullableParam(ITypeSymbol t)
         {
-            // Strip outer nullable annotation so we don't double-annotate (List<int>? → List<int>).
-            // Inner annotations on type arguments are preserved by the nullable format.
-            var stripped = t.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-            return stripped.ToDisplayString(NullableFullyQualifiedFormat) + "?";
+            return FqNullableKey(t) + "?";
+        }
+
+        /// <summary>
+        ///     The source type a helper's name is keyed on: <see cref="FqNullableParam" /> without the outer <c>?</c> it
+        ///     adds. The outer annotation is stripped (<c>List&lt;int&gt;?</c> → <c>List&lt;int&gt;</c>) and inner ones are
+        ///     printed, so <c>List&lt;string?&gt;</c> and <c>List&lt;string&gt;</c> key two helpers. A type without an inner
+        ///     annotation prints exactly as <see cref="Fq" /> prints it.
+        /// </summary>
+        private static string FqNullableKey(ITypeSymbol t)
+        {
+            return t.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(NullableFullyQualifiedFormat);
         }
 
         // ─── Target kinds ─────────────────────────────────────────────────────────
