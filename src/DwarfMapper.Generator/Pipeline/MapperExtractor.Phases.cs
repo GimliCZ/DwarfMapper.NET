@@ -2254,7 +2254,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var asConv,
                         out var asNull,
                         out var asNeedsCtx,
-                        out _,
+                        out var asParamType,
                         acc.NestedRegistry,
                         reservedConverters: decls.MapperReservedConverters))
                 {
@@ -2285,7 +2285,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // method the USER declared has an equally non-nullable parameter and was left un-forgiven —
                     // CS8604 per element in the consumer's .g.cs. Same coupled call the member and collection
                     // paths make, so the forgiveness and DWARF070 cannot diverge between the two.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(asConv,
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParamType),
                         asSrcElem,
                         asDstElem,
                         decls.MapperMethods,
@@ -2294,7 +2294,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(asConv,
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParamType),
                         asDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -3174,7 +3174,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var spanConv,
                         out var spanNull,
                         out var spanNeedsCtx,
-                        out _,
+                        out var spanParamType,
                         acc.NestedRegistry,
                         // Reservation is mapper-wide: a converter dedicated by Use=, or a [MapConstructor]
                         // factory, must not be adopted as this element's converter either.
@@ -3268,7 +3268,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // to a user-declared element map, so ReadOnlySpan<Child?> -> Span<ChildDto> through a
                     // declared ToDto emitted a bare, un-forgiven call. Forgiven and reported through the one
                     // coupled decision every other edge uses.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(spanConv,
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParamType),
                         spanSrcElem,
                         spanDstElem,
                         decls.MapperMethods,
@@ -3277,7 +3277,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(spanConv,
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParamType),
                         spanDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,

@@ -1268,7 +1268,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // name's key (srcElem, tgtElem and the mapper's method lists), so a reused helper cannot disagree
                 // with the one that built it — while the diagnostic is still raised once per MEMBER that reaches
                 // the pair, which is where a consumer needs it.
-                var elemForgivesArg = ForgiveNestedNullableArg(elemConv,
+                var elemForgivesArg = ForgiveNestedNullableArg((elemConv, elemParamType),
                     srcElem,
                     tgtElem,
                     req.AutoCandidates,
@@ -1279,7 +1279,7 @@ namespace DwarfMapper.Generator.Pipeline
                     NullSourceKind.CollectionElement);
                 // The RETURN half of the same decision, reported as DWARF107 rather than DWARF070 because the
                 // source can be entirely non-nullable here and DWARF070's opening clause would be a lie.
-                var elemForgivesResult = ForgiveConverterNullableReturn(elemConv,
+                var elemForgivesResult = ForgiveConverterNullableReturn((elemConv, elemParamType),
                     tgtElem,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1322,7 +1322,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // collection helper calling it was never re-synthesized, so it still called it with one argument.
                 // That emitted code which did not compile (CS7036). The equivalent partial-method mapper worked,
                 // because its element resolved to a declared method and so WAS recorded here.
-                if (!elemNeedsCtx && elemConv is not null && MayTakeTheContextLater(req, elemConv, srcElem, tgtElem))
+                if (!elemNeedsCtx && elemConv is not null && MayTakeTheContextLater(req, elemConv, elemParamType, srcElem, tgtElem))
                 {
                     var hName = converterMethod;
                     var capSrc = req.SrcType;
@@ -1360,15 +1360,16 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="converter" /> names one of the class's declared partial mapping methods (an
-        ///     auto-candidate), as opposed to a synthesized helper or a hand-written converter. Such a method takes no
-        ///     context, so a collection or dictionary helper that calls it is a candidate for re-synthesis once the
-        ///     method turns out to be on a recursion cycle - whatever the mode, and whether or not the pair is one the
-        ///     generator would auto-nest.
+        ///     True when <paramref name="converter" />, adopted for <paramref name="parameterTypeFqn" />, is one of the
+        ///     class's declared partial mapping methods (an auto-candidate), as opposed to a synthesized helper or a
+        ///     hand-written converter. Such a method takes no context, so a collection or dictionary helper that calls it
+        ///     is a candidate for re-synthesis once the method turns out to be on a recursion cycle - whatever the mode,
+        ///     and whether or not the pair is one the generator would auto-nest. By name AND parameter type: a
+        ///     hand-written converter may share the declared map's name (see FindConverter).
         /// </summary>
-        private static bool IsDeclaredMapperMethod(ConversionRequest req, string converter)
+        private static bool IsDeclaredMapperMethod(ConversionRequest req, string converter, string? parameterTypeFqn)
         {
-            return req.AutoCandidates.Any(ac => string.Equals(ac.Name, converter, StringComparison.Ordinal));
+            return req.AutoCandidates.Any(ac => IsConverter(ac.Name, ac.ParamType, (converter, parameterTypeFqn)));
         }
 
         /// <summary>
@@ -1393,11 +1394,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///         </item>
         ///     </list>
         /// </summary>
-        private static bool MayTakeTheContextLater(ConversionRequest req, string converter, ITypeSymbol source, ITypeSymbol target)
+        private static bool MayTakeTheContextLater(ConversionRequest req, string converter, string? parameterTypeFqn, ITypeSymbol source, ITypeSymbol target)
         {
             return GeneratedNames.IsCollectionOrDictionaryHelper(converter) ||
                    (target is INamedTypeSymbol named &&
-                    (IsDeclaredMapperMethod(req, converter) ||
+                    (IsDeclaredMapperMethod(req, converter, parameterTypeFqn) ||
                      (!req.IsPreserve && !req.IsSetNull && (!GeneratedNames.IsAnySynthesized(converter) || GeneratedNames.IsObjectMap(converter)) &&
                       IsMappableObjectPair(req.Compilation, source, named))));
         }
@@ -1414,7 +1415,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static string? PreserveCompanionFor(ConversionRequest req, ITypeSymbol elementSource, string? converter, string? parameterTypeFqn, ref bool needsCtx)
         {
-            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || !IsDeclaredMapperMethod(req, converter))
+            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || !IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
             {
                 return converter;
             }
@@ -1541,7 +1542,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // the same blind IsSynthesized proxy. Only the value is asked — a nullable-annotated dictionary
                 // KEY is a separate (and currently unforgiven) shape, recorded in the task report rather than
                 // fixed blind here.
-                var valForgivesArg = ForgiveNestedNullableArg(valConv,
+                var valForgivesArg = ForgiveNestedNullableArg((valConv, valParamType),
                     srcVal,
                     tgtVal,
                     req.AutoCandidates,
@@ -1550,7 +1551,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.Location,
                     diagnostics,
                     NullSourceKind.DictionaryValue);
-                var valForgivesResult = ForgiveConverterNullableReturn(valConv,
+                var valForgivesResult = ForgiveConverterNullableReturn((valConv, valParamType),
                     tgtVal,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1561,7 +1562,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // The KEY edge, asked exactly as the value edge is. It was silent on both halves until round
                 // 29 T2.9's audit found it: a dictionary key is an element edge like any other.
-                var keyForgivesArg = ForgiveNestedNullableArg(keyConv,
+                var keyForgivesArg = ForgiveNestedNullableArg((keyConv, keyParamType),
                     srcKey,
                     tgtKey,
                     req.AutoCandidates,
@@ -1570,7 +1571,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.Location,
                     diagnostics,
                     NullSourceKind.CollectionElement);
-                var keyForgivesResult = ForgiveConverterNullableReturn(keyConv,
+                var keyForgivesResult = ForgiveConverterNullableReturn((keyConv, keyParamType),
                     tgtKey,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1620,13 +1621,13 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     // The key's or the value's converter when it is such a candidate, else null — one rule for both
                     // sides, so the name travels with the verdict.
-                    string? CandidateConverter(string? conv, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
+                    string? CandidateConverter(string? conv, string? paramTypeFqn, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
                     {
-                        return conv is not null && !needsCtx && MayTakeTheContextLater(req, conv, src, tgt) ? conv : null;
+                        return conv is not null && !needsCtx && MayTakeTheContextLater(req, conv, paramTypeFqn, src, tgt) ? conv : null;
                     }
 
-                    var keyCandidate = CandidateConverter(keyConv, keyNeedsCtx, srcKey, tgtKey);
-                    var valCandidate = CandidateConverter(valConv, valNeedsCtx, srcVal, tgtVal);
+                    var keyCandidate = CandidateConverter(keyConv, keyParamType, keyNeedsCtx, srcKey, tgtKey);
+                    var valCandidate = CandidateConverter(valConv, valParamType, valNeedsCtx, srcVal, tgtVal);
                     if (keyCandidate is not null || valCandidate is not null)
                     {
                         var hName = converterMethod;
