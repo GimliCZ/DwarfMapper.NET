@@ -341,6 +341,48 @@ namespace DwarfMapper.Generator.Tests
                 d => d.GetMessage(CultureInfo.InvariantCulture).Contains("which forbids null", StringComparison.Ordinal));
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void A_nullable_and_a_plain_reference_value_into_nullable_slots_emit_no_warning(bool nullableFirst, bool genericSlots)
+        {
+            // The accepted nullable shape: a `string?` value into slots that admit null. The helper printed its source and
+            // its inline array in the plain format, which drops every inner `?`. The parameter read
+            // `Dictionary<Platform, string>?`, so passing a `Dictionary<Platform, string?>` was CS8620 in the .g.cs. A
+            // generic inline array `Buf3<string?>` came back as `Buf3<string>`. The name was keyed in the same format,
+            // so a plain and a nullable pair shared one helper, typed for whichever came first (round 37, C-11, the dense
+            // twin of C-01). Both members are declared in the same order on both sides, so First is mapped first.
+            var (first, second) = nullableFirst ? ("string?", "string") : ("string", "string?");
+            var source = """
+                         using DwarfMapper;
+                         using System.Collections.Generic;
+                         using System.Runtime.CompilerServices;
+                         namespace Demo;
+                         public enum Platform { Web = 0, Ios = 1, Android = 2 }
+                         [InlineArray(3)] public struct Names3 { private string? _e0; }
+                         [InlineArray(3)] public struct Buf3<T> { private T _e0; }
+                         public sealed class A { public Dictionary<Platform, FIRST> First { get; set; } = new(); public Dictionary<Platform, SECOND> Second { get; set; } = new(); }
+                         public sealed class B { public SLOTS1 First { get; set; } public SLOTS2 Second { get; set; } }
+                         [DwarfMapper]
+                         public partial class M
+                         {
+                             [MapDenseEnumKeys("First")]
+                             [MapDenseEnumKeys("Second")]
+                             public partial B Map(A a);
+                         }
+                         """.Replace("FIRST", first, StringComparison.Ordinal)
+                .Replace("SECOND", second, StringComparison.Ordinal)
+                .Replace("SLOTS1", genericSlots ? "Buf3<" + first + ">" : "Names3", StringComparison.Ordinal)
+                .Replace("SLOTS2", genericSlots ? "Buf3<" + second + ">" : "Names3", StringComparison.Ordinal);
+
+            var warnings = GeneratorTestHarness.GeneratedCodeWarnings(source);
+
+            Assert.True(warnings.IsEmpty,
+                "Warnings in generated code:\n  " + string.Join("\n  ", warnings.Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture))));
+        }
+
         [Fact]
         public void A_long_backed_member_outside_int_is_refused_rather_than_wrapped_into_range()
         {

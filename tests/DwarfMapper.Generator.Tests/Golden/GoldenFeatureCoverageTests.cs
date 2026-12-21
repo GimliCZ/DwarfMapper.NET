@@ -227,6 +227,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                     // The nullable-value dictionary has its own helper: shared with the plain one, its parameter was
                     // the plain type.
                     "CollectionHelperPerNullableSource", "global::System.Collections.Generic.Dictionary<string, string?>? src"
+                },
+                {
+                    // The nullable pair's own helper, its return type and its parameter both annotated.
+                    "DenseEnumNullableValue", "global::Demo.Buf3<string?> __DwarfDense_"
                 }
             };
         }

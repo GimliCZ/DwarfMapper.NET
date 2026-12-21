@@ -893,6 +893,32 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                                [DwarfMapper]
                                                                public partial class M { public partial Dst Map(Src s); }
                                                                """, "DwarfGenerator");
+
+            // [MapDenseEnumKeys] over a nullable and a plain reference value, into a generic inline array (round 37,
+            // C-11). The helper's signature carries both types' annotations, and each pair gets its own helper. The
+            // corpus's one other dense case maps `int` into a non-generic inline array.
+            yield return ("DenseEnumNullableValue", """
+                                                    #nullable enable
+                                                    using System.Collections.Generic;
+                                                    using System.Runtime.CompilerServices;
+                                                    using DwarfMapper;
+                                                    namespace Demo;
+                                                    public enum Platform { Web = 0, Ios = 1, Android = 2 }
+                                                    [InlineArray(3)] public struct Buf3<T> { private T _e0; }
+                                                    public sealed class Src
+                                                    {
+                                                        public Dictionary<Platform, string?> Notes { get; set; } = new();
+                                                        public Dictionary<Platform, string> Names { get; set; } = new();
+                                                    }
+                                                    public sealed class Dst { public Buf3<string?> Notes { get; set; } public Buf3<string> Names { get; set; } }
+                                                    [DwarfMapper]
+                                                    public partial class M
+                                                    {
+                                                        [MapDenseEnumKeys(nameof(Dst.Notes))]
+                                                        [MapDenseEnumKeys(nameof(Dst.Names))]
+                                                        public partial Dst Map(Src s);
+                                                    }
+                                                    """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

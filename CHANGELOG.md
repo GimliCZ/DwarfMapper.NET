@@ -82,6 +82,10 @@ section must stay under 125,000 characters.
   The map wrote `Address.City` straight after the factory call and threw `NullReferenceException` when the factory left
   `Address` null. The intermediate is now created first when it is null, as it already was without a factory. An
   intermediate the factory did create is kept.
+- **`[MapDenseEnumKeys]` with a nullable reference value no longer warns in the generated file.** A
+  `Dictionary<Platform, string?>` into slots that admit null raised CS8620, because the generated helper declared its
+  parameter as `Dictionary<Platform, string>`. A generic inline array such as `Buf3<string?>` also raised CS8619. The
+  helper now declares both types with their annotations, and a plain and a nullable source each get their own helper.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

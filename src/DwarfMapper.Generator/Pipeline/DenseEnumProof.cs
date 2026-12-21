@@ -207,8 +207,13 @@ namespace DwarfMapper.Generator.Pipeline
             DensePlan plan,
             int offset)
         {
-            var srcFq = Fq(srcType);
-            var tgtFq = Fq(tgtType);
+            // Both printed WITH their inner annotations: they type the helper's signature, and they key its name. The
+            // plain format drops every inner `?`, so a `Dictionary<E, string?>` source met a `Dictionary<E, string>`
+            // parameter (CS8620), a `Buf3<string?>` destination got a `Buf3<string>` back (CS8619), and a plain and a
+            // nullable pair shared one helper typed for whichever came first (round 37, C-11, as C-01 for the
+            // collection helpers). A type with no inner annotation prints as it did, so its helper keeps its name.
+            var srcFq = FqSignature(srcType);
+            var tgtFq = FqSignature(tgtType);
 
             // The offset is part of the KEY, not merely of the body: two methods in one mapper may map the same
             // pair at two offsets, and a helper reused across them would silently give one of them the other's
@@ -498,6 +503,16 @@ namespace DwarfMapper.Generator.Pipeline
         private static string Fq(ITypeSymbol t)
         {
             return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        }
+
+        /// <summary>
+        ///     A type as the helper's signature declares it: inner nullable annotations printed
+        ///     (<c>Dictionary&lt;E, string?&gt;</c>), the outer one stripped because the parameter adds its own <c>?</c>.
+        ///     A type with no inner annotation prints exactly as <see cref="Fq" /> prints it.
+        /// </summary>
+        private static string FqSignature(ITypeSymbol t)
+        {
+            return t.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat);
         }
     }
 }
