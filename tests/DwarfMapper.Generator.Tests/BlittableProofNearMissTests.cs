@@ -56,6 +56,27 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains(expected, NearMissReason(source), StringComparison.Ordinal);
         }
 
+        /// <summary>
+        ///     The array arm's own words around the reason: the member, the shape, and the copy it takes. Round 37 P-03
+        ///     moved the report below the element pair's resolution; the phrase table and the quoted reasons above match
+        ///     the reason alone, so a sentence that lost its subject still passed them.
+        /// </summary>
+        [Fact]
+        public void The_array_hint_names_the_member_and_the_copy_it_takes()
+        {
+            Assert.StartsWith("'V' maps an array whose element types are nearly layout-identical, so it takes the element-by-element copy: ",
+                NearMissReason("""
+                               using DwarfMapper;
+                               namespace Demo;
+                               public struct SrcV { public int X; public int Y; }
+                               public struct DstV { public int X; public int Z; }
+                               public class C { public SrcV[] V { get; set; } = System.Array.Empty<SrcV>(); }
+                               public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
+                               [DwarfMapper] public partial class M { public partial D Map(C c); }
+                               """),
+                StringComparison.Ordinal);
+        }
+
         public static TheoryData<string, string> EveryQuotedReason()
         {
             return new TheoryData<string, string>

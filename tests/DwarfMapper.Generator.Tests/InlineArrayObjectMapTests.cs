@@ -78,6 +78,9 @@ namespace DwarfMapper.Generator.Tests
                 "return Fill.Show(new M().Map(Fill.Pub()));"),
             ["a declared map from an inline array into a class"] = new("", Plain, "public partial Holder Map(SrcPub s);",
                 "return Fill.Show(new M().Map(Fill.Pub()));"),
+            // Its private field leaves the class's member without a source, so a map built past the refusal says so too.
+            ["a declared map from an inline array with a private field into a class"] = new("", Plain,
+                "public partial Holder Map(SrcBuf s);", "return Fill.Show(new M().Map(Fill.Buf()));"),
             ["[GenerateMap] of the pair"] = new("", Plain + " [GenerateMap<SrcBuf, DstBuf>]", "",
                 "return Fill.Show(new M().Map(Fill.Buf()));"),
             ["an update-into map from an inline array"] = new("", Plain, "public partial void Map(SrcPub s, Holder h);",
@@ -174,6 +177,9 @@ namespace DwarfMapper.Generator.Tests
             ["a member"] = "[MapTo(typeof(D))] public class C { public SrcBuf V { get; set; } } public class D { public DstBuf V { get; set; } }",
             ["an array member"] = "[MapTo(typeof(D))] public class C { public SrcBuf[] V { get; set; } } public class D { public DstBuf[] V { get; set; } }",
             ["the type itself"] = "[MapTo(typeof(DstPub))] [System.Runtime.CompilerServices.InlineArray(4)] public struct SrcOwn { public int E; }",
+            // As above for the class model: a plan built past the refusal would find no source for Holder.E.
+            ["the type itself, with a private field, into a class"] =
+                "[MapTo(typeof(Holder))] [System.Runtime.CompilerServices.InlineArray(4)] public struct SrcHidden { private int _e0; }",
         };
 
         public static TheoryData<string> RefusedShapes()
@@ -280,18 +286,42 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(expected, hit.GetMessage(CultureInfo.InvariantCulture));
         }
 
-        /// <summary>The registry's remedy: it reads no conversion method, so the advice is the class model.</summary>
-        [Fact]
-        public void The_MapTo_refusal_points_at_the_class_model()
+        /// <summary>
+        ///     The registry's remedy: it reads no conversion method, so the advice is the class model. At a member the
+        ///     subject is the member; at the registry's own target it is the attribute that asked for the map.
+        /// </summary>
+        [Theory]
+        [InlineData("a member", "'V' maps 'Demo.SrcBuf' to 'Demo.DstBuf', and 'Demo.SrcBuf'")]
+        [InlineData("the type itself", "'[MapTo(typeof(Demo.DstPub))]' maps 'Demo.SrcOwn' to 'Demo.DstPub', and 'Demo.SrcOwn'")]
+        public void The_MapTo_refusal_points_at_the_class_model(string shape, string subject)
         {
             var (diagnostics, _) = GeneratorTestHarness.RunMapToWithSource(
-                "using System.Collections.Generic;\nusing DwarfMapper;\nnamespace Demo;\n" + Types + "\n" + RegistryRefused["a member"]);
+                "using System.Collections.Generic;\nusing DwarfMapper;\nnamespace Demo;\n" + Types + "\n" + RegistryRefused[shape]);
             var hit = Assert.Single(diagnostics, d => string.Equals(d.Id, "DWARF121", StringComparison.Ordinal));
             Assert.Equal(
-                "'V' maps 'Demo.SrcBuf' to 'Demo.DstBuf', and 'Demo.SrcBuf' is an [InlineArray(4)]" + Body +
+                subject + " is an [InlineArray(4)]" + Body +
                 "Map the pair in a [DwarfMapper] class, where a method you write for it converts it, or keep one inline array " +
                 "type on both sides of the member, which is copied as-is",
                 hit.GetMessage(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>
+        ///     A refused target withholds its source's other targets, as every refusal in the registry's target loop does:
+        ///     a source's extensions are emitted whole or not at all. The second run is the control - the same source
+        ///     without the inline array target does get its extension.
+        /// </summary>
+        [Fact]
+        public void A_refused_MapTo_target_withholds_the_other_targets_of_its_source()
+        {
+            const string Prefix = "using System.Collections.Generic;\nusing DwarfMapper;\nnamespace Demo;\n" + Types + "\n";
+            var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(
+                Prefix + "[MapTo(typeof(DstPub), typeof(Holder))] public class Both { public int E { get; set; } }");
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "DWARF121", StringComparison.Ordinal));
+            Assert.DoesNotContain("ToHolder", generated, StringComparison.Ordinal);
+
+            var (_, control) = GeneratorTestHarness.RunMapToWithSource(
+                Prefix + "[MapTo(typeof(Holder))] public class Both { public int E { get; set; } }");
+            Assert.Contains("ToHolder", control, StringComparison.Ordinal);
         }
 
         private static string Members(string src, string dst)
