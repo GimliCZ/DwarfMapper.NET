@@ -60,7 +60,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["DictionaryConverter.cs::SynthesizeInPlace"] = 18,
             ["DictionaryConverter.cs::TryResolve"] = 8,
             ["EnumConverter.cs::TryCreate"] = 7,
-            ["MapEmitter.cs::EmitDeferredAssignments"] = 7,
             ["MapperExtractor.Conversions.cs::ForgiveConverterNullableReturn"] = 8,
             ["MapperExtractor.Conversions.cs::ForgiveNestedNullableArg"] = 9,
             ["MapperExtractor.Conversions.cs::TryResolveConversion"] = 17,

@@ -536,6 +536,14 @@ namespace DwarfMapper.Generator.Pipeline
                     .Append('(').Append(method.EmitParameterName).AppendLine(");");
                 foreach (var member in method.Members)
                 {
+                    // An unflatten member writes through an intermediate the factory may have left null. It is written
+                    // after this loop, once the intermediate exists, as the Preserve and SetNull bodies write it. Written
+                    // here, `__dwarf_target.Address.City = ...` threw NullReferenceException (round 37, E-04).
+                    if (member.UnflattenIntermediateFqn is not null)
+                    {
+                        continue;
+                    }
+
                     var nullTested = false;
                     if (member.WhenPredicate is not null)
                     {
@@ -558,6 +566,8 @@ namespace DwarfMapper.Generator.Pipeline
                     AppendValueExpression(sb, member, method.EmitParameterName, ctxVarName, depthPassFwd, nullTested);
                     sb.AppendLine(";");
                 }
+
+                EmitUnflattenAssignments(sb, method, "__dwarf_target", ctxVarName, depthPassFwd, indent + "    ");
 
                 foreach (var after in method.AfterHooks)
                 {
@@ -657,7 +667,6 @@ namespace DwarfMapper.Generator.Pipeline
                 EmitDeferredAssignments(sb,
                     method,
                     "__dwarf_target",
-                    method.EmitParameterName,
                     ctxVarName,
                     depthPassFwd,
                     indent + "    ");
@@ -838,7 +847,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Deferred members (unflatten / When) — same post-construction handling as the normal path.
             if (HasDeferredMembers(method))
             {
-                EmitDeferredAssignments(sb, method, "__dwarf_t", p, ctxVarName, depthPassFwd, indent + "    ");
+                EmitDeferredAssignments(sb, method, "__dwarf_t", ctxVarName, depthPassFwd, indent + "    ");
             }
 
             // After hooks (public methods only), then return.
@@ -1145,7 +1154,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Deferred members (unflatten / When) — same post-construction handling as the construction paths.
             if (HasDeferredMembers(method))
             {
-                EmitDeferredAssignments(sb, method, dst, src, ctxVar, "0", indent + "    ");
+                EmitDeferredAssignments(sb, method, dst, ctxVar, "0", indent + "    ");
             }
 
             foreach (var after in method.AfterHooks)
@@ -1382,7 +1391,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (hasDeferred)
             {
-                EmitDeferredAssignments(sb, method, "__dwarf_target", p, ctxVarName, depthPassFwd, indent + "        ");
+                EmitDeferredAssignments(sb, method, "__dwarf_target", ctxVarName, depthPassFwd, indent + "        ");
             }
 
             if (useLocal)
@@ -1574,21 +1583,21 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Emits the deferred (post-construction) member assignments onto <paramref name="targetVar" />:
-        ///     unflatten members (instantiate each intermediate root once, then assign the dotted leaf) and
-        ///     When-guarded members (<c>if (pred(src)) target.X = value;</c>). Shared by the normal, Preserve, and
-        ///     SetNull emit paths so every path handles Phase-4 (unflatten) and Phase-8 (When) members identically.
-        ///     <paramref name="indent" /> is the full leading whitespace for each emitted statement.
+        ///     Emits the unflatten members onto <paramref name="targetVar" />: each intermediate root is created once, when
+        ///     it is null, and then the dotted leaf is assigned. The first part of <see cref="EmitDeferredAssignments" />, and
+        ///     the only part the [MapConstructor] branch of the default body needs. That branch writes its When and null-skip
+        ///     members inline, and an unflatten member carries neither: the extractor refuses When on a dotted target
+        ///     (DWARF045) and leaves it out of the null skip.
         /// </summary>
-        private static void EmitDeferredAssignments(
+        private static void EmitUnflattenAssignments(
             StringBuilder sb,
             MapMethodModel method,
             string targetVar,
-            string paramName,
             string ctxVarName,
             string depthArg,
             string indent)
         {
+            var paramName = method.EmitParameterName;
             var emittedRoots = new HashSet<string>(StringComparer.Ordinal);
             foreach (var member in method.Members)
             {
@@ -1610,6 +1619,26 @@ namespace DwarfMapper.Generator.Pipeline
                 AppendValueExpression(sb, member, paramName, ctxVarName, depthArg);
                 sb.AppendLine(";");
             }
+        }
+
+        /// <summary>
+        ///     Emits the deferred (post-construction) member assignments onto <paramref name="targetVar" />:
+        ///     unflatten members (instantiate each intermediate root once, then assign the dotted leaf) and
+        ///     When-guarded members (<c>if (pred(src)) target.X = value;</c>). Shared by the normal, Preserve, and
+        ///     SetNull emit paths so every path handles Phase-4 (unflatten) and Phase-8 (When) members identically.
+        ///     <paramref name="indent" /> is the full leading whitespace for each emitted statement. The value expressions
+        ///     read the method's own parameter, <c>method.EmitParameterName</c>.
+        /// </summary>
+        private static void EmitDeferredAssignments(
+            StringBuilder sb,
+            MapMethodModel method,
+            string targetVar,
+            string ctxVarName,
+            string depthArg,
+            string indent)
+        {
+            var paramName = method.EmitParameterName;
+            EmitUnflattenAssignments(sb, method, targetVar, ctxVarName, depthArg, indent);
 
             foreach (var member in method.Members)
             {

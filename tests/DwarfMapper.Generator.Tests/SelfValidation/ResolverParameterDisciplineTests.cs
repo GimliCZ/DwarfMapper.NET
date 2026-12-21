@@ -174,7 +174,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Share.cs::TryPlanShare = 8",
             "DictionaryConverter.cs::TryResolve = 7",
             "EnumConverter.cs::TryCreate = 7",
-            "MapEmitter.cs::EmitDeferredAssignments = 7",
             "MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph = 7",
             "MapperExtractor.Flatten.cs::AppendFlatNodeMemberExpr = 7",
             "MapperExtractor.Flatten.cs::CollectReverseRenames = 7",

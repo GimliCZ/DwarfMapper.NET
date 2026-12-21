@@ -823,6 +823,28 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                          [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
                                                          public partial class M { public partial NodeDto Map(Node n); }
                                                          """, "DwarfGenerator");
+
+            // A [MapConstructor] factory beside an unflatten target, in the default mode (round 37, E-04). The factory
+            // branch of the default body wrote `__dwarf_target.Address.City` straight after the factory call and threw
+            // NullReferenceException when the factory left Address null; it now creates the intermediate first, after
+            // the member loop. No golden case had a factory and an unflatten target on one pair.
+            yield return ("ConstructorFactoryUnflatten", """
+                                                         #nullable enable
+                                                         using DwarfMapper;
+                                                         namespace Demo;
+                                                         public class Order { public int Id { get; set; } public string City { get; set; } = ""; }
+                                                         public class AddressDto { public string City { get; set; } = ""; public string Zip { get; set; } = ""; }
+                                                         public class OrderDto { public int Id { get; set; } public string Tag { get; set; } = ""; public AddressDto? Address { get; set; } }
+                                                         [DwarfMapper]
+                                                         [GenerateMap<Order, OrderDto>]
+                                                         [MapConstructor<Order, OrderDto>(nameof(Create))]
+                                                         [MapIgnore<OrderDto>(nameof(OrderDto.Tag))]
+                                                         [MapProperty<Order, OrderDto>(nameof(Order.City), "Address.City")]
+                                                         public partial class M
+                                                         {
+                                                             private static OrderDto Create(Order o) => new OrderDto { Tag = "made" };
+                                                         }
+                                                         """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

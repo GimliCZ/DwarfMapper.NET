@@ -70,6 +70,10 @@ section must stay under 125,000 characters.
   instead of being set to null. No diagnostic said so when the source was the struct. A pair with a struct destination
   still falls back to the depth bound itself (`DWARF108`), but every pair below it with a reference source and a
   reference destination now cuts its cycles.
+- **A `[MapConstructor]` factory beside an unflatten target (`[MapProperty("City", "Address.City")]`) no longer throws.**
+  The map wrote `Address.City` straight after the factory call and threw `NullReferenceException` when the factory left
+  `Address` null. The intermediate is now created first when it is null, as it already was without a factory. An
+  intermediate the factory did create is kept.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

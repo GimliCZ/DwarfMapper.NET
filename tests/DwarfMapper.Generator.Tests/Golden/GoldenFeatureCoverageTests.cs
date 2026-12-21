@@ -214,6 +214,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                     // A named constructor argument written inside the SetNull guard of the public method, 16 spaces in
                     // (inside its `try`).
                     "SetNullConstructorArguments", "                id: n.Id,"
+                },
+                {
+                    // The factory-built target gets its intermediate before the leaf is written.
+                    "ConstructorFactoryUnflatten", "if (__dwarf_target.Address is null) __dwarf_target.Address = new "
                 }
             };
         }
