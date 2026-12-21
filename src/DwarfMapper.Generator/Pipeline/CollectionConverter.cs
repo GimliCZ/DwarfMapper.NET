@@ -434,7 +434,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Threaded for uniformity with Synthesize, not because it can be observed here: this overload always
             // passes threadCtx: true, and the array fast path that consumes the flag requires !threadCtx.
             var itemReadTwice = ElementExprReadsItemTwice(elemNull);
-            var registerBeforeFill = synth[existingName].RegistersBeforeFill;
+            // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
+            var existing = synth[existingName];
 
             var w = new CodeWriter(1);
             EmitBody(w,
@@ -448,10 +449,10 @@ namespace DwarfMapper.Generator.Pipeline
                 shape,
                 false,
                 true,
-                registerBeforeFill,
+                existing.RegistersBeforeFill,
                 tgtElem.IsValueType,
                 itemReadTwice);
-            synth[existingName] = new SynthesizedMethod(existingName, w.ToString()) { RegistersBeforeFill = registerBeforeFill };
+            synth[existingName] = existing with { Code = w.ToString() };
         }
 
         /// <summary>Dispatches body emission to the per-shape emitter. Shared by Synthesize / SynthesizeInPlace.</summary>

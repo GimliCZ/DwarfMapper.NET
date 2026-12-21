@@ -277,7 +277,9 @@ namespace DwarfMapper.Generator.Pipeline
             // declared converter was emitted with neither the argument nor the result forgiven.
             var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, keyNeedsCtx, srcKeyIsNullableRef, keyConverterParamIsNonNullableRef, keyConverterReturnIsNullableRef);
             var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, valNeedsCtx, srcValIsNullableRef, valConverterParamIsNonNullableRef, valConverterReturnIsNullableRef);
-            var registerBeforeFill = synth[existingName].RegistersBeforeFill;
+            // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
+            var existing = synth[existingName];
+            var registerBeforeFill = existing.RegistersBeforeFill;
 
             var w = new CodeWriter(1);
             using (w.Block("private " + retAnnot + " " + existingName + "(" + srcParam + " src" + CtxDepthParams + ")"))
@@ -319,7 +321,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            synth[existingName] = new SynthesizedMethod(existingName, w.ToString()) { RegistersBeforeFill = registerBeforeFill };
+            synth[existingName] = existing with { Code = w.ToString() };
         }
 
         // ─── Helpers ──────────────────────────────────────────────────────────────
