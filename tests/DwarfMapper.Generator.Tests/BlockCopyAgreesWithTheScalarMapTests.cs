@@ -158,6 +158,41 @@ namespace DwarfMapper.Generator.Tests
                 "new SrcV { In = new SrcI { A = 1, B = 2 } }",
                 "d.In.A + \",\" + d.In.B",
                 "1,0"),
+            // A member the map writes besides the fields: every field is copied, the setter is not run.
+            ["a destination property that holds no field"] = new(
+                """
+                public struct SrcV { public int X; public int Note => X + 100; }
+                public struct DstV { public static int Noted; public int X; public int Note { get => 0; set => Noted = value; } }
+                """,
+                "[DwarfMapper]",
+                "",
+                "new SrcV { X = 1 }",
+                "d.X + \",\" + System.Threading.Interlocked.Exchange(ref DstV.Noted, 0)",
+                "1,101"),
+            // Redeclared last, so the fields still line up and the layout proof passes; the other property is still the
+            // compiler's, so a look at one of them is not enough.
+            ["a record that redeclares one of its positional properties"] = new(
+                """
+                public record struct SrcV(int X, int Y);
+                public record struct DstV(int X, int Y) { public int Y { get; init; } = Y < 0 ? 0 : Y; }
+                """,
+                "[DwarfMapper]",
+                "",
+                "new SrcV(7, -5)",
+                "d.X + \",\" + d.Y",
+                "7,0"),
+            // The declaration has no body; the implementation, which the map runs, has one.
+            ["a partial property whose implementation has a body"] = new(
+                """
+                public struct SrcV { public int X { get; set; } }
+                public partial struct DstV { public partial int X { get; set; } }
+                public partial struct DstV { public partial int X { get => field; set => field = value < 0 ? 0 : value; } }
+                """,
+                "[DwarfMapper]",
+                "",
+                "new SrcV { X = -5 }",
+                "d.X.ToString(System.Globalization.CultureInfo.InvariantCulture)",
+                "0"),
         };
 
         private static readonly Dictionary<string, Pair> Agreeing = new(StringComparer.Ordinal)
