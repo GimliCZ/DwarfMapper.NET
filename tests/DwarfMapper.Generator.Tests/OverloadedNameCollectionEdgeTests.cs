@@ -326,6 +326,63 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(expected, RunProbe(Dispatch(zooMethod), probe));
         }
 
+        // Under Preserve an element that keeps its declared route - a [MapDerivedType] dispatch - is mapped through the
+        // method's companion, with the one context, also where the destination is not filled in place. A list or an
+        // array threads the context for its own registration anyway; an immutable collection threads it only because
+        // the element asked for it. No cycle here, so nothing later repairs a call that went out without it: two
+        // references to one source element come back as one object only when the context was passed.
+        private static string SharedDispatchElement(string zooMethod, string source, string target, string fill, string first, string second)
+        {
+            return $$"""
+                     #nullable enable
+                     using System.Collections.Immutable;
+                     using DwarfMapper;
+                     namespace Demo;
+                     public abstract class Animal { public int V { get; set; } }
+                     public class Dog : Animal { }
+                     public abstract class AnimalDto { public int V { get; set; } }
+                     public class DogDto : AnimalDto { }
+                     public class Zoo { public {{source}} Items { get; set; } = {{source}}.Empty; }
+                     public class ZooDto { public {{target}} Items { get; set; } = {{target}}.Empty; }
+                     {{Preserve}}
+                     public partial class M
+                     {
+                         [MapDerivedType<Dog, DogDto>]
+                         public partial AnimalDto Map(Animal a);
+                         public partial ZooDto {{zooMethod}}(Zoo z);
+                     }
+                     public static class Probe
+                     {
+                         public static string Run()
+                         {
+                             Animal shared = new Dog { V = 7 };
+                             var dto = new M().{{zooMethod}}(new Zoo { Items = {{fill}} });
+                             return "same=" + ReferenceEquals({{first}}, {{second}}) + ", " + {{first}}.GetType().Name + " " + {{first}}.V;
+                         }
+                     }
+                     """;
+        }
+
+        [Theory]
+        [InlineData("Map")]
+        [InlineData("MapZoo")]
+        public void Under_Preserve_an_immutable_list_of_a_dispatch_element_shares_the_context(string zooMethod)
+        {
+            var source = SharedDispatchElement(zooMethod, "ImmutableList<Animal>", "ImmutableList<AnimalDto>",
+                "ImmutableList.Create(shared, shared)", "dto.Items[0]", "dto.Items[1]");
+            Assert.Equal("same=True, DogDto 7", RunProbe(source, "Run"));
+        }
+
+        [Theory]
+        [InlineData("Map")]
+        [InlineData("MapZoo")]
+        public void Under_Preserve_an_immutable_dictionary_of_a_dispatch_value_shares_the_context(string zooMethod)
+        {
+            var source = SharedDispatchElement(zooMethod, "ImmutableDictionary<string, Animal>", "ImmutableDictionary<string, AnimalDto>",
+                "ImmutableDictionary<string, Animal>.Empty.Add(\"a\", shared).Add(\"b\", shared)", "dto.Items[\"a\"]", "dto.Items[\"b\"]");
+            Assert.Equal("same=True, DogDto 7", RunProbe(source, "Run"));
+        }
+
         /// <summary>Compiles the source with the generator, runs <c>Demo.Probe.&lt;method&gt;()</c> and returns its report.</summary>
         private static string RunProbe(string source, string method)
         {

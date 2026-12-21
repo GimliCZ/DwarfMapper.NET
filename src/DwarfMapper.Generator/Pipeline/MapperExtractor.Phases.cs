@@ -713,10 +713,7 @@ namespace DwarfMapper.Generator.Pipeline
                         // Companion's self-calls also use the companion (already patched above).
                     };
                     methods.Add(companion);
-                    continue;
                 }
-
-                PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             }
 
             // Round 35 T14. One pass is not enough: a method reads recursionCapableNames as the loop found it, so a
@@ -726,6 +723,11 @@ namespace DwarfMapper.Generator.Pipeline
             // a file no consumer can edit (a concrete-base [MapDerivedType] pair with a cycle through the arm). The
             // step is idempotent, so it is repeated until a whole pass changes nothing; the set only grows, and it
             // is bounded by the number of methods.
+            //
+            // This loop is the ONLY propagation. The loop above used to take one propagation step itself for every
+            // method it did not give a companion; this fixed point redid all of it, so the step changed no generated
+            // byte - and it gave the loop below a free first pass, which is why no test noticed when the loop below
+            // was cut to a single pass (a mutation run of round 37 found both).
             bool changedInPass;
             do
             {
