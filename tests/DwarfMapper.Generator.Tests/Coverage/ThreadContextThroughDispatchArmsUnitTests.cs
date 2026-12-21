@@ -36,7 +36,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static MapMethodModel Run(MapMethodModel model, HashSet<string>? recursionCapable = null, HashSet<string>? selfRecursive = null)
         {
             var methods = new List<MapMethodModel> { model };
-            MapperExtractor.ThreadContextThroughDispatchArms(methods, recursionCapable ?? Names(), selfRecursive ?? Names(), 128);
+            MapperExtractor.ThreadContextThroughDispatchArms(methods, recursionCapable ?? Names(), selfRecursive ?? Names(), 128, new Dictionary<string, int>(StringComparer.Ordinal));
             return Assert.Single(methods);
         }
 
@@ -81,7 +81,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var noArms = Dispatch("Other", isPartial: true);
             var methods = new List<MapMethodModel> { plain, noArms };
 
-            MapperExtractor.ThreadContextThroughDispatchArms(methods, Names(), Names(), 128);
+            MapperExtractor.ThreadContextThroughDispatchArms(methods, Names(), Names(), 128, new Dictionary<string, int>(StringComparer.Ordinal));
 
             Assert.Equal(plain, methods[0]);
             Assert.Equal(noArms, methods[1]);

@@ -60,6 +60,13 @@ namespace DwarfMapper.IntegrationTests
     [GenerateMap<DeepCollChain, DeepCollChainDto>]
     public partial class DeepCollChainMapper;
 
+// The same collection-edge chain in a mapper with a second, unrelated pair. [GenerateMap] names every pair's method
+// `Map`, so the element method the collection helper calls is now an overloaded name - which must not change the guard.
+    [DwarfMapper]
+    [GenerateMap<DeepCollChain, DeepCollChainDto>]
+    [GenerateMap<DeepChain, DeepChainDto>]
+    public partial class DeepCollChainTwoPairMapper;
+
     public class DeepRecursionGuardRuntimeTests
     {
         private static DeepChain BuildChain(int depth)
@@ -119,6 +126,31 @@ namespace DwarfMapper.IntegrationTests
             var deep = BuildCollChain(500);
 
             Assert.Throws<DwarfMappingDepthException>(() => new DeepCollChainMapper().Map(deep));
+        }
+
+        [Fact]
+        public void Deep_chain_through_a_COLLECTION_edge_is_guarded_in_a_mapper_with_more_pairs()
+        {
+            var deep = BuildCollChain(500);
+
+            Assert.Throws<DwarfMappingDepthException>(() => new DeepCollChainTwoPairMapper().Map(deep));
+        }
+
+        [Fact]
+        public void A_shallow_chain_through_a_COLLECTION_edge_maps_normally_in_a_mapper_with_more_pairs()
+        {
+            var dto = new DeepCollChainTwoPairMapper().Map(BuildCollChain(8));
+
+            var n = 0;
+            var cur = dto;
+            while (cur.Kids.Count > 0)
+            {
+                Assert.Equal(n++, cur.V);
+                cur = Assert.Single(cur.Kids);
+            }
+
+            Assert.Equal(n++, cur.V);
+            Assert.Equal(8, n);
         }
 
         [Fact]

@@ -36,7 +36,11 @@ namespace DwarfMapper.Generator.Pipeline
         // after recursion-capability is finalised, the post-pass upgrades only those helpers whose
         // element method turned out self-recursive (companion exists), keeping non-recursive collections
         // zero-overhead. Closures capture ITypeSymbols — safe because the registry is Extract-scoped.
-        private readonly List<(string HelperName, string[] ElemMethods, Action<Func<string, string>> ReSynth)>
+        //
+        // An element is its method AND the parameter type of the overload resolution adopted (null for a synthesized
+        // method, whose name is unique). The name alone cannot say which overload it meant, and [GenerateMap] names
+        // every pair it generates `Map`: keyed by name, an overloaded element method was never upgraded at all.
+        private readonly List<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, string>> ReSynth)>
             _ctxUpgradeCandidates =
                 new();
 
@@ -74,7 +78,9 @@ namespace DwarfMapper.Generator.Pipeline
 
         private Func<string, ITypeSymbol, bool> _keepsDeclaredRoute = static (_, _) => false;
 
-        private readonly HashSet<string> _requiredDepthCompanions = new(StringComparer.Ordinal);
+        // A declared method by its name and parameter type: one overload of a name can need its companion while another
+        // does not.
+        private readonly HashSet<(string Method, string? ParamTypeFqn)> _requiredDepthCompanions = new();
 
         private readonly List<(string FlattenSourceFqn, string FlattenTargetFqn, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
 
@@ -97,30 +103,33 @@ namespace DwarfMapper.Generator.Pipeline
         public bool HasPending => _buildQueue.Count > 0;
 
         /// <summary>The recorded None-mode ctx-upgrade candidates (see <see cref="RecordCtxUpgradeCandidate" />).</summary>
-        public IReadOnlyList<(string HelperName, string[] ElemMethods, Action<Func<string, string>> ReSynth)>
+        public IReadOnlyList<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, string>> ReSynth)>
             CtxUpgradeCandidates
             => _ctxUpgradeCandidates;
 
         /// <summary>
-        ///     True for a declared mapper method whose context-taking depth companion must be emitted although nothing
-        ///     found it on a recursion cycle: under Preserve a collection or dictionary helper calls the companion
-        ///     from the start (see <see cref="RequireDepthCompanion" />).
+        ///     True for the declared mapper method <paramref name="methodName" /> taking
+        ///     <paramref name="parameterTypeFqn" /> when its context-taking depth companion must be emitted although
+        ///     nothing found it on a recursion cycle: under Preserve a collection or dictionary helper calls the
+        ///     companion from the start (see <see cref="RequireDepthCompanion" />).
         /// </summary>
-        public bool RequiresDepthCompanion(string methodName)
+        public bool RequiresDepthCompanion(string methodName, string parameterTypeFqn)
         {
-            return _requiredDepthCompanions.Contains(methodName);
+            return _requiredDepthCompanions.Contains((methodName, parameterTypeFqn));
         }
 
         /// <summary>
-        ///     Records that the declared method <paramref name="methodName" /> is called by a helper through its depth
-        ///     companion, and returns that companion's name. Round 35 T12: under Preserve an element that resolves to
-        ///     a declared mapper method (a <c>[MapDerivedType]</c> dispatch, a map from an abstract source) was called
-        ///     as the PUBLIC method, each call on a fresh context - two references to one element became two objects,
-        ///     and a cycle through the collection never met itself.
+        ///     Records that the overload of the declared method <paramref name="methodName" /> taking
+        ///     <paramref name="parameterTypeFqn" /> is called by a helper through its depth companion, and returns that
+        ///     companion's name. Round 35 T12: under Preserve an element that resolves to a declared mapper method (a
+        ///     <c>[MapDerivedType]</c> dispatch, a map from an abstract source) was called as the PUBLIC method, each
+        ///     call on a fresh context - two references to one element became two objects, and a cycle through the
+        ///     collection never met itself. Companions overload on the parameter type exactly as their public methods
+        ///     do, so the call binds to the companion of the overload it resolved.
         /// </summary>
-        public string RequireDepthCompanion(string methodName)
+        public string RequireDepthCompanion(string methodName, string? parameterTypeFqn)
         {
-            _requiredDepthCompanions.Add(methodName);
+            _requiredDepthCompanions.Add((methodName, parameterTypeFqn));
             return GeneratedNames.Depth + methodName;
         }
 
@@ -351,14 +360,14 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Records a collection/dict helper that may need ctx-threading if one of
-        ///     <paramref name="elemMethods" /> turns out self-recursive. <paramref name="reSynth" /> receives a
-        ///     resolver (method → ctx-companion-name if self-recursive, else the method itself) and rewrites
-        ///     the helper body in place.
+        ///     Records a collection/dict helper that may need ctx-threading if one of <paramref name="elements" />
+        ///     turns out self-recursive. <paramref name="reSynth" /> receives a resolver (method and the parameter type
+        ///     of the overload it resolved → ctx-companion-name if that overload is self-recursive, else the method
+        ///     itself) and rewrites the helper body in place.
         /// </summary>
-        public void RecordCtxUpgradeCandidate(string helperName, string[] elemMethods, Action<Func<string, string>> reSynth)
+        public void RecordCtxUpgradeCandidate(string helperName, (string Method, string? ParamTypeFqn)[] elements, Action<Func<string, string?, string>> reSynth)
         {
-            _ctxUpgradeCandidates.Add((helperName, elemMethods, reSynth));
+            _ctxUpgradeCandidates.Add((helperName, elements, reSynth));
         }
 
         /// <summary>

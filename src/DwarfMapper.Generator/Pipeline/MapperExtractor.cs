@@ -466,6 +466,7 @@ namespace DwarfMapper.Generator.Pipeline
             var declaredNameCount = new Dictionary<string, int>(StringComparer.Ordinal);
             var allCallGraph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var nodesOnCycle = new HashSet<string>(StringComparer.Ordinal);
+            // Keyed like the call graph's nodes (DeclKey): an overloaded name is one entry per overload on a cycle.
             var selfRecursivePublicMethods = new HashSet<string>(StringComparer.Ordinal);
 
             DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, nodesOnCycle, selfRecursivePublicMethods, allCallGraph);
@@ -476,11 +477,11 @@ namespace DwarfMapper.Generator.Pipeline
             // ── None+Throw: upgrade collection/dict helpers whose element method is self-recursive ──
             UpgradeElementHelpersOnRecursionCycle(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, nodesOnCycle, declaredNameCount);
             // ── Mark public methods and synthesized methods that call recursion-capable pairs ─
-            MarkRecursionCapableCallers(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+            MarkRecursionCapableCallers(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
-            PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode);
+            PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);
             // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
-            ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+            ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── MF-B fix: Preserve + [MapDerivedType] dispatch wrapper synthesis ─────────
             SynthesizePreserveDispatchWrappers(methods, recursionCapableNames, synthesized, maxDepth, isPreserveMode);
             // ── Plan 19 C2: Preserve mode post-processing ───────────────────────────

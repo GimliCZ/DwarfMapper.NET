@@ -53,7 +53,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static List<MapMethodModel> Run()
         {
             var methods = new List<MapMethodModel> { Declared("Map", Edges("M"), Edges("c")) };
-            MapperExtractor.MarkRecursionCapableCallers(methods, Names(Helper), Names("Map", "Other"), 128);
+            MapperExtractor.MarkRecursionCapableCallers(methods, Names(Helper), Names("Map", "Other"), 128, new Dictionary<string, int>(StringComparer.Ordinal));
             return methods;
         }
 

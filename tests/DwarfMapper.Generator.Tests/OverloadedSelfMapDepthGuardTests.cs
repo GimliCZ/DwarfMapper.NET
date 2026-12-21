@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Text.RegularExpressions;
 using Xunit;
 
 // An overloaded self-map must get the same depth guard as a uniquely named one.
@@ -65,6 +66,36 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains(Companion, generated, StringComparison.Ordinal);
             Assert.Contains("__DwarfMap_Depth_Map(n.Next!, ctx, depth + 1)", generated, StringComparison.Ordinal);
             Assert.DoesNotContain("Map(n.Next)", generated.Replace("__DwarfMap_Depth_Map(n.Next", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        }
+
+        // The guard is for the overload on the cycle, not for every method of its name. `Map(Other)` is on no cycle: it
+        // opens no context, has no depth companion, and the recursive map calls it as the public method it is. Keyed by
+        // name, one recursive `Map` made every `Map` of the mapper - every pair of a [GenerateMap] mapper - allocate a
+        // context per call.
+        [Fact]
+        public void A_flat_overload_beside_a_recursive_one_opens_no_context()
+        {
+            const string src = """
+                               using DwarfMapper;
+                               namespace Demo;
+                               public class Node { public int V { get; set; } public Node? Next { get; set; } public Other? Tag { get; set; } }
+                               public class NodeDto { public int V { get; set; } public NodeDto? Next { get; set; } public OtherDto? Tag { get; set; } }
+                               public class Other { public int B { get; set; } }
+                               public class OtherDto { public int B { get; set; } }
+                               [DwarfMapper]
+                               public partial class M
+                               {
+                                   public partial NodeDto Map(Node n);
+                                   public partial OtherDto Map(Other o);
+                               }
+                               """;
+
+            var generated = GeneratorAssert.EmitsCompilableCode(src);
+            Assert.Contains(Companion, generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("DwarfRefContext(", OverloadedNameCollectionEdgeTests.Body(generated, "Map(global::Demo.Other o)"), StringComparison.Ordinal);
+            Assert.DoesNotContain("__DwarfMap_Depth_Map(global::Demo.Other ", generated, StringComparison.Ordinal);
+            Assert.Matches(new Regex(@"(?<![\w.])Map\(n\.Tag\)", RegexOptions.CultureInvariant), generated);
+            Assert.DoesNotContain("__DwarfMap_Depth_Map(n.Tag", generated, StringComparison.Ordinal);
         }
 
         [Fact]

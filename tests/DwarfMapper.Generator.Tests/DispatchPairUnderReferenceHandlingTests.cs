@@ -27,9 +27,10 @@ namespace DwarfMapper.Generator.Tests
         public const string SetNull = "[DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]";
 
         // The public dispatch called on an element, a dictionary entry or an array slot: one argument, no context.
-        private static readonly Regex PublicElementCall = new(@"(?<![\w.])MapAnimal\((__item|__kv\.\w+|src\[__i\])\)", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
-
-        private const string CompanionElementCall = "__DwarfMap_Depth_MapAnimal(__item, ctx, depth + 1)";
+        private static Regex PublicElementCall(string dispatchName)
+        {
+            return new Regex(@"(?<![\w.])" + dispatchName + @"\((__item|__kv\.\w+|src\[__i\])\)", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
+        }
 
         /// <summary>
         ///     A zoo holding the dispatch pair five ways. <paramref name="cyclic" /> gives the derived type a way back
@@ -76,14 +77,17 @@ namespace DwarfMapper.Generator.Tests
                      """;
         }
 
-        public static TheoryData<string, bool, bool> EveryShape()
+        // Every shape twice: with a dispatch name of its own, and with `Map`, which the zoo's own method also carries. An
+        // overloaded name is no reason to treat an element differently - resolution records which overload it adopted.
+        public static TheoryData<string, bool, bool, string> EveryShape()
         {
-            var data = new TheoryData<string, bool, bool>();
+            var data = new TheoryData<string, bool, bool, string>();
             foreach (var mode in new[] { None, Preserve, SetNull })
             foreach (var abstractBase in new[] { false, true })
             foreach (var cyclic in new[] { false, true })
+            foreach (var dispatchName in new[] { "MapAnimal", "Map" })
             {
-                data.Add(mode, abstractBase, cyclic);
+                data.Add(mode, abstractBase, cyclic, dispatchName);
             }
 
             return data;
@@ -102,9 +106,9 @@ namespace DwarfMapper.Generator.Tests
         // had already passed was never looked at again. Every shape is held here, not only the one that failed.
         [Theory]
         [MemberData(nameof(EveryShape))]
-        public void The_generated_code_compiles_in_every_mode_and_shape(string mode, bool abstractBase, bool cyclic)
+        public void The_generated_code_compiles_in_every_mode_and_shape(string mode, bool abstractBase, bool cyclic, string dispatchName)
         {
-            Generated(Source(mode, abstractBase, cyclic));
+            Generated(Source(mode, abstractBase, cyclic, dispatchName));
         }
 
         // T12. Where the element's method needs the shared context - it is on a recursion cycle, or the mode is
@@ -112,22 +116,23 @@ namespace DwarfMapper.Generator.Tests
         // to call the public method, each call opening a context of its own.
         [Theory]
         [MemberData(nameof(EveryShape))]
-        public void A_helper_calls_the_dispatch_with_the_shared_context_where_one_is_needed(string mode, bool abstractBase, bool cyclic)
+        public void A_helper_calls_the_dispatch_with_the_shared_context_where_one_is_needed(string mode, bool abstractBase, bool cyclic, string dispatchName)
         {
-            var generated = Generated(Source(mode, abstractBase, cyclic));
+            var generated = Generated(Source(mode, abstractBase, cyclic, dispatchName));
+            var companion = "__DwarfMap_Depth_" + dispatchName;
 
             if (cyclic || mode == Preserve)
             {
-                Assert.Contains(CompanionElementCall, generated, StringComparison.Ordinal);
-                Assert.Contains("__DwarfMap_Depth_MapAnimal(__kv.Value, ctx, depth + 1)", generated, StringComparison.Ordinal);
-                Assert.Contains("__DwarfMap_Depth_MapAnimal(__kv.Key, ctx, depth + 1)", generated, StringComparison.Ordinal);
-                Assert.DoesNotMatch(PublicElementCall, generated);
+                Assert.Contains(companion + "(__item, ctx, depth + 1)", generated, StringComparison.Ordinal);
+                Assert.Contains(companion + "(__kv.Value, ctx, depth + 1)", generated, StringComparison.Ordinal);
+                Assert.Contains(companion + "(__kv.Key, ctx, depth + 1)", generated, StringComparison.Ordinal);
+                Assert.DoesNotMatch(PublicElementCall(dispatchName), generated);
             }
             else
             {
                 // No cycle and no identity to keep: the public method is the whole of it, and nothing is added.
-                Assert.Matches(PublicElementCall, generated);
-                Assert.DoesNotContain("__DwarfMap_Depth_MapAnimal", generated, StringComparison.Ordinal);
+                Assert.Matches(PublicElementCall(dispatchName), generated);
+                Assert.DoesNotContain(companion, generated, StringComparison.Ordinal);
             }
         }
 
@@ -138,9 +143,9 @@ namespace DwarfMapper.Generator.Tests
         // element or entry reaches it except through the dispatch.
         [Theory]
         [MemberData(nameof(EveryShape))]
-        public void The_dispatch_is_never_replaced_by_a_map_of_the_base_type(string mode, bool abstractBase, bool cyclic)
+        public void The_dispatch_is_never_replaced_by_a_map_of_the_base_type(string mode, bool abstractBase, bool cyclic, string dispatchName)
         {
-            var source = Source(mode, abstractBase, cyclic);
+            var source = Source(mode, abstractBase, cyclic, dispatchName);
             var (diagnostics, generated) = GeneratorTestHarness.Run(source);
 
             var uses = BaseMapUse.Matches(generated);
@@ -152,17 +157,6 @@ namespace DwarfMapper.Generator.Tests
         // The map of the base pair, with what stands before it: the base arm's pattern, or its own declaration.
         private static readonly Regex BaseMapUse = new(@"(?<before>global::Demo\.Animal __s => |private global::Demo\.AnimalDto |)__DwarfMap_Obj_global__Demo_Animal_global__Demo_AnimalDto_\w*\(",
             RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
-
-        // An overloaded name cannot be told which overload its companion would stand for, here as everywhere a
-        // companion is chosen by name: the helpers keep the public call, and the code still compiles.
-        [Fact]
-        public void An_overloaded_dispatch_name_is_left_as_the_public_call_under_Preserve()
-        {
-            var generated = Generated(Source(Preserve, true, false, "Map"));
-
-            Assert.Contains("(Map(__item)", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("__DwarfMap_Depth_Map(", generated, StringComparison.Ordinal);
-        }
 
         // The same single pass, in a shape that has nothing to do with a dispatch: a span or async-stream map whose
         // element holds a self-referencing member. The element's helper takes the context; the span method, which
@@ -245,14 +239,16 @@ namespace DwarfMapper.Generator.Tests
             var registry = new NestedMappingRegistry();
 
             Assert.False(registry.KeepsDeclaredRoute("Dispatch", animal));
-            Assert.False(registry.RequiresDepthCompanion("Dispatch"));
+            Assert.False(registry.RequiresDepthCompanion("Dispatch", "global::Demo.Animal"));
 
             registry.SetDeclaredRouteRule((name, type) => name == "Dispatch" && SymbolEqualityComparer.Default.Equals(type, animal));
             Assert.True(registry.KeepsDeclaredRoute("Dispatch", animal));
             Assert.False(registry.KeepsDeclaredRoute("Plain", animal));
 
-            Assert.Equal("__DwarfMap_Depth_Dispatch", registry.RequireDepthCompanion("Dispatch"));
-            Assert.True(registry.RequiresDepthCompanion("Dispatch"));
+            Assert.Equal("__DwarfMap_Depth_Dispatch", registry.RequireDepthCompanion("Dispatch", "global::Demo.Animal"));
+            Assert.True(registry.RequiresDepthCompanion("Dispatch", "global::Demo.Animal"));
+            // Per overload: another method of the same name has not been asked for.
+            Assert.False(registry.RequiresDepthCompanion("Dispatch", "global::Demo.Zoo"));
         }
     }
 }

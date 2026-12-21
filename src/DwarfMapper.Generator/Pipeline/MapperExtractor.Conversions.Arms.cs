@@ -1290,7 +1290,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Round 35 T12, Preserve: a declared mapper method as the element is called through its depth
                 // companion from the start, so every element shares the one context. (Everything above asked its
                 // questions of the declared name; only the call changes.)
-                var elemCall = PreserveCompanionFor(req, srcElem, elemConv, ref elemNeedsCtx);
+                var elemCall = PreserveCompanionFor(req, srcElem, elemConv, elemParamType, ref elemNeedsCtx);
                 converterMethod = CollectionConverter.Synthesize(synthesized,
                     req.SrcType,
                     srcElem,
@@ -1345,7 +1345,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.NestedRegistry.RecordCtxUpgradeCandidate(hName,
                         new[]
                         {
-                            elemConv
+                            (elemConv, elemParamType)
                         },
                         resolve =>
                             CollectionConverter.SynthesizeInPlace(synthesized,
@@ -1354,7 +1354,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 capElem,
                                 capTgt,
                                 capShape,
-                                resolve(elemConv),
+                                resolve(elemConv, elemParamType),
                                 capNull,
                                 capForgive,
                                 capForgiveResult));
@@ -1385,19 +1385,20 @@ namespace DwarfMapper.Generator.Pipeline
         ///     declared mapper method: its depth companion, which takes the shared context. Otherwise
         ///     <paramref name="converter" /> unchanged. Only for a reference-type element - identity is a property of
         ///     references, and a declared enum or struct map called per element needs no context and gets none. An
-        ///     overloaded name is left alone, as everywhere a companion is chosen by name: it cannot be told which
-        ///     overload the companion would stand for.
+        ///     overloaded name is no exception: the companion is required for the overload resolution adopted
+        ///     (<paramref name="parameterTypeFqn" />), and companions overload on the parameter type exactly as their
+        ///     public methods do, so the call binds to that overload's companion. Leaving the public call, which opens
+        ///     a context of its own per element, is what lost identity - and the depth bound - for an overloaded name.
         /// </summary>
-        private static string? PreserveCompanionFor(ConversionRequest req, ITypeSymbol elementSource, string? converter, ref bool needsCtx)
+        private static string? PreserveCompanionFor(ConversionRequest req, ITypeSymbol elementSource, string? converter, string? parameterTypeFqn, ref bool needsCtx)
         {
-            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType ||
-                req.AutoCandidates.Count(ac => string.Equals(ac.Name, converter, StringComparison.Ordinal)) != 1)
+            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || !IsDeclaredMapperMethod(req, converter))
             {
                 return converter;
             }
 
             needsCtx = true;
-            return req.NestedRegistry.RequireDepthCompanion(converter);
+            return req.NestedRegistry.RequireDepthCompanion(converter, parameterTypeFqn);
         }
 
         /// <summary>
@@ -1557,8 +1558,8 @@ namespace DwarfMapper.Generator.Pipeline
                     NullSourceKind.CollectionElement);
 
                 // Round 35 T12, Preserve: as for a collection element above.
-                var keyCall = PreserveCompanionFor(req, srcKey, keyConv, ref keyNeedsCtx);
-                var valCall = PreserveCompanionFor(req, srcVal, valConv, ref valNeedsCtx);
+                var keyCall = PreserveCompanionFor(req, srcKey, keyConv, keyParamType, ref keyNeedsCtx);
+                var valCall = PreserveCompanionFor(req, srcVal, valConv, valParamType, ref valNeedsCtx);
                 converterMethod = DictionaryConverter.Synthesize(synthesized,
                     req.SrcType,
                     tgtKey,
@@ -1616,15 +1617,19 @@ namespace DwarfMapper.Generator.Pipeline
                     if (keyPublicObj is not null || valPublicObj is not null)
                     {
                         var hName = converterMethod;
-                        var elems = new List<string>();
+                        // Each side with the overload IT resolved: a key and a value can both be `Map` and still be two
+                        // different methods, only one of them on a cycle.
+                        var cKeyParamType = keyParamType;
+                        var cValParamType = valParamType;
+                        var elems = new List<(string Method, string? ParamTypeFqn)>();
                         if (keyPublicObj is not null)
                         {
-                            elems.Add(keyPublicObj);
+                            elems.Add((keyPublicObj, cKeyParamType));
                         }
 
                         if (valPublicObj is not null)
                         {
-                            elems.Add(valPublicObj);
+                            elems.Add((valPublicObj, cValParamType));
                         }
 
                         var cSrc = req.SrcType;
@@ -1649,7 +1654,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 var nkCtx = false;
                                 if (keyPublicObj is not null)
                                 {
-                                    var r = resolve(keyPublicObj);
+                                    var r = resolve(keyPublicObj, cKeyParamType);
                                     if (!string.Equals(r, cKeyConv, StringComparison.Ordinal))
                                     {
                                         nk = r;
@@ -1661,7 +1666,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 var nvCtx = false;
                                 if (valPublicObj is not null)
                                 {
-                                    var r = resolve(valPublicObj);
+                                    var r = resolve(valPublicObj, cValParamType);
                                     if (!string.Equals(r, cValConv, StringComparison.Ordinal))
                                     {
                                         nv = r;

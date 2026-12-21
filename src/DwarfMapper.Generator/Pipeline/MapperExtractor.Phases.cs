@@ -475,7 +475,7 @@ namespace DwarfMapper.Generator.Pipeline
         // (DerivedTypeArms.Count > 0) whose arm converters are recursion-capable (i.e.
         // need ctx+depth forwarding).  This includes Preserve-mode auto-nested pairs
         // (__DwarfMap_Obj_*) which were force-marked recursion-capable in the block above.
-        internal static void ThreadContextThroughDispatchArms(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth)
+        internal static void ThreadContextThroughDispatchArms(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             for (var i = 0; i < methods.Count; i++)
             {
@@ -503,7 +503,7 @@ namespace DwarfMapper.Generator.Pipeline
                         };
                         anyArmNeedsCtx = true;
                     }
-                    else if (selfRecursivePublicMethods.Contains(arm.ConverterMethod))
+                    else if (selfRecursivePublicMethods.Contains(CallKey(arm.ConverterMethod, arm.ConverterParamTypeFqn, declaredNameCount)))
                     {
                         // Declared public method on a recursion cycle — redirect to its companion.
                         var companionName = GeneratedNames.Depth + arm.ConverterMethod;
@@ -537,7 +537,7 @@ namespace DwarfMapper.Generator.Pipeline
         // public method before knowing the Holder mapper needs ctx. We now re-check all public
         // declared methods under Preserve mode and patch any member/ctor-arg that calls a
         // newly-added recursionCapableNames entry without ConverterNeedsDepthCtx=true.
-        internal static void PropagateContextToPublicMethodsSecondPass(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, bool isPreserveMode)
+        internal static void PropagateContextToPublicMethodsSecondPass(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, bool isPreserveMode, Dictionary<string, int> declaredNameCount)
         {
             if (isPreserveMode)
             {
@@ -549,7 +549,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue; // only public declared methods
                     }
 
-                    if (selfRecursivePublicMethods.Contains(m.MethodName))
+                    if (selfRecursivePublicMethods.Contains(DeclKey(m, declaredNameCount)))
                     {
                         continue; // already handled above
                     }
@@ -612,22 +612,23 @@ namespace DwarfMapper.Generator.Pipeline
         // The public Map(S s) method needs to create a DwarfRefContext if it calls (directly
         // or indirectly through its members) a recursion-capable synthesized pair.
         // We patch the already-added method models here.
-        internal static void MarkRecursionCapableCallers(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth)
+        internal static void MarkRecursionCapableCallers(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
 
                 // For self-recursive declared methods: generate a companion and redirect.
-                if (m.IsPartial && selfRecursivePublicMethods.Contains(m.MethodName))
+                if (m.IsPartial && selfRecursivePublicMethods.Contains(DeclKey(m, declaredNameCount)))
                 {
                     var companionName = GeneratedNames.Depth + m.MethodName;
 
                     // Patch the members/ctor-args of the declared method:
-                    // (a) self-calls → redirect to companion with depth ctx
-                    // (b) calls to other self-recursive declared methods → redirect to their companions
-                    // (c) calls to recursion-capable synthesized methods → add depth ctx
-                    // (d) already-set ConverterNeedsDepthCtx (e.g. Preserve-mode collection helpers) → keep as-is
+                    // (a) calls to a self-recursive declared method, this one included → redirect to its companion
+                    // (b) calls to recursion-capable synthesized methods → add depth ctx
+                    // (c) already-set ConverterNeedsDepthCtx (e.g. Preserve-mode collection helpers) → keep as-is
+                    // A call is matched by the overload it resolved, never by name: a self-call by NAME also caught a
+                    // call to a flat namesake, and redirected it to a companion that overload does not have.
                     var newMembers2 = m.Members.ToArray();
                     for (var mi = 0; mi < newMembers2.Length; mi++)
                     {
@@ -641,18 +642,9 @@ namespace DwarfMapper.Generator.Pipeline
                         {
                             // Already marked (Preserve collection helper or previously patched).
                         }
-                        else if (string.Equals(mem.ConverterMethod, m.MethodName, StringComparison.Ordinal))
+                        else if (selfRecursivePublicMethods.Contains(CallKey(mem.ConverterMethod, mem.ConverterParamTypeFqn, declaredNameCount)))
                         {
-                            // Self-call: redirect to companion.
-                            newMembers2[mi] = mem with
-                            {
-                                ConverterMethod = companionName,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (selfRecursivePublicMethods.Contains(mem.ConverterMethod))
-                        {
-                            // Indirect recursive declared method: redirect to its companion.
+                            // Recursive declared method, this one or another: redirect to its companion.
                             newMembers2[mi] = mem with
                             {
                                 ConverterMethod = GeneratedNames.Depth + mem.ConverterMethod,
@@ -682,15 +674,7 @@ namespace DwarfMapper.Generator.Pipeline
                         {
                             // Already marked (Preserve collection helper or previously patched).
                         }
-                        else if (string.Equals(arg.ConverterMethod, m.MethodName, StringComparison.Ordinal))
-                        {
-                            newCtorArgs2[ci] = arg with
-                            {
-                                ConverterMethod = companionName,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (selfRecursivePublicMethods.Contains(arg.ConverterMethod))
+                        else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
                         {
                             newCtorArgs2[ci] = arg with
                             {
@@ -732,7 +716,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+                PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             }
 
             // Round 35 T14. One pass is not enough: a method reads recursionCapableNames as the loop found it, so a
@@ -748,7 +732,7 @@ namespace DwarfMapper.Generator.Pipeline
                 changedInPass = false;
                 for (var i = 0; i < methods.Count; i++)
                 {
-                    changedInPass |= PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+                    changedInPass |= PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
                 }
             } while (changedInPass);
         }
@@ -759,7 +743,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     depth companion, and the method itself becomes recursion-capable when any of them was.
         /// </summary>
         /// <returns><see langword="true" /> when this call changed the method or the set of names.</returns>
-        private static bool PropagateContextTo(List<MapMethodModel> methods, int i, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth)
+        private static bool PropagateContextTo(List<MapMethodModel> methods, int i, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             var m = methods[i];
 
@@ -791,7 +775,7 @@ namespace DwarfMapper.Generator.Pipeline
                     needsCtx = true;
                     changed = true;
                 }
-                else if (selfRecursivePublicMethods.Contains(member.ConverterMethod))
+                else if (selfRecursivePublicMethods.Contains(CallKey(member.ConverterMethod, member.ConverterParamTypeFqn, declaredNameCount)))
                 {
                     // Redirect call from declared public method to its depth-guarded companion.
                     var companionName = GeneratedNames.Depth + member.ConverterMethod;
@@ -828,7 +812,7 @@ namespace DwarfMapper.Generator.Pipeline
                     needsCtx = true;
                     changed = true;
                 }
-                else if (selfRecursivePublicMethods.Contains(arg.ConverterMethod))
+                else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
                 {
                     var companionName = GeneratedNames.Depth + arg.ConverterMethod;
                     newCtorArgs[ci] = arg with
@@ -888,32 +872,28 @@ namespace DwarfMapper.Generator.Pipeline
                 //    gains the (ctx, depth) parameters IN PLACE — it keeps its own name. The collection helper
                 //    just has to be re-emitted so it calls it with (elem, ctx, depth + 1).
                 //  * a PUBLIC declared method cannot change signature (it is the user's API), so it is routed
-                //    through its depth-guarded `__DwarfMap_Depth_<method>` companion instead. Must also be
-                //    non-overloaded: an overloaded name can't be safely disambiguated to a single companion.
-                bool UpgradeableSynth(string? em)
+                //    through its depth-guarded `__DwarfMap_Depth_<method>` companion instead - when the overload the
+                //    element resolved is the one on the cycle. Companions overload on the parameter type exactly as
+                //    their public methods do, so `__DwarfMap_Depth_Map(e, ctx, depth + 1)` binds to that overload's.
+                bool UpgradeableSynth(string em)
                 {
-                    return em is not null && GeneratedNames.IsObjectMap(em) && nestedRegistry.IsRecursionCapable(em);
+                    return GeneratedNames.IsObjectMap(em) && nestedRegistry.IsRecursionCapable(em);
                 }
 
-                bool UpgradeablePublic(string? em)
+                bool UpgradeablePublic(string em, string? emParamTypeFqn)
                 {
-                    return em is not null && selfRecursivePublicMethods.Contains(em) && !(declaredNameCount.TryGetValue(em, out var oc) && oc > 1);
+                    return selfRecursivePublicMethods.Contains(CallKey(em, emParamTypeFqn, declaredNameCount));
                 }
 
-                bool Upgradeable(string? em)
-                {
-                    return UpgradeableSynth(em) || UpgradeablePublic(em);
-                }
-
-                if (!cand.ElemMethods.Any(Upgradeable))
+                if (!cand.Elements.Any(e => UpgradeableSynth(e.Method) || UpgradeablePublic(e.Method, e.ParamTypeFqn)))
                 {
                     continue;
                 }
 
                 // Synthesized helper → same name (now 3-param). Public method → its Depth companion.
-                cand.ReSynth(name => UpgradeableSynth(name)
+                cand.ReSynth((name, paramTypeFqn) => UpgradeableSynth(name)
                     ? name
-                    : UpgradeablePublic(name)
+                    : UpgradeablePublic(name, paramTypeFqn)
                         ? GeneratedNames.Depth + name
                         : name);
                 recursionCapableNames.Add(cand.HelperName);
@@ -1066,20 +1046,19 @@ namespace DwarfMapper.Generator.Pipeline
             // re-synthesis pass below upgrades the helper to depth-guarded ctx threading (no silent SO).
             foreach (var cand in nestedRegistry.CtxUpgradeCandidates)
             {
-                if (!allCallGraph.ContainsKey(cand.HelperName))
+                if (!allCallGraph.TryGetValue(cand.HelperName, out var helperEdges))
                 {
-                    allCallGraph[cand.HelperName] = new HashSet<string>(StringComparer.Ordinal);
+                    helperEdges = new HashSet<string>(StringComparer.Ordinal);
+                    allCallGraph[cand.HelperName] = helperEdges;
                 }
 
-                foreach (var em in cand.ElemMethods)
-                    // Only inject NON-overloaded element methods: a raw overloaded name would be expanded
-                    // to edges for ALL overloads, manufacturing a false self-cycle (e.g. Map(Person) →
-                    // List<Addr> helper → Map(Addr) wrongly resolving to Map(Person)). Overloaded
-                    // self-map-through-collection falls back to the documented None-mode behaviour.
-                    if (!(declaredNameCount.TryGetValue(em, out var oc) && oc > 1))
-                    {
-                        allCallGraph[cand.HelperName].Add(em);
-                    }
+                // The overload the element resolved, as member edges are keyed. A bare overloaded name would be
+                // expanded to edges for ALL overloads, manufacturing a false self-cycle (Map(Person) → List<Addr>
+                // helper → Map(Addr) wrongly resolving to Map(Person)); skipping it instead - which is what this loop
+                // did - lost the real cycle, so `Map(Tree)` with `List<Tree> Children` beside any other `Map`, which is
+                // every [GenerateMap] mapper with two pairs, had no depth bound at all.
+                foreach (var (em, emParamTypeFqn) in cand.Elements)
+                    helperEdges.Add(CallKey(em, emParamTypeFqn, declaredNameCount));
             }
 
             ExpandBareOverloadedEdges(allCallGraph, methods, declaredNameCount);
@@ -1104,9 +1083,11 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var key = DeclKey(m, declaredNameCount);
                 // ... or a helper already calls its companion (Preserve, round 35 T12): the companion has to exist.
-                if (nodesOnCycle.Contains(key) || nestedRegistry.RequiresDepthCompanion(m.MethodName))
+                // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per
+                // call, and a companion nothing calls).
+                if (nodesOnCycle.Contains(key) || nestedRegistry.RequiresDepthCompanion(m.MethodName, m.ParameterTypeFullName))
                 {
-                    selfRecursivePublicMethods.Add(m.MethodName);
+                    selfRecursivePublicMethods.Add(key);
                     // Add the companion name so call-sites in synthesized methods can reference it.
                     var companionName = GeneratedNames.Depth + m.MethodName;
                     recursionCapableNames.Add(companionName);
@@ -1441,6 +1422,16 @@ namespace DwarfMapper.Generator.Pipeline
             return converterParamTypeFqn is not null && converterMethod is not null && declaredNameCount.TryGetValue(converterMethod, out var cnt) && cnt > 1
                 ? converterMethod + "\u00a7" + converterParamTypeFqn
                 : null;
+        }
+
+        /// <summary>
+        ///     The key a call to <paramref name="converterMethod" /> is looked up by: the <see cref="DeclKey" /> of the
+        ///     overload resolution adopted when the name is overloaded, else the name. The same key the call graph's
+        ///     edges carry, so the self-recursive set and the graph it is computed from cannot disagree.
+        /// </summary>
+        private static string CallKey(string converterMethod, string? converterParamTypeFqn, Dictionary<string, int> declaredNameCount)
+        {
+            return ExactOverloadKey(converterMethod, converterParamTypeFqn, declaredNameCount) ?? converterMethod;
         }
 
         /// <summary>
