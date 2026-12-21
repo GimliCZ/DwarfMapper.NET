@@ -1283,32 +1283,82 @@ namespace DwarfMapper.Generator.Pipeline
             // so they force the local-variable form here too — otherwise the SetNull path would emit
             // non-compiling C# (`new T { Address.City = … }`) for an unflatten target.
             var hasDeferred = HasDeferredMembers(method);
-            var useLocal = hasAfter || hasDeferred;
+            // A [MapConstructor] factory owns construction here exactly as it does on the ordinary and Preserve paths:
+            // it returns the instance, so the members become statements on the local. This body wrote `new T { … }`
+            // and never called the factory - silently when T also had a usable constructor, CS7036 when it did not -
+            // the defect R18-03 fixed on the Preserve twin only (round 37, E-03).
+            var hasFactory = method.EmitFactoryMethod is not null;
+            var useLocal = hasAfter || hasDeferred || hasFactory;
 
-            // Construction — identical shape to the normal None path, indented inside the try block.
-            sb.Append(indent).Append("        ").Append(useLocal ? "var __dwarf_target = new " : "return new ")
-                .Append(method.ReturnTypeFullName);
-
-            if (hasCtorArgs)
+            if (hasFactory)
             {
-                sb.AppendLine("(");
-                var ctorArgs = method.ConstructorArguments;
-                for (var i = 0; i < ctorArgs.Count; i++)
+                sb.Append(indent).Append("        var __dwarf_target = ").Append(method.EmitFactoryMethod)
+                    .Append('(').Append(p).AppendLine(");");
+                foreach (var member in method.Members)
                 {
-                    var arg = ctorArgs[i];
-                    sb.Append(indent).Append("            ").Append(arg.EmitTargetName).Append(": ");
-                    AppendValueExpression(sb, arg, p, ctxVarName, depthPassFwd);
-                    if (i < ctorArgs.Count - 1)
+                    if (member.UnflattenIntermediateFqn is not null ||
+                        member.WhenPredicate is not null ||
+                        member.SkipIfSourceNull)
                     {
-                        sb.AppendLine(",");
+                        continue; // deferred
+                    }
+
+                    sb.Append(indent).Append("        __dwarf_target.").Append(member.EmitTargetName).Append(" = ");
+                    AppendValueExpression(sb, member, p, ctxVarName, depthPassFwd);
+                    sb.AppendLine(";");
+                }
+            }
+            else
+            {
+                // Construction — identical shape to the normal None path, indented inside the try block.
+                sb.Append(indent).Append("        ").Append(useLocal ? "var __dwarf_target = new " : "return new ")
+                    .Append(method.ReturnTypeFullName);
+
+                if (hasCtorArgs)
+                {
+                    sb.AppendLine("(");
+                    var ctorArgs = method.ConstructorArguments;
+                    for (var i = 0; i < ctorArgs.Count; i++)
+                    {
+                        var arg = ctorArgs[i];
+                        sb.Append(indent).Append("            ").Append(arg.EmitTargetName).Append(": ");
+                        AppendValueExpression(sb, arg, p, ctxVarName, depthPassFwd);
+                        if (i < ctorArgs.Count - 1)
+                        {
+                            sb.AppendLine(",");
+                        }
+                        else
+                        {
+                            sb.Append(')');
+                        }
+                    }
+
+                    if (hasInitMembers)
+                    {
+                        sb.AppendLine();
+                        sb.Append(indent).AppendLine("        {");
+                        foreach (var member in method.Members)
+                        {
+                            if (member.UnflattenIntermediateFqn is not null ||
+                                member.WhenPredicate is not null ||
+                                member.SkipIfSourceNull)
+                            {
+                                continue; // deferred
+                            }
+
+                            sb.Append(indent).Append("            ").Append(member.EmitTargetName).Append(" = ");
+                            AppendValueExpression(sb, member, p, ctxVarName, depthPassFwd);
+                            sb.AppendLine(",");
+                        }
+
+                        sb.Append(indent).AppendLine("        };");
                     }
                     else
                     {
-                        sb.Append(')');
+                        sb.AppendLine(";");
                     }
                 }
-
-                if (hasInitMembers)
+                else
                 {
                     sb.AppendLine();
                     sb.Append(indent).AppendLine("        {");
@@ -1328,30 +1378,6 @@ namespace DwarfMapper.Generator.Pipeline
 
                     sb.Append(indent).AppendLine("        };");
                 }
-                else
-                {
-                    sb.AppendLine(";");
-                }
-            }
-            else
-            {
-                sb.AppendLine();
-                sb.Append(indent).AppendLine("        {");
-                foreach (var member in method.Members)
-                {
-                    if (member.UnflattenIntermediateFqn is not null ||
-                        member.WhenPredicate is not null ||
-                        member.SkipIfSourceNull)
-                    {
-                        continue; // deferred
-                    }
-
-                    sb.Append(indent).Append("            ").Append(member.EmitTargetName).Append(" = ");
-                    AppendValueExpression(sb, member, p, ctxVarName, depthPassFwd);
-                    sb.AppendLine(",");
-                }
-
-                sb.Append(indent).AppendLine("        };");
             }
 
             if (hasDeferred)

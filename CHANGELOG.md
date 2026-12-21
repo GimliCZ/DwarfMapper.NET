@@ -31,6 +31,11 @@ section must stay under 125,000 characters.
   source list. That dropped every element the source did not mention and changed the list instance, and nothing
   reported it. The keyed merge now runs under every guard, and a `When` predicate decides whether it runs at all. Fix:
   if a mapper relied on the replacement, remove its `[MapCollectionKey]`.
+- **Under `OnCycle = SetNull`, a `[MapConstructor]` factory constructs every node of a recursive pair.** The body that
+  guards a cycle built the target with `new T { … }` and never called the factory. Whatever the factory set was lost on
+  every node, with no diagnostic, and a target without a usable constructor did not compile (CS7036 in the generated
+  file). The factory now constructs the target, as it already did by default and under `Preserve`. Fix: if a mapper
+  relied on the skipped factory under `SetNull`, remove its `[MapConstructor]`.
 
 ### Changed
 
