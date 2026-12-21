@@ -44,6 +44,17 @@ section must stay under 125,000 characters.
   Each source now gets its own helper, and a null is handled as it already was when the nullable member was mapped
   first or alone. Fix: if a mapper relied on the null passing through, make the destination element or value nullable
   (`List<string?>`).
+- **A collection of structs is copied in one block only where mapping one element copies it field by field.** An
+  array, list, immutable array or span of two structs with the same layout was copied with `MemoryMarshal.Cast` in
+  place of the map built for one element, and the copy did not do what that map does. It copied an `[Obsolete]` member
+  that `IgnoreObsoleteMembers` leaves at its default, and a private field the map cannot reach. It bypassed property
+  accessors with a body (a `field` keyword setter that clamps, a property that stores into another field), the
+  constructor the map calls, and a conversion or pair-scoped directive for a nested struct. A pair the map refuses (a
+  get-only member, two names that differ only in case) was copied instead of reported. Nothing reported any of it. The
+  block copy now runs only where the element map writes every field from the field of the same name and does nothing
+  else. Elsewhere each element goes through that map, and a pair it refuses is refused in a collection too. Those
+  collections now take the element loop, which is slower. Fix: if a mapper relied on the block copy, mark the
+  collection member `[Reinterpret]`, which copies the bytes as instructed.
 
 ### Changed
 

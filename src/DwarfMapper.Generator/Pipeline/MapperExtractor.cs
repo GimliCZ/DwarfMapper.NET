@@ -393,6 +393,10 @@ namespace DwarfMapper.Generator.Pipeline
                 ignoreObsolete, implicitConversions, isPreserveMode, isSetNullMode, skipNullSrc, maxDepth,
                 nameConvention, referenceHandling, requiredMapping, nullCollections, nullStrategy, enumPolicy);
 
+            // Round 37 P-01: whether a block copy gives each element what the synthesized element map gives it. Same
+            // channel as the customization rule above; wired after `policy`, whose member-matching flags it reads.
+            nestedRegistry.SetBlockCopyRule((s, t) => ElementMapIsAFieldCopy(decls, policy, genComp, nestedRegistry, s, t));
+
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
                 publicMethodLocs, liveClassIgnores, elementPairsOwedCoverage, ignorableNamesMemo);
 

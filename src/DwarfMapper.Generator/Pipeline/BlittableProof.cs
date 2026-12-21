@@ -12,7 +12,15 @@ namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
     ///     Proves whether two distinct unmanaged structs are byte-identical in layout AND field-name-aligned,
-    ///     so a positional reinterpret equals DwarfMapper's name-based mapping. Recurses through nested structs.
+    ///     so a positional reinterpret puts every field where DwarfMapper's name-based mapping looks for it. Recurses
+    ///     through nested structs.
+    ///     <para>
+    ///         That the mapping also WORKS field by field - no accessor body, constructor, skipped or unreachable
+    ///         member in the way - is a question about the element map, not the layout, and the automatic block
+    ///         copy asks it separately (<c>MapperExtractor.ElementMapIsAFieldCopy</c>, round 37 P-01).
+    ///         <c>[Reinterpret]</c> is the user's instruction: it asks only that the bytes line up
+    ///         (<see cref="SameBytesIgnoringNames" />).
+    ///     </para>
     ///     <para>
     ///         Five of its helpers — <see cref="PrimitiveSize" />, <see cref="InstanceFields" />,
     ///         <see cref="IsSourceSequential" />, <see cref="FieldsSpanPartialDeclarations" /> and

@@ -29,14 +29,19 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 84 | 7 | 39,474 | 2,656 | **6.7 %** | 95.7 % |
+| `DwarfMapper.Generator` | 85 | 7 | 39,474 | 2,656 | **6.7 %** | 95.7 % |
 | `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 587 | 0 | **0 %** | — |
 | `DwarfMapper` (runtime) | 47 | 8 | 4,198 | 1,403 | **33.4 %** | 73.9 %† |
 | `DwarfMapper.DocTooling` | 11 | 5 | 1,301 | 701 | **53.9 %** | 97.4 % |
 | `DwarfMapper.CodeFixes` | 5 | 4 | 1,371 | 723 | **52.7 %** | 96.8 % |
 | `DwarfMapper.Testing` | 9 | 5 | 2,298 | 397 | **17.3 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **159** | **29** | **49,280** | **5,880** | **11.9 %** | |
+| **all** | **160** | **29** | **49,280** | **5,880** | **11.9 %** | |
+
+Re-measured 2026-12-21 (files only, round 37 P-01): the generator gains `Pipeline/MapperExtractor.BlockCopy.cs` (files
+84 -> 85), the block-copy gate's agreement question, outside every `mutate` glob like the extractor partials beside it.
+The leg columns do not move, and the line columns stand at the 2026-11-15 measurement: the file's ~270 lines keep every
+share within the check's tolerance.
 
 Re-measured 2026-11-16 (files only): `Model/FlattenGraphDirective.cs` leaves the generator with the dead model data
 (files 85 -> 84). It sat in no `mutate` glob, so the leg columns do not move; the line columns stand at the 2026-11-15

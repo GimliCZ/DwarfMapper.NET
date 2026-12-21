@@ -78,6 +78,10 @@ namespace DwarfMapper.Generator.Pipeline
 
         private Func<string, ITypeSymbol, bool> _keepsDeclaredRoute = static (_, _) => false;
 
+        // Unwired, no block copy is vouched for: the element loop is the map the copy stands in for, so declining
+        // costs a fast path and never a value.
+        private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
+
         // A declared method by its name and parameter type: one overload of a name can need its companion while another
         // does not.
         private readonly HashSet<(string Method, string? ParamTypeFqn)> _requiredDepthCompanions = new();
@@ -209,6 +213,27 @@ namespace DwarfMapper.Generator.Pipeline
         public void SetDeclaredRouteRule(Func<string, ITypeSymbol, bool> rule)
         {
             _keepsDeclaredRoute = rule;
+        }
+
+        /// <summary>
+        ///     Installs the rule that answers "does the helper for (src, tgt) write every destination field from the
+        ///     same-named source field and do nothing else?" - the condition under which a block copy of a collection of
+        ///     the pair gives each element what that helper gives it (round 37, P-01). Travels on the registry for the
+        ///     reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetBlockCopyRule(Func<ITypeSymbol, ITypeSymbol, bool> rule)
+        {
+            _elementMapIsAFieldCopy = rule;
+        }
+
+        /// <summary>
+        ///     True when a block copy may stand in for the helper this registry hands out for
+        ///     <paramref name="src" />→<paramref name="tgt" />. False until <see cref="SetBlockCopyRule" /> installs a
+        ///     rule.
+        /// </summary>
+        public bool ElementMapIsAFieldCopy(ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return _elementMapIsAFieldCopy(src, tgt);
         }
 
         /// <summary>

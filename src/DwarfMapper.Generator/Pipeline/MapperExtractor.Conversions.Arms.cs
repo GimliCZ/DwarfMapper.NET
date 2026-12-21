@@ -1011,9 +1011,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // UserConversionConverter.Exists), and never through a second copy of them.
                 //
                 // What still blits: a pair whose element resolution would land on a SYNTHESIZED object map
-                // (or on nothing at all). CanReinterpret proves the by-name field correspondence that map
-                // would apply, so the two agree byte for byte — which is exactly why the proof is allowed to
-                // replace it, and only it.
+                // (or on nothing at all), and only where that map writes every field from the same-named field and
+                // does nothing else. CanReinterpret proves the bytes line up by name; it does not prove the map
+                // works that way - it skips obsolete members, runs accessors and constructors, cannot reach a
+                // private field (round 37 P-01) - so BlockCopyStandsIn asks that too.
                 var elemHasUserConversion = ElementPairResolvesToUserConversion(req, srcElem, tgtElem);
                 var elemPairIsCustomized = NestedRegistryMarksPairCustomized(req.NestedRegistry, srcElem, tgtElem);
                 var elemPairKeepsTheLoop = elemHasUserConversion || elemPairIsCustomized;
@@ -1049,8 +1050,7 @@ namespace DwarfMapper.Generator.Pipeline
                     collShape.Target == CollectionConverter.TargetKind.Array &&
                     collShape.SourceIsArray &&
                     !elemPairKeepsTheLoop &&
-                    BlittableProof.CanReinterpret(srcElem,
-                        tgtElem))
+                    BlockCopyStandsIn(req, srcElem, tgtElem))
                 {
                     converterMethod = CollectionConverter.SynthesizeBlit(synthesized, req.SrcType, srcElem, tgtElem);
                     resolved = true;
@@ -1094,7 +1094,7 @@ namespace DwarfMapper.Generator.Pipeline
                     var srcIsList = CollectionConverter.IsConcreteList(req.SrcType);
                     var srcIsImmutableArray = CollectionConverter.IsImmutableArray(req.SrcType);
                     var elementBlits = !elemPairKeepsTheLoop &&
-                                       (BlittableProof.CanReinterpret(srcElem, tgtElem) ||
+                                       (BlockCopyStandsIn(req, srcElem, tgtElem) ||
                                         BlittableProof.CanReinterpretEnums(srcElem, tgtElem, req.EnumPolicy.Strategy));
 
                     var srcStorage = collShape.SourceIsArray ? CollectionConverter.BlitStorage.Array

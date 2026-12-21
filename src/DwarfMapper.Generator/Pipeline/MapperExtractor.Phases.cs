@@ -3186,8 +3186,11 @@ namespace DwarfMapper.Generator.Pipeline
                 var spanIsDefaultConverter = spanConv is null ||
                                              (GeneratedNames.IsSynthesized(spanConv) && !GeneratedNames.IsUserConv(spanConv));
                 var spanPairIsCustomized = ElementPairHasCustomization(decls, spanComp, spanSrcElem, spanDstElem);
+                // Round 37 P-01: and the element map it stands in for must write every field from the same-named
+                // field and do nothing else - see BlockCopyStandsIn, the array and list arms' form of the question.
                 var spanBlits = spanIsDefaultConverter && !spanPairIsCustomized &&
-                                (BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) ||
+                                ((BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) &&
+                                  acc.NestedRegistry.ElementMapIsAFieldCopy(spanSrcElem, spanDstElem)) ||
                                  BlittableProof.CanReinterpretEnums(spanSrcElem, spanDstElem, policy.EnumPolicy.Strategy));
                 // Round 29 T0.2c: the near-miss follows the PROOF, and is silenced only by a user conversion
                 // owning the pair — not by spanPairIsCustomized. A pair-scoped [MapProperty<S,T>] rename is
