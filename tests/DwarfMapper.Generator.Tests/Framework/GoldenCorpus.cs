@@ -801,6 +801,28 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                           public partial WrapValue MapWrap(Wrap w);
                                                       }
                                                       """, "DwarfGenerator");
+
+            // OnCycle = SetNull on a recursive pair built through a constructor: two named arguments and three members
+            // left for the object initializer (round 37). The mutation run over E-03, which re-indented this part of the
+            // guarded body, found it covered but pinned by no golden case: dropping an argument name, the line break
+            // before the initializer, an indentation or the comma after an initializer member changed no test result.
+            yield return ("SetNullConstructorArguments", """
+                                                         #nullable enable
+                                                         using DwarfMapper;
+                                                         namespace Demo;
+                                                         public class Node { public int Id { get; set; } public string Name { get; set; } = ""; public int V { get; set; } public string Note { get; set; } = ""; public Node? Next { get; set; } }
+                                                         public class NodeDto
+                                                         {
+                                                             public NodeDto(int id, string name) { Id = id; Name = name; }
+                                                             public int Id { get; }
+                                                             public string Name { get; }
+                                                             public int V { get; set; }
+                                                             public string Note { get; set; } = "";
+                                                             public NodeDto? Next { get; set; }
+                                                         }
+                                                         [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                                         public partial class M { public partial NodeDto Map(Node n); }
+                                                         """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

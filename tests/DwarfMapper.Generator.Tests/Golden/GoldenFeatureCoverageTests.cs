@@ -209,6 +209,11 @@ namespace DwarfMapper.Generator.Tests.Golden
                     // context with no mode and never put its root in it, so no update emitted this line under any mode.
                     // The Preserve twin in the same case registers the destination instead.
                     "UpdateIntoReferenceModes", "_ = __dwarf_ctx.TryEnterNode(f);"
+                },
+                {
+                    // A named constructor argument written inside the SetNull guard of the public method, 16 spaces in
+                    // (inside its `try`).
+                    "SetNullConstructorArguments", "                id: n.Id,"
                 }
             };
         }
