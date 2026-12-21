@@ -85,7 +85,8 @@ namespace DwarfMapper.Generator.Pipeline
             nullHandling = NullHandling.None;
             converterNeedsCtx = false;
             // The parameter type of the DECLARED method a name was adopted from, set only where a declared name
-            // becomes the converter (Use= and auto-adoption, below). An overloaded name is a different method per
+            // becomes the converter (Use= and auto-adoption, below, and the nullable arms that adopt the inner pair's
+            // converter). An overloaded name is a different method per
             // parameter type, and the recursion-cycle phase cannot tell which one a bare name meant — see
             // MemberMap.ConverterParamTypeFqn.
             converterParamTypeFqn = null;
@@ -208,14 +209,22 @@ namespace DwarfMapper.Generator.Pipeline
             // from the types, and undocumented (the NullStrategy contract governs nullable-value source →
             // NON-nullable target). TASKS.md I7 / round 23 N2. Nullable-capable is deliberately annotation-strict
             // for references: an unannotated or oblivious reference target keeps the documented throw.
-            if (HandleNullableCapableTarget(req, diagnostics, synthesized, ref converterMethod, ref nullHandling, out var nullableTargetResolved))
+            //
+            // The three nullable arms adopt the INNER pair's converter, and hand out the overload it was adopted for
+            // along with it. They used to drop it: a declared struct map reached through a Nullable<T> member then had
+            // no exact key when its name was overloaded, the recursion tables never saw the call as a call to that
+            // overload, and a cycle through it was never cut, in every mode (DeclaredStructMapBehindANullableMemberTests).
+            (string? Method, string? ParamTypeFqn) inner = default;
+            if (HandleNullableCapableTarget(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableTargetResolved))
             {
+                (converterMethod, converterParamTypeFqn) = inner;
                 return nullableTargetResolved;
             }
 
             // Inner unresolved or has no converter (implicit, already caught above) — fall through.
-            if (HandleNullableValueSource(req, diagnostics, synthesized, ref converterMethod, ref nullHandling, out var nullableSourceResolved))
+            if (HandleNullableValueSource(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableSourceResolved))
             {
+                (converterMethod, converterParamTypeFqn) = inner;
                 return nullableSourceResolved;
             }
 
@@ -231,8 +240,9 @@ namespace DwarfMapper.Generator.Pipeline
             // gate above had. NullableProjectRef makes the CALL SITE test for null first, which is the only
             // place that can: the helper's return type leaves it no way to express the answer.
             // TASKS.md I7 / round 23 N2.
-            if (HandleTargetNullableComposition(req, diagnostics, synthesized, ref converterMethod, ref nullHandling, out var targetNullableResolved))
+            if (HandleTargetNullableComposition(req, diagnostics, synthesized, ref inner, ref nullHandling, out var targetNullableResolved))
             {
+                (converterMethod, converterParamTypeFqn) = inner;
                 return targetNullableResolved;
             }
 

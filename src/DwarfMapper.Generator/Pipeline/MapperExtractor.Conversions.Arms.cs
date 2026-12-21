@@ -112,7 +112,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref string? converterMethod,
+            ref (string? Method, string? ParamTypeFqn) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -133,11 +133,11 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConvT,
                         out _,
                         out _,
-                        out _,
+                        out var innerParamTypeFqn,
                         req.NestedRegistry,
                         reservedConverters: req.ReservedConverters))
                 {
-                    converterMethod = innerConvT; // returns U; assigned to U? field via implicit U→U?
+                    converter = (innerConvT, innerParamTypeFqn); // returns U; assigned to U? field via implicit U→U?
                     // A possibly-null reference source needs the explicit null test; a value-type source
                     // (non-Nullable<>) always yields a value and keeps NullHandling.None. innerConvT is never null
                     // here: the inner call answers true without a converter only through its direct-assignment arm,
@@ -174,7 +174,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref string? converterMethod,
+            ref (string? Method, string? ParamTypeFqn) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -224,14 +224,15 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConv,
                         out _,
                         out _,
-                        out _,
+                        out var innerParamTypeFqn,
                         req.NestedRegistry,
                         reservedConverters: req.ReservedConverters))
                 {
                     nullHandling = req.NullStrategy == NullStrategy.SetDefault
                         ? NullHandling.ValueOrDefault
                         : NullHandling.ThrowIfNull;
-                    converterMethod = innerConv; // may be null (direct assign after unwrap) or a synthesized method
+                    // May be null (direct assign after unwrap), a synthesized method, or a declared one.
+                    converter = (innerConv, innerParamTypeFqn);
                     resolved = true;
                     return true;
                 }
@@ -265,7 +266,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref string? converterMethod,
+            ref (string? Method, string? ParamTypeFqn) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -292,12 +293,12 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerNonNull,
                         out _,
                         out _,
-                        out _,
+                        out var innerParamTypeFqn,
                         req.NestedRegistry,
                         reservedConverters: req.ReservedConverters) &&
                     innerNonNull is not null)
                 {
-                    converterMethod = innerNonNull;
+                    converter = (innerNonNull, innerParamTypeFqn);
                     nullHandling = NullHandling.NullableProject;
                     resolved = true;
                     return true;
