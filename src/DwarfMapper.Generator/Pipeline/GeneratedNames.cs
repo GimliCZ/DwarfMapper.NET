@@ -93,16 +93,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="name" /> is a collection or dictionary helper (<see cref="Collection" />,
-        ///     <see cref="Dictionary" />): one that calls an element, key or value converter of its own, and so takes the
-        ///     depth context exactly when one of those does.
-        /// </summary>
-        public static bool IsCollectionOrDictionaryHelper(string? name)
-        {
-            return name is not null && (name.StartsWith(Collection, StringComparison.Ordinal) || name.StartsWith(Dictionary, StringComparison.Ordinal));
-        }
-
-        /// <summary>
         ///     True when <paramref name="name" /> wraps a USER-DEFINED conversion operator
         ///     (<see cref="UserConv" />) — <c>UserConversionConverter</c>'s synthesized shim around an
         ///     <c>implicit</c>/<c>explicit operator</c> the caller wrote. Round 29 T0.2 fix-round-2: a span map's
@@ -117,11 +107,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True for the "complex" synthesized helpers whose signature may gain <c>(ctx, depth)</c> — object,
-        ///     collection, or dictionary maps. Used where a leaf must fall back to topology degradation rather than
-        ///     inline such a helper (e.g. FlattenGraph leaves).
-        /// </summary>
-        /// <summary>
         ///     Whether <paramref name="name" /> is one of the fast-path helpers that copy a whole collection without
         ///     tracking it: a block copy or a widen. Under Preserve such a copy gives every caller its own collection,
         ///     so a <c>[FlattenGraph]</c> leaf must not go through one in silence (DWARF075).
@@ -133,6 +118,12 @@ namespace DwarfMapper.Generator.Pipeline
                     name.StartsWith(Widen, StringComparison.Ordinal) || name.StartsWith(WidenList, StringComparison.Ordinal));
         }
 
+        /// <summary>
+        ///     True for the "complex" synthesized helpers whose signature may gain <c>(ctx, depth)</c> in place: object,
+        ///     collection and dictionary maps. A helper that calls one is re-synthesized once it does (the propagation
+        ///     fixed point), and a leaf must fall back to topology degradation rather than inline one (e.g. FlattenGraph
+        ///     leaves).
+        /// </summary>
         public static bool IsComplexHelper(string? name)
         {
             return name is not null && (name.StartsWith(ObjectMap, StringComparison.Ordinal) || name.StartsWith(Collection, StringComparison.Ordinal) || name.StartsWith(Dictionary, StringComparison.Ordinal));

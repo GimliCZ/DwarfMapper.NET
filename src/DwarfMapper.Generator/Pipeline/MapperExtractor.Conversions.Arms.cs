@@ -1312,7 +1312,7 @@ namespace DwarfMapper.Generator.Pipeline
                 converterNeedsCtx = (req.IsPreserve && CollectionConverter.IsMutableReferenceCollection(collShape.Target)) ||
                                     elemNeedsCtx;
 
-                // The element may take the context only once the recursion phases have run (MayTakeTheContextLater):
+                // The element may take the context only once the recursion phases have run (ReSynthesisCandidate):
                 // record a re-synthesis closure, and the propagation fixed point re-emits this collection helper so it
                 // threads (ctx, depth) into the element call as soon as the element does.
                 //
@@ -1322,7 +1322,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // collection helper calling it was never re-synthesized, so it still called it with one argument.
                 // That emitted code which did not compile (CS7036). The equivalent partial-method mapper worked,
                 // because its element resolved to a declared method and so WAS recorded here.
-                if (!elemNeedsCtx && elemConv is not null && MayTakeTheContextLater(req, elemConv, elemParamType, srcElem, tgtElem))
+                if (ReSynthesisCandidate(req, elemConv, elemParamType, elemNeedsCtx) is { } elemCandidate)
                 {
                     var hName = converterMethod;
                     var capSrc = req.SrcType;
@@ -1335,7 +1335,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.NestedRegistry.RecordCtxUpgradeCandidate(hName,
                         new[]
                         {
-                            (elemConv, elemParamType)
+                            (elemCandidate, elemParamType)
                         },
                         // The one element is what the upgrade was for, so its call takes the context.
                         resolve =>
@@ -1345,7 +1345,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 capElem,
                                 capTgt,
                                 capShape,
-                                resolve(elemConv, elemParamType).Call,
+                                resolve(elemCandidate, elemParamType).Call,
                                 capNull,
                                 capForgive,
                                 capForgiveResult));
@@ -1373,34 +1373,45 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="converter" />, which a collection or dictionary helper being built WITHOUT the
-        ///     context calls for an element, key or value, may turn out to take the context once the recursion phases
-        ///     have run - so the helper is recorded for re-synthesis (NestedMappingRegistry.RecordCtxUpgradeCandidate):
+        ///     The converter a collection or dictionary helper calls for an element, key or value, when the helper has to
+        ///     be recorded for re-synthesis (NestedMappingRegistry.RecordCtxUpgradeCandidate); otherwise
+        ///     <see langword="null" />. One rule for every side a helper calls. A candidate is a converter that does not
+        ///     take the context yet but may take it once the recursion phases have run, which is exactly a converter the
+        ///     upgrade pass can resolve to a call WITH the context:
         ///     <list type="bullet">
         ///         <item>
-        ///             another collection or dictionary helper, in every mode: it is upgraded by the same rule, and its
-        ///             caller has to follow (`List&lt;List&lt;Tree&gt;&gt;`, `Dictionary&lt;string, List&lt;Tree&gt;&gt;`);
+        ///             a synthesized object map, or another collection or dictionary helper. It gains (ctx, depth) in
+        ///             place once it is recursion-capable, and its caller has to follow (`List&lt;List&lt;Tree&gt;&gt;`,
+        ///             `Dictionary&lt;string, List&lt;Tree&gt;&gt;`). Under Preserve and SetNull an object map takes the
+        ///             context up front;
         ///         </item>
         ///         <item>
-        ///             a declared mapper method, in every mode and for every pair (round 35 T12). It used to be recorded
-        ///             only without reference handling and only for a "mappable object pair", which an abstract or
-        ///             interface source is not - so the helper for a list of a [MapDerivedType] pair with an abstract
-        ///             base called the public dispatch with one argument, each call on a fresh context: a cycle through
-        ///             the list was a stack overflow. (Under Preserve such an element is given its companion up front.)
-        ///         </item>
-        ///         <item>
-        ///             without reference handling, any other public method and a synthesized object map, for a mappable
-        ///             object pair. Under Preserve and SetNull an object map is made to take the context up front.
+        ///             a declared mapper method, in every mode and for every pair (round 35 T12). Once it is on a cycle it
+        ///             is called through its depth companion. Under Preserve a reference-type element gets the companion
+        ///             up front.
         ///         </item>
         ///     </list>
+        ///     A hand-written converter never takes the context, so it is never a candidate.
+        ///     <para>
+        ///         Decided by the CONVERTER, not by the pair. The old rule asked whether the pair was a "mappable object
+        ///         pair". A nullable struct element (`List&lt;Slot?&gt;`) goes through the struct's object map, but its
+        ///         pair is a <c>Nullable&lt;T&gt;</c>, which that test rejects. So the helper was never recorded, and once
+        ///         the object map turned out to be on a cycle the helper called it with one argument: CS7036 in a file no
+        ///         consumer can edit.
+        ///     </para>
+        ///     <para>
+        ///         A side that already takes the context is never a candidate. For a collection helper this changes
+        ///         nothing: its one element would re-resolve to the call it already has. A dictionary helper is different.
+        ///         Re-synthesized for one side, it re-resolves every candidate side. A side that took the context for a
+        ///         reason the upgrade pass does not know - under Preserve, a mutable collection that registers before it
+        ///         fills - would come back without the context.
+        ///     </para>
         /// </summary>
-        private static bool MayTakeTheContextLater(ConversionRequest req, string converter, string? parameterTypeFqn, ITypeSymbol source, ITypeSymbol target)
+        private static string? ReSynthesisCandidate(ConversionRequest req, string? converter, string? parameterTypeFqn, bool takesContext)
         {
-            return GeneratedNames.IsCollectionOrDictionaryHelper(converter) ||
-                   (target is INamedTypeSymbol named &&
-                    (IsDeclaredMapperMethod(req, converter, parameterTypeFqn) ||
-                     (!req.IsPreserve && !req.IsSetNull && (!GeneratedNames.IsAnySynthesized(converter) || GeneratedNames.IsObjectMap(converter)) &&
-                      IsMappableObjectPair(req.Compilation, source, named))));
+            return converter is not null && !takesContext && (GeneratedNames.IsComplexHelper(converter) || IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
+                ? converter
+                : null;
         }
 
         /// <summary>
@@ -1616,18 +1627,13 @@ namespace DwarfMapper.Generator.Pipeline
                 converterNeedsCtx = (req.IsPreserve && isMutableDict) || keyNeedsCtx || valNeedsCtx;
 
                 // A key/value that may take the context only once the recursion phases have run
-                // (MayTakeTheContextLater, as for a collection element above). Record a re-synthesis closure so the
+                // (ReSynthesisCandidate, as for a collection element above). Record a re-synthesis closure so the
                 // propagation fixed point can upgrade this dict helper as soon as one of them does.
                 {
-                    // The key's or the value's converter when it is such a candidate, else null — one rule for both
-                    // sides, so the name travels with the verdict.
-                    string? CandidateConverter(string? conv, string? paramTypeFqn, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
-                    {
-                        return conv is not null && !needsCtx && MayTakeTheContextLater(req, conv, paramTypeFqn, src, tgt) ? conv : null;
-                    }
-
-                    var keyCandidate = CandidateConverter(keyConv, keyParamType, keyNeedsCtx, srcKey, tgtKey);
-                    var valCandidate = CandidateConverter(valConv, valParamType, valNeedsCtx, srcVal, tgtVal);
+                    // The key's or the value's converter when it is such a candidate, else null, so the name travels
+                    // with the verdict.
+                    var keyCandidate = ReSynthesisCandidate(req, keyConv, keyParamType, keyNeedsCtx);
+                    var valCandidate = ReSynthesisCandidate(req, valConv, valParamType, valNeedsCtx);
                     if (keyCandidate is not null || valCandidate is not null)
                     {
                         var hName = converterMethod;

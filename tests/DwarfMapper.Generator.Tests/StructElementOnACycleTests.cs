@@ -22,6 +22,8 @@ namespace DwarfMapper.Generator.Tests
             {
                 "list" => ("List<Slot>", "List<SlotDto>", "n.Slots.Add(new Slot { Target = n })", "dto.Slots[0].Target"),
                 "value" => ("Dictionary<string, Slot>", "Dictionary<string, SlotDto>", "n.Slots[\"k\"] = new Slot { Target = n }", "dto.Slots[\"k\"].Target"),
+                "nullable list" => ("List<Slot?>", "List<SlotDto?>", "n.Slots.Add(new Slot { Target = n })", "dto.Slots[0]?.Target"),
+                "nullable value" => ("Dictionary<string, Slot?>", "Dictionary<string, SlotDto?>", "n.Slots[\"k\"] = new Slot { Target = n }", "dto.Slots[\"k\"]?.Target"),
                 _ => throw new ArgumentOutOfRangeException(nameof(edge), edge, null)
             };
         }
@@ -72,19 +74,23 @@ namespace DwarfMapper.Generator.Tests
                      """;
         }
 
+        public static TheoryData<string, string, bool, string> Cases()
+        {
+            var data = new TheoryData<string, string, bool, string>();
+            foreach (var (mode, expected) in new[]
+                     {
+                         ("", "depth"),
+                         (", OnCycle = OnCycleStrategy.SetNull", "null"),
+                         (", ReferenceHandling = ReferenceHandlingStrategy.Preserve", "root")
+                     })
+            foreach (var edge in new[] { "list", "value", "nullable list", "nullable value" })
+            foreach (var declared in new[] { false, true })
+                data.Add(mode, edge, declared, expected);
+            return data;
+        }
+
         [Theory]
-        [InlineData("", "list", false, "depth")]
-        [InlineData("", "list", true, "depth")]
-        [InlineData("", "value", false, "depth")]
-        [InlineData("", "value", true, "depth")]
-        [InlineData(", OnCycle = OnCycleStrategy.SetNull", "list", false, "null")]
-        [InlineData(", OnCycle = OnCycleStrategy.SetNull", "list", true, "null")]
-        [InlineData(", OnCycle = OnCycleStrategy.SetNull", "value", false, "null")]
-        [InlineData(", OnCycle = OnCycleStrategy.SetNull", "value", true, "null")]
-        [InlineData(", ReferenceHandling = ReferenceHandlingStrategy.Preserve", "list", false, "root")]
-        [InlineData(", ReferenceHandling = ReferenceHandlingStrategy.Preserve", "list", true, "root")]
-        [InlineData(", ReferenceHandling = ReferenceHandlingStrategy.Preserve", "value", false, "root")]
-        [InlineData(", ReferenceHandling = ReferenceHandlingStrategy.Preserve", "value", true, "root")]
+        [MemberData(nameof(Cases))]
         public void A_struct_element_whose_member_leads_back_to_the_owner_meets_the_mode_s_bound(string mode, string edge, bool declared, string expected)
         {
             var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(Source(mode, edge, declared));
