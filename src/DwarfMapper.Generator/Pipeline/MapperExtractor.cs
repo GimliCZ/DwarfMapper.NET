@@ -460,23 +460,21 @@ namespace DwarfMapper.Generator.Pipeline
             // ── DWARF060: same-source / multiple-target signature collision ──────────
             ReportSameSourceSignatureCollisions(methods, publicMethodLocs, diagnostics);
             // ── Also detect declared public methods on a recursion cycle ────────────
-            // Owned here because later phases read them; the phase below is what fills them. `nodesOnCycle`
-            // is deliberately EMPTY at this point and populated inside, because it is derived from the call
-            // graph the phase itself builds — ordering that the extraction made explicit.
+            // Owned here because later phases read them; the phase below is what fills them.
             var declaredNameCount = CountHandWrittenConverters(classSymbol);
             var allCallGraph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var nodesOnCycle = new HashSet<string>(StringComparer.Ordinal);
             // Keyed like the call graph's nodes (DeclKey): an overloaded name is one entry per overload on a cycle.
             var selfRecursivePublicMethods = new HashSet<string>(StringComparer.Ordinal);
 
-            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, nodesOnCycle, selfRecursivePublicMethods, allCallGraph);
+            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             // ── DWARF030: while converter names are still the call graph's own node names ──
             ReportCyclicConstructorParameters(methods, allCallGraph, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
             // ── DWARF118: a [FlattenGraph] method on a cycle through its own node leaves ──
             ReportFlattenLeavesLeadingBack(methods, allCallGraph, nestedRegistry, publicMethodLocs, diagnostics, declaredNameCount);
-            // ── Synthesized methods on a cycle through a declared method ───────────────
-            MarkSynthesizedMethodsOnRecursionCycle(methods, recursionCapableNames, nodesOnCycle);
             // ── Mark public methods, synthesized methods and collection/dict helpers that call recursion-capable pairs ─
+            // This is also how a synthesized method on a cycle through a declared method takes the context: the
+            // cycle's call into the declared method goes through its depth companion, and the context propagates
+            // back along the cycle from there.
             MarkRecursionCapableCallers(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
             PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);

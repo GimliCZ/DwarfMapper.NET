@@ -897,34 +897,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
-        // ── Synthesized methods on a cycle through a declared method ───────────────
-        // Re-check synthesized methods using the full allCallGraph (which includes declared methods).
-        // The registry's edge graph only tracks synthesized→synthesized edges; it misses cycles that
-        // go through declared methods (e.g. __DwarfMap_Obj_B → Map → __DwarfMap_Obj_B).
-        // Any synthesized method on such a mixed cycle must also be recursion-capable.
-        private static void MarkSynthesizedMethodsOnRecursionCycle(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> nodesOnCycle)
-        {
-            for (var i = 0; i < methods.Count; i++)
-            {
-                var m = methods[i];
-                if (m.IsPartial)
-                {
-                    continue; // only synthesized methods
-                }
-
-                if (!recursionCapableNames.Contains(m.MethodName) && nodesOnCycle.Contains(m.MethodName))
-                {
-                    recursionCapableNames.Add(m.MethodName);
-                    // Re-mark the method model as recursion-capable.
-                    methods[i] = m with
-                    {
-                        IsRecursionCapable = true
-                    };
-                }
-            }
-
-        }
-
         // ── Also detect declared public methods on a recursion cycle ────────────
         // Two cases:
         //   Direct: Map(Node n) has member.ConverterMethod == "Map" (self-call).
@@ -944,13 +916,12 @@ namespace DwarfMapper.Generator.Pipeline
         // the edge target is just the method name. Callers targeting an overloaded name may
         // traverse all overloads (conservative: at least one variant is reachable).
         /// <remarks>
-        ///     <paramref name="declaredNameCount" />, <paramref name="nodesOnCycle" /> and
-        ///     <paramref name="selfRecursivePublicMethods" /> are OWNED BY THE CALLER even though this phase is
-        ///     what fills them: later phases read all three. They were locals here until the extraction made
-        ///     the dependency visible — which is the point of cutting the method up, and the reason the
-        ///     compiler caught it rather than a reviewer having to.
+        ///     <paramref name="declaredNameCount" /> and <paramref name="selfRecursivePublicMethods" /> are OWNED BY
+        ///     THE CALLER even though this phase is what fills them: later phases read both. They were locals here
+        ///     until the extraction made the dependency visible — which is the point of cutting the method up, and
+        ///     the reason the compiler caught it rather than a reviewer having to.
         /// </remarks>
-        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> nodesOnCycle, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
         {
 
             // Count declared methods per name to detect overloads - on top of the hand-written methods the count arrives
@@ -1072,13 +1043,10 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Find which declared methods are on a cycle (can reach themselves in allCallGraph).
             // ISSUE-023: one Tarjan SCC pass answers "is this node on a cycle?" for EVERY node, replacing a
-            // per-node DFS here and again in the synthesized-method re-check below. allCallGraph is complete at
-            // this point — the edge-expansion loop above is its last mutation — so a single pass stays valid for
-            // both. The general reachability query further down (converter → outer method, a DIFFERENT question)
-            // keeps its DFS: SCC membership cannot answer reachability between distinct nodes.
-            //
-            // Fills the caller-owned set rather than declaring a local, because three later phases read it.
-            nodesOnCycle.UnionWith(StronglyConnected.NodesOnACycle(allCallGraph));
+            // per-node DFS. allCallGraph is complete at this point — the edge-expansion loop above is its last
+            // mutation. The general reachability query further down (converter → outer method, a DIFFERENT
+            // question) keeps its DFS: SCC membership cannot answer reachability between distinct nodes.
+            var nodesOnCycle = StronglyConnected.NodesOnACycle(allCallGraph);
 
             for (var i = 0; i < methods.Count; i++)
             {
