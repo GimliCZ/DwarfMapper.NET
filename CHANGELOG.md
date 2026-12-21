@@ -26,6 +26,11 @@ section must stay under 125,000 characters.
   members became two target objects. A back-reference to the object being updated mapped copies of it until the depth
   bound threw. Now both members get the same target, and a back-reference to the source is the destination instance
   itself. Fix: if a caller relied on separate copies, do that update with a mapper that does not use `Preserve`.
+- **`[MapCollectionKey]` now merges by key under a null skip or a `When` predicate.** With `SkipNullSourceMembers`,
+  `[MapNullSkip]` or a `When` predicate on the same member, the update replaced the destination list with a copy of the
+  source list. That dropped every element the source did not mention and changed the list instance, and nothing
+  reported it. The keyed merge now runs under every guard, and a `When` predicate decides whether it runs at all. Fix:
+  if a mapper relied on the replacement, remove its `[MapCollectionKey]`.
 
 ### Changed
 

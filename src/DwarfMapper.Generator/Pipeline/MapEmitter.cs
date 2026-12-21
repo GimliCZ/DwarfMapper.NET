@@ -1118,19 +1118,23 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var member in method.Members)
             {
+                // [MapCollectionKey]: merge the source List<T> into the existing one by key instead of replacing
+                // it. Same element type on both sides (v1), so a matched source element is assigned directly.
+                // Tested BEFORE the deferred members, whatever guards the member: the upsert opens with
+                // `if (src.X is not null)`, which is the null skip itself, and takes a When predicate into the same
+                // test. Tested after them, a keyed member under SkipNullSourceMembers, [MapNullSkip] or When went to
+                // EmitDeferredAssignments, which knows no keys and replaced the whole list (round 37, E-01).
+                if (member.UpsertKeyMember is not null)
+                {
+                    EmitCollectionKeyUpsert(sb, member, src, dst, indent + "    ");
+                    continue;
+                }
+
                 if (member.UnflattenIntermediateFqn is not null ||
                     member.WhenPredicate is not null ||
                     member.SkipIfSourceNull)
                 {
                     continue; // deferred
-                }
-
-                // [MapCollectionKey]: merge the source List<T> into the existing one by key instead of replacing
-                // it. Same element type on both sides (v1), so a matched source element is assigned directly.
-                if (member.UpsertKeyMember is not null)
-                {
-                    EmitCollectionKeyUpsert(sb, member, src, dst, indent + "    ");
-                    continue;
                 }
 
                 sb.Append(indent).Append("    ").Append(dst).Append('.').Append(member.EmitTargetName).Append(" = ");
@@ -1173,7 +1177,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     list instance is kept: an existing element whose key matches a source element's key has its slot
         ///     replaced by that (same-type) source element; a source element with a new key is appended; existing
         ///     elements whose key is absent from the source are left as-is. A null source collection leaves the
-        ///     destination unchanged. Wrapped in its own block so its locals don't collide with a second upsert.
+        ///     destination unchanged, which is also what the null skip asks of it. A When predicate decides first, as
+        ///     it does for any other member (<c>if (pred(src))</c>): when it says no, the list is left as it is.
+        ///     Wrapped in its own block so its locals don't collide with a second upsert.
         /// </summary>
         private static void EmitCollectionKeyUpsert(
             StringBuilder sb,
@@ -1187,7 +1193,13 @@ namespace DwarfMapper.Generator.Pipeline
             var key = member.EmitUpsertKeyMember;
             var keyType = member.UpsertKeyTypeFqn;
 
-            sb.Append(indent).Append("if (").Append(srcAccess).AppendLine(" is not null)");
+            sb.Append(indent).Append("if (");
+            if (member.WhenPredicate is not null)
+            {
+                sb.Append(member.EmitWhenPredicate).Append('(').Append(src).Append(") && ");
+            }
+
+            sb.Append(srcAccess).AppendLine(" is not null)");
             sb.Append(indent).AppendLine("{");
             sb.Append(indent).Append("    var __idx = new global::System.Collections.Generic.Dictionary<")
                 .Append(keyType).AppendLine(", int>();");
@@ -1575,7 +1587,10 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var member in method.Members)
             {
-                if (member.WhenPredicate is null || member.UnflattenIntermediateFqn is not null)
+                // A keyed member ([MapCollectionKey], update-into only) took its When predicate into the upsert itself.
+                if (member.WhenPredicate is null ||
+                    member.UnflattenIntermediateFqn is not null ||
+                    member.UpsertKeyMember is not null)
                 {
                     continue;
                 }
@@ -1589,9 +1604,11 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var member in method.Members)
             {
                 // [DwarfMapper(SkipNullSourceMembers = true)]: keep the destination default when the source is null.
+                // A keyed member's upsert already tests its source for null.
                 if (!member.SkipIfSourceNull ||
                     member.WhenPredicate is not null ||
-                    member.UnflattenIntermediateFqn is not null)
+                    member.UnflattenIntermediateFqn is not null ||
+                    member.UpsertKeyMember is not null)
                 {
                     continue;
                 }
