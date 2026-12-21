@@ -78,6 +78,11 @@ section must stay under 125,000 characters.
 
 ### Fixed
 
+- **A converter the mapper declares for a nullable struct pair is no longer refused by the attempts it replaces.**
+  With `[AutoNest(false)]`, a `Money? Price` mapped to a `MoneyDto? Price` through `MoneyDto? Conv(Money? m)` got
+  `DWARF005` twice and no code: the pair was first tried unwrapped (`Money` to `MoneyDto`), and those failed
+  attempts were still reported after `Conv` had been adopted for the pair as written. Their reports are now
+  withdrawn once a converter maps the pair; a pair that nothing converts is reported as before.
 - **`DWARF100` is no longer reported beside the error of the pair it describes.** An array member whose element pair
   was refused, such as a struct pair under `[AutoNest(false)]` (`DWARF005`), also got the hint that it "takes the
   element-by-element copy". The hint is now given once the element pair maps, as the span map already did.

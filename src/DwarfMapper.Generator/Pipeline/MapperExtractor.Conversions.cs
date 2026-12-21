@@ -215,6 +215,10 @@ namespace DwarfMapper.Generator.Pipeline
             // no exact key when its name was overloaded, the recursion tables never saw the call as a call to that
             // overload, and a cycle through it was never cut, in every mode (DeclaredStructMapBehindANullableMemberTests).
             (string? Method, string? ParamTypeFqn) inner = default;
+            // The two arms for a Nullable<T> source recurse on the unwrapped pair, and a recursion that fails has said why
+            // (DWARF005, DWARF013, ...) before its arm falls through. Those reports are about a conversion that was not
+            // taken; where they start is kept so the one arm below that can still convert the pair withdraws them.
+            var unwrappedAttempts = diagnostics.Count;
             if (HandleNullableCapableTarget(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableTargetResolved))
             {
                 (converterMethod, converterParamTypeFqn) = inner;
@@ -262,6 +266,12 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (found is { } hit && !PrefersSynthesizedObjectMap(req, hit.Name, hit.ParamType))
             {
+                // A converter written for the pair as it is (`U? Conv(T? x)` for a `T? -> U?` member): the unwrapped
+                // pair's refusals above withheld the mapper it maps (round 37 C-17). This is the only arm below the
+                // unwrapping ones that converts a pair they gave up on - numeric, parse/format and enum conversions
+                // need the bare type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the
+                // unwrapped pair as well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
+                diagnostics.RemoveRange(unwrappedAttempts, diagnostics.Count - unwrappedAttempts);
                 converterMethod = hit.Name;
                 converterParamTypeFqn = hit.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 nullHandling = UserConverterNullGuard(req, (converterMethod, converterParamTypeFqn));
