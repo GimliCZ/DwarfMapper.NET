@@ -203,6 +203,12 @@ namespace DwarfMapper.Generator.Tests.Golden
                     // closing paren exists only on the return-side arm, and the `Free` member in the same case
                     // (a nullable destination) proves it is not sprayed on every call.
                     "NullableReturnConverter", "Strict = a.Strict is null ? null! : ToDto(a.Strict)!"
+                },
+                {
+                    // The SetNull update entering its own source. Before round 37 (E-08) an update-into method built a
+                    // context with no mode and never put its root in it, so no update emitted this line under any mode.
+                    // The Preserve twin in the same case registers the destination instead.
+                    "UpdateIntoReferenceModes", "_ = __dwarf_ctx.TryEnterNode(f);"
                 }
             };
         }

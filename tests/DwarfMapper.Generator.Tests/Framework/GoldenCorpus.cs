@@ -768,6 +768,39 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                    public partial ChildDto ToChildDto(Child c);
                                                }
                                                """, "DwarfGenerator");
+
+            // An update-into method under reference handling (round 37, E-08 and E-08b). The update builds its context in
+            // the mapper's mode and puts its own root in it: Preserve registers the destination being updated, SetNull
+            // enters the source. A struct source gets the SetNull context with no entry, and a create map between two
+            // structs still builds that context for the pairs below it. The corpus had no update-into under either mode,
+            // so the two root lines were pinned nowhere: the mutation run over the fix left their text alive.
+            yield return ("UpdateIntoReferenceModes", """
+                                                      #nullable enable
+                                                      using System.Collections.Generic;
+                                                      using DwarfMapper;
+                                                      namespace Demo;
+                                                      public class Folder { public string Name { get; set; } = ""; public List<Doc> Docs { get; set; } = new(); }
+                                                      public class Doc { public int Id { get; set; } public Folder? Owner { get; set; } }
+                                                      public class FolderDto { public string Name { get; set; } = ""; public List<DocDto> Docs { get; set; } = new(); }
+                                                      public class DocDto { public int Id { get; set; } public FolderDto? Owner { get; set; } }
+                                                      public struct Wrap { public Folder? Head { get; set; } }
+                                                      public class WrapDto { public FolderDto? Head { get; set; } }
+                                                      public struct WrapValue { public FolderDto? Head { get; set; } }
+                                                      [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                                                      public partial class MP
+                                                      {
+                                                          public partial FolderDto Map(Folder f);
+                                                          public partial void Update(Folder f, FolderDto d);
+                                                      }
+                                                      [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                                      public partial class MS
+                                                      {
+                                                          public partial FolderDto Map(Folder f);
+                                                          public partial void Update(Folder f, FolderDto d);
+                                                          public partial void UpdateWrap(Wrap w, WrapDto d);
+                                                          public partial WrapValue MapWrap(Wrap w);
+                                                      }
+                                                      """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)
