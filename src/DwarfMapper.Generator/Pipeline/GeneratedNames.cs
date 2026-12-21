@@ -93,6 +93,16 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     True when <paramref name="name" /> is a collection or dictionary helper (<see cref="Collection" />,
+        ///     <see cref="Dictionary" />): one that calls an element, key or value converter of its own, and so takes the
+        ///     depth context exactly when one of those does.
+        /// </summary>
+        public static bool IsCollectionOrDictionaryHelper(string? name)
+        {
+            return name is not null && (name.StartsWith(Collection, StringComparison.Ordinal) || name.StartsWith(Dictionary, StringComparison.Ordinal));
+        }
+
+        /// <summary>
         ///     True when <paramref name="name" /> wraps a USER-DEFINED conversion operator
         ///     (<see cref="UserConv" />) — <c>UserConversionConverter</c>'s synthesized shim around an
         ///     <c>implicit</c>/<c>explicit operator</c> the caller wrote. Round 29 T0.2 fix-round-2: a span map's

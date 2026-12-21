@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+﻿// SPDX-License-Identifier: GPL-2.0-only
 
 using System;
 using System.Globalization;
@@ -88,6 +88,61 @@ namespace DwarfMapper.Generator.Tests
 
             var refusal = Assert.Single(diagnostics, d => d.Id == "DWARF118");
             Assert.Contains("the node member 'Sub' is converted by 'MapG'", refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        // A leaf that leads back THROUGH A COLLECTION. A collection helper's call to its element is an edge of the call
+        // graph like any other, and so is an outer helper's call to the helper nested in it - but only the helpers
+        // recorded for re-synthesis had their element edges in the graph, and a helper whose element is another helper
+        // never was one. So a node member holding a list of lists that leads back went unrefused without reference
+        // handling and under SetNull, and the walk could be entered again from inside itself. The plain list, the list
+        // of a type that leads back and the dictionary were refused already; they stay as controls.
+        [Theory]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.None, "list")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.SetNull, "list")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.None, "nested list")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.SetNull, "nested list")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.None, "holder list")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.SetNull, "holder list")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.None, "dictionary")]
+        [InlineData(DispatchPairUnderReferenceHandlingTests.SetNull, "dictionary")]
+        public void A_node_member_that_leads_back_through_a_collection_is_refused(string mode, string leaf)
+        {
+            var diagnostics = GeneratorTestHarness.Run(CollectionLeafSource(mode, leaf)).Diagnostics;
+
+            var refusal = Assert.Single(diagnostics, d => d.Id == "DWARF118");
+            Assert.Equal(DiagnosticSeverity.Error, refusal.Severity);
+            Assert.StartsWith("[FlattenGraph] on 'MapG': the node member 'Owners' is converted by '", refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        // Under Preserve a collection leaf is not flattened at all - DWARF075 says so - so nothing converts it and nothing
+        // can lead back through it: no refusal.
+        [Theory]
+        [InlineData("list")]
+        [InlineData("nested list")]
+        [InlineData("holder list")]
+        [InlineData("dictionary")]
+        public void Under_Preserve_a_collection_leaf_is_reported_unflattened_and_not_refused(string leaf)
+        {
+            var diagnostics = GeneratorTestHarness.Run(CollectionLeafSource(DispatchPairUnderReferenceHandlingTests.Preserve, leaf)).Diagnostics;
+
+            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF118");
+            var unflattened = Assert.Single(diagnostics, d => d.Id == "DWARF075");
+            Assert.Contains("'Owners'", unflattened.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        /// <summary>The graph with an <c>Owners</c> node member of the shape <paramref name="leaf" />, every one leading back to <c>Outer</c>.</summary>
+        private static string CollectionLeafSource(string mode, string leaf)
+        {
+            var member = leaf switch
+            {
+                "list" => ("public List<Outer> Owners { get; set; } = new();", "public List<OuterDto> Owners { get; set; } = new();"),
+                "nested list" => ("public List<List<Outer>> Owners { get; set; } = new();", "public List<List<OuterDto>> Owners { get; set; } = new();"),
+                "holder list" => ("public List<Holder> Owners { get; set; } = new();", "public List<HolderDto> Owners { get; set; } = new();"),
+                "dictionary" => ("public Dictionary<string, Outer> Owners { get; set; } = new();", "public Dictionary<string, OuterDto> Owners { get; set; } = new();"),
+                _ => throw new ArgumentOutOfRangeException(nameof(leaf), leaf, null)
+            };
+            return Source(mode, member).Replace("public class Outer ",
+                "public class Holder { public Outer? Back { get; set; } }\npublic class HolderDto { public OuterDto? Back { get; set; } }\npublic class Outer ", StringComparison.Ordinal);
         }
     }
 }

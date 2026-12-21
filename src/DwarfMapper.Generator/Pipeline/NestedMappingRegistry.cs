@@ -28,27 +28,27 @@ namespace DwarfMapper.Generator.Pipeline
 
         private readonly Queue<(ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin)> _buildQueue = new();
 
-        // ── None-mode collection/dict ctx-upgrade candidates ────────────────────────
-        // A None-mode collection/dict helper whose element/key/value resolves to a PUBLIC declared
-        // method (e.g. a self-map `Map`) is synthesized to call that public entry directly — which
-        // allocates a fresh DwarfRefContext per element, resetting the depth guard and StackOverflowing
-        // on a deep/cyclic graph routed through the collection edge. We record a re-synthesis closure;
-        // after recursion-capability is finalised, the post-pass upgrades only those helpers whose
-        // element method turned out self-recursive (companion exists), keeping non-recursive collections
-        // zero-overhead. Closures capture ITypeSymbols — safe because the registry is Extract-scoped.
+        // ── Collection/dict ctx-upgrade candidates ──────────────────────────────────
+        // A collection/dict helper is built before the recursion phases know which of its elements will take the
+        // depth context. An element/key/value that resolves to a PUBLIC declared method (e.g. a self-map `Map`) is
+        // called as that public entry, which allocates a fresh DwarfRefContext per element, resetting the depth
+        // guard; a synthesized object map or an inner collection/dict helper is called with one argument. We record
+        // a re-synthesis closure; the propagation fixed point upgrades a helper as soon as one of its elements takes
+        // the context, and never touches the others, keeping non-recursive collections zero-overhead. Closures
+        // capture ITypeSymbols — safe because the registry is Extract-scoped.
         //
         // An element is its method AND the parameter type of the overload resolution adopted (null for a synthesized
         // method, whose name is unique). The name alone cannot say which overload it meant, and [GenerateMap] names
         // every pair it generates `Map`: keyed by name, an overloaded element method was never upgraded at all.
-        private readonly List<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, string>> ReSynth)>
+        private readonly List<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, (string Call, bool TakesContext)>> ReSynth)>
             _ctxUpgradeCandidates =
                 new();
 
         // ── Collection/dict helper → element-method edges, every mode ──────────────
         // A helper is not a method model, so its call to its element/key/value method is invisible to the
-        // declared call graph. DWARF030 needs that edge to see a constructor argument whose cycle runs through a
-        // collection (`TreeDto(List<TreeDto> kids)`); recorded separately from the None-mode candidates above so
-        // adding it cannot change which methods the recursion phases mark.
+        // declared call graph. Every one is an edge of it: a cycle through a collection, nested in another or not,
+        // is a cycle (`Map(Tree)` → helper → helper → `Map(Tree)`), and DWARF030 needs the edge to see a constructor
+        // argument whose cycle runs through a collection (`TreeDto(List<TreeDto> kids)`).
         private readonly List<(string HelperName, string ElemMethod, string? ElemParamTypeFqn)> _helperElementEdges = new();
 
         // ── Recursion-capability analysis ────────────────────────────────────────────
@@ -102,8 +102,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public bool HasPending => _buildQueue.Count > 0;
 
-        /// <summary>The recorded None-mode ctx-upgrade candidates (see <see cref="RecordCtxUpgradeCandidate" />).</summary>
-        public IReadOnlyList<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, string>> ReSynth)>
+        /// <summary>The recorded ctx-upgrade candidates (see <see cref="RecordCtxUpgradeCandidate" />).</summary>
+        public IReadOnlyList<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, (string Call, bool TakesContext)>> ReSynth)>
             CtxUpgradeCandidates
             => _ctxUpgradeCandidates;
 
@@ -360,12 +360,12 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Records a collection/dict helper that may need ctx-threading if one of <paramref name="elements" />
-        ///     turns out self-recursive. <paramref name="reSynth" /> receives a resolver (method and the parameter type
-        ///     of the overload it resolved → ctx-companion-name if that overload is self-recursive, else the method
-        ///     itself) and rewrites the helper body in place.
+        ///     Records a collection/dict helper that must thread the context once one of <paramref name="elements" />
+        ///     takes it. <paramref name="reSynth" /> receives a resolver - the method and the parameter type of the
+        ///     overload it resolved → the name to call it by (a self-recursive public method's depth companion, else the
+        ///     method itself) and whether that call takes the context - and rewrites the helper body in place.
         /// </summary>
-        public void RecordCtxUpgradeCandidate(string helperName, (string Method, string? ParamTypeFqn)[] elements, Action<Func<string, string?, string>> reSynth)
+        public void RecordCtxUpgradeCandidate(string helperName, (string Method, string? ParamTypeFqn)[] elements, Action<Func<string, string?, (string Call, bool TakesContext)>> reSynth)
         {
             _ctxUpgradeCandidates.Add((helperName, elements, reSynth));
         }

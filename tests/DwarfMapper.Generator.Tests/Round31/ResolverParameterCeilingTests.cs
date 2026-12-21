@@ -84,7 +84,7 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Phases.cs::DrainNestedMappingQueue"] = 8,
             ["MapperExtractor.Phases.cs::ExtractGenerateMapPairs"] = 8,
             ["MapperExtractor.Phases.cs::ProcessDeclaredMethod"] = 7,
-            ["MapperExtractor.Phases.cs::ReportCyclicConstructorParameters"] = 8,
+            ["MapperExtractor.Phases.cs::ReportCyclicConstructorParameters"] = 7,
             ["MapperExtractor.Phases.cs::ReportSourceMemberCoverage"] = 13,
             ["MapperExtractor.Phases.cs::TryHandleAsyncStreamMap"] = 7,
             ["MapperExtractor.Phases.cs::TryHandleSpanMap"] = 7,

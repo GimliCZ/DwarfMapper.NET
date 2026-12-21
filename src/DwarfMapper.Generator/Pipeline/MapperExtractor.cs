@@ -471,13 +471,13 @@ namespace DwarfMapper.Generator.Pipeline
 
             DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, nodesOnCycle, selfRecursivePublicMethods, allCallGraph);
             // ── DWARF030: while converter names are still the call graph's own node names ──
-            ReportCyclicConstructorParameters(methods, allCallGraph, nestedRegistry, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
+            ReportCyclicConstructorParameters(methods, allCallGraph, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
             // ── DWARF118: a [FlattenGraph] method on a cycle through its own node leaves ──
             ReportFlattenLeavesLeadingBack(methods, allCallGraph, nestedRegistry, publicMethodLocs, diagnostics, declaredNameCount);
-            // ── None+Throw: upgrade collection/dict helpers whose element method is self-recursive ──
-            UpgradeElementHelpersOnRecursionCycle(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, nodesOnCycle, declaredNameCount);
-            // ── Mark public methods and synthesized methods that call recursion-capable pairs ─
-            MarkRecursionCapableCallers(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
+            // ── Synthesized methods on a cycle through a declared method ───────────────
+            MarkSynthesizedMethodsOnRecursionCycle(methods, recursionCapableNames, nodesOnCycle);
+            // ── Mark public methods, synthesized methods and collection/dict helpers that call recursion-capable pairs ─
+            MarkRecursionCapableCallers(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
             PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);
             // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────

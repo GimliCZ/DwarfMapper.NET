@@ -1311,11 +1311,9 @@ namespace DwarfMapper.Generator.Pipeline
                 converterNeedsCtx = (req.IsPreserve && CollectionConverter.IsMutableReferenceCollection(collShape.Target)) ||
                                     elemNeedsCtx;
 
-                // None+Throw: the element resolved either to a PUBLIC declared method (e.g. a self-map `Map`) or
-                // to a SYNTHESIZED object-map helper (`__DwarfMap_Obj_…`, which is what a [GenerateMap<S,T>] pair
-                // produces — there is no declared method to resolve to). Record a re-synthesis closure for BOTH:
-                // if the element turns out self-recursive, the post-pass re-emits this collection helper so it
-                // threads (ctx, depth) into the element call.
+                // The element may take the context only once the recursion phases have run (MayTakeTheContextLater):
+                // record a re-synthesis closure, and the propagation fixed point re-emits this collection helper so it
+                // threads (ctx, depth) into the element call as soon as the element does.
                 //
                 // Only covering the public-method case was a real bug: a [GenerateMap] pair whose type recurses
                 // THROUGH a collection edge (e.g. `class Node { List<Node> Kids; }`) had its object helper marked
@@ -1323,16 +1321,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // collection helper calling it was never re-synthesized, so it still called it with one argument.
                 // That emitted code which did not compile (CS7036). The equivalent partial-method mapper worked,
                 // because its element resolved to a declared method and so WAS recorded here.
-                //
-                // Round 35 T12: a DECLARED MAPPER METHOD as the element is recorded for every pair, and under
-                // SetNull as well. It used to be recorded only without reference handling and only for a "mappable
-                // object pair", which an abstract or interface source is not - so the helper for a list of a
-                // [MapDerivedType] pair with an abstract base called the public dispatch with one argument, each call
-                // on a fresh context: a cycle through the list was a stack overflow. (Under Preserve the element was
-                // given its companion above and elemNeedsCtx is already set.)
-                if (!elemNeedsCtx && elemConv is not null && tgtElem is INamedTypeSymbol tgtElemNamed &&
-                    (IsDeclaredMapperMethod(req, elemConv) ||
-                     (!req.IsPreserve && !req.IsSetNull && (!GeneratedNames.IsAnySynthesized(elemConv) || GeneratedNames.IsObjectMap(elemConv)) && IsMappableObjectPair(req.Compilation, srcElem, tgtElemNamed))))
+                if (!elemNeedsCtx && elemConv is not null && MayTakeTheContextLater(req, elemConv, srcElem, tgtElem))
                 {
                     var hName = converterMethod;
                     var capSrc = req.SrcType;
@@ -1347,6 +1336,7 @@ namespace DwarfMapper.Generator.Pipeline
                         {
                             (elemConv, elemParamType)
                         },
+                        // The one element is what the upgrade was for, so its call takes the context.
                         resolve =>
                             CollectionConverter.SynthesizeInPlace(synthesized,
                                 hName,
@@ -1354,7 +1344,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 capElem,
                                 capTgt,
                                 capShape,
-                                resolve(elemConv, elemParamType),
+                                resolve(elemConv, elemParamType).Call,
                                 capNull,
                                 capForgive,
                                 capForgiveResult));
@@ -1378,6 +1368,37 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool IsDeclaredMapperMethod(ConversionRequest req, string converter)
         {
             return req.AutoCandidates.Any(ac => string.Equals(ac.Name, converter, StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        ///     True when <paramref name="converter" />, which a collection or dictionary helper being built WITHOUT the
+        ///     context calls for an element, key or value, may turn out to take the context once the recursion phases
+        ///     have run - so the helper is recorded for re-synthesis (NestedMappingRegistry.RecordCtxUpgradeCandidate):
+        ///     <list type="bullet">
+        ///         <item>
+        ///             another collection or dictionary helper, in every mode: it is upgraded by the same rule, and its
+        ///             caller has to follow (`List&lt;List&lt;Tree&gt;&gt;`, `Dictionary&lt;string, List&lt;Tree&gt;&gt;`);
+        ///         </item>
+        ///         <item>
+        ///             a declared mapper method, in every mode and for every pair (round 35 T12). It used to be recorded
+        ///             only without reference handling and only for a "mappable object pair", which an abstract or
+        ///             interface source is not - so the helper for a list of a [MapDerivedType] pair with an abstract
+        ///             base called the public dispatch with one argument, each call on a fresh context: a cycle through
+        ///             the list was a stack overflow. (Under Preserve such an element is given its companion up front.)
+        ///         </item>
+        ///         <item>
+        ///             without reference handling, any other public method and a synthesized object map, for a mappable
+        ///             object pair. Under Preserve and SetNull an object map is made to take the context up front.
+        ///         </item>
+        ///     </list>
+        /// </summary>
+        private static bool MayTakeTheContextLater(ConversionRequest req, string converter, ITypeSymbol source, ITypeSymbol target)
+        {
+            return GeneratedNames.IsCollectionOrDictionaryHelper(converter) ||
+                   (target is INamedTypeSymbol named &&
+                    (IsDeclaredMapperMethod(req, converter) ||
+                     (!req.IsPreserve && !req.IsSetNull && (!GeneratedNames.IsAnySynthesized(converter) || GeneratedNames.IsObjectMap(converter)) &&
+                      IsMappableObjectPair(req.Compilation, source, named))));
         }
 
         /// <summary>
@@ -1592,29 +1613,20 @@ namespace DwarfMapper.Generator.Pipeline
                 var isMutableDict = dictTargetKind != DictionaryConverter.DictTargetKind.ImmutableDictionary && dictTargetKind != DictionaryConverter.DictTargetKind.IImmutableDictionary;
                 converterNeedsCtx = (req.IsPreserve && isMutableDict) || keyNeedsCtx || valNeedsCtx;
 
-                // A key/value resolved to a PUBLIC declared method. Record a re-synthesis closure so the
-                // post-pass can upgrade this dict helper if that method is self-recursive. A declared mapper
-                // method is recorded in every mode and for every pair (round 35 T12, as for collections above);
-                // any other public method only without reference handling and for a mappable object pair.
+                // A key/value that may take the context only once the recursion phases have run
+                // (MayTakeTheContextLater, as for a collection element above). Record a re-synthesis closure so the
+                // propagation fixed point can upgrade this dict helper as soon as one of them does.
                 {
-                    var noReferenceHandling = !req.IsPreserve && !req.IsSetNull;
-
-                    // The key's or the value's converter when it is such a public method, else null — one rule
-                    // for both sides, so the name travels with the verdict.
-                    string? PublicObjectConverter(string? conv, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
+                    // The key's or the value's converter when it is such a candidate, else null — one rule for both
+                    // sides, so the name travels with the verdict.
+                    string? CandidateConverter(string? conv, bool needsCtx, ITypeSymbol src, ITypeSymbol tgt)
                     {
-                        return conv is not null &&
-                               !needsCtx &&
-                               tgt is INamedTypeSymbol named &&
-                               (IsDeclaredMapperMethod(req, conv) ||
-                                (noReferenceHandling && !GeneratedNames.IsAnySynthesized(conv) && IsMappableObjectPair(req.Compilation, src, named)))
-                            ? conv
-                            : null;
+                        return conv is not null && !needsCtx && MayTakeTheContextLater(req, conv, src, tgt) ? conv : null;
                     }
 
-                    var keyPublicObj = PublicObjectConverter(keyConv, keyNeedsCtx, srcKey, tgtKey);
-                    var valPublicObj = PublicObjectConverter(valConv, valNeedsCtx, srcVal, tgtVal);
-                    if (keyPublicObj is not null || valPublicObj is not null)
+                    var keyCandidate = CandidateConverter(keyConv, keyNeedsCtx, srcKey, tgtKey);
+                    var valCandidate = CandidateConverter(valConv, valNeedsCtx, srcVal, tgtVal);
+                    if (keyCandidate is not null || valCandidate is not null)
                     {
                         var hName = converterMethod;
                         // Each side with the overload IT resolved: a key and a value can both be `Map` and still be two
@@ -1622,14 +1634,14 @@ namespace DwarfMapper.Generator.Pipeline
                         var cKeyParamType = keyParamType;
                         var cValParamType = valParamType;
                         var elems = new List<(string Method, string? ParamTypeFqn)>();
-                        if (keyPublicObj is not null)
+                        if (keyCandidate is not null)
                         {
-                            elems.Add((keyPublicObj, cKeyParamType));
+                            elems.Add((keyCandidate, cKeyParamType));
                         }
 
-                        if (valPublicObj is not null)
+                        if (valCandidate is not null)
                         {
-                            elems.Add((valPublicObj, cValParamType));
+                            elems.Add((valCandidate, cValParamType));
                         }
 
                         var cSrc = req.SrcType;
@@ -1637,9 +1649,15 @@ namespace DwarfMapper.Generator.Pipeline
                         var cTv = tgtVal;
                         var cHas = dictHasCount;
                         var cKind = dictTargetKind;
-                        var cKeyConv = keyConv;
+                        // The side that is not a candidate keeps the call the helper was built with, context and all:
+                        // under Preserve that is a declared key's companion, under Preserve and SetNull a synthesized
+                        // key's context. (It used to fall back to the bare converter without the context, which a
+                        // re-synthesis for the OTHER side then wrote into the helper.)
+                        var cKeyCall = keyCall;
+                        var cKeyNeedsCtx = keyNeedsCtx;
                         var cKeyNull = keyNull;
-                        var cValConv = valConv;
+                        var cValCall = valCall;
+                        var cValNeedsCtx = valNeedsCtx;
                         var cValNull = valNull;
                         var cNullAsNull = dictEffectiveNullAsNull;
                         var cValForgive = valForgivesArg;
@@ -1650,30 +1668,9 @@ namespace DwarfMapper.Generator.Pipeline
                             elems.ToArray(),
                             resolve =>
                             {
-                                var nk = cKeyConv;
-                                var nkCtx = false;
-                                if (keyPublicObj is not null)
-                                {
-                                    var r = resolve(keyPublicObj, cKeyParamType);
-                                    if (!string.Equals(r, cKeyConv, StringComparison.Ordinal))
-                                    {
-                                        nk = r;
-                                        nkCtx = true;
-                                    }
-                                }
-
-                                var nv = cValConv;
-                                var nvCtx = false;
-                                if (valPublicObj is not null)
-                                {
-                                    var r = resolve(valPublicObj, cValParamType);
-                                    if (!string.Equals(r, cValConv, StringComparison.Ordinal))
-                                    {
-                                        nv = r;
-                                        nvCtx = true;
-                                    }
-                                }
-
+                                // A candidate that does not take the context resolves to its own name and no context.
+                                var (nk, nkCtx) = keyCandidate is null ? (cKeyCall, cKeyNeedsCtx) : resolve(keyCandidate, cKeyParamType);
+                                var (nv, nvCtx) = valCandidate is null ? (cValCall, cValNeedsCtx) : resolve(valCandidate, cValParamType);
                                 DictionaryConverter.SynthesizeInPlace(synthesized,
                                     hName,
                                     cSrc,

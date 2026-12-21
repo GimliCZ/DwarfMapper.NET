@@ -170,7 +170,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Phases.cs::DetectDeclaredMethodsOnRecursionCycle = 8",
             "MapperExtractor.Phases.cs::DrainNestedMappingQueue = 8",
             "MapperExtractor.Phases.cs::ExtractGenerateMapPairs = 8",
-            "MapperExtractor.Phases.cs::ReportCyclicConstructorParameters = 8",
+            "MapperExtractor.Phases.cs::ReportCyclicConstructorParameters = 7",
             "MapperExtractor.Share.cs::TryPlanShare = 8",
             "DictionaryConverter.cs::TryResolve = 7",
             "EnumConverter.cs::TryCreate = 7",
