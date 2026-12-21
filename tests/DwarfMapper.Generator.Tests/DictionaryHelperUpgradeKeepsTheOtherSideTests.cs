@@ -115,10 +115,10 @@ namespace DwarfMapper.Generator.Tests
         // front (identity is a property of references), and when that struct leads back to the dictionary's owner the
         // helper is re-synthesized for it. The other side has to keep the call the helper was built with, context and
         // all. A side that took the context up front is never re-resolved: a declared map behind its companion would
-        // resolve to the same companion, but a mutable list of tags takes the context for a reason the upgrade pass does
-        // not know - it registers the list before filling it - and would resolve to a call WITHOUT it (CS7036 in the
-        // generated file). AutoNest = false keeps the declared maps (with it on, Preserve maps the pairs through
-        // synthesized object maps, which take the context up front).
+        // resolve to the same companion, but a mutable list takes the context for a reason the upgrade pass does not
+        // know - it registers the list before filling it - and could resolve to a call WITHOUT it (CS7036 in the
+        // generated file; the List<int> test below). AutoNest = false keeps the declared maps (with it on, Preserve maps
+        // the pairs through synthesized object maps, which take the context up front).
         private static (string Source, string Target, string Add, string Tags) PreserveLayout(string side)
         {
             return side switch
@@ -200,6 +200,53 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Contains("__DwarfMap_Depth_MapSlot(__kv." + (side == "key" ? "Value" : "Key"), generated, StringComparison.Ordinal);
             Assert.Contains("var __r = new global::System.Collections.Generic.Dictionary<" + typeArguments + ">(src.Count);", generated, StringComparison.Ordinal);
+        }
+
+        // The "list value" rows keep their context even if the dictionary re-resolved them: their element is a declared
+        // map, so the same pass upgrades the list helper first, and a re-resolution then finds it context-taking. A list
+        // whose element has no map at all (`List<int>` to `List<long>`) takes the context ONLY to register before it
+        // fills, and no pass knows that. The dictionary must keep the call it was built with; re-resolving that side
+        // would drop the context (CS7036 in the generated file) - and one list shared by two values would be copied
+        // twice.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Under_Preserve_a_list_side_that_takes_the_context_only_to_register_keeps_it_when_the_helper_is_re_synthesized(bool overloaded)
+        {
+            var (zooMap, slotMap) = overloaded ? ("Map", "Map") : ("MapZoo", "MapSlot");
+            var source = $$"""
+                           #nullable enable
+                           using System.Collections.Generic;
+                           using DwarfMapper;
+                           namespace Demo;
+                           public struct Slot { public int V { get; set; } public Zoo? Home { get; set; } }
+                           public struct SlotDto { public int V { get; set; } public ZooDto? Home { get; set; } }
+                           public class Zoo { public Dictionary<Slot, List<int>> A { get; set; } = new(); public Dictionary<Slot, List<int>> B { get; set; } = new(); }
+                           public class ZooDto { public Dictionary<SlotDto, List<long>> A { get; set; } = new(); public Dictionary<SlotDto, List<long>> B { get; set; } = new(); }
+                           [DwarfMapper(MaxDepth = 8, ReferenceHandling = ReferenceHandlingStrategy.Preserve, AutoNest = false)]
+                           public partial class M
+                           {
+                               public partial ZooDto {{zooMap}}(Zoo z);
+                               public partial SlotDto {{slotMap}}(Slot s);
+                           }
+                           public static class Probe
+                           {
+                               public static string Run()
+                               {
+                                   var shared = new List<int> { 7 };
+                                   var z = new Zoo();
+                                   z.A[new Slot { V = 1 }] = shared;
+                                   z.B[new Slot { V = 2 }] = shared;
+                                   var dto = new M().{{zooMap}}(z);
+                                   var a = System.Linq.Enumerable.First(dto.A.Values);
+                                   var b = System.Linq.Enumerable.First(dto.B.Values);
+                                   return a[0] + ":" + (ReferenceEquals(a, b) ? "shared" : "split");
+                               }
+                           }
+                           """;
+
+            Assert.Contains("__DwarfMap_Depth_" + slotMap + "(__kv.Key", GeneratorTestHarness.Run(source).GeneratedSource, StringComparison.Ordinal);
+            Assert.Equal("7:shared", RunProbe(source));
         }
 
         /// <summary>Compiles the source with the generator, runs <c>Demo.Probe.Run()</c> and returns its report.</summary>
