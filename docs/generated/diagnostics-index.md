@@ -124,6 +124,7 @@ severity a project sees.
 | `DWARF118` | Error | [FlattenGraph] node member leads back to the flatten method |
 | `DWARF119` | Error | A [MapDerivedType] dispatch has no arm for its own instantiable base type |
 | `DWARF120` | Error | [DwarfMapper] and [GenerateMap] are not read on a record |
+| `DWARF121` | Error | An inline array cannot be mapped as an object |
 | `DWARFR01` | Error | Invalid [MapTo] target |
 | `DWARFR02` | Error | Destination member is not mapped |
 | `DWARFR03` | Error | Conflicting sources for one destination member |
@@ -142,4 +143,4 @@ severity a project sees.
 | `DWARFR16` | Warning | [MapProperty] argument is not read by the [MapTo] registry |
 | `DWARFR17` | Error | [MapProperty] destination member not found |
 
-132 diagnostics.
+133 diagnostics.

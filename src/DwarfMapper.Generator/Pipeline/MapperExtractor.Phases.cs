@@ -1897,6 +1897,14 @@ namespace DwarfMapper.Generator.Pipeline
             }
             // ── End Fix 1 ────────────────────────────────────────────────────────────────
 
+            // DWARF121: construction is an object map, which reaches an [InlineArray] struct's element 0 at most - on
+            // either side, and for one inline array type into a new instance of itself (round 37 P-03).
+            if (InlineArrayRefusal(sourceType, targetType, method.Name, InlineArrayRemedy) is { } inlineArrayMessage)
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, methodLocation, inlineArrayMessage));
+                return;
+            }
+
             // Every array return was claimed by Fix 1 (see isCollReturn), so construction sees a named type.
             var namedTargetType = (INamedTypeSymbol)targetType;
 
@@ -2338,6 +2346,14 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics,
                     acc.IgnorableNamesMemo);
 
+                // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
+                // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
+                if (InlineArrayRefusal(projSource, projTargetNamed, method.Name, InlineArrayProjectionRemedy) is { } projInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, methodLocation, projInlineArrayMessage));
+                    return true;
+                }
+
                 // Plan 19D: DWARF028 — ReferenceHandling != None is incompatible with projection
                 // (a stateful identity map cannot live inside an expression tree).
                 if (policy.ReferenceHandling != 0)
@@ -2626,6 +2642,14 @@ namespace DwarfMapper.Generator.Pipeline
                         cleared.KeepDefault = false;
                         updMapPropExtras[i] = cleared;
                     }
+
+                // DWARF121: the target is a class, so only the source can be an [InlineArray] struct, whose members this
+                // map would read as one (round 37 P-03).
+                if (InlineArrayRefusal(updSrc, updTgt, method.Name, InlineArrayRemedy) is { } updInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, methodLocation, updInlineArrayMessage));
+                    return true;
+                }
 
                 var updDiagnosticsStart = acc.Diagnostics.Count;
                 var updMembers = ResolveMembers(
@@ -3119,7 +3143,21 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                if (!TryResolveConversion(PolicySettings(policy, spanComp, spanAutoNest).ForElementEndpoint(),
+                // Round 37 P-03: the resolver refuses an element pair with an [InlineArray] struct (DWARF121), whose object
+                // map reaches element 0 at most. Two inline arrays that the block copy moves whole - they line up, and
+                // nothing the user wrote claims the pair - are decided here instead, before resolution; the array and list
+                // arms decide theirs before resolving too. Under [AutoNest(false)] the pair is resolved, like every struct
+                // pair of a span map.
+                var spanCopiesInlineArrays = spanAutoNest &&
+                                             BlittableProof.InlineArrayLength(spanSrcElem) > 0 &&
+                                             BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) &&
+                                             FieldTypesAgree(decls, policy, spanComp, acc.NestedRegistry, spanSrcElem, spanDstElem);
+                string? spanConv = null;
+                var spanNull = NullHandling.None;
+                var spanNeedsCtx = false;
+                string? spanParamType = null;
+                if (!spanCopiesInlineArrays &&
+                    !TryResolveConversion(PolicySettings(policy, spanComp, spanAutoNest).ForElementEndpoint(),
                         spanSrcElem,
                         spanDstElem,
                         null,
@@ -3129,10 +3167,10 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         method.Name,
                         acc.Diagnostics,
-                        out var spanConv,
-                        out var spanNull,
-                        out var spanNeedsCtx,
-                        out var spanParamType,
+                        out spanConv,
+                        out spanNull,
+                        out spanNeedsCtx,
+                        out spanParamType,
                         acc.NestedRegistry,
                         // Reservation is mapper-wide: a converter dedicated by Use=, or a [MapConstructor]
                         // factory, must not be adopted as this element's converter either.
@@ -3601,6 +3639,16 @@ namespace DwarfMapper.Generator.Pipeline
                         ReturnIsPublicType: IsEffectivelyPublic(genTgt),
                         Withheld: withheld));
                     acc.PublicMethodLocs[acc.Methods.Count - 1] = genLoc;
+                    continue;
+                }
+
+                // DWARF121, as the declared method above: construction is an object map (round 37 P-03).
+                if (InlineArrayRefusal(genSrc,
+                        genTgt,
+                        "[GenerateMap<" + genSrc.ToDisplayString() + ", " + genTgt.ToDisplayString() + ">]",
+                        InlineArrayRemedy) is { } genInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, genLoc, genInlineArrayMessage));
                     continue;
                 }
 

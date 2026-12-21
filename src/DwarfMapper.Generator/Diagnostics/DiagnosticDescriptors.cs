@@ -2372,5 +2372,22 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Error,
             true,
             helpLinkUri: HelpBase + "dwarf120");
+
+        /// <summary>
+        ///     <c>DWARF121</c> (Error) — an <c>[InlineArray]</c> struct would be mapped as an object: against another type,
+        ///     or into a new instance of itself. Its one declared field is its first element, so the object map reached
+        ///     element 0 at most - nothing at all through the usual private field - and the rest were dropped with nothing
+        ///     reported (round 37, P-03). Not refused: the same inline array type on both sides of a member (assigned), a
+        ///     conversion the mapper declares for the pair, and an array, list or span of two inline arrays that line up,
+        ///     which is block-copied whole. Args: {0} = the whole message, built by <c>MapperExtractor.InlineArrayRefusal</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor InlineArrayNotMapped = new(
+            "DWARF121",
+            "An inline array cannot be mapped as an object",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Error,
+            true,
+            helpLinkUri: HelpBase + "dwarf121");
     }
 }

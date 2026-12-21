@@ -195,7 +195,12 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void InlineArray_length_is_part_of_the_layout()
         {
-            // An [InlineArray(4)] of int is 16 bytes with ONE field in the symbol model. Its plain twin is 4.
+            // An [InlineArray(4)] of int is 16 bytes with ONE field in the symbol model. Its plain twin is 4. A block
+            // copy would read four source elements into each destination one. Refused, the pair takes the element
+            // loop, and round 37 refuses that loop's element map (DWARF121, P-03): it filled element 0 and no other,
+            // which this test used to read as the scalar path being right. The refusal is reached only through the
+            // loop, so it is also the proof that no block copy was taken; the proof's own half is
+            // BlittableProofCoverageTests.CanReinterpret_compares_InlineArray_length.
             const string s = """
                              using System.Runtime.CompilerServices;
                              using DwarfMapper;
@@ -207,14 +212,8 @@ namespace DwarfMapper.Generator.Tests
                              public class B { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
                              [DwarfMapper] public partial class M { public partial B Map(A a); }
                              """;
-            var (asm, errors) = GeneratorTestHarness.EmitAssembly(s);
-            Assert.True(asm is not null, string.Join("\n", errors));
-
-            var mapped = MapArray(asm, ("E", 7), ("E", 8), ("E", 9));
-            Assert.Equal(new object[] { 7 }, mapped[0]);
-            Assert.Equal(new object[] { 8 }, mapped[1]);
-            Assert.Equal(new object[] { 9 }, mapped[2]);
-            AssertNoBlitHelper(asm);
+            var (diagnostics, _) = GeneratorTestHarness.Run(s);
+            Assert.Contains(diagnostics, d => d.Id == "DWARF121");
         }
 
         [Fact]

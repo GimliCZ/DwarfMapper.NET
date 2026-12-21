@@ -1186,6 +1186,14 @@ namespace DwarfMapper.Generator.Pipeline
                     return null;
                 }
 
+                // DWARF121, as the runtime resolver's auto-nest arm: an [InlineArray] struct built member by member keeps
+                // element 0 at most (round 37 P-03). One inline array type on both sides was assigned at step 1.
+                if (InlineArrayRefusal(namedSrc, namedTgt, targetMemberName, InlineArrayProjectionRemedy) is { } inlineArrayMessage)
+                {
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, req.Location, inlineArrayMessage));
+                    return null;
+                }
+
                 // C4: pass comparer into nested object resolver.
                 return ResolveProjectionNestedObjectExpr(
                     namedSrc,

@@ -126,6 +126,7 @@ DWARF117 | DwarfMapper | Error | A scalar map cannot be generated as declared
 DWARF118 | DwarfMapper | Error | [FlattenGraph] node member leads back to the flatten method
 DWARF119 | DwarfMapper | Error | A [MapDerivedType] dispatch has no arm for its own instantiable base type
 DWARF120 | DwarfMapper | Error | [DwarfMapper] and [GenerateMap] are not read on a record
+DWARF121 | DwarfMapper | Error | An inline array cannot be mapped as an object
 
 ; ── Registry front door ([MapTo]) ──────────────────────────────────────────────
 ; These ship in the same package and surface in the same IDE error list as the DWARF0xx rules, so a

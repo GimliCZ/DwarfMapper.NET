@@ -240,6 +240,18 @@ namespace DwarfMapper.Generator.Registry
                     continue;
                 }
 
+                // DWARF121 (round 37 P-03): the target is built with an object initializer from the source's members, and
+                // an [InlineArray] struct on either side has one member, its element 0.
+                if (MapperExtractor.InlineArrayRefusal(source,
+                        target,
+                        "[MapTo(typeof(" + target.ToDisplayString() + "))]",
+                        MapperExtractor.InlineArrayRegistryRemedy) is { } inlineArrayMessage)
+                {
+                    diags.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, location, inlineArrayMessage));
+                    hasError = true;
+                    continue;
+                }
+
                 if (!HasParameterlessCtor(target))
                 {
                     diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoParameterlessConstructor,
@@ -910,6 +922,15 @@ namespace DwarfMapper.Generator.Registry
 
             private string? SynthNested(INamedTypeSymbol src, INamedTypeSymbol tgt, string targetName)
             {
+                // DWARF121 (round 37 P-03): the helper below is an object initializer, which reaches an [InlineArray]
+                // struct's element 0 at most. One inline array type on both sides was assigned before this was asked.
+                if (MapperExtractor.InlineArrayRefusal(src, tgt, targetName, MapperExtractor.InlineArrayRegistryRemedy) is { } inlineArrayMessage)
+                {
+                    _diags.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, _loc, inlineArrayMessage));
+                    RefusalReported = true;
+                    return null;
+                }
+
                 var key = Key(src, tgt);
                 var name = "__DwarfMapObj_" + StableHash.Fnv1a(key);
                 if (Synth.ContainsKey(name))

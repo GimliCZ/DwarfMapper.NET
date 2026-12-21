@@ -48,6 +48,15 @@ namespace DwarfMapper.Generator.Pipeline
                 // are one method so they cannot drift apart (round 29 T0.2c).
                 if (AutoNestWouldClaim(req))
                 {
+                    // Claimed and refused: the map this arm would synthesize for an [InlineArray] struct reaches element 0
+                    // at most (round 37 P-03). A conversion the user declared was adopted by an earlier arm, and an array,
+                    // list or span of two inline arrays that line up was block-copied before its elements were resolved.
+                    if (InlineArrayRefusal(req.SrcType, namedTgt, req.TargetName, InlineArrayRemedy) is { } inlineArrayMessage)
+                    {
+                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, req.Location, inlineArrayMessage));
+                        return true;
+                    }
+
                     // DWARF071: the source is a CONCRETE class that other types derive from. It maps fine, but only
                     // the declared members are mapped — a derived instance at run time loses everything declared
                     // below the base. DWARF033 catches the abstract/interface form of this; the concrete form is
@@ -86,6 +95,54 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return false;
+        }
+
+        /// <summary>What the class model's DWARF121 tells the author to do instead.</summary>
+        private const string InlineArrayRemedy =
+            "Convert it yourself - a method of the mapper that takes the one type and returns the other is used wherever " +
+            "the pair appears, and [MapProperty(Use = nameof(...))] names one for a single member - or keep one inline " +
+            "array type on both sides of a member, which is copied as-is";
+
+        /// <summary>The projection's form of the remedy: an expression tree cannot call a method of the mapper.</summary>
+        private const string InlineArrayProjectionRemedy =
+            "Keep one inline array type on both sides of the member, which is projected as-is, or project the source " +
+            "type and convert it after the query with a method of the mapper that takes the one type and returns the other";
+
+        /// <summary>The <c>[MapTo]</c> registry's form of the remedy: it reads no conversion method.</summary>
+        internal const string InlineArrayRegistryRemedy =
+            "Map the pair in a [DwarfMapper] class, where a method you write for it converts it, or keep one inline array " +
+            "type on both sides of the member, which is copied as-is";
+
+        /// <summary>
+        ///     The DWARF121 message when <paramref name="srcType" /> into <paramref name="tgtType" /> has an
+        ///     <c>[InlineArray]</c> struct on either side, else <see langword="null" />. Asked only where the pair is about
+        ///     to be mapped as an object, member by member, so a map of one inline array type to itself is refused too: a
+        ///     member of that type is assigned long before this question, and a map that BUILDS one is an object map like
+        ///     any other. <paramref name="what" /> names the member or method; <paramref name="remedy" /> is the site's
+        ///     advice.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37, P-03. An inline array declares one field, and that field is its first element: the runtime repeats
+        ///     it <c>n</c> times, the symbols do not. So every object map read the struct as one member. Through the usual
+        ///     private <c>_e0</c> it reached nothing and returned a zeroed struct; through a public field it copied element
+        ///     0. Either way the build was clean. Refused rather than given an element-by-element body: a silently lost
+        ///     value is reported, as at the nearest rule (DWARF113, the union), and the one copy that does move every
+        ///     element - the block copy of an array, list or span of two inline arrays that line up - is already taken
+        ///     wherever it applies.
+        /// </remarks>
+        internal static string? InlineArrayRefusal(ITypeSymbol srcType, ITypeSymbol tgtType, string what, string remedy)
+        {
+            var inline = BlittableProof.InlineArrayLength(srcType) > 0 ? srcType : tgtType;
+            var length = BlittableProof.InlineArrayLength(inline);
+            if (length == 0)
+            {
+                return null;
+            }
+
+            return "'" + what + "' maps '" + srcType.ToDisplayString() + "' to '" + tgtType.ToDisplayString() + "', and '" +
+                   inline.ToDisplayString() + "' is an [InlineArray(" + length.ToString(CultureInfo.InvariantCulture) +
+                   ")] struct: its one declared field is its first element, so an object map would reach element 0 at most " +
+                   "(none at all when that field is private) and never the rest. " + remedy;
         }
 
         /// <summary>
@@ -211,6 +268,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Recurse: try to resolve a conversion from the underlying (non-nullable) type to req.TgtType.
                 // This handles cases like E1? → E2 where E1 → E2 requires a synthesized conversion.
                 // Guard: 'underlying' is not itself nullable (Nullable<Nullable<T>> is illegal in C#).
+                var innerStart = diagnostics.Count;
                 if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
                         underlying,
                         req.TgtType,
@@ -237,8 +295,27 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                // Fall through — let the rest of TryResolveConversion attempt further resolutions.
+                // Claimed, unresolved, when the inner pair was refused as an inline array (DWARF121); otherwise fall
+                // through — let the rest of TryResolveConversion attempt further resolutions.
+                return InlineArrayRefusedSince(diagnostics, innerStart);
             }
+
+            return false;
+        }
+
+        /// <summary>
+        ///     True when a DWARF121 was reported from <paramref name="start" /> on: the pair a nullable arm unwrapped holds
+        ///     an inline array the auto-nest arm refused (round 37 P-03). The arm then claims the pair, unresolved, as
+        ///     <see cref="HandleTargetNullableComposition" /> claims every pair it unwraps - otherwise the next arm unwraps
+        ///     it again, refuses it again, and the chain's end adds a DWARF005 for a pair that is already refused.
+        /// </summary>
+        private static bool InlineArrayRefusedSince(List<DiagnosticInfo> diagnostics, int start)
+        {
+            for (var i = start; i < diagnostics.Count; i++)
+                if (ReferenceEquals(diagnostics[i].Descriptor, DiagnosticDescriptors.InlineArrayNotMapped))
+                {
+                    return true;
+                }
 
             return false;
         }
@@ -280,6 +357,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // silently off for the whole nullable half of the type space. The collection-element and
                 // dictionary key/value recursions above always passed it; these three did not. (TASKS.md I20.)
             {
+                var innerStart = diagnostics.Count;
                 if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
                         bothSrcU,
                         bothTgtU,
@@ -303,6 +381,9 @@ namespace DwarfMapper.Generator.Pipeline
                     resolved = true;
                     return true;
                 }
+
+                // An inline array refused inside is final; anything else is the unwrapping arm's to try next.
+                return InlineArrayRefusedSince(diagnostics, innerStart);
             }
 
             return false;
@@ -1146,34 +1227,6 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                 }
 
-                // The blit was not provable. If the pair MISSED it narrowly, say so — the element loop is correct
-                // but the caller is one rename away from a block copy, and nothing else in the build reports that.
-                // Never reached for [Reinterpret] members: that branch forces the blit and returns before this
-                // method is called, so DWARF022 stays the only voice on the explicit form.
-                //
-                // Gated on elemHasUserConversion — and deliberately NOT on elemPairIsCustomized (round 29 T0.2c).
-                // The two halves of the blit refusal are not the same kind of fact here. A user conversion OWNS
-                // the pair: no rename would hand that caller the block copy, so "you are one rename away" would
-                // be false. A pair-scoped rename is the opposite — it is precisely the caller who reconciled a
-                // name mismatch by hand and for whom renaming the field IS the fix, which
-                // BlittableProofNearMissTests.A_name_mismatch_reconciled_by_MapProperty_still_reports_the_near_miss
-                // has pinned since the diagnostic was introduced. A pair directive that is NOT a rename cannot
-                // produce a spurious hint either: TryExplainNearMiss answers false for a pair that already lines
-                // up by name, which is the only shape a [MapIgnore]/[MapValue]/hook refusal leaves behind. Not under
-                // Preserve either, where no rename would reach a block copy (staticHelperMayStandIn, above).
-                if (arrayHelperMayStandIn &&
-                    collShape.Target == CollectionConverter.TargetKind.Array &&
-                    collShape.SourceIsArray &&
-                    !elemHasUserConversion &&
-                    BlittableProof.TryExplainNearMiss(srcElem, tgtElem, out var nearMissReason))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.BlitNearMiss,
-                        req.Location,
-                        $"'{req.TargetName}' maps an array whose element types are nearly layout-identical, so it " +
-                        $"takes the element-by-element copy: {nearMissReason}",
-                        MemberName: req.TargetName));
-                }
-
                 // SIMD widening fast-path: array→array of a lossless primitive widen pair (e.g. int[]→long[],
                 // float[]→double[]) → Vector.Widen. Identical result to the scalar implicit widen; reflection-free.
                 // Comes AFTER blit (same-size pairs blit; widen pairs differ in size so CanReinterpret is false).
@@ -1210,6 +1263,39 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     resolved = false; // element diagnostic already reported by the recursive call
                     return true;
+                }
+
+                // The blit was not provable. If the pair MISSED it narrowly, say so — the element loop is correct
+                // but the caller is one rename away from a block copy, and nothing else in the build reports that.
+                // Never reached for [Reinterpret] members: that branch forces the blit and returns before this
+                // method is called, so DWARF022 stays the only voice on the explicit form.
+                //
+                // Asked once the element pair resolved, as the span map asks it: the hint says the element loop is
+                // taken, and beside the pair's own refusal that is not so. It was asked before the element pair and
+                // stood beside a DWARF005 under [AutoNest(false)], and beside the DWARF121 of an [InlineArray] pair
+                // (round 37 P-03), whose element map is refused wherever the block copy is not taken.
+                //
+                // Gated on elemHasUserConversion — and deliberately NOT on elemPairIsCustomized (round 29 T0.2c).
+                // The two halves of the blit refusal are not the same kind of fact here. A user conversion OWNS
+                // the pair: no rename would hand that caller the block copy, so "you are one rename away" would
+                // be false. A pair-scoped rename is the opposite — it is precisely the caller who reconciled a
+                // name mismatch by hand and for whom renaming the field IS the fix, which
+                // BlittableProofNearMissTests.A_name_mismatch_reconciled_by_MapProperty_still_reports_the_near_miss
+                // has pinned since the diagnostic was introduced. A pair directive that is NOT a rename cannot
+                // produce a spurious hint either: TryExplainNearMiss answers false for a pair that already lines
+                // up by name, which is the only shape a [MapIgnore]/[MapValue]/hook refusal leaves behind. Not under
+                // Preserve either, where no rename would reach a block copy (staticHelperMayStandIn, above).
+                if (arrayHelperMayStandIn &&
+                    collShape.Target == CollectionConverter.TargetKind.Array &&
+                    collShape.SourceIsArray &&
+                    !elemHasUserConversion &&
+                    BlittableProof.TryExplainNearMiss(srcElem, tgtElem, out var nearMissReason))
+                {
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.BlitNearMiss,
+                        req.Location,
+                        $"'{req.TargetName}' maps an array whose element types are nearly layout-identical, so it " +
+                        $"takes the element-by-element copy: {nearMissReason}",
+                        MemberName: req.TargetName));
                 }
 
                 // ── The element could be a struct (round 29, T2.2) ──────────────────────────────────────────

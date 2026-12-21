@@ -55,6 +55,16 @@ section must stay under 125,000 characters.
   else. Elsewhere each element goes through that map, and a pair it refuses is refused in a collection too. Those
   collections now take the element loop, which is slower. Fix: if a mapper relied on the block copy, mark the
   collection member `[Reinterpret]`, which copies the bytes as instructed.
+- **An `[InlineArray]` struct mapped as an object is refused, with the new `DWARF121` (Error).** An inline array
+  declares one field, its first element, and the object map worked on that field alone. A map between an inline array
+  and another type copied element 0 (a public field) or nothing (the usual private `_e0`), and a plain struct mapped
+  into an inline array filled element 0 alone. It happened wherever DwarfMapper builds an object map: a mapping method,
+  `[GenerateMap]`, update-into, a member, a constructor parameter, a dictionary value, an optional member, the
+  elements of a collection that is not block-copied, a projection, and the `[MapTo]` registry. Nothing reported it.
+  One inline array type on both sides of a member is still assigned as it is, a conversion the mapper declares for the
+  pair is still used, and an array, list or span map of two inline arrays that line up is still block-copied whole.
+  Fix: declare a method on the mapper that takes the one inline array and returns the other (a `[MapTo]` pair moves
+  to a `[DwarfMapper]` class), or keep one inline array type on both sides.
 
 ### Changed
 
@@ -68,6 +78,9 @@ section must stay under 125,000 characters.
 
 ### Fixed
 
+- **`DWARF100` is no longer reported beside the error of the pair it describes.** An array member whose element pair
+  was refused, such as a struct pair under `[AutoNest(false)]` (`DWARF005`), also got the hint that it "takes the
+  element-by-element copy". The hint is now given once the element pair maps, as the span map already did.
 - **A release candidate's GitHub Release is marked as a pre-release.** The release workflow created every GitHub
   Release as a full release, so v1.1.0-rc.1 showed as the repository's latest release while nuget.org listed it as
   a pre-release (that Release was corrected by hand). A version with a pre-release part, such as 1.2.0-rc.1, now

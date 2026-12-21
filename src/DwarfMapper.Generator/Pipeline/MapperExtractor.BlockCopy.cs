@@ -69,9 +69,10 @@ namespace DwarfMapper.Generator.Pipeline
             var sourceFields = BlittableProof.InstanceFields(s);
             var targetFields = BlittableProof.InstanceFields(t);
 
-            // An [InlineArray] is the one shape whose element map is itself in the wrong: it maps the single declared
-            // field, element 0, and drops the rest (round 37 P-03). The block copy is the element-wise copy that map
-            // should be, so it is kept, provided the elements agree. The proof has made the lengths equal.
+            // An [InlineArray] is the one shape whose element map would itself be in the wrong: it would map the single
+            // declared field, element 0, and drop the rest, so the resolver refuses it (DWARF121, round 37 P-03). The block
+            // copy is the element-wise copy that map cannot be, so it is kept, provided the elements agree. The proof has
+            // made the lengths equal.
             if (BlittableProof.InlineArrayLength(t) > 0)
             {
                 return FieldTypesAgree(decls, policy, compilation, registry, sourceFields[0].Type, targetFields[0].Type);
@@ -147,7 +148,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     True when the element map gives a destination field of <paramref name="tgt" /> the value of the source
         ///     field of <paramref name="src" /> byte for byte. The proof has made the two the same type, two structs it
-        ///     also proved, or two optional ones over such structs.
+        ///     also proved, or two optional ones over such structs. The span map asks it of a whole element pair of two
+        ///     inline arrays, which the resolver would refuse (round 37 P-03).
         /// </summary>
         private static bool FieldTypesAgree(
             MapperDeclarations decls,

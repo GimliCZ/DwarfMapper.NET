@@ -8,7 +8,7 @@
 > `[DwarfMapper]` option actually does at each endpoint, measured by compiling with and
 > without it). All three are rendered from the code and checked against it, so they cannot drift.
 
-Every DwarfMapper diagnostic (`DWARF001`–`DWARF120`) is listed here with what triggers it and how to
+Every DwarfMapper diagnostic (`DWARF001`–`DWARF121`) is listed here with what triggers it and how to
 fix it. The IDE "learn more" link on each `DWARFnnn` diagnostic points at the matching `#dwarfNNN` anchor below;
 the `[MapTo]` registry's `DWARFRnn` ids carry no link and are described in the
 [registry table](#registry-diagnostics-mapto).
@@ -1982,8 +1982,6 @@ public struct PointDto { public int X; public int Y; }
 - **A `Pack` that differs.** Same fields, different padding, different bytes.
 - **An explicit `[StructLayout] Size` that differs.** `Size` pads the struct up without adding a field, so two
   structs with identical field lists can still occupy different bytes.
-- **`[InlineArray]` lengths that differ** — or an inline array against a plain struct of its one element. The
-  attribute repeats the single field, so the counts are part of the layout.
 - **A fixed-size buffer whose length differs** — or a fixed buffer against a pointer field. `fixed int Buf[4]`
   and `fixed int Buf[8]` have the same field type (`int*`); the length is what the runtime reserves bytes for.
 - **A member that is `Nullable<T>` on one side only, whose unwrapped `T`'s are layout-identical.** Unwrap
@@ -2007,6 +2005,11 @@ ordinary mappings, and a hint common enough to appear on every struct mapping wo
 wholesale — taking the cases worth reading down with it. Nor does it fire for an array member under
 `ReferenceHandling = Preserve`: Preserve keeps every collection on the helper that registers it — one source
 reached twice is one target — so no rename would reach a block copy there.
+
+**Never beside an error.** The hint is given once the element pair maps. A pair that does not map gets its error
+alone: under `[AutoNest(false)]` a struct pair with no conversion is [DWARF005](#dwarf005), and an `[InlineArray]`
+pair the block copy does not take is [DWARF121](#dwarf121) — which is also why lengths that differ are not a reason
+listed above.
 
 ---
 
@@ -2763,6 +2766,54 @@ write the map on a mapper class:
 [DwarfMapper]
 [GenerateMap<Order, OrderDto>]
 public partial class OrderMapper;                                // the same map, on a class
+```
+
+## dwarf121
+**An inline array cannot be mapped as an object** · Error
+
+An `[InlineArray(n)]` struct declares one field, and that field is its first element: the runtime repeats it `n`
+times. An object map works member by member, so it reached element 0 at most - none at all for the usual private
+`_e0` - and never the rest. Before 1.2.0-rc.1 that happened without a word wherever DwarfMapper builds an object map:
+a mapping method or `[GenerateMap]` between an inline array and another type, an update-into map, a member, a
+constructor parameter, a dictionary value, an optional (`Nullable<T>`) member, the elements of a collection that is
+not block-copied, a projection, and the `[MapTo]` registry. A plain struct mapped into an inline array filled
+element 0 alone.
+
+Not refused:
+
+- **One inline array type on both sides of a member.** It is assigned as it is, every element.
+- **A conversion the mapper declares for the pair** - a method of the mapper that takes the one type and returns the
+  other, used wherever the pair appears, or a `[MapProperty(Use = nameof(...))]` converter for a single member. An
+  operator declared on the inline array type itself is not such a method: write one that applies it.
+- **An array, a list or a span map of two inline arrays that line up** - the same length, the same element type, the
+  same layout. They are block-copied whole, which moves every element.
+
+A mapping method, `[GenerateMap]` or projection from one inline array type to itself is refused too: it would build
+the new instance member by member. The `[MapTo]` registry reads no conversion method, so there the pair belongs in a
+`[DwarfMapper]` class.
+
+**Fix:** convert it yourself, or keep one inline array type on both sides:
+
+<!-- fence-exempt: illustrates the pair DWARF121 reports and the method that maps it; a fragment, not a compilable unit -->
+```csharp
+[InlineArray(4)] public struct Samples { private int _e0; }
+[InlineArray(4)] public struct SampleDto { private int _e0; }
+
+public class Reading { public Samples Values { get; set; } }
+public class ReadingDto { public SampleDto Values { get; set; } }
+
+[DwarfMapper]
+public partial class ReadingMapper
+{
+    public partial ReadingDto Map(Reading r);   // DWARF121 at 'Values' without the method below
+
+    private static SampleDto Copy(Samples s)   // used wherever Samples -> SampleDto appears
+    {
+        var d = new SampleDto();
+        for (var i = 0; i < 4; i++) d[i] = s[i];
+        return d;
+    }
+}
 ```
 
 ## Runtime exceptions
