@@ -156,6 +156,9 @@ section must stay under 125,000 characters.
   Both now report `DWARF039`.
 - **The `[MapTo]` registry reports a nested pair it cannot map once.** Every further member that needed the pair repeated
   the same report at the same place.
+- **A conversion operator of a generic type no longer warns in the generated file.** A `Wrapper<string>` and a
+  `Wrapper<string?>` member converted by the same operator shared one generated call, typed for `Wrapper<string>`
+  (CS8620), and an operator returning `Box<string?>` was called through a method returning `Box<string>` (CS8619).
 - **A `[MapDerivedType]` arm over a C# 15 union takes the case as the union declares it.** An attribute cannot write
   `Holder<string?>`, so an arm naming `Holder<string>` mapped that case as if its value could not be null, without
   `DWARF070`. An arm's target case had the same gap, with CS8620 in the generated file.

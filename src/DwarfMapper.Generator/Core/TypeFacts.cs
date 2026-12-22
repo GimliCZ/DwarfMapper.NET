@@ -58,6 +58,29 @@ namespace DwarfMapper.Generator.Core
             return !type.IsValueType || IsNullableValueType(type);
         }
 
+        /// <summary>
+        ///     <paramref name="type" /> as the <paramref name="target" /> it is - itself, a base type or an interface of it -
+        ///     with the nullable annotations it has there: a <c>Box&lt;string?&gt;</c> seen as a <c>Base&lt;string&gt;</c> is
+        ///     a <c>Base&lt;string?&gt;</c>. <see langword="null" /> when it is none of them: an <c>int</c> converted to a
+        ///     <c>long</c>, or lifted into an <c>int?</c>.
+        /// </summary>
+        internal static ITypeSymbol? ViewAs(ITypeSymbol type, ITypeSymbol target)
+        {
+            for (var t = type; t is not null; t = t.BaseType)
+                if (SymbolEqualityComparer.Default.Equals(t, target))
+                {
+                    return t;
+                }
+
+            foreach (var i in type.AllInterfaces)
+                if (SymbolEqualityComparer.Default.Equals(i, target))
+                {
+                    return i;
+                }
+
+            return null;
+        }
+
         // Constructed Nullable<T> only; the unbound System.Nullable<T> definition is matched through
         // OriginalDefinition so `int?` and `SrcValue?` both answer the same way.
         private static bool IsNullableValueType(ITypeSymbol type)

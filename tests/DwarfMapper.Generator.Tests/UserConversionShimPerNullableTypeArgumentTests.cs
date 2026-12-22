@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+using System;
+using System.Globalization;
+using System.Linq;
+using Xunit;
+
+// Round 37, C-14. A conversion operator of the user's own is called through a one-line shim, memoized by name, and the
+// name hashed the pair in the fully qualified format, which drops every `?`; the shim's signature was printed in that
+// format too. So `Wrapper<string?>` and `Wrapper<string>` shared one shim declared over `Wrapper<string>`, and the other
+// member's call was CS8620 inside a generated file no consumer can edit. An operator that returns a `Box<string?>` was
+// called through a shim returning `Box<string>`, a CS8619 there and at the member it fed.
+namespace DwarfMapper.Generator.Tests
+{
+    public class UserConversionShimPerNullableTypeArgumentTests
+    {
+        private const string Types = """
+                                     #nullable enable
+                                     using DwarfMapper;
+                                     namespace Demo;
+                                     public class Wrapper<T>
+                                     {
+                                         public T Value { get; set; } = default!;
+                                         public static implicit operator Plain(Wrapper<T> w) => new Plain { Text = w.Value?.ToString() ?? "-" };
+                                         public static implicit operator Box<T>(Wrapper<T> w) => new Box<T> { Value = w.Value };
+                                     }
+                                     public class Origin
+                                     {
+                                         public string Value { get; set; } = "";
+                                         public static implicit operator Box<string?>(Origin o) => new Box<string?> { Value = o.Value };
+                                     }
+                                     public class Plain { public string Text { get; set; } = ""; }
+                                     public class Base<T> { public T Value { get; set; } = default!; }
+                                     public class Box<T> : Base<T> { }
+                                     [DwarfMapper(AutoNest = false)]
+                                     public partial class M { public partial Dst Map(Src s); }
+                                     public static class Probe
+                                     {
+                                         public static string Run()
+                                         {
+                                             var d = new M().Map(new Src());
+                                             return d.A.READ + "|" + d.B.READ;
+                                         }
+                                     }
+
+                                     """;
+
+        /// <summary>The first member's type, the second's (the pair mapped first is A's), and what both are mapped to.</summary>
+        public static TheoryData<string, string, string, string> Pairs() => new()
+        {
+            // One destination, two spellings of the source.
+            { "Wrapper<string>", "Wrapper<string?>", "Plain", "Plain" },
+            { "Wrapper<string?>", "Wrapper<string>", "Plain", "Plain" },
+
+            // The operator of each source returns its own spelling of the destination.
+            { "Wrapper<string>", "Wrapper<string?>", "Box<string>", "Box<string?>" },
+            { "Wrapper<string?>", "Wrapper<string>", "Box<string?>", "Box<string>" },
+            { "Origin", "Wrapper<string>", "Box<string?>", "Box<string>" },
+
+            // A conversion after the operator's: the Box it returns is stored as the Base it is.
+            { "Wrapper<string>", "Wrapper<string?>", "Base<string>", "Base<string?>" },
+            { "Origin", "Origin", "Base<string?>", "Box<string?>" }
+        };
+
+        [Theory]
+        [MemberData(nameof(Pairs))]
+        public void Each_spelling_goes_through_its_own_operator_without_a_warning(string a, string b, string toA, string toB)
+        {
+            ArgumentNullException.ThrowIfNull(toA);
+            var source = Types.Replace("READ", toA == "Plain" ? "Text" : "Value", StringComparison.Ordinal) +
+                         "public class Src { public " + a + " A { get; set; } = new() { Value = \"a\" }; public " + b + " B { get; set; } = new() { Value = \"b\" }; }\n" +
+                         "public class Dst { public " + toA + " A { get; set; } = new(); public " + toB + " B { get; set; } = new(); }\n";
+
+            var warnings = GeneratorTestHarness.GeneratedCodeWarnings(source);
+            Assert.True(warnings.IsEmpty,
+                "Warnings in generated code:\n  " + string.Join("\n  ", warnings.Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture))));
+
+            var (diagnostics, generated, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.True(assembly is not null,
+                "did not emit: " + string.Join(", ", diagnostics.Concat(errors).Select(e => e.Id + " " + e.GetMessage(CultureInfo.InvariantCulture))));
+            Assert.Contains("A = __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
+            Assert.Contains("B = __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
+            Assert.Equal("a|b", assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+    }
+}
