@@ -155,6 +155,13 @@ A mapping method isn't a `partial` instance method with exactly one parameter an
 A source and destination member are paired but their types can't be bridged automatically and no converter
 applies. **Fix:** declare a mapping method for the two types, or use `[MapProperty(src, tgt, Use = nameof(M))]`.
 
+**A struct nothing can be set of is a value, not an object.** `JsonElement`, `Half` and a readonly struct with a private
+constructor hold something, but have no settable member and no constructor that takes a value, so an object map could
+only return their default. Such a struct is converted instead, wherever the pair appears - a member, an element, a
+declared map, a `[GenerateMap]` pair: by a method of the mapper that takes the one type and returns the other, or by
+the type's own conversion operator. Without either, the pair is refused here. An `[AfterMap]` that takes the struct by
+`ref`, or a `[MapConstructor]` factory for the pair, fills it too.
+
 ## dwarf007
 **Destination member is read-only** · Error
 
@@ -294,6 +301,9 @@ provider, collection kind, hook, reference handling, …). **Fix:** map those me
 ordinary `Map` method) rather than `Project`. A `[MapValue]` **constant** does translate — it becomes a literal
 in the query — so only the `Use =` form is refused.
 
+A destination struct with no writable member and no usable constructor is refused as well, as a member and as the
+projected type itself: every row would be the struct's default.
+
 **Nullable members are not among the reasons.** A nullable source mapped to a target that **can hold the null**
 projects as a null-preserving conditional (`s.M == null ? null : new D { … }`, or the `HasValue` form for a
 `Nullable<T>` source), for **every** combination of source and destination kind — struct, record struct, class,
@@ -343,6 +353,10 @@ make the source concrete.
 
 A `[FlattenGraph]` is misconfigured; the message states the specific problem. **Fix:** follow the message
 (usually a target-shape or root mismatch).
+
+The walk fills each node member by member and calls neither a constructor nor a mapping method for it. A node type with
+nothing to fill - a number, an enum, `string`, `object`, a struct without a settable member - is refused, because every
+node would come out as its default. An arm of a mixed graph with such a target is [`DWARF035`](#dwarf035).
 
 ## dwarf035
 **Invalid [MapDerivedType] configuration** · Error

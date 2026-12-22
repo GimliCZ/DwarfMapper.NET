@@ -675,6 +675,16 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     True when the object initializer a flattened graph builds each node with can give
+        ///     <paramref name="nodeDtoType" /> nothing: a number, an enum or another built-in value, or a struct without a
+        ///     writable member. Asked without regard to its constructors, which the walk does not call.
+        /// </summary>
+        private static bool FlatNodeIsAlwaysDefault(ITypeSymbol nodeDtoType, FlattenGraphRequest req)
+        {
+            return IsValueLikeDestination(nodeDtoType) || MemberFacts.IsUnwritableStruct(nodeDtoType, req.Compilation, req.AllowNonPublic);
+        }
+
+        /// <summary>
         ///     Appends a member-access value expression to <paramref name="sb" /> for use inside
         ///     a <c>__DwarfMap_FlatNode_*</c> helper, whose parameter is always named <c>n</c>. Does NOT append
         ///     trailing comma or newline.

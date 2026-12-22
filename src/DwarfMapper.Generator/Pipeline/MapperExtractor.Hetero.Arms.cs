@@ -62,6 +62,18 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
+                // Round 37 C-27: the node the walk builds is filled member by member, as in the homogeneous graph.
+                if (FlatNodeIsAlwaysDefault(derivedTgt, req))
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
+                        req.Location,
+                        $"[MapDerivedType] target type '{tgtFqnArm}' has no writable member, so every node of the flattened graph " +
+                        $"would come out as its default: the walk fills a node member by member and calls neither a constructor " +
+                        $"nor a mapping method for it. Use a class or struct with settable or init members."));
+                    anyArmError = true;
+                    continue;
+                }
+
                 // 3. No duplicate derived source types
                 if (!seenSrcFqns.Add(srcFqn))
                 {

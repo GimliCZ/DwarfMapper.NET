@@ -82,7 +82,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // GetOrReserve returned null → cap exceeded; DWARF031 will be reported after drain.
                     // Fall through to DWARF005.
                 }
-                else if (!req.AllowInterfaceSrc && IsAbstractOrInterfaceAutoNestSource(req.Compilation, req.SrcType, namedTgt))
+                else if (!req.AllowInterfaceSrc &&
+                         IsAbstractOrInterfaceAutoNestSource(req.Compilation, req.SrcType, namedTgt) &&
+                         !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, namedTgt))
                 {
                     // C2: abstract/interface source — emit DWARF033 (loud, never silent).
                     // Suppressed when req.AllowInterfaceSrc=true (e.g. [MapDerivedType] arms where the caller

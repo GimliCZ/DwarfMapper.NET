@@ -486,6 +486,7 @@ namespace DwarfMapper.Generator.Pipeline
                    req.AutoCandidates.Any(ac => string.Equals(ac.Name, found, StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(ac.ParamType, foundParamType)) &&
                    req.TgtType is INamedTypeSymbol namedTgt &&
                    IsMappableObjectPair(req.Compilation, req.SrcType, namedTgt) &&
+                   !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, namedTgt) &&
                    !req.NestedRegistry.KeepsDeclaredRoute(found, foundParamType);
         }
 
@@ -512,9 +513,68 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool AutoNestWouldClaim(ConversionRequest req)
         {
+            return IsAutoNestedObjectPair(req) && !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, req.TgtType);
+        }
+
+        /// <summary>
+        ///     The part of <see cref="AutoNestWouldClaim" /> that reads the types and the option alone: auto-nesting is on
+        ///     and both sides are objects. A pair that passes this and fails that is a struct nothing can be set of, which
+        ///     the resolver converts or refuses.
+        /// </summary>
+        private static bool IsAutoNestedObjectPair(ConversionRequest req)
+        {
             return req.AutoNest &&
                    req.TgtType is INamedTypeSymbol namedTgt &&
                    IsMappableObjectPair(req.Compilation, req.SrcType, namedTgt, req.AllowInterfaceSrc);
+        }
+
+        /// <summary>
+        ///     True when an object map could only ever give <paramref name="tgt" />'s default, whatever the source held: a
+        ///     struct that holds something, has no member to write it through, and that the constructor selector builds with
+        ///     no argument - <c>JsonElement</c>, <c>Half</c>, a readonly struct whose constructor is private. Such a struct
+        ///     is a value to convert, as an enum or a number is (round 37, C-27: the map was <c>new JsonElement { }</c>, in
+        ///     a clean build).
+        /// </summary>
+        /// <remarks>
+        ///     Two things the user can write for the pair fill the struct all the same - <see cref="HasDeclaredFactory" />
+        ///     and <see cref="AfterHookFills" /> - and each door asks for the ones its map runs. The selector is asked for
+        ///     its answer, not re-derived: an explicit parameterless constructor wins over one with parameters. Two structs
+        ///     have an answer of their own: a C# 15 union, which is built case by case through the constructors the compiler
+        ///     gives it, and an <c>[InlineArray]</c>, which DWARF121 refuses by name.
+        /// </remarks>
+        private static bool OnlyDefaultCanBeBuilt(Compilation compilation, bool allowNonPublic, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return tgt is INamedTypeSymbol named &&
+                   MemberFacts.IsUnwritableStruct(named, compilation, allowNonPublic) &&
+                   !IsUnionType(named) &&
+                   BlittableProof.InlineArrayLength(src) == 0 &&
+                   BlittableProof.InlineArrayLength(named) == 0 &&
+                   ConstructorSelector.Select(compilation,
+                       named,
+                       new List<DiagnosticInfo>(),
+                       null,
+                       out _,
+                       allowNonPublic,
+                       src) is { Parameters.Length: 0 };
+        }
+
+        /// <summary>
+        ///     True when an <c>[AfterMap]</c> takes the destination of this pair by <c>ref</c>. For a struct it is the one
+        ///     hook that can give it a value.
+        /// </summary>
+        private static bool AfterHookFills(MapperDeclarations decls, Compilation compilation, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return CollectDispatchHooks(compilation, decls, src, tgt, null, new List<DiagnosticInfo>()).After.Exists(h => h.TargetByRef);
+        }
+
+        /// <summary>
+        ///     True when a <c>[MapConstructor]</c> names a factory for this pair and a <c>[GenerateMap]</c> declares the
+        ///     pair, which is where the factory is read. One that names a pair nothing declares is DWARF056.
+        /// </summary>
+        private static bool HasDeclaredFactory(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return decls.GenPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, src) && SymbolEqualityComparer.Default.Equals(gp.Tgt, tgt)) &&
+                   AnyPairConstructor(decls.PairConstructors, src, tgt);
         }
 
         /// <summary>

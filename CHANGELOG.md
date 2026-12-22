@@ -83,6 +83,18 @@ section must stay under 125,000 characters.
   now the new `DWARFR18` (Error), the registry's `DWARF007`. What C# converts implicitly (`int?` to `long?`) still
   maps. Fix: map the pair with a `[DwarfMapper]` class, which maps nullable values and takes a converter for the rest;
   for `DWARFR18`, make the member settable or write `[MapIgnore]` on the source member.
+- **A struct nothing can be set of is converted or refused, instead of being mapped to its default.** A struct that holds
+  a value but has no settable member and no constructor that takes one (`JsonElement`, `Half`, a readonly struct with a
+  private constructor) was built as an empty object: `new JsonElement { }`, whatever the source held, with no diagnostic.
+  It happened to a member, a constructor argument, the elements of a collection, a span or an async stream, a declared
+  map, a `[GenerateMap]` pair, the element type of a projection and the nodes of a `[FlattenGraph]`. Such a struct is now
+  a value: a method of the mapper that takes the one type and returns the other converts it, or the type's own conversion
+  operator, which was not asked before. Without either the pair is `DWARF005` (`DWARF028` in a projection), also where a
+  read-only member of the same name made it `DWARF007` until now. An array or list of two such structs is refused like a
+  single one; `[Reinterpret]` still copies its bytes. A flattened graph refuses every node type it cannot fill, a number,
+  an enum, `string` and `object` included (`DWARF034`, an arm of a mixed graph `DWARF035`). A struct that an `[AfterMap]`
+  takes by `ref`, or that a `[MapConstructor]` factory builds, is still mapped. Fix: write a method on the mapper that
+  takes the source type and returns the struct.
 
 ### New diagnostics
 

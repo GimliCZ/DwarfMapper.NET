@@ -694,6 +694,16 @@ namespace DwarfMapper.Generator.Pipeline
                 // ignored. Two decisions that had to agree became one that cannot disagree.
                 if (projectionCtor is null)
                 {
+                    // Round 37 C-27: the initializer below would be empty, so a struct that holds something would be
+                    // projected as its default for every row. The refusal its nested twin gives (ResolveProjectionNestedObjectExpr).
+                    if (MemberFacts.IsUnwritableStruct(targetType, compilation, ProjectionPublicOnly))
+                    {
+                        EmitDwarf028(diagnostics,
+                            location,
+                            targetType.Name,
+                            $"destination type '{TypeNames.Identity(targetType)}' has no writable members and no usable constructor");
+                    }
+
                     return result;
                 }
 

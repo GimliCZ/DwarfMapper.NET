@@ -397,6 +397,12 @@ namespace DwarfMapper.Generator.Pipeline
             // channel as the customization rule above; wired after `policy`, whose member-matching flags it reads.
             nestedRegistry.SetBlockCopyRule((s, t) => ElementMapIsAFieldCopy(decls, policy, genComp, nestedRegistry, s, t));
 
+            // Round 37 C-27: whether the map of a member or an element could give its struct anything. Under Preserve that map
+            // runs no hook, so there an [AfterMap] cannot fill the struct.
+            nestedRegistry.SetNothingToSetRule((s, t) => OnlyDefaultCanBeBuilt(genComp, policy.AllowNonPublic, s, t) &&
+                                                         !HasDeclaredFactory(decls, s, t) &&
+                                                         (policy.IsPreserveMode || !AfterHookFills(decls, genComp, s, t)));
+
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
                 publicMethodLocs, liveClassIgnores, elementPairsOwedCoverage, ignorableNamesMemo);
 

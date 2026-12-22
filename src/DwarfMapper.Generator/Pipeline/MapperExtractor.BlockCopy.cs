@@ -20,12 +20,15 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <remarks>
         ///     Under <c>[AutoNest(false)]</c> the resolver builds no element map, and the block copy stays the one way
-        ///     the pair maps (round 29): there is nothing for it to disagree with.
+        ///     the pair maps (round 29): there is nothing for it to disagree with. That is why this asks
+        ///     <see cref="IsAutoNestedObjectPair" /> and not <see cref="AutoNestWouldClaim" />: a struct nothing of which can
+        ///     be set has no element map either, but there the resolver refuses the pair, and a copy of its private fields
+        ///     would go past the refusal.
         /// </remarks>
         private static bool BlockCopyStandsIn(ConversionRequest req, ITypeSymbol srcElem, ITypeSymbol tgtElem)
         {
             return BlittableProof.CanReinterpret(srcElem, tgtElem) &&
-                   (!AutoNestWouldClaim(req with { SrcType = srcElem, TgtType = tgtElem }) ||
+                   (!IsAutoNestedObjectPair(req with { SrcType = srcElem, TgtType = tgtElem }) ||
                     req.NestedRegistry.ElementMapIsAFieldCopy(srcElem, tgtElem));
         }
 

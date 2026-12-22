@@ -79,6 +79,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         private Func<string, ITypeSymbol, bool> _keepsDeclaredRoute = static (_, _) => false;
 
+        private Func<ITypeSymbol, ITypeSymbol, bool> _objectMapSetsNothing = static (_, _) => false;
+
         // Unwired, no block copy is vouched for: the element loop is the map the copy stands in for, so declining
         // costs a fast path and never a value.
         private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
@@ -235,6 +237,26 @@ namespace DwarfMapper.Generator.Pipeline
         public bool ElementMapIsAFieldCopy(ITypeSymbol src, ITypeSymbol tgt)
         {
             return _elementMapIsAFieldCopy(src, tgt);
+        }
+
+        /// <summary>
+        ///     Installs the rule that answers "could the helper for (src, tgt) give anything but tgt's default?" with no: a
+        ///     struct that holds something and that nothing can be set of, which is a value to convert and not an object to
+        ///     build (round 37, C-27). Travels on the registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetNothingToSetRule(Func<ITypeSymbol, ITypeSymbol, bool> rule)
+        {
+            _objectMapSetsNothing = rule;
+        }
+
+        /// <summary>
+        ///     True when the helper this registry would hand out for <paramref name="src" />→<paramref name="tgt" /> could
+        ///     only return the default of <paramref name="tgt" />. False until <see cref="SetNothingToSetRule" /> installs a
+        ///     rule.
+        /// </summary>
+        public bool ObjectMapSetsNothing(ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return _objectMapSetsNothing(src, tgt);
         }
 
         /// <summary>

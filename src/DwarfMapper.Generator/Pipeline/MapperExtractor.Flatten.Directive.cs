@@ -260,6 +260,20 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
+            // Round 37 C-27: the flat-node helper is `new TNodeDto { leaf = ... }` and nothing else. No constructor with
+            // arguments, no declared map and no hook takes part in it, so a struct without a writable member came out as its
+            // default for every node of the walk - and so did a number or an enum, which the gate above lets through beside a
+            // method that converts the node.
+            if (FlatNodeIsAlwaysDefault(nodeDtoType, req))
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
+                    req.Location,
+                    $"[FlattenGraph] node DTO type '{nodeDtoType.Name}' has no writable member, so every node would come out as " +
+                    $"its default: the walk fills a node member by member and calls neither a constructor nor a mapping method " +
+                    $"for it. Use a class or struct with settable or init members"));
+                return;
+            }
+
             // 6. Partition TNode readable members into edge (same type as nodeType or collection thereof) vs leaf
             // SF-F4 fix: use bidirectional assignability (HasImplicitConversion both ways) instead of exact
             //   type equality so that interface-typed edges (e.g. "INode? Link" where node : INode) and

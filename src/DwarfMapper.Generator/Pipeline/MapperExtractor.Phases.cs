@@ -1786,7 +1786,10 @@ namespace DwarfMapper.Generator.Pipeline
             // route for it in an earlier round ("An ENUM target needs the same treatment", below); the declared
             // method was not, and `partial StatusDto Map(Status s)` went on being built as an object with no members:
             // `return new StatusDto { };`, the default for every input, in a clean build.
-            var isValueLikeReturn = IsValueLikeDestination(targetType);
+            // Round 37 C-27: so is a struct nothing of which can be set, unless an [AfterMap] of this pair fills it.
+            var isValueLikeReturn = IsValueLikeDestination(targetType) ||
+                                    (OnlyDefaultCanBeBuilt(ctx.SemanticModel.Compilation, policy.AllowNonPublic, sourceType, Unwrapped(targetType)) &&
+                                     !AfterHookFills(decls, ctx.SemanticModel.Compilation, sourceType, targetType));
 
             if (isCollReturn || isDictReturn || isValueLikeReturn)
             {
@@ -2991,8 +2994,7 @@ namespace DwarfMapper.Generator.Pipeline
             // [MapConstructor] naming a pair no [GenerateMap<S,T>] declares is honoured by nobody and reported
             // by DWARF056, and refusing a fast path for a directive that changes nothing would make that
             // diagnostic untrue.
-            if (decls.GenPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, srcElem) && SymbolEqualityComparer.Default.Equals(gp.Tgt, tgtElem)) &&
-                AnyPairConstructor(decls.PairConstructors, srcElem, tgtElem))
+            if (HasDeclaredFactory(decls, srcElem, tgtElem))
             {
                 return ("the pair-scoped [MapConstructor<S,T>] declared for " + pair, "applying");
             }
@@ -3557,8 +3559,12 @@ namespace DwarfMapper.Generator.Pipeline
                 // and a follow-up audit caught [GenerateMap<int, long>] emitting `return new long { };` for
                 // exactly the same reason. SpecialType covers the primitives, string, decimal, char and bool;
                 // TypeKind.Enum covers the rest of the family.
-                // The one predicate the declared method asks as well, since round 35 (it looks through Nullable<T>).
-                var genIsValueLike = IsValueLikeDestination(genTgt);
+                // The one predicate the declared method asks as well, since round 35 (it looks through Nullable<T>). A struct
+                // nothing of which can be set too (round 37 C-27), unless the pair's factory or [AfterMap] gives it its value.
+                var genIsValueLike = IsValueLikeDestination(genTgt) ||
+                                     (OnlyDefaultCanBeBuilt(genComp, policy.AllowNonPublic, genSrc, Unwrapped(genTgt)) &&
+                                      !HasDeclaredFactory(decls, genSrc, genTgt) &&
+                                      !AfterHookFills(decls, genComp, genSrc, genTgt));
 
                 if (genIsColl || genIsDict || genIsValueLike)
                 {
