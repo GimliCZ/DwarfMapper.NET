@@ -864,5 +864,35 @@ namespace DwarfMapper.Generator.Tests.Naming
                              """;
             GeneratorAssert.CompilesClean(s);
         }
+
+        /// <summary>
+        ///     The source parameter of a <c>[MapDerivedType]</c> dispatch, in the private copy of it that Preserve calls.
+        /// </summary>
+        /// <remarks>
+        ///     A member mapped by a dispatch under Preserve calls a wrapper that carries the reference context, and the
+        ///     wrapper repeats the dispatch's own parameter name. It was read into a local first, which
+        ///     <c>EmittedIdentifiersAreEscapedTests</c> did not follow, and came out as <c>(global::Demo.Animal class, …)</c>.
+        /// </remarks>
+        [Fact]
+        public void P43_dispatch_parameter_name_under_preserve()
+        {
+            const string s = """
+                             using DwarfMapper;
+                             namespace Demo;
+                             public abstract class Animal { public int Id { get; set; } }
+                             public class Dog : Animal { }
+                             public abstract class AnimalDto { public int Id { get; set; } }
+                             public class DogDto : AnimalDto { }
+                             public class Zoo { public Animal First { get; set; } }
+                             public class ZooDto { public AnimalDto First { get; set; } }
+                             [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                             public partial class M
+                             {
+                                 public partial ZooDto Map(Zoo zoo);
+                                 [MapDerivedType<Dog, DogDto>] public partial AnimalDto Any(Animal @class);
+                             }
+                             """;
+            GeneratorAssert.CompilesClean(s);
+        }
     }
 }

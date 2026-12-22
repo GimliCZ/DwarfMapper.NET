@@ -1295,7 +1295,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static string BuildDispatchWrapperCode(MapMethodModel dispatchMethod, string wrapperName)
         {
             var sb = new StringBuilder();
-            var p = dispatchMethod.ParameterName;
+            var p = dispatchMethod.EmitParameterName;
             var src = dispatchMethod.ParameterTypeFullName;
             var tgt = dispatchMethod.ReturnTypeFullName;
             var arms = dispatchMethod.DerivedTypeArms;

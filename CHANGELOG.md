@@ -140,6 +140,9 @@ section must stay under 125,000 characters.
 - **`[FlattenGraph]` from a dictionary into an array compiles.** `Dictionary<string, Node> Entries` flattened into
   `NodeDto[] Nodes` gave CS1503 twice in the generated file, with or without `[MapDerivedType]`: the array wrapper took
   an `IEnumerable<Node>` where the walk takes the dictionary. Into a `List<NodeDto>` it already worked.
+- **A `[MapDerivedType]` method whose parameter is named with a keyword compiles under `ReferenceHandling = Preserve`.**
+  `AnimalDto Map(Animal @class)` was repeated without the `@` in the private copy of the dispatch that a member's
+  mapping calls, so the generated file did not parse.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
