@@ -104,15 +104,27 @@ namespace DwarfMapper.Generator.Tests.Coverage
         public void A_helper_recorded_before_the_helper_it_calls_is_upgraded_on_the_next_pass()
         {
             var registry = new NestedMappingRegistry();
-            var reSynthesized = new List<string>();
-            registry.RecordCtxUpgradeCandidate(Collection + "Outer", [(Collection + "Inner", null)], _ => reSynthesized.Add("outer"));
-            registry.RecordCtxUpgradeCandidate(Collection + "Inner", [("Map", "global::Demo.Node")], _ => reSynthesized.Add("inner"));
+            var reSynthesized = new List<(string Helper, string Calls, bool WithTheContext)>();
+            Record("Outer", Collection + "Inner", null);
+            Record("Inner", "Map", "global::Demo.Node");
             var recursionCapable = Names();
 
             MapperExtractor.MarkRecursionCapableCallers([], registry, recursionCapable, Names("Map"), 64, new Dictionary<string, int>(StringComparer.Ordinal));
 
-            Assert.Equal(new[] { "inner", "outer" }, reSynthesized);
+            // Each is written again once, when it is settled what its element takes.
+            Assert.Equal([("Outer", Collection + "Inner", true), ("Inner", "__DwarfMap_Depth_Map", true)], reSynthesized);
             Assert.True(recursionCapable.SetEquals([Collection + "Inner", Collection + "Outer"]));
+
+            void Record(string helper, string element, string? parameter)
+            {
+                registry.RecordCtxUpgradeCandidate(Collection + helper,
+                    [(element, parameter)],
+                    call =>
+                    {
+                        var (method, takesContext) = call(element, parameter);
+                        reSynthesized.Add((helper, method, takesContext));
+                    });
+            }
         }
     }
 }

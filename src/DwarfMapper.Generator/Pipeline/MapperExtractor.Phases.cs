@@ -420,18 +420,63 @@ namespace DwarfMapper.Generator.Pipeline
             // mutation run of round 37 found it). It also opened a context in every public method that has a companion,
             // needed or not.
             //
-            // Collection and dictionary helpers are not method models, so each pass also upgrades the helpers one of
-            // whose elements has come to take the context (UpgradeHelpersWhoseElementsTakeTheContext) - and the pass
-            // after hands the context to their callers.
+            // Collection and dictionary helpers are not method models. One takes the context exactly when one of its elements
+            // does, so each pass asks that of every recorded helper too: its callers pick the context up in the same pass,
+            // and a helper whose element is one of them - or is this helper - in the pass after. So a deep or cyclic graph
+            // through a collection edge, at any depth of nesting, meets the depth bound (DwarfMappingDepthException), and a
+            // helper none of whose elements ever takes the context is never touched: non-recursive collections stay
+            // zero-overhead. The question used to be asked once, of the registry's own graph, which sees synthesized →
+            // synthesized calls only: an element map that took the context through a cycle via a declared method, through a
+            // callee or an inner helper (`List<List<Tree>>`) went on being called with one argument (CS7036).
             bool changedInPass;
             do
             {
-                changedInPass = UpgradeHelpersWhoseElementsTakeTheContext(nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount);
+                changedInPass = false;
+                foreach (var helper in nestedRegistry.CtxUpgradeCandidates)
+                {
+                    if (helper.Elements.Any(e => ElementCall(e.Method, e.ParamTypeFqn).TakesContext))
+                    {
+                        changedInPass |= recursionCapableNames.Add(helper.HelperName);
+                    }
+                }
+
                 for (var i = 0; i < methods.Count; i++)
                 {
                     changedInPass |= PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
                 }
             } while (changedInPass);
+
+            // Written again only now, when it is settled what takes the context: a dictionary's key can come to take it a pass
+            // before its value does, and the helper calls both.
+            foreach (var helper in nestedRegistry.CtxUpgradeCandidates)
+            {
+                if (recursionCapableNames.Contains(helper.HelperName))
+                {
+                    helper.ReSynth(ElementCall);
+                }
+            }
+
+            // Two kinds of element can take the context, and they are called DIFFERENTLY:
+            //
+            //  * a synthesized object map (`__DwarfMap_Obj_…`, what a [GenerateMap<S,T>] pair yields) or a collection or
+            //    dictionary helper gains the (ctx, depth) parameters IN PLACE — it keeps its own name, and takes the
+            //    context once it is recursion-capable. The helper calling it just has to be re-emitted so it calls it
+            //    with (elem, ctx, depth + 1).
+            //  * a PUBLIC declared method cannot change signature (it is the user's API), so it is routed through its
+            //    depth-guarded `__DwarfMap_Depth_<method>` companion instead - when the overload the element resolved has
+            //    one. Companions overload on the parameter type exactly as their public methods do, so
+            //    `__DwarfMap_Depth_Map(e, ctx, depth + 1)` binds to that overload's.
+            (string Call, bool TakesContext) ElementCall(string method, string? paramTypeFqn)
+            {
+                if (GeneratedNames.IsComplexHelper(method))
+                {
+                    return (method, recursionCapableNames.Contains(method));
+                }
+
+                return selfRecursivePublicMethods.Contains(CallKey(method, paramTypeFqn, declaredNameCount))
+                    ? (GeneratedNames.Depth + method, true)
+                    : (method, false);
+            }
         }
 
         /// <summary>
@@ -549,59 +594,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return changed;
-        }
-
-        // ── A collection or dictionary helper takes the context exactly when one of its elements does ──
-        // Re-synthesizes every recorded helper (NestedMappingRegistry.RecordCtxUpgradeCandidate) one of whose
-        // elements now takes the context, so it threads (ctx, depth) into the element call, and adds its name to
-        // recursionCapableNames: its callers pick the context up on the next propagation pass, and a helper whose
-        // element is one of them - or is this helper - is upgraded on the pass after. So a deep or cyclic graph
-        // through a collection edge, at any depth of nesting, meets the depth bound (DwarfMappingDepthException).
-        // A helper none of whose elements ever takes the context is never touched, so non-recursive collections stay
-        // zero-overhead.
-        //
-        // It used to run ONCE, before propagation, and to ask the registry's own graph about a synthesized element,
-        // which sees synthesized → synthesized calls only. An element map that took the context through a cycle via
-        // a declared method (`Map(Folder)` → `List<Doc>` → `Doc.Owner` → `Map(Folder)`), through a callee (a
-        // `List<Section>` whose Section holds a recursive `List<Category>`), or an inner helper (`List<List<Tree>>`)
-        // went on being called with one argument - CS7036 in a file no consumer can edit.
-        /// <returns><see langword="true" /> when a helper was upgraded.</returns>
-        private static bool UpgradeHelpersWhoseElementsTakeTheContext(NestedMappingRegistry nestedRegistry, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, Dictionary<string, int> declaredNameCount)
-        {
-            var upgraded = false;
-            foreach (var cand in nestedRegistry.CtxUpgradeCandidates)
-            {
-                if (!recursionCapableNames.Contains(cand.HelperName) && cand.Elements.Any(e => Resolve(e.Method, e.ParamTypeFqn).TakesContext))
-                {
-                    cand.ReSynth(Resolve);
-                    recursionCapableNames.Add(cand.HelperName);
-                    upgraded = true;
-                }
-            }
-
-            return upgraded;
-
-            // Two kinds of element can take the context, and they are called DIFFERENTLY:
-            //
-            //  * a synthesized object map (`__DwarfMap_Obj_…`, what a [GenerateMap<S,T>] pair yields) or a collection or
-            //    dictionary helper gains the (ctx, depth) parameters IN PLACE — it keeps its own name, and takes the
-            //    context once it is recursion-capable. The helper calling it just has to be re-emitted so it calls it
-            //    with (elem, ctx, depth + 1).
-            //  * a PUBLIC declared method cannot change signature (it is the user's API), so it is routed through its
-            //    depth-guarded `__DwarfMap_Depth_<method>` companion instead - when the overload the element resolved is
-            //    the one on the cycle. Companions overload on the parameter type exactly as their public methods do,
-            //    so `__DwarfMap_Depth_Map(e, ctx, depth + 1)` binds to that overload's.
-            (string Call, bool TakesContext) Resolve(string em, string? emParamTypeFqn)
-            {
-                if (GeneratedNames.IsComplexHelper(em))
-                {
-                    return (em, recursionCapableNames.Contains(em));
-                }
-
-                return selfRecursivePublicMethods.Contains(CallKey(em, emParamTypeFqn, declaredNameCount))
-                    ? (GeneratedNames.Depth + em, true)
-                    : (em, false);
-            }
         }
 
         // ── Also detect declared public methods on a recursion cycle ────────────

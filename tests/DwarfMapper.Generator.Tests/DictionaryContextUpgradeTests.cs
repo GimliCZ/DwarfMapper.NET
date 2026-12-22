@@ -157,5 +157,58 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("global::Demo.NodeDto>();", generated, StringComparison.Ordinal);
             Assert.DoesNotContain("src.Count", generated, StringComparison.Ordinal);
         }
+
+        /// <summary>
+        ///     A key and a value that take the context one propagation pass apart: a declared recursive map from the start, a
+        ///     nested map only once the list it holds does. The helper was written again for the first of them and never for
+        ///     the second, which it went on calling with one argument (CS7036). Round 37, C-30.
+        /// </summary>
+        [Theory]
+        [InlineData("Node", "Section", "1>2 [1>2]")]
+        [InlineData("Section", "Node", "[1>2] 1>2")]
+        public void A_key_and_a_value_that_take_the_context_one_after_the_other_both_get_it(string key, string value, string expected)
+        {
+            var source = $$"""
+                #nullable enable
+                using System.Collections.Generic;
+                using System.Linq;
+                using DwarfMapper;
+                namespace Demo;
+                public class Node { public int V { get; set; } public Node? Next { get; set; } }
+                public class NodeDto { public int V { get; set; } public NodeDto? Next { get; set; } }
+                public class Section { public List<Node> Nodes { get; set; } = new(); }
+                public class SectionDto { public List<NodeDto> Nodes { get; set; } = new(); }
+                public class K { public Dictionary<{{key}}, {{value}}> D { get; set; } = new(); }
+                public class KDto { public Dictionary<{{key}}Dto, {{value}}Dto> D { get; set; } = new(); }
+                [DwarfMapper(MaxDepth = 8)]
+                public partial class M { public partial KDto Map(K k); public partial NodeDto Map(Node n); }
+                public static class Probe
+                {
+                    private static T Make<T>(bool endless) where T : class
+                    {
+                        var node = new Node { V = 1, Next = new Node { V = 2 } };
+                        if (endless) node.Next!.Next = node;
+                        return typeof(T) == typeof(Node) ? (T)(object)node : (T)(object)new Section { Nodes = { node } };
+                    }
+                    private static string Of(NodeDto n) => n.V + ">" + n.Next!.V;
+                    private static string Of(SectionDto s) => "[" + Of(s.Nodes.Single()) + "]";
+                    private static string Bound(bool key)
+                    {
+                        try { new M().Map(new K { D = { [Make<{{key}}>(key)] = Make<{{value}}>(!key) } }); return " no bound"; } catch (DwarfMappingDepthException) { return ""; }
+                    }
+                    public static string Run()
+                    {
+                        var pair = new M().Map(new K { D = { [Make<{{key}}>(false)] = Make<{{value}}>(false) } }).D.Single();
+                        return Of(pair.Key) + " " + Of(pair.Value) + Bound(true) + Bound(false);
+                    }
+                }
+                """;
+
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+
+            Assert.Empty(diagnostics);
+            Assert.True(assembly is not null, string.Join(Environment.NewLine, errors));
+            Assert.Equal(expected, assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
     }
 }

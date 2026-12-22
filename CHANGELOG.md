@@ -181,6 +181,9 @@ section must stay under 125,000 characters.
   (`CS0111`, `CS0121`) and to a stream map held by a member or a list (`CS0759`, `CS1503`). A map that `DWARF001` refuses
   is now called by its own name, so the other maps no longer add `CS0103` to its error. The elements of a span map and a
   stream map share one context per call whether or not the name of their map is overloaded.
+- **A dictionary whose key and value both lead to a recursive map compiles.** A `Dictionary<Node, Section>`, where `Node`
+  holds a `Node` and `Section` a `List<Node>`, called the map of the value (or of the key, the other way round) without the
+  depth counter that map takes (`CS7036` in the generated file).
 - **Under `ReferenceHandling = Preserve`, a map can call a `[MapDerivedType]` dispatch over siblings.** A member held by a
   dispatch with an arm for an `Oak` and one for an `Elm`, neither target derived from the other, did not compile (`CS8506`).
   Nor did a member mapped by another method of the dispatch's name: its call was turned to the dispatch (`CS1503`).
