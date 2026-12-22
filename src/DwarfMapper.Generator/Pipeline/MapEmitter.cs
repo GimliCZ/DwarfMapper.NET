@@ -719,6 +719,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </code>
         ///     The TryGetReference/SetReference checks use the reference-identity comparer
         ///     (ReferenceEqualityComparer.Instance) so value-equal records are never merged.
+        ///     A struct target is registered last, just before the <c>return</c>, because the map keeps a copy of it.
         /// </summary>
         private static void EmitPreserveRegisterBeforePopulate(
             StringBuilder sb,
@@ -820,8 +821,16 @@ namespace DwarfMapper.Generator.Pipeline
             // Step 3: Register BEFORE populating members — the critical invariant.
             // This ensures any recursive call to map the same source object returns THIS instance,
             // not a newly constructed duplicate. Breaks all cycles (self-loops, 2-node, N-node, diamonds).
-            sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReference(")
-                .Append(p).AppendLine(", __dwarf_t);");
+            //
+            // A struct is registered as Step 5 instead. The identity map holds a boxed COPY of it: registered here, that
+            // copy stayed empty, and every later reference to the source got the empty value (round 37, E-10). Nothing is
+            // lost by waiting: a struct cannot be its own ancestor, so a cycle closes at the class or the collection that
+            // holds it, and each of those registers itself first.
+            if (method.ReturnIsReferenceType)
+            {
+                sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReference(")
+                    .Append(p).AppendLine(", __dwarf_t);");
+            }
 
             // Step 4: Populate settable members via individual assignment statements.
             // Safe because __dwarf_t is in the identity map before any member recursion.
@@ -870,7 +879,14 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            // Step 5: Return the fully-populated target.
+            // Step 5: Register a struct, now that it is complete.
+            if (!method.ReturnIsReferenceType)
+            {
+                sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReference(")
+                    .Append(p).AppendLine(", __dwarf_t);");
+            }
+
+            // Step 6: Return the fully-populated target.
             sb.Append(indent).AppendLine("    return __dwarf_t;");
         }
 

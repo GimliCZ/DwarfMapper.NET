@@ -819,7 +819,8 @@ public partial class Mapper
   is threaded through the recursive pairs, reconstructing the **complete topology** — shared nodes, diamonds, and all
   cycles are relinked isomorphically; two distinct-but-value-equal records are never merged. A source object reached
   as two different target types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each,
-  shared wherever its type recurs. One small dictionary per top-level `Map` call.
+  shared wherever its type recurs. A struct target is a value, so every reference gets an equal copy of it. One small
+  dictionary per top-level `Map` call.
 - **`OnCycle = SetNull`** (None mode only): breaks a reference cycle by **nulling the re-entrant back-edge** —
   equivalent to `System.Text.Json`'s `ReferenceHandler.IgnoreCycles`. A node already on the active mapping stack is not
   mapped again; the member pointing back to it becomes `null`, yielding a finite acyclic projection (handy for
