@@ -3,12 +3,11 @@
 using System;
 using Xunit;
 
-// Covers: MapperExtractor.ThreadContextThroughDispatchArms — self-recursive dispatch arm redirect to depth companion (+3 more)
+// Covers: MapperExtractor.MarkRecursionCapableCallers — self-recursive dispatch arm redirect to depth companion (+3 more)
 // Coverage suite for MapperExtractor.Phases.cs arms that need a [MapDerivedType] arm or an OVERLOADED mapping-method
 // name to reach:
-//   - ThreadContextThroughDispatchArms: an arm resolved to a self-recursive declared method is redirected to that
-//     method's depth companion;
-//   - MarkRecursionCapableCallers: a ctor arg with NO converter sits beside one that calls a dispatch's companion;
+//   - MarkRecursionCapableCallers: an arm resolved to a self-recursive declared method is redirected to that method's
+//     depth companion, and a ctor arg with NO converter sits beside one that calls a dispatch's companion;
 //   - the call graph: a ctor arg calling an overloaded declared method, and a synthesized helper calling one, both
 //     expand the bare name into per-overload edges (skipping partial methods with a different name).
 namespace DwarfMapper.Generator.Tests.Coverage

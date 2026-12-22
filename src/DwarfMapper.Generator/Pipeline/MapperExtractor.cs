@@ -496,8 +496,6 @@ namespace DwarfMapper.Generator.Pipeline
             MarkRecursionCapableCallers(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
             PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);
-            // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
-            ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Plan 19 C2: Preserve mode post-processing ───────────────────────────
             MarkPreserveModeMethods(methods, isPreserveMode);
             // ── OnCycle = SetNull post-processing (None mode) ────────────────────────
