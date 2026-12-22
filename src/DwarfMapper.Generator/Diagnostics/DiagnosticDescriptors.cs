@@ -200,7 +200,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor AfterMapValueTargetByValue = new(
             "DWARF023",
             "[AfterMap] value-type target must be passed by ref",
-            "[AfterMap] on a value-type target '{0}' must take the target parameter by 'ref', or its changes are lost",
+            "[AfterMap] method '{0}' takes the value-type target '{1}' by value, so its changes would be lost; declare the parameter as 'ref {1}', or as a type '{1}' does not convert to",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -2082,8 +2082,8 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         consumer can edit.
         ///     </para>
         ///     <para>
-        ///         The "applies" check every <c>HookCall</c> construction site uses
-        ///         (<c>HasImplicitConversion(targetType, h.P0)</c>) is a BY-VALUE test: correct for a
+        ///         The "applies" check (<c>HookDeclaration.AppliesTo</c>, asked by every kind of map)
+        ///         is a BY-VALUE test: correct for a
         ///         plain-value hook parameter, where widening the argument at the call site is exactly
         ///         what C# does. It is the wrong test once <see cref="Model.HookCall.TargetByRef" /> is
         ///         true, because passing BY REF requires an identity conversion, not an implicit one.

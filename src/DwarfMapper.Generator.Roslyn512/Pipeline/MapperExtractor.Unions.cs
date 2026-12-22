@@ -97,7 +97,7 @@ namespace DwarfMapper.Generator.Pipeline
             var explicitArms = ReadDerivedTypeAttributes(method).Select(p => ((ITypeSymbol)p.Src, (ITypeSymbol)p.Tgt)).ToList();
             var arms = ResolveUnionArms(settings, pair, explicitArms, decls, acc);
             var empty = UnionEmptyArmFor(pair, DeclaresNullableRefReturn(method), acc.Diagnostics);
-            var (before, after) = CollectDispatchHooks(compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
+            var (before, after) = HooksFor(compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
             var withheld = TryScopeCompletenessRefusalToItsMethod(acc.Diagnostics, endpoint.DiagnosticsStart, method.Name, methodLocation);
 
             acc.Methods.Add(new MapMethodModel(
@@ -108,8 +108,8 @@ namespace DwarfMapper.Generator.Pipeline
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(before),
-                EquatableArray.From(after),
+                before,
+                after,
                 false,
                 "",
                 EquatableArray.From(Array.Empty<MemberMap>()),
@@ -172,7 +172,7 @@ namespace DwarfMapper.Generator.Pipeline
             var arms = ResolveUnionArms(PolicySettings(policy, compilation, autoNest), pair, explicitArms, decls, reporting);
             acc.NestedRegistry.ClearCurrentPair();
             var empty = UnionEmptyArmFor(pair, false, reporting.Diagnostics);
-            var (before, after) = CollectDispatchHooks(compilation, decls, src, tgt, origin, reporting.Diagnostics);
+            var (before, after) = HooksFor(compilation, decls, src, tgt, origin, reporting.Diagnostics);
 
             pendingNestedModels.Add((new MapMethodModel(
                 name,
@@ -182,8 +182,8 @@ namespace DwarfMapper.Generator.Pipeline
                 "s",
                 src.IsReferenceType,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(before),
-                EquatableArray.From(after),
+                before,
+                after,
                 false,
                 "",
                 EquatableArray.From(Array.Empty<MemberMap>()),

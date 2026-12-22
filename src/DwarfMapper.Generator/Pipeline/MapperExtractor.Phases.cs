@@ -29,56 +29,6 @@ namespace DwarfMapper.Generator.Pipeline
     /// </summary>
     internal static partial class MapperExtractor
     {
-        // ── DWARF109: an [AfterMap] hook's "applies to this pair?" test is a BY-VALUE implicit-
-        // conversion check (HasImplicitConversion(actualTarget, h.P0)) at every one of the five sites
-        // that construct a HookCall. That is correct for an ordinary by-value hook parameter — but
-        // once the hook takes its target BY REF, the true requirement is an IDENTITY match: C# has no
-        // ref covariance, so `ref DerivedDto` does not bind to a `ref BaseDto` parameter even though
-        // DerivedDto converts to BaseDto by value. Found via a [MapDerivedType] dispatch method whose
-        // [AfterMap] hook declared the dispatch's own BASE return type: the hook matched the dispatch
-        // method itself (its local IS exactly that base type) and ALSO matched a concrete arm's
-        // declared pair (whose local is the derived type) — compiling clean for the former and CS1503
-        // for the latter, in a .g.cs no consumer can edit. Shared here rather than reimplemented at
-        // each site, so a sixth site added later inherits the check instead of being free to omit it.
-        private static bool RefHookTargetMismatches(
-            ITypeSymbol actualTarget,
-            (string Name, ITypeSymbol P0, ITypeSymbol? P1, RefKind TargetRefKind) h,
-            LocationInfo? location,
-            List<DiagnosticInfo> diagnostics)
-        {
-            if (h.TargetRefKind != RefKind.Ref)
-            {
-                return false;
-            }
-
-            // The TARGET parameter is h.P0 for the one-parameter form (Name(target)) and h.P1 for the
-            // two-parameter form (Name(source, target)) — h.P0 is the SOURCE parameter there. Getting
-            // this backwards (comparing against the source type) was the actual bug the first version
-            // of this check shipped with: BlitSoundnessTests' two-parameter ref hook, whose target type
-            // matched exactly, was rejected because its SOURCE type didn't.
-            var hookTargetType = h.P1 ?? h.P0;
-            if (SymbolEqualityComparer.Default.Equals(actualTarget, hookTargetType))
-            {
-                return false;
-            }
-
-            var hookName = h.Name;
-            var hookParamType = hookTargetType;
-
-            diagnostics.Add(new DiagnosticInfo(
-                DiagnosticDescriptors.AfterMapRefTargetTypeMismatch,
-                location,
-                hookName,
-                // ScopedToMethod: true — this describes a fact about the ONE method/pair being built at
-                // this call site, not the mapper class. Skipping the incompatible hook still leaves that
-                // method (and the class) emittable; MapperClassModel.HasBlockingError would otherwise
-                // take the WHOLE class down for an unrelated hook mismatch on one pair (the exact I14
-                // shape ProjectionNotTranslatable's own ScopedToMethod comment warns against).
-                ScopedToMethod: true,
-                MessageArg2: $"the hook declares 'ref {TypeNames.Identity(hookParamType)}', this pair's destination is '{TypeNames.Identity(actualTarget)}'"));
-            return true;
-        }
-
         // ── OnCycle = SetNull post-processing (None mode) ────────────────────────
         // After recursion-capability is finalised, flag every recursion-capable method: the emitter
         // wraps the body of a reference-to-reference pair in the on-stack guard (TryEnterNode/ExitNode),
@@ -1712,12 +1662,7 @@ namespace DwarfMapper.Generator.Pipeline
                         armParamTypes[TypeNames.Identity(a.Src)]))
                     .ToArray();
 
-                var (derivedBefore, derivedAfter) = CollectDispatchHooks(ctx.SemanticModel.Compilation,
-                    decls,
-                    sourceType,
-                    targetType,
-                    methodLocation,
-                    acc.Diagnostics);
+                var (derivedBefore, derivedAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -1737,8 +1682,8 @@ namespace DwarfMapper.Generator.Pipeline
                     method.Parameters[0].Name,
                     sourceType.IsReferenceType,
                     EquatableArray.From(Array.Empty<MemberMap>()),
-                    EquatableArray.From(derivedBefore),
-                    EquatableArray.From(derivedAfter),
+                    derivedBefore,
+                    derivedAfter,
                     false,
                     "",
                     EquatableArray.From(Array.Empty<MemberMap>()),
@@ -2380,30 +2325,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // VF5: Hooks (before/after) cannot live inside an expression tree.
                 // Detect any applicable hook for this projection's source/target and emit DWARF028
                 // instead of silently dropping it. Per thesis: loud, never silent.
-                var hasApplicableHook = false;
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(ctx.SemanticModel.Compilation, projSource, h.ParamType))
-                    {
-                        hasApplicableHook = true;
-                        break;
-                    }
-
-                if (!hasApplicableHook)
-                {
-                    foreach (var h in decls.AfterHookDefs)
-                    {
-                        var applies = h.P1 is null
-                            ? HasImplicitConversion(ctx.SemanticModel.Compilation, projTargetNamed, h.P0)
-                            : HasImplicitConversion(ctx.SemanticModel.Compilation, projSource, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, projTargetNamed, h.P1);
-                        if (applies)
-                        {
-                            hasApplicableHook = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (hasApplicableHook)
+                if (decls.BeforeHookDefs.Concat(decls.AfterHookDefs).Any(h => h.AppliesTo(ctx.SemanticModel.Compilation, projSource, projTargetNamed)))
                 {
                     EmitDwarf028(acc.Diagnostics,
                         methodLocation,
@@ -2793,44 +2715,7 @@ namespace DwarfMapper.Generator.Pipeline
                             mm.TargetName));
                     }
 
-                var updBefore = new List<string>();
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(comp, updSrc, h.ParamType))
-                    {
-                        updBefore.Add(h.Name);
-                    }
-
-                var updAfter = new List<HookCall>();
-                foreach (var h in decls.AfterHookDefs)
-                {
-                    bool applies;
-                    bool takesSource;
-                    if (h.P1 is null)
-                    {
-                        applies = HasImplicitConversion(comp, updTgt, h.P0);
-                        takesSource = false;
-                    }
-                    else
-                    {
-                        applies = HasImplicitConversion(comp, updSrc, h.P0) &&
-                                  HasImplicitConversion(comp, updTgt, h.P1);
-                        takesSource = true;
-                    }
-
-                    if (!applies)
-                    {
-                        continue;
-                    }
-
-                    // Target is a reference type → by-value is fine (mutations propagate); ref optional.
-                    var updTargetIsRef = h.TargetRefKind == RefKind.Ref;
-                    if (RefHookTargetMismatches(updTgt, h, methodLocation, acc.Diagnostics))
-                    {
-                        continue;
-                    }
-
-                    updAfter.Add(new HookCall(h.Name, takesSource, updTargetIsRef));
-                }
+                var (updBefore, updAfter) = HooksFor(comp, decls, updSrc, updTgt, methodLocation, acc.Diagnostics);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -2850,8 +2735,8 @@ namespace DwarfMapper.Generator.Pipeline
                     method.Parameters[0].Name,
                     updSrc.IsReferenceType,
                     EquatableArray.From(updMembers),
-                    EquatableArray.From(updBefore),
-                    EquatableArray.From(updAfter),
+                    updBefore,
+                    updAfter,
                     false,
                     "",
                     IsUpdateInto: true,
@@ -3002,86 +2887,17 @@ namespace DwarfMapper.Generator.Pipeline
             // Same match rule as DrainNestedMappingQueue's nested-pair hook wiring: a [BeforeMap] whose parameter
             // the source implicitly converts to, or a [AfterMap] whose parameter(s) the source/target implicitly
             // convert to, applies to this pair and must run — which a block copy would silently skip.
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(compilation, srcElem, h.ParamType))
-                {
-                    return ("the [BeforeMap] hook matching " + pair, "running");
-                }
-
-            foreach (var h in decls.AfterHookDefs)
+            if (decls.BeforeHookDefs.Exists(h => h.AppliesTo(compilation, srcElem, tgtElem)))
             {
-                var applies = h.P1 is null
-                    ? HasImplicitConversion(compilation, tgtElem, h.P0)
-                    : HasImplicitConversion(compilation, srcElem, h.P0) && HasImplicitConversion(compilation, tgtElem, h.P1);
-                if (applies)
-                {
-                    return ("the [AfterMap] hook matching " + pair, "running");
-                }
+                return ("the [BeforeMap] hook matching " + pair, "running");
+            }
+
+            if (decls.AfterHookDefs.Exists(h => h.AppliesTo(compilation, srcElem, tgtElem)))
+            {
+                return ("the [AfterMap] hook matching " + pair, "running");
             }
 
             return null;
-        }
-
-        /// <summary>
-        ///     The hooks a dispatch method runs: every <c>[BeforeMap]</c> its source converts to, and every
-        ///     <c>[AfterMap]</c> its pair converts to. An after-hook on a value-type destination applies only by
-        ///     <c>ref</c>, and a <c>ref</c> hook must name the destination exactly (DWARF109).
-        /// </summary>
-        /// <remarks>
-        ///     Extracted from the <c>[MapDerivedType]</c> branch (round 35 T23) so that a C# 15 union dispatch runs its
-        ///     hooks by the same rule, from the same code.
-        /// </remarks>
-        private static (List<string> Before, List<HookCall> After) CollectDispatchHooks(
-            Compilation compilation,
-            MapperDeclarations decls,
-            ITypeSymbol sourceType,
-            ITypeSymbol targetType,
-            LocationInfo? methodLocation,
-            List<DiagnosticInfo> diagnostics)
-        {
-            var before = new List<string>();
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(compilation, sourceType, h.ParamType))
-                {
-                    before.Add(h.Name);
-                }
-
-            var after = new List<HookCall>();
-            foreach (var h in decls.AfterHookDefs)
-            {
-                bool applies;
-                bool takesSource;
-                if (h.P1 is null)
-                {
-                    applies = HasImplicitConversion(compilation, targetType, h.P0);
-                    takesSource = false;
-                }
-                else
-                {
-                    applies = HasImplicitConversion(compilation, sourceType, h.P0) && HasImplicitConversion(compilation, targetType, h.P1);
-                    takesSource = true;
-                }
-
-                if (!applies)
-                {
-                    continue;
-                }
-
-                var targetIsRef = h.TargetRefKind == RefKind.Ref;
-                if (targetType.IsValueType && !targetIsRef)
-                {
-                    continue;
-                }
-
-                if (RefHookTargetMismatches(targetType, h, methodLocation, diagnostics))
-                {
-                    continue;
-                }
-
-                after.Add(new HookCall(h.Name, takesSource, targetIsRef));
-            }
-
-            return (before, after);
         }
 
         // ── Zero-alloc span map: void Map(ReadOnlySpan<S>/Span<S> src, Span<D> dst) ──
@@ -3385,55 +3201,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics);
             }
 
-            var applicableBefore = new List<string>();
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(ctx.SemanticModel.Compilation, sourceType, h.ParamType))
-                {
-                    applicableBefore.Add(h.Name);
-                }
-
-            var applicableAfter = new List<HookCall>();
-            foreach (var h in decls.AfterHookDefs)
-            {
-                bool applies;
-                bool takesSource;
-                if (h.P1 is null)
-                {
-                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, targetType, h.P0);
-                    takesSource = false;
-                }
-                else
-                {
-                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, sourceType, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, targetType, h.P1);
-                    takesSource = true;
-                }
-
-                if (!applies)
-                {
-                    continue;
-                }
-
-                var targetIsValue = targetType.IsValueType;
-                var targetIsRef = h.TargetRefKind == RefKind.Ref;
-
-                if (targetIsValue && !targetIsRef)
-                {
-                    // Silent correctness bug: struct target passed by value — mutations would be lost.
-                    acc.Diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.AfterMapValueTargetByValue,
-                        methodLocation,
-                        targetType.Name));
-                    // Skip: do not emit this hook.
-                    continue;
-                }
-
-                if (RefHookTargetMismatches(targetType, h, methodLocation, acc.Diagnostics))
-                {
-                    continue;
-                }
-
-                applicableAfter.Add(new HookCall(h.Name, takesSource, targetIsRef));
-            }
+            var (applicableBefore, applicableAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
 
             // I17: an unmapped destination member is a statement about THIS method's pair and THIS
             // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -3453,8 +3221,8 @@ namespace DwarfMapper.Generator.Pipeline
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
                 EquatableArray.From(members),
-                EquatableArray.From(applicableBefore),
-                EquatableArray.From(applicableAfter),
+                applicableBefore,
+                applicableAfter,
                 false,
                 "",
                 EquatableArray.From(ctorArgs),
@@ -3789,48 +3557,7 @@ namespace DwarfMapper.Generator.Pipeline
                     factoryExcludedMembers: genFactoryExcluded,
                     ignoredSourceMembers: ClassIgnoredSources(decls));
 
-                var genBefore = new List<string>();
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(genComp, genSrc, h.ParamType))
-                    {
-                        genBefore.Add(h.Name);
-                    }
-
-                var genAfter = new List<HookCall>();
-                foreach (var h in decls.AfterHookDefs)
-                {
-                    bool applies;
-                    bool takesSource;
-                    if (h.P1 is null)
-                    {
-                        applies = HasImplicitConversion(genComp, genTgt, h.P0);
-                        takesSource = false;
-                    }
-                    else
-                    {
-                        applies = HasImplicitConversion(genComp, genSrc, h.P0) &&
-                                  HasImplicitConversion(genComp, genTgt, h.P1);
-                        takesSource = true;
-                    }
-
-                    if (!applies)
-                    {
-                        continue;
-                    }
-
-                    var tIsRef = h.TargetRefKind == RefKind.Ref;
-                    if (genTgt.IsValueType && !tIsRef)
-                    {
-                        continue;
-                    }
-
-                    if (RefHookTargetMismatches(genTgt, h, genLoc, acc.Diagnostics))
-                    {
-                        continue;
-                    }
-
-                    genAfter.Add(new HookCall(h.Name, takesSource, tIsRef));
-                }
+                var (genBefore, genAfter) = HooksFor(genComp, decls, genSrc, genTgt, genLoc, acc.Diagnostics);
 
                 // I17 STOPS HERE, and the boundary is a measurement rather than a preference. Withholding a
                 // method is only safe while its DECLARATION survives: a partial method is declared by the
@@ -3851,8 +3578,8 @@ namespace DwarfMapper.Generator.Pipeline
                     "src",
                     genSrc.IsReferenceType,
                     EquatableArray.From(genMembers),
-                    EquatableArray.From(genBefore),
-                    EquatableArray.From(genAfter),
+                    genBefore,
+                    genAfter,
                     false,
                     "",
                     EquatableArray.From(genCtorArgs),
@@ -4203,50 +3930,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Hooks ([BeforeMap]/[AfterMap]) bound to THIS pair must also run when the pair is mapped as a
             // nested member or collection element — otherwise a target produced via the private helper silently
             // skips its post-processing (e.g. an AfterMap that rebuilds a dictionary), a data-loss bug.
-            // Match by the same implicit-conversion rule the public pairs use (see ~line 835).
-            var nestedBefore = new List<string>();
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.ParamType))
-                {
-                    nestedBefore.Add(h.Name);
-                }
-
-            var nestedAfter = new List<HookCall>();
-            foreach (var h in decls.AfterHookDefs)
-            {
-                bool applies;
-                bool takesSource;
-                if (h.P1 is null)
-                {
-                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P0);
-                    takesSource = false;
-                }
-                else
-                {
-                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P1);
-                    takesSource = true;
-                }
-
-                if (!applies)
-                {
-                    continue;
-                }
-
-                var nestedTargetIsRef = h.TargetRefKind == RefKind.Ref;
-                // Struct target passed by value would lose the hook's mutations; skip it here (the public /
-                // update-into path for the same pair surfaces the AfterMapValueTargetByValue diagnostic).
-                if (nestedTgt.IsValueType && !nestedTargetIsRef)
-                {
-                    continue;
-                }
-
-                if (RefHookTargetMismatches(nestedTgt, h, nestedLocation, acc.Diagnostics))
-                {
-                    continue;
-                }
-
-                nestedAfter.Add(new HookCall(h.Name, takesSource, nestedTargetIsRef));
-            }
+            var (nestedBefore, nestedAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, nestedSrc, nestedTgt, nestedLocation, acc.Diagnostics);
 
             // Build a private (non-partial) MapMethodModel for this acc.Synthesized pair.
             // IsRecursionCapable is set to false here and patched below after ComputeRecursionCapability().
@@ -4258,8 +3942,8 @@ namespace DwarfMapper.Generator.Pipeline
                 "s",
                 nestedSrc.IsReferenceType,
                 EquatableArray.From(nestedMembers),
-                EquatableArray.From(nestedBefore),
-                EquatableArray.From(nestedAfter),
+                nestedBefore,
+                nestedAfter,
                 false,
                 "",
                 EquatableArray.From(nestedCtorArgs),

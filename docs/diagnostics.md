@@ -256,8 +256,17 @@ generator already falls back to a safe element-by-element copy.
 ## dwarf023
 **[AfterMap] value-type target must be passed by ref** · Error
 
-An `[AfterMap]` on a value-type target takes it by value, so changes are lost. **Fix:** take the target
-parameter by `ref`.
+An `[AfterMap]` method takes a struct target by value, so it would change a copy and what it changed would be lost. It
+is reported for every map the hook applies to - a declared map, a `[GenerateMap]` pair, a nested member, a collection
+element or dictionary value, a `[MapDerivedType]` dispatch. The hook is left out there; the rest of the mapper is
+generated.
+
+**Fix:** take the target by `ref`, declared as exactly that struct: `void Fix(ref PointDto target)`. A hook that is meant
+for other types and reaches the struct through `object` or an interface needs a narrower parameter, a type the struct
+does not convert to.
+
+Nothing can be lost to a `readonly` struct, through an `in` parameter, or to a C# 15 union, which shares the case object
+it holds. There a by-value hook runs.
 
 ## dwarf024
 **Constructor parameter has no mappable source member** · Error

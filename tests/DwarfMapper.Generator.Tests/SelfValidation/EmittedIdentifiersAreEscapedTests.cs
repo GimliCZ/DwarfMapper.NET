@@ -81,6 +81,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             Path.Combine("Pipeline", "MapperExtractor.Flatten.Hetero.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Flatten.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Hetero.Arms.cs"),
+            Path.Combine("Pipeline", "MapperExtractor.Hooks.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Members.Phases.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Members.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Phases.cs"),

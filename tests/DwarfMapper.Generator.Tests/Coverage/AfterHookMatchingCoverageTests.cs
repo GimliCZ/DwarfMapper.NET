@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: MapperExtractor.HasImplicitConversion — the [AfterMap] applicability check at 5 HookCall construction sites (+4 more)
+// Covers: MapperExtractor.HooksFor — which [AfterMap] hooks run for a pair, asked from every kind of map
 using System;
 using System.Globalization;
 using System.Linq;
 using Xunit;
 
-// Coverage suite for the [AfterMap] "does this hook apply to this pair?" loop, which MapperExtractor.Phases.cs
-// repeats at five HookCall construction sites: the [MapDerivedType] dispatch method, the update-into map, the
-// [GenerateMap] pair, the synthesized nested pair and the projection (where any applicable hook is DWARF028).
-// Each site had only ever seen hooks that APPLIED: a two-parameter hook whose source or target does not convert,
-// a by-value hook on a struct target, and a `ref` hook whose target type is merely convertible (DWARF109) were
-// exercised at the declared create map and nowhere else.
+// Coverage suite for the [AfterMap] "does this hook run for this pair?" rules, asked from the [MapDerivedType] dispatch
+// method, the update-into map, the [GenerateMap] pair, the synthesized nested pair and the projection (where any
+// applicable hook is DWARF028). Each had only ever seen hooks that APPLIED: a two-parameter hook whose source or target
+// does not convert, a by-value hook on a struct target, and a `ref` hook whose target type is merely convertible
+// (DWARF109) were exercised at the declared create map and nowhere else.
 namespace DwarfMapper.Generator.Tests.Coverage
 {
     public class AfterHookMatchingCoverageTests
@@ -70,7 +69,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         }
 
         [Fact]
-        public void Dispatch_method_skips_a_by_value_hook_on_a_struct_target()
+        public void Dispatch_method_refuses_a_by_value_hook_on_a_struct_target()
         {
             // The generic attribute constrains TTarget to a class, but the typeof form does not, and nothing in
             // [MapDerivedType] validation requires a class return: every arm maps INTO the same struct, so the
@@ -86,8 +85,9 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                                                          }
                                                                          """;
 
-            var generated = GeneratorAssert.EmitsCompilableCode(src);
-            Assert.DoesNotContain("Finish(", generated, StringComparison.Ordinal);
+            var message = Assert.Single(GeneratorAssert.Reports(src, "DWARF023")).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("'Finish'", message, StringComparison.Ordinal);
+            Assert.Contains("'ref Demo.Card'", message, StringComparison.Ordinal);
         }
 
         // ── Update-into ─────────────────────────────────────────────────────────────────────────────────────
@@ -158,7 +158,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         }
 
         [Fact]
-        public void Generate_map_pair_skips_a_by_value_hook_on_a_struct_target()
+        public void Generate_map_pair_refuses_a_by_value_hook_on_a_struct_target()
         {
             const string src = """
                                using DwarfMapper;
@@ -173,8 +173,9 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                }
                                """;
 
-            var generated = GeneratorAssert.EmitsCompilableCode(src);
-            Assert.DoesNotContain("Finish(", generated, StringComparison.Ordinal);
+            var message = Assert.Single(GeneratorAssert.Reports(src, "DWARF023")).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("'Finish'", message, StringComparison.Ordinal);
+            Assert.Contains("'ref Demo.Dst'", message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -224,7 +225,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         }
 
         [Fact]
-        public void Nested_pair_skips_a_by_value_hook_on_a_struct_target()
+        public void Nested_pair_refuses_a_by_value_hook_on_a_struct_target()
         {
             const string src = """
                                using DwarfMapper;
@@ -241,8 +242,9 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                }
                                """;
 
-            var generated = GeneratorAssert.EmitsCompilableCode(src);
-            Assert.DoesNotContain("Finish(", generated, StringComparison.Ordinal);
+            var message = Assert.Single(GeneratorAssert.Reports(src, "DWARF023")).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("'Finish'", message, StringComparison.Ordinal);
+            Assert.Contains("'ref Demo.InnerDto'", message, StringComparison.Ordinal);
         }
 
         [Fact]

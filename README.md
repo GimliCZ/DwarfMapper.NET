@@ -639,8 +639,9 @@ values explicitly where needed.
 
 **Hooks.** `[BeforeMap]` (`void Hook(TSource)`) and `[AfterMap]` (`void Hook(TTarget)` or `void Hook(TSource, TTarget)`)
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination
-members. Hooks apply to every mapping whose types are assignable to their parameters. An invalid signature is
-`DWARF018`.
+members. Hooks apply to every mapping whose types are assignable to their parameters, nested members and collection
+elements included. A struct target is taken by `ref`, or the hook would change a copy (`DWARF023`); a `readonly` struct
+or an `in` parameter has nothing to lose and needs none. An invalid signature is `DWARF018`.
 
 **Dictionaries.** `Dictionary<K,V>` (and `IDictionary<K,V>`/`IReadOnlyDictionary<K,V>` sources) map to a dictionary
 **target** — `Dictionary<K2,V2>`, the `IDictionary`/`IReadOnlyDictionary` interfaces (which resolve to `Dictionary`), or

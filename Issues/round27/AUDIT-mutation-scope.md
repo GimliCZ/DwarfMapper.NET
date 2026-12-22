@@ -29,14 +29,18 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 86 | 7 | 39,474 | 2,656 | **6.7 %** | 95.7 % |
+| `DwarfMapper.Generator` | 87 | 7 | 39,474 | 2,656 | **6.7 %** | 95.7 % |
 | `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 587 | 0 | **0 %** | — |
 | `DwarfMapper` (runtime) | 47 | 8 | 4,198 | 1,403 | **33.4 %** | 73.9 %† |
 | `DwarfMapper.DocTooling` | 11 | 5 | 1,301 | 701 | **53.9 %** | 97.4 % |
 | `DwarfMapper.CodeFixes` | 5 | 4 | 1,371 | 723 | **52.7 %** | 96.8 % |
 | `DwarfMapper.Testing` | 9 | 5 | 2,298 | 397 | **17.3 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **161** | **29** | **49,280** | **5,880** | **11.9 %** | |
+| **all** | **162** | **29** | **49,280** | **5,880** | **11.9 %** | |
+
+Re-measured 2026-12-22 again (files only, round 37 H-02): the generator gains `Pipeline/MapperExtractor.Hooks.cs` (files
+86 -> 87), which hooks a mapper has and which run for a pair, outside every `mutate` glob like the extractor partials
+it was moved from. The other columns stand as below.
 
 Re-measured 2026-12-22 (files only, round 37): the generator gains `Core/TypeNames.cs` (files 85 -> 86), how a type is
 spelled in generated code, outside every `mutate` glob; `Core/TypeNamesTests.cs` pins each spelling. The other columns

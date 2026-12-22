@@ -564,7 +564,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool AfterHookFills(MapperDeclarations decls, Compilation compilation, ITypeSymbol src, ITypeSymbol tgt)
         {
-            return CollectDispatchHooks(compilation, decls, src, tgt, null, new List<DiagnosticInfo>()).After.Exists(h => h.TargetByRef);
+            return HooksFor(compilation, decls, src, tgt, null, new List<DiagnosticInfo>()).After.Any(h => h.TargetByRef);
         }
 
         /// <summary>
@@ -1121,101 +1121,6 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             return result;
-        }
-
-        private static (List<(string Name, ITypeSymbol ParamType)> Before,
-            List<(string Name, ITypeSymbol P0, ITypeSymbol? P1, RefKind TargetRefKind)> After)
-            CollectHooks(INamedTypeSymbol classSymbol, List<DiagnosticInfo> diagnostics)
-        {
-            var before = new List<(string Name, ITypeSymbol ParamType)>();
-            var after = new List<(string Name, ITypeSymbol P0, ITypeSymbol? P1, RefKind TargetRefKind)>();
-            foreach (var m in classSymbol.GetMembers().OfType<IMethodSymbol>())
-            {
-                var isBefore = m.GetAttributes()
-                    .Any(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.BeforeMapFqn));
-                var isAfter = m.GetAttributes()
-                    .Any(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.AfterMapFqn));
-                if (!isBefore && !isAfter)
-                {
-                    continue;
-                }
-
-                var loc = LocationInfo.FromFirst(m.Locations);
-
-                // A partial declaration whose implementing part is absent has no body: C# erases it and every call
-                // to it, and where THIS generator supplies the missing part the call is into the method being
-                // generated. Either way there is nothing for a hook to run, so it is refused (DWARF091) before the
-                // signature is looked at — the shape is wrong regardless of what the signature happens to be, and
-                // checking void-ness first produced three different wrong answers for one mistake: DWARF018 on the
-                // create map, silence on the span map, and `Update(s, d);` emitted inside `Update` on the update
-                // map. See the descriptor's remarks, and surface-matrix finding D16.
-                if (m.IsPartialDefinition && m.PartialImplementationPart is null)
-                {
-                    // Once per attribute written, not once per method: the two are separate mistakes with
-                    // separate remedies, and a method can carry both.
-                    if (isBefore)
-                    {
-                        diagnostics.Add(NoBodyHook("BeforeMap", "void Hook(TSource)"));
-                    }
-
-                    if (isAfter)
-                    {
-                        diagnostics.Add(NoBodyHook("AfterMap", "void Hook(TTarget) or void Hook(TSource, TTarget)"));
-                    }
-
-                    continue;
-
-                    DiagnosticInfo NoBodyHook(string attribute, string shape)
-                    {
-                        return new DiagnosticInfo(
-                            DiagnosticDescriptors.HookOnMethodWithNoBody,
-                            loc,
-                            $"[{attribute}] is written on '{m.Name}', a partial method with no implementing part, so " +
-                            "it has no body to run — C# erases such a method and every call to it, and where " +
-                            "DwarfMapper supplies the missing part the call would re-enter the method being " +
-                            $"generated. The hook is not registered. Move [{attribute}] to an ordinary method on the " +
-                            $"mapper with the hook shape ({shape}), or remove it.");
-                    }
-                }
-
-                if (!m.ReturnsVoid)
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidHook, loc, m.Name));
-                    continue;
-                }
-
-                if (isBefore)
-                {
-                    if (m.Parameters.Length != 1)
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidHook, loc, m.Name));
-                    }
-                    else
-                    {
-                        before.Add((m.Name, m.Parameters[0].Type));
-                    }
-                }
-
-                if (isAfter)
-                {
-                    if (m.Parameters.Length == 1)
-                        // 1-param: the sole parameter is the target; capture its RefKind
-                    {
-                        after.Add((m.Name, m.Parameters[0].Type, null, m.Parameters[0].RefKind));
-                    }
-                    else if (m.Parameters.Length == 2)
-                        // 2-param: P0=source, P1=target; capture P1's RefKind
-                    {
-                        after.Add((m.Name, m.Parameters[0].Type, m.Parameters[1].Type, m.Parameters[1].RefKind));
-                    }
-                    else
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidHook, loc, m.Name));
-                    }
-                }
-            }
-
-            return (before, after);
         }
 
         /// <summary>

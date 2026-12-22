@@ -36,8 +36,8 @@ namespace DwarfMapper.Generator.Pipeline
             List<PairValue> PairValues,
             List<PairConstructor> PairConstructors,
             List<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> PairNullSkips,
-            List<(string Name, ITypeSymbol ParamType)> BeforeHookDefs,
-            List<(string Name, ITypeSymbol P0, ITypeSymbol? P1, RefKind TargetRefKind)> AfterHookDefs,
+            List<HookDeclaration> BeforeHookDefs,
+            List<HookDeclaration> AfterHookDefs,
             // The [GenerateMap<S,T>] pairs the class DECLARES. Settled before this record is built
             // (ExpandWrapperMaps is the last thing that adds to the list, and it runs earlier), which is what
             // lets it sit here among the read-only facts. Round 29 T0.2c review fix 1 needed it: two of the
