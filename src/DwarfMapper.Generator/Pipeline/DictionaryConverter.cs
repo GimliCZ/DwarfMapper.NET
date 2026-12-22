@@ -216,7 +216,7 @@ namespace DwarfMapper.Generator.Pipeline
                     w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
                     if (effectivePreserve)
                     {
-                        w.Line("ctx.SetReference(src, __r);");
+                        w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");
                     }
 
                     w.Line("foreach (var __kv in src) { __r[" + keyExpr + "] = " + valExpr + "; }");
@@ -310,7 +310,7 @@ namespace DwarfMapper.Generator.Pipeline
                     w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
                     if (registerBeforeFill)
                     {
-                        w.Line("ctx.SetReference(src, __r);");
+                        w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");
                     }
 
                     w.Line("foreach (var __kv in src) { __r[" + keyExpr + "] = " + valExpr + "; }");

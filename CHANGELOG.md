@@ -100,6 +100,14 @@ section must stay under 125,000 characters.
   for the derived type, in the order the mapper declares them. The dispatch runs a hook only for an arm that leads to a
   method written by hand. A C# 15 union map and the maps of its cases follow the same rule. Fix: if a mapper relied on
   the second run, do the work twice in the hook.
+- **Under `ReferenceHandling = Preserve`, a target type and one that derives from it get an object each.** An `Order`
+  whose `Buyer` and `Payer` are the same `Customer`, mapped to a `CustomerDto` and to its base type `CustomerRef`, got one
+  `CustomerDto` for both, or two objects, depending on which member came first in the alphabet. The member of the base
+  type then held everything the derived type adds, and its own map did not run: a `[MapIgnore]` or a hook declared for it
+  had no effect. The same happened to one source array (`CustomerDto[]` as `CustomerRef[]`), and a `[MapDerivedType]`
+  dispatch handed out what another map had made of its source. Nothing reported it. Each target type now gets its own
+  object, and members of one target type still share theirs. Fix: if a mapper relied on the shared object, declare both
+  members with the same type.
 - **A struct nothing can be set of is converted or refused, instead of being mapped to its default.** A struct that holds
   a value but has no settable member and no constructor that takes one (`JsonElement`, `Half`, a readonly struct with a
   private constructor) was built as an empty object: `new JsonElement { }`, whatever the source held, with no diagnostic.

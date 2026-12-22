@@ -730,14 +730,14 @@ namespace DwarfMapper.Generator.Pipeline
         ///   if (ctx.TryGetReference&lt;T&gt;(s, out var __dwarf_cached)) return __dwarf_cached;
         ///   // before hooks
         ///   var __dwarf_t = new T(ctorArg1: ..., ctorArg2: ...) { InitOnlyOrRequired = ... };
-        ///   ctx.SetReference(s, __dwarf_t);
+        ///   ctx.SetReferenceAs&lt;T&gt;(s, __dwarf_t);
         ///   __dwarf_t.Member1 = ...;
         ///   // after hooks
         ///   return __dwarf_t;
         /// </code>
         ///     A public partial method has the same body over the context it created, without the depth guard.
-        ///     The TryGetReference/SetReference checks use the reference-identity comparer
-        ///     (ReferenceEqualityComparer.Instance) so value-equal records are never merged.
+        ///     The identity map compares sources by reference, so value-equal records are never merged, and keeps one target
+        ///     of each type a source is mapped to.
         ///     A struct target is registered last, just before the <c>return</c>, because the map keeps a copy of it.
         /// </summary>
         private static void EmitPreserveRegisterBeforePopulate(
@@ -845,8 +845,7 @@ namespace DwarfMapper.Generator.Pipeline
             // holds it, and each of those registers itself first.
             if (method.ReturnIsReferenceType)
             {
-                sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReference(")
-                    .Append(p).AppendLine(", __dwarf_t);");
+                AppendRegistration(sb, indent, ctxVarName, method, p, "__dwarf_t");
             }
 
             // Step 4: Populate settable members via individual assignment statements.
@@ -882,12 +881,22 @@ namespace DwarfMapper.Generator.Pipeline
             // have put another in its place, which is then the one every later reference gets.
             if (!method.ReturnIsReferenceType || method.AfterHooks.Any(h => h.TargetByRef))
             {
-                sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReference(")
-                    .Append(p).AppendLine(", __dwarf_t);");
+                AppendRegistration(sb, indent, ctxVarName, method, p, "__dwarf_t");
             }
 
             // Step 6: Return the fully-populated target.
             sb.Append(indent).AppendLine("    return __dwarf_t;");
+        }
+
+        /// <summary>
+        ///     Registers <paramref name="target" /> in the identity map as what <paramref name="source" /> is mapped to. The type
+        ///     is written out: it is the one <paramref name="method" /> declares and its lookup names, where the local may be
+        ///     of a type a factory derived from it.
+        /// </summary>
+        private static void AppendRegistration(StringBuilder sb, string indent, string ctxVarName, MapMethodModel method, string source, string target)
+        {
+            sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReferenceAs<").Append(method.EmitReturnType).Append(">(")
+                .Append(source).Append(", ").Append(target).AppendLine(");");
         }
 
         // A member the register-before-populate form writes in its object initializer: init-only or required, and not
@@ -1127,8 +1136,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     if (method.IsPreserveMode)
                     {
-                        sb.Append(indent).Append("    ").Append(ctxVar).Append(".SetReference(").Append(src).Append(", ")
-                            .Append(dst).AppendLine(");");
+                        AppendRegistration(sb, indent, ctxVar, method, src, dst);
                     }
                     else if (method.IsSetNullMode)
                     {

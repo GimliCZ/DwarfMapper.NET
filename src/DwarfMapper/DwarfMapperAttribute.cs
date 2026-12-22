@@ -214,9 +214,9 @@ namespace DwarfMapper
         ///     </para>
         ///     <para>
         ///         <see cref="ReferenceHandlingStrategy.Preserve" />: full topology reconstruction — every distinct
-        ///         source node mapped once, all edges (shared/cycle) relinked. One small dictionary allocation
-        ///         per top-level <c>Map</c> call (keyed by reference identity via
-        ///         <c>ReferenceEqualityComparer.Instance</c>).
+        ///         source node mapped once to each target type it is reached as, all edges (shared/cycle) relinked.
+        ///         One small dictionary allocation per top-level <c>Map</c> call (keyed by the source's reference
+        ///         identity and the target type).
         ///     </para>
         /// </summary>
         public ReferenceHandlingStrategy ReferenceHandling { get; set; } = ReferenceHandlingStrategy.None;

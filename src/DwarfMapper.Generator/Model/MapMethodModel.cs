@@ -35,7 +35,7 @@ namespace DwarfMapper.Generator.Model
     ///     register-before-populate multi-statement form:
     ///     <code>
     ///       var __dwarf_t = new T(...);
-    ///       ctx.SetReference(s, __dwarf_t);
+    ///       ctx.SetReferenceAs&lt;T&gt;(s, __dwarf_t);
     ///       __dwarf_t.Member1 = ...; __dwarf_t.Member2 = ...;
     ///       return __dwarf_t;
     ///     </code>

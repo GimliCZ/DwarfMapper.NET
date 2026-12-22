@@ -512,7 +512,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 
             Assert.Equal("one instance", Run(run));
             Assert.Contains("if (ctx.TryGetReference<global::Demo.AnimalDto>(a, out var __dwarf_cached)) return __dwarf_cached;", run.Generated, StringComparison.Ordinal);
-            Assert.Contains("ctx.SetReference(a, __dwarf_t);", run.Generated, StringComparison.Ordinal);
+            Assert.Contains("ctx.SetReferenceAs<global::Demo.AnimalDto>(a, __dwarf_t);", run.Generated, StringComparison.Ordinal);
         }
 
         [Fact]

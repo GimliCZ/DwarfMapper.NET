@@ -257,7 +257,7 @@ namespace DwarfMapper.Generator.Pipeline
         //   2. TryGetReference — returns the cached target if the source was already mapped.
         //   3. Depth-guards against infinite dispatch chains.
         //   4. Dispatches via the same switch expression (forwarding ctx+depth to arm converters).
-        //   5. SetReference — caches the result keyed by the BASE source reference.
+        //   5. SetReferenceAs — caches the result keyed by the BASE source reference.
         //
         // Then patch every member/ctor-arg (in both synthesized and public methods) that calls the
         // PUBLIC dispatch by name to instead call the wrapper (with ConverterNeedsDepthCtx=true).

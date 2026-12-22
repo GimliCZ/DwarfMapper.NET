@@ -1275,7 +1275,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     Synthesizes the source code for a Preserve-mode dispatch wrapper that accepts a shared
         ///     <c>DwarfRefContext</c> and threads it to arm converters.
-        ///     The wrapper does the identity-map TryGetReference/SetReference dance around the dispatch switch
+        ///     The wrapper does the identity-map TryGetReference/SetReferenceAs dance around the dispatch switch
         ///     so that when a container helper (e.g. <c>__DwarfMap_Obj_Container_*</c>) calls the wrapper
         ///     twice with the SAME source reference, the second call returns the already-mapped target — i.e.
         ///     <c>Assert.Same</c> topology fidelity under <c>ReferenceHandling = Preserve</c>.
@@ -1287,7 +1287,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///       if (ctx.TryGetReference&lt;PsvAnimalDto&gt;(a, out var __dwarf_cached)) return __dwarf_cached;
         ///       if (depth >= ctx.MaxDepth) throw new DwarfMappingDepthException(...);
         ///       var __dwarf_t = a switch { PsvDog __s => __DwarfMap_Obj_PsvDog_PsvDogDto_*(ctx,depth+1), ... };
-        ///       ctx.SetReference(a, __dwarf_t);
+        ///       ctx.SetReferenceAs&lt;PsvAnimalDto&gt;(a, __dwarf_t);
         ///       return __dwarf_t;
         ///   }
         /// </code>
@@ -1336,7 +1336,7 @@ namespace DwarfMapper.Generator.Pipeline
             sb.AppendLine("        };");
             if (!isUnion)
             {
-                sb.Append("        ctx.SetReference(").Append(p).AppendLine(", __dwarf_t);");
+                sb.Append("        ctx.SetReferenceAs<").Append(tgt).Append(">(").Append(p).AppendLine(", __dwarf_t);");
                 sb.AppendLine("        return __dwarf_t;");
             }
 

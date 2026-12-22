@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 
 namespace DwarfMapper
 {
@@ -21,12 +22,10 @@ namespace DwarfMapper
     ///     </para>
     ///     <para>
     ///         <b>Reference-identity map (Preserve mode):</b> when <c>preserve: true</c> is passed
-    ///         to the constructor, a <see cref="Dictionary{TKey,TValue}" /> keyed
-    ///         by <c>System.Collections.Generic.ReferenceEqualityComparer.Instance</c> (NOT the default
-    ///         comparer — CRITICAL to prevent value-equal records from collapsing into one target instance)
-    ///         is allocated. Only reference-type source objects are tracked. Every target registered for a source is
-    ///         kept and a typed lookup returns the latest one of the asked type, so a source mapped to two target
-    ///         types keeps both.
+    ///         to the constructor, a <see cref="Dictionary{TKey,TValue}" /> keyed by the source INSTANCE (compared by
+    ///         reference, NOT with its own equality — CRITICAL to prevent value-equal records from collapsing into one
+    ///         target instance) and by the target type its map declares is allocated. Only reference-type source objects
+    ///         are tracked. A source mapped to two target types keeps a target of each.
     ///     </para>
     ///     <para>
     ///         When <c>preserve: false</c> (None mode, the default), the dictionary is never allocated —
@@ -59,21 +58,7 @@ namespace DwarfMapper
         public const int AbsoluteMaxDepth = DwarfLimits.AbsoluteMaxDepth;
 
         // ── Identity map for Preserve mode ───────────────────────────────────────────
-        // CRITICAL: Must use ReferenceEqualityComparer.Instance, never the default comparer.
-        // Using the default comparer would silently merge two distinct-but-value-equal records
-        // (e.g. two distinct `record Point(int X, int Y)` instances with the same values)
-        // into a single target instance — topology-corrupting, silent, and very hard to debug.
-        //
-        // A value is the target registered LAST for its source, exactly what the map held before round 36. The targets
-        // registered before it, when a source has several (an Order whose Buyer and Payer are one Customer, mapped to a
-        // CustomerDto and a CustomerRef), wait in _earlier.
-        // Round 36 B4: the map held ONE target per source, every emitted lookup cast it to its own type, and the
-        // second type threw InvalidCastException.
-        private readonly Dictionary<object, object>? _identity;
-
-        // The earlier targets of a source registered with more than one, oldest first. Allocated on the first such
-        // source, so a graph that maps every source to one target type pays nothing for it. Same comparer, same reason.
-        private Dictionary<object, List<object>>? _earlier;
+        private readonly Dictionary<Registration, object>? _identity;
 
         // ── On-stack guard for OnCycle = SetNull (None mode) ─────────────────────────
         // Tracks the source objects currently being populated on the active mapping stack.
@@ -82,7 +67,7 @@ namespace DwarfMapper
         // returns null instead of recursing → the re-entrant back-edge is broken with null,
         // matching System.Text.Json ReferenceHandler.IgnoreCycles.
         //
-        // CRITICAL: same as the identity map, this MUST use ReferenceEqualityComparer.Instance —
+        // CRITICAL: as in the identity map a node is an INSTANCE, so this MUST use ReferenceEqualityComparer.Instance —
         // value-equal records are distinct nodes and must NOT collide on the stack.
         //
         // This is a stack-scoped set (not a persistent identity map): a shared but acyclic node
@@ -126,8 +111,7 @@ namespace DwarfMapper
             // instead of a lazy-init branch.
             if (preserve)
             {
-                _identity = new Dictionary<object, object>(
-                    ReferenceEqualityComparer.Instance);
+                _identity = new Dictionary<Registration, object>();
             }
             // In SetNull mode, allocate the on-stack guard. Preserve takes precedence (cycles are
             // reconstructed, so OnCycle is ignored) — never allocate both.
@@ -147,66 +131,45 @@ namespace DwarfMapper
         // ── Reference-identity API ────────────────────────────────────────────────────
 
         /// <summary>
-        ///     Attempts to retrieve the target most recently registered for the given source reference, whatever
-        ///     its type. Returns <c>false</c> in None mode (identity map not active) or if the source has not been
-        ///     mapped yet.
+        ///     Attempts to retrieve the target last registered for the given source reference with
+        ///     <see cref="SetReference" />, whatever its type. Returns <c>false</c> in None mode (identity map not active)
+        ///     or if the source has not been mapped yet.
         /// </summary>
         /// <param name="src">The source object reference. Must not be <c>null</c>.</param>
         /// <param name="existing">When found, the previously registered target object; otherwise <c>null</c>.</param>
         /// <returns><c>true</c> if the source was already mapped; <c>false</c> otherwise.</returns>
         /// <remarks>
-        ///     Kept for code generated by earlier versions, which casts the result to its own target type. Code
-        ///     generated since round 36 calls <see cref="TryGetReference{TTarget}" />, which asks for one type and
-        ///     so finds the right target when one source was mapped to several.
+        ///     Kept for code generated by earlier versions, which registers a target without its type and casts what it finds
+        ///     to its own. Code generated since round 36 calls <see cref="TryGetReference{TTarget}" />, which finds the
+        ///     right target when one source was mapped to several types.
         /// </remarks>
         public bool TryGetReference(object src, [NotNullWhen(true)] out object? existing)
         {
-            if (_identity is null)
-            {
-                existing = null;
-                return false;
-            }
-
-            return _identity.TryGetValue(src, out existing);
+            return TryGetReference<object>(src, out existing);
         }
 
         /// <summary>
-        ///     Attempts to retrieve the <typeparamref name="TTarget" /> already mapped from the given source
-        ///     reference. Returns <c>false</c> in None mode (identity map not active), if the source has not been
-        ///     mapped yet, or if it was mapped only to targets that are not a <typeparamref name="TTarget" />.
+        ///     Attempts to retrieve the target registered for the given source reference as a
+        ///     <typeparamref name="TTarget" />. Returns <c>false</c> in None mode (identity map not active), or if no map of
+        ///     the source to exactly that type has registered one yet.
         /// </summary>
-        /// <typeparam name="TTarget">The target type the caller maps to.</typeparam>
+        /// <typeparam name="TTarget">The target type the caller's map declares.</typeparam>
         /// <param name="src">The source object reference. Must not be <c>null</c>.</param>
         /// <param name="existing">When found, the previously registered target; otherwise the default.</param>
         /// <returns><c>true</c> if the source was already mapped to a <typeparamref name="TTarget" />; <c>false</c> otherwise.</returns>
         /// <remarks>
-        ///     The target registered LAST among those that are a <typeparamref name="TTarget" /> is returned. Where
-        ///     the untyped lookup's cast succeeded, that is the very target it returned, so no graph that mapped before
-        ///     round 36 maps differently; and assignability is what keeps a polymorphic dispatch sharing its targets:
-        ///     it asks for the base type and finds the derived target its arm registered. A type test, not
-        ///     reflection: the runtime's zero-reflection claim (BannedSymbols.txt) holds.
+        ///     The type is matched exactly. A target of a type DERIVED from <typeparamref name="TTarget" /> was made by the
+        ///     map of another pair, with that pair's configuration and hooks: handing it out made the result depend on which of
+        ///     the two members came first, and gave a member what its own map leaves out (round 37, E-12). The type compared is
+        ///     the one the registering map declares, not the run-time type of the object, which a factory or a hook may
+        ///     have derived from it.
         /// </remarks>
         public bool TryGetReference<TTarget>(object src, [MaybeNullWhen(false)] out TTarget existing)
         {
-            if (_identity is not null && _identity.TryGetValue(src, out var latest))
+            if (_identity is not null && _identity.TryGetValue(new Registration(src, typeof(TTarget)), out var found))
             {
-                if (latest is TTarget target)
-                {
-                    existing = target;
-                    return true;
-                }
-
-                if (_earlier is not null && _earlier.TryGetValue(src, out var earlier))
-                {
-                    for (var i = earlier.Count - 1; i >= 0; i--)
-                    {
-                        if (earlier[i] is TTarget found)
-                        {
-                            existing = found;
-                            return true;
-                        }
-                    }
-                }
+                existing = (TTarget)found;
+                return true;
             }
 
             existing = default;
@@ -214,7 +177,7 @@ namespace DwarfMapper
         }
 
         /// <summary>
-        ///     Registers a (source → target) mapping in the identity map.
+        ///     Registers a (source → target) mapping in the identity map, under no type of its own.
         ///     Must be called BEFORE populating the target's members to break cycles
         ///     (the register-before-populate algorithm).
         ///     A no-op in None mode. Null <paramref name="src" /> or <paramref name="tgt" /> is never inserted.
@@ -222,11 +185,29 @@ namespace DwarfMapper
         /// <param name="src">The source object reference. Must not be <c>null</c>.</param>
         /// <param name="tgt">The newly constructed target object (not yet fully populated).</param>
         /// <remarks>
-        ///     A later target is kept beside the earlier ones and becomes the latest, so a lookup for any type finds
-        ///     the last target of that type; registering a target that is already registered only makes it the latest,
-        ///     and registering the latest again allocates nothing.
+        ///     Kept for code generated by earlier versions, with the lookup that takes no type. Code generated since round 37
+        ///     calls <see cref="SetReferenceAs{TTarget}" />. That one has a name of its own because an overload would be
+        ///     chosen for the calls of the earlier code when it is compiled again, and its lookups would find nothing.
         /// </remarks>
         public void SetReference(object src, object tgt)
+        {
+            SetReferenceAs(src, tgt);
+        }
+
+        /// <summary>
+        ///     Registers <paramref name="tgt" /> as the <typeparamref name="TTarget" /> that <paramref name="src" /> is mapped
+        ///     to. An object is registered BEFORE its members are populated, which is what closes a cycle; a struct once it is
+        ///     complete, because the map keeps a copy of it.
+        ///     A no-op in None mode. Null <paramref name="src" /> or <paramref name="tgt" /> is never inserted.
+        /// </summary>
+        /// <typeparam name="TTarget">The target type the registering map declares.</typeparam>
+        /// <param name="src">The source object reference. Must not be <c>null</c>.</param>
+        /// <param name="tgt">The target.</param>
+        /// <remarks>
+        ///     A source has one target of each type: registering another replaces it, which is how a hook that puts another
+        ///     object in the target's place makes every later reference get that one.
+        /// </remarks>
+        public void SetReferenceAs<TTarget>(object src, TTarget tgt)
         {
             // public surface: a caller compiled without nullable annotations can still hand either of these null,
             // and the documented contract is "never inserted".
@@ -235,18 +216,7 @@ namespace DwarfMapper
                 return;
             }
 
-            // One hash operation, as the plain indexer write before round 36: the slot is null exactly when the key
-            // was just added, because a null target is never stored. A dispatch wrapper registers the target its arm
-            // registered a moment before; that is the latest already, and changes nothing.
-            ref var latest = ref CollectionsMarshal.GetValueRefOrAddDefault(_identity, src, out _);
-            if (latest is not null && !ReferenceEquals(latest, tgt))
-            {
-                _earlier ??= new Dictionary<object, List<object>>(ReferenceEqualityComparer.Instance);
-                ref var earlier = ref CollectionsMarshal.GetValueRefOrAddDefault(_earlier, src, out _);
-                (earlier ??= new List<object>(1)).Add(latest);
-            }
-
-            latest = tgt;
+            _identity[new Registration(src, typeof(TTarget))] = tgt;
         }
 
         // ── On-stack guard API (OnCycle = SetNull) ────────────────────────────────────
@@ -288,6 +258,26 @@ namespace DwarfMapper
         public void ExitNode(object src)
         {
             _onStack?.Remove(src);
+        }
+
+        /// <summary>What a target is registered under: the source instance, and the target type its map declares.</summary>
+        /// <remarks>
+        ///     CRITICAL: the source is compared by REFERENCE, never with its own equality, which would silently merge two
+        ///     distinct-but-value-equal records (e.g. two distinct <c>record Point(int X, int Y)</c> instances with the same
+        ///     values) into a single target instance — topology-corrupting, silent, and very hard to debug. The hash leaves
+        ///     the type out: one source is mapped to few types, and they are told apart by the comparison.
+        /// </remarks>
+        private readonly record struct Registration(object Source, Type Target)
+        {
+            public bool Equals(Registration other)
+            {
+                return ReferenceEquals(Source, other.Source) && Target == other.Target;
+            }
+
+            public override int GetHashCode()
+            {
+                return RuntimeHelpers.GetHashCode(Source);
+            }
         }
     }
 }

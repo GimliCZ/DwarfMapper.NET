@@ -267,7 +267,7 @@ namespace DwarfMapper.Generator.Tests
                 "public partial PairDto Map(Pair p); [AfterMap] private void After(" + parameter + ") { }", "return \"\";"));
 
             // the holder's own body, and the one of its member, which has no hook
-            Assert.Equal(registrations + 1, generated.Split("SetReference(").Length - 1);
+            Assert.Equal(registrations + 1, generated.Split(".SetReferenceAs<").Length - 1);
         }
 
         private static string Held(string place, string source, string target, string mode, string maps, string x, string y)

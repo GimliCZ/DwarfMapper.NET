@@ -614,7 +614,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("var __r = " + arrayAlloc + ";");
                     if (registerBeforeFill)
                     {
-                        e.Writer.Line("ctx.SetReference(src, __r);");
+                        e.Writer.Line("ctx.SetReferenceAs<" + e.Elem + "[]>(src, __r);");
                     }
 
                     if (shape.SourceIsArray && !registerBeforeFill && !e.ThreadCtx)
@@ -651,7 +651,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Unknown-count path: must buffer first; register after allocating final array.
                     // B3 fix: under Preserve, check TryGetReference BEFORE the fill loop (two parents sharing
                     // the same unknown-count source must produce ONE target array, not two independent copies).
-                    // SetReference is called immediately after ToArray() so the second parent finds the array.
+                    // SetReferenceAs is called immediately after ToArray() so the second parent finds the array.
                     // Note: a cycle THROUGH this array (element refers back to the source array during fill)
                     // cannot be reconstructed correctly because the final array doesn't exist until after fill.
                     // That degenerate case is documented: register-before-fill is structurally impossible for
@@ -680,7 +680,7 @@ namespace DwarfMapper.Generator.Pipeline
                         // change Preserve semantics depending on the source's runtime type.
                         if (registerBeforeFill)
                         {
-                            e.Writer.Line("ctx.SetReference(src, __ra);");
+                            e.Writer.Line("ctx.SetReferenceAs<" + e.Elem + "[]>(src, __ra);");
                         }
 
                         e.Writer.Line("return __ra;");
@@ -691,7 +691,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("var __r = __buf.ToArray();");
                     if (registerBeforeFill)
                     {
-                        e.Writer.Line("ctx.SetReference(src, __r);");
+                        e.Writer.Line("ctx.SetReferenceAs<" + e.Elem + "[]>(src, __r);");
                     }
 
                     e.Writer.Line("return __r;");
@@ -723,7 +723,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
                     e.Writer.Line("if (ctx.TryGetReference<" + listFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + listFq + "(" + CapacityArg(shape) + ");");
-                    e.Writer.Line("ctx.SetReference(src, __r);");
+                    e.Writer.Line("ctx.SetReferenceAs<" + listFq + ">(src, __r);");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
                     e.Writer.Line("return __r;");
                 }
@@ -797,7 +797,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
                     e.Writer.Line("if (ctx.TryGetReference<" + setFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + setFq + "(" + CapacityArg(shape) + ");");
-                    e.Writer.Line("ctx.SetReference(src, __r);");
+                    e.Writer.Line("ctx.SetReferenceAs<" + setFq + ">(src, __r);");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
                     e.Writer.Line("return __r;");
                 }

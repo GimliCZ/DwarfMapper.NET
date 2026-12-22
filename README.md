@@ -821,12 +821,12 @@ public partial class Mapper
   a `List<T>`/`Dictionary<K,V>` edge**, throws a loud, catchable `DwarfMappingDepthException` at `MaxDepth` (default 64,
   hard cap 1000) instead of a silent `StackOverflowException`. Non-recursive collections stay zero-overhead (no context
   threaded).
-- **`ReferenceHandling = Preserve`**: a reference-identity map (`ReferenceEqualityComparer`, register-before-populate)
-  is threaded through the recursive pairs, reconstructing the **complete topology** — shared nodes, diamonds, and all
-  cycles are relinked isomorphically; two distinct-but-value-equal records are never merged. A source object reached
-  as two different target types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each,
-  shared wherever its type recurs. A struct target is a value, so every reference gets an equal copy of it. One small
-  dictionary per top-level `Map` call.
+- **`ReferenceHandling = Preserve`**: a reference-identity map (register-before-populate) is threaded through the
+  recursive pairs, reconstructing the **complete topology** — shared nodes, diamonds, and all cycles are relinked
+  isomorphically; two distinct-but-value-equal records are never merged. A source object reached as two different target
+  types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each, shared wherever its type
+  recurs, also when one of the two types derives from the other. A struct target is a value, so every reference gets an
+  equal copy of it. One small dictionary per top-level `Map` call.
 - **`OnCycle = SetNull`** (None mode only): breaks a reference cycle by **nulling the re-entrant back-edge** —
   equivalent to `System.Text.Json`'s `ReferenceHandler.IgnoreCycles`. A node already on the active mapping stack is not
   mapped again; the member pointing back to it becomes `null`, yielding a finite acyclic projection (handy for
