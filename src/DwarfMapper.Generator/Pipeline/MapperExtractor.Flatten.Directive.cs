@@ -66,12 +66,8 @@ namespace DwarfMapper.Generator.Pipeline
             // 2. Determine TNode type: directly a named reference type, or element of a collection
             ITypeSymbol nodeType;
             bool srcNavIsCollection;
-            // MF-B: track whether the source nav is specifically an array so we can emit
-            // the correct traversal helper parameter type:
-            //   array      → TNode[]?          (T[] is both IEnumerable<T> and exact)
-            //   other coll → IEnumerable<TNode>? (handles List<T>, HashSet<T>, IReadOnlyList<T>, …)
-            //   dict        → use srcNavType directly, seed BFS from .Values
-            //   single ref  → TNode?
+            // MF-B: an array is told apart from the other collections because the walk's helpers take it as declared;
+            // see FlattenNavShape.EntryType for the parameter each shape gets.
             bool srcNavIsArray;
             // SF-F3: when the source nav is a Dictionary<K,V> where V is a reference type, seed
             // the BFS from the dictionary's values (.Values) rather than enumerating KeyValuePairs.
@@ -429,30 +425,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var sb = new StringBuilder();
                 sb.Append("    private ").Append(listFq).Append(' ').Append(traversalHelperName)
-                    .Append('(');
-                // MF-B: use the correct parameter type for the entry parameter.
-                // Array nav    → TNode[]?  (exact array type, avoids CS1503 with T[])
-                // Dict nav     → DictType? (seed from .Values — SF-F3 dict source nav)
-                // Non-array coll nav → IEnumerable<TNode>? (accepts List<T>, HashSet<T>, IReadOnlyList<T>, …)
-                // Single-ref nav → TNode? (nullable reference)
-                if (srcNavIsArray)
-                {
-                    sb.Append(nodeFq).AppendLine("[]? entry)");
-                }
-                else if (srcNavIsDict)
-                {
-                    sb.Append(srcNavType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                        .AppendLine("? entry)");
-                }
-                else if (srcNavIsCollection)
-                {
-                    sb.Append("global::System.Collections.Generic.IEnumerable<").Append(nodeFq).AppendLine(">? entry)");
-                }
-                else
-                {
-                    sb.Append(nodeFq).AppendLine("? entry)");
-                }
-
+                    .Append('(').Append(nav.EntryType).AppendLine(" entry)");
                 sb.AppendLine("    {");
                 sb.Append("        var __result = new ").Append(listFq).AppendLine("();");
 
@@ -560,29 +533,13 @@ namespace DwarfMapper.Generator.Pipeline
             string converterHelperName;
             if (needsToArray)
             {
-                var nodeFq = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var wrapperName = GeneratedNames.FlattenGraphArr + hash;
                 if (!acc.Synthesized.ContainsKey(wrapperName))
                 {
                     var sb = new StringBuilder();
                     sb.Append("    private ").Append(dtoFq).Append("[] ").Append(wrapperName)
-                        .Append('(');
-                    // MF-B: match the traversal helper's parameter type.
-                    if (srcNavIsArray)
-                    {
-                        sb.Append(nodeFq).AppendLine("[]? entry)");
-                    }
-                    else if (srcNavIsCollection)
-                    {
-                        sb.Append("global::System.Collections.Generic.IEnumerable<").Append(nodeFq)
-                            .AppendLine(">? entry)");
-                    }
-                    else
-                    {
-                        sb.Append(nodeFq).AppendLine("? entry)");
-                    }
-
+                        .Append('(').Append(nav.EntryType).AppendLine(" entry)");
                     sb.Append("        => ").Append(traversalHelperName).AppendLine("(entry).ToArray();");
                     acc.Synthesized[wrapperName] = new SynthesizedMethod(wrapperName, sb.ToString());
                 }

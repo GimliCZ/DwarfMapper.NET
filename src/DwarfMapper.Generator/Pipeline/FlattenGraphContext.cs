@@ -68,7 +68,40 @@ namespace DwarfMapper.Generator.Pipeline
             bool SrcNavIsCollection,
             bool SrcNavIsArray,
             bool SrcNavIsDict,
-            bool NeedsToArray);
+            bool NeedsToArray)
+        {
+            /// <summary>
+            ///     The type the walk's helpers take the navigation as: an array and a dictionary as they are declared, any
+            ///     other collection as <c>IEnumerable&lt;TNode&gt;</c> (a <c>List</c>, a <c>HashSet</c> and an
+            ///     <c>IReadOnlyList</c> all convert to it), and a single reference as the node. Each is nullable; a null
+            ///     navigation is an empty walk.
+            /// </summary>
+            /// <remarks>
+            ///     In one place because two helpers must agree on it: the walk, and the <c>ToArray</c> wrapper an array
+            ///     destination calls, which hands its own parameter on. Each spelled it out, in both the plain and the
+            ///     derived-node path, and the wrapper's two copies had no dictionary form.
+            /// </remarks>
+            public string EntryType
+            {
+                get
+                {
+                    var node = NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    if (SrcNavIsArray)
+                    {
+                        return node + "[]?";
+                    }
+
+                    if (SrcNavIsDict)
+                    {
+                        return SrcNavType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "?";
+                    }
+
+                    return SrcNavIsCollection
+                        ? "global::System.Collections.Generic.IEnumerable<" + node + ">?"
+                        : node + "?";
+                }
+            }
+        }
 
         /// <summary>
         ///     Everything resolving a directive writes into. Four of the five outlive the call and are what the

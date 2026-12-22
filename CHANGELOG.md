@@ -137,6 +137,9 @@ section must stay under 125,000 characters.
   `Dictionary<Platform, string?>` into slots that admit null raised CS8620, because the generated helper declared its
   parameter as `Dictionary<Platform, string>`. A generic inline array such as `Buf3<string?>` also raised CS8619. The
   helper now declares both types with their annotations, and a plain and a nullable source each get their own helper.
+- **`[FlattenGraph]` from a dictionary into an array compiles.** `Dictionary<string, Node> Entries` flattened into
+  `NodeDto[] Nodes` gave CS1503 twice in the generated file, with or without `[MapDerivedType]`: the array wrapper took
+  an `IEnumerable<Node>` where the walk takes the dictionary. Into a `List<NodeDto>` it already worked.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

@@ -122,27 +122,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var sbBfs = new StringBuilder();
                 sbBfs.Append("    private ").Append(listFqH).Append(' ').Append(traversalHelperNameH)
-                    .Append('(');
-                // MF-B: use the correct parameter type for the entry parameter.
-                if (nav.SrcNavIsArray)
-                {
-                    sbBfs.Append(nodeBaseFq).AppendLine("[]? entry)");
-                }
-                else if (nav.SrcNavIsDict)
-                {
-                    sbBfs.Append(nav.SrcNavType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                        .AppendLine("? entry)");
-                }
-                else if (nav.SrcNavIsCollection)
-                {
-                    sbBfs.Append("global::System.Collections.Generic.IEnumerable<").Append(nodeBaseFq)
-                        .AppendLine(">? entry)");
-                }
-                else
-                {
-                    sbBfs.Append(nodeBaseFq).AppendLine("? entry)");
-                }
-
+                    .Append('(').Append(nav.EntryType).AppendLine(" entry)");
                 sbBfs.AppendLine("    {");
                 sbBfs.Append("        var __result = new ").Append(listFqH).AppendLine("();");
 
@@ -241,29 +221,13 @@ namespace DwarfMapper.Generator.Pipeline
             string converterHelperNameH;
             if (nav.NeedsToArray)
             {
-                var nodeBaseFq = nav.NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var dtoBaseFq = nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var wrapperNameH = GeneratedNames.FlattenGraphArr + heteroHash;
                 if (!acc.Synthesized.ContainsKey(wrapperNameH))
                 {
                     var sbWr = new StringBuilder();
                     sbWr.Append("    private ").Append(dtoBaseFq).Append("[] ").Append(wrapperNameH)
-                        .Append('(');
-                    // MF-B: match the traversal helper's parameter type.
-                    if (nav.SrcNavIsArray)
-                    {
-                        sbWr.Append(nodeBaseFq).AppendLine("[]? entry)");
-                    }
-                    else if (nav.SrcNavIsCollection)
-                    {
-                        sbWr.Append("global::System.Collections.Generic.IEnumerable<").Append(nodeBaseFq)
-                            .AppendLine(">? entry)");
-                    }
-                    else
-                    {
-                        sbWr.Append(nodeBaseFq).AppendLine("? entry)");
-                    }
-
+                        .Append('(').Append(nav.EntryType).AppendLine(" entry)");
                     sbWr.Append("        => ").Append(traversalHelperNameH).AppendLine("(entry).ToArray();");
                     acc.Synthesized[wrapperNameH] = new SynthesizedMethod(wrapperNameH, sbWr.ToString());
                 }
