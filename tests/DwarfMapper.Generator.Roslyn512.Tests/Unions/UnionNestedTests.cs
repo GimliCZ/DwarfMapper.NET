@@ -151,10 +151,49 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Equal("null|present:empty|CatDto { Name = tom }", Run(run));
         }
 
+        [Fact]
+        public void A_nullable_union_member_lifted_into_a_class_union_stays_null()
+        {
+            // A union declared as a class: the null arm needs no type here, because a null converts to a reference type
+            // before any union conversion is looked at.
+            var run = Roslyn512Harness.CompilesClean(Pets + """
+                [System.Runtime.CompilerServices.Union]
+                public sealed class ClassPetDto : ClassPetDto.IUnionMembers
+                {
+                    private object? _value;
+                    public interface IUnionMembers
+                    {
+                        public static ClassPetDto Create(CatDto value) => new ClassPetDto { _value = value };
+                        public static ClassPetDto Create(DogDto value) => new ClassPetDto { _value = value };
+                        public object? Value { get; }
+                    }
+                    object? IUnionMembers.Value => _value;
+                }
+                public class S { public Pet? P { get; set; } }
+                public class D { public ClassPetDto? P { get; set; } }
+                [DwarfMapper] public partial class M
+                {
+                    public partial D Map(S s);
+                """ + CaseMaps + """
+                }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var none = new M().Map(new S { P = null }).P;
+                        var cat = new M().Map(new S { P = new Pet(new Cat("tom")) }).P;
+                        return (none is null ? "null" : "value") + "|" + Show.Of(((ClassPetDto.IUnionMembers)cat!).Value);
+                    }
+                }
+                """);
+
+            Assert.Equal("null|CatDto { Name = tom }", Run(run));
+        }
+
         /// <summary>
         ///     A <c>null</c> beside a union-typed value in a conditional converts to the union itself when every case is a
         ///     reference type, so the lift written as <c>x.HasValue ? Map(x.Value) : null</c> was CS0037 (measured on the
-        ///     member route first): the null arm is typed for a union destination, on every route that lifts.
+        ///     member route first): the converted value is cast to the destination's type, on every route that lifts.
         /// </summary>
         [Fact]
         public void Nullable_union_elements_keep_null_apart_from_an_empty_union_in_lists_arrays_and_dictionaries()
@@ -477,9 +516,9 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
         }
 
         [Fact]
-        public void A_nullable_struct_lifted_into_a_nullable_struct_without_a_union_keeps_a_plain_null_arm()
+        public void A_nullable_struct_without_a_union_is_lifted_the_way_a_union_is()
         {
-            // The other side of the typed null arm a union lift gets (MemberMap.LiftTargetFqn), on this build.
+            // One rule for every Nullable<T> destination (MemberMap.LiftTargetFqn): the converted value is cast to it.
             var run = Roslyn512Harness.CompilesClean("""
                 #nullable enable
                 using DwarfMapper;
@@ -506,8 +545,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
                 """);
 
             Assert.Equal("X=3|null", Run(run));
-            Assert.Contains(".HasValue ? Map(", run.Generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("default(global::Demo.PointDto?)", run.Generated, StringComparison.Ordinal);
+            Assert.Contains("Origin = s.Origin.HasValue ? (global::Demo.PointDto?)Map(s.Origin.Value) : null,", run.Generated, StringComparison.Ordinal);
         }
     }
 }

@@ -305,6 +305,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // converted by an overloaded `Map` that IS the caller fanned out to every overload but the caller,
                     // so the cycle through the leaf was invisible and got no depth guard.
                     ConverterParamTypeFqn: uConvParamType,
+                    LiftTargetFqn: LiftTarget(leafType),
                     // Round 29 T2.9: the unflatten leaf writes its converter's result into a member of the
                     // intermediate, and answers the RETURN question the same way every other member edge does.
                     ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((uConv, uConvParamType),
@@ -665,26 +666,29 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Appends a member-access value expression to <paramref name="sb" /> for use inside
-        ///     a <c>__DwarfMap_FlatNode_*</c> helper. Does NOT append trailing comma or newline.
+        ///     a <c>__DwarfMap_FlatNode_*</c> helper, whose parameter is always named <c>n</c>. Does NOT append
+        ///     trailing comma or newline.
         /// </summary>
         private static void AppendFlatNodeMemberExpr(
             StringBuilder sb,
-            string paramName,
             string memberName,
             string? conv,
             NullHandling nh,
+            string? liftTarget,
             bool needsBang,
-            bool resultNeedsBang = false)
+            bool resultNeedsBang)
         {
             // Escaped HERE, once, rather than at each of this helper's call sites: `memberName` is a member of
             // the consumer's NODE type and `conv` may be a converter method the consumer declared, and both are
             // written into the synthesized flat-node helper verbatim.
-            var access = paramName + "." + Identifiers.EscapePath(memberName);
+            var access = "n." + Identifiers.EscapePath(memberName);
             conv = conv is null ? null : Identifiers.Escape(conv);
             // Round 29 T2.9: a user-declared converter DECLARED to return a nullable reference, feeding a DTO
             // member that forbids null. Every arm below writes the call, so every arm carries the suppression;
             // it is never true without DWARF107 having been reported for the same leaf.
             var resultBang = resultNeedsBang ? "!" : "";
+            // The member path's rule and its reason: MemberMap.LiftTargetFqn.
+            var cast = liftTarget is null ? "" : "(" + liftTarget + ")";
             if (conv is not null)
             {
                 // The null handling must reach the flat-node emitter too: a converter does NOT make it moot
@@ -696,12 +700,12 @@ namespace DwarfMapper.Generator.Pipeline
                 switch (nh)
                 {
                     case NullHandling.NullableProject:
-                        sb.Append(access).Append(".HasValue ? ")
+                        sb.Append(access).Append(".HasValue ? ").Append(cast)
                             .Append(conv).Append('(').Append(access).Append(".Value)").Append(resultBang).Append(" : null");
                         return;
 
                     case NullHandling.NullableProjectRef:
-                        sb.Append(access).Append(" is null ? null : ")
+                        sb.Append(access).Append(" is null ? null : ").Append(cast)
                             .Append(conv).Append('(').Append(access).Append(')').Append(resultBang);
                         return;
 

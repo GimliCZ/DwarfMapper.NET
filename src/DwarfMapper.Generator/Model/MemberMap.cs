@@ -174,10 +174,12 @@ namespace DwarfMapper.Generator.Model
     ///     members share a constructor argument's limitation: filled before the object exists.
     /// </param>
     /// <param name="LiftTargetFqn">
-    ///     A <see cref="NullHandling.NullableProject" /> lift whose converter is a C# 15 union dispatch: that union's type,
-    ///     so the lift's null arm is written <c>default(T?)</c>. A bare <c>null</c> beside a union-typed value converts to
-    ///     the union itself when every case is a reference type, and the conditional then fails (CS0037, measured). Set
-    ///     by <c>MapperExtractor.TypeTheUnionLifts</c>, round 35 T23; null for every other member.
+    ///     The destination's type as it is declared, when that is a <c>Nullable&lt;T&gt;</c>; null for every other one. A
+    ///     null-preserving lift casts its converted value to it, as collection and dictionary elements and projections
+    ///     do. Without the cast the converter's struct is the only type in <c>x is null ? null : Conv(x)</c>, so C#
+    ///     converts the bare <c>null</c> to that struct: through the struct's own implicit operator when one takes a
+    ///     reference or a nullable value, which made <c>UserId(null)</c> of a null (round 37 C-16), and into a C# 15 union
+    ///     of reference types, where the conditional failed (CS0037, round 35 T23).
     /// </param>
     public sealed record MemberMap(
         string TargetName,

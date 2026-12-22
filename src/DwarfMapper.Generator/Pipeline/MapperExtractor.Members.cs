@@ -758,6 +758,7 @@ namespace DwarfMapper.Generator.Pipeline
                             eNeedsCtx,
                             SourceMayBeNullRef(srcType),
                             ConverterParamTypeFqn: eConvParamType,
+                            LiftTargetFqn: LiftTarget(param.Type),
                             SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcType, sourceType, compilation, allowNonPublic),
                             // Same raw-assign rule as the member path: a nullable reference bound bare to a
                             // non-nullable parameter is null-forgiven by the emitter and reported as DWARF070
@@ -849,6 +850,7 @@ namespace DwarfMapper.Generator.Pipeline
                         needsCtx,
                         SourceMayBeNullRef(srcMember.Type),
                         ConverterParamTypeFqn: convParamType,
+                        LiftTargetFqn: LiftTarget(param.Type),
                         SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcMember.Type, sourceType, compilation, allowNonPublic),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, srcMember.Type, param.Type),
                         ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParamType),

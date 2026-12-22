@@ -231,6 +231,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                 {
                     // The nullable pair's own helper, its return type and its parameter both annotated.
                     "DenseEnumNullableValue", "global::Demo.Buf3<string?> __DwarfDense_"
+                },
+                {
+                    // The lift's converted value cast to the destination, which no member was before round 37 (C-16).
+                    "NullIntoNullableStruct", "Cost = s.Cost.HasValue ? (global::Demo.Price?)"
                 }
             };
         }

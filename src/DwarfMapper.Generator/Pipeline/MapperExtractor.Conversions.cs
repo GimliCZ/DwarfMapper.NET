@@ -1188,6 +1188,18 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     <paramref name="destination" /> as it is declared when it is a <c>Nullable&lt;T&gt;</c>, else null: what every
+        ///     site that builds a member passes as <see cref="MemberMap.LiftTargetFqn" />. A reference destination needs no
+        ///     name, because <c>null</c> converts to a reference type before any operator is looked at.
+        /// </summary>
+        private static string? LiftTarget(ITypeSymbol destination)
+        {
+            return IsNullableValue(destination, out _)
+                ? destination.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat)
+                : null;
+        }
+
+        /// <summary>
         ///     Returns true when <paramref name="type" /> is a destination that CAN HOLD NULL — either a
         ///     <c>Nullable&lt;U&gt;</c> or a nullable-annotated reference — and yields the type a converter must
         ///     produce (<c>U</c> for <c>Nullable&lt;U&gt;</c>; the un-annotated reference type otherwise).

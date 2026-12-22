@@ -1764,9 +1764,9 @@ namespace DwarfMapper.Generator.Pipeline
 
             // NullableProject / NullableProjectRef: the source may be null and the destination can hold null.
             // Emit the null-preserving ternary rather than unwrapping — the lift, not the throw:
-            //   value source     src.X.HasValue ? Conv(src.X.Value) : null
-            //   reference source src.X is null ? null : Conv(src.X)
-            // C# 9+ target-typed conditional unifies U (from Conv) and null into the destination's U?.
+            //   value source     src.X.HasValue ? (U?)Conv(src.X.Value) : null
+            //   reference source src.X is null ? null : (U?)Conv(src.X)
+            // The cast is there for a Nullable<U> destination, and why is on MemberMap.LiftTargetFqn.
             //
             // NullableProjectRefForgiving is the same reference-source lift where the DESTINATION'S annotation
             // forbids the null — `null!` instead of `null`, because the plain form is CS8601 inside the .g.cs.
@@ -1790,6 +1790,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var resultBang = member.ConverterReturnIsNullableRef ? "!" : "";
                 var referenceLift = member.NullHandling is NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving;
                 var call = member.EmitConverterMethod + "(" + srcAccess + (referenceLift ? "" : ".Value") + extraArgs + ")" + resultBang;
+                var cast = member.LiftTargetFqn is { } liftTarget ? "(" + liftTarget + ")" : "";
                 if (sourceProvenNonNull)
                 {
                     // Under the null-skip guard the call is the whole value: the arm that answers null is unreachable.
@@ -1799,13 +1800,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     sb.Append(srcAccess)
                         .Append(member.NullHandling == NullHandling.NullableProjectRefForgiving ? " is null ? null! : " : " is null ? null : ")
-                        .Append(call);
+                        .Append(cast).Append(call);
                 }
                 else
                 {
-                    // A union destination types the null arm (MemberMap.LiftTargetFqn, round 35 T23).
-                    sb.Append(srcAccess).Append(".HasValue ? ").Append(call)
-                        .Append(member.LiftTargetFqn is { } liftTarget ? " : default(" + liftTarget + "?)" : " : null");
+                    sb.Append(srcAccess).Append(".HasValue ? ").Append(cast).Append(call).Append(" : null");
                 }
 
                 return;

@@ -919,6 +919,36 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                         public partial Dst Map(Src s);
                                                     }
                                                     """, "DwarfGenerator");
+
+            // A null into a nullable struct (round 37, C-16): the lift casts to the destination's type, as a member, a
+            // constructor argument and a flattened graph's node. No case here lifted any of them into a Nullable<T>, so
+            // the untyped null went through the struct's own operator with the whole corpus green.
+            yield return ("NullIntoNullableStruct", """
+                                                    #nullable enable
+                                                    using System.Collections.Generic;
+                                                    using DwarfMapper;
+                                                    namespace Demo;
+                                                    public struct UserId
+                                                    {
+                                                        public string Text;
+                                                        public static implicit operator UserId(string text) => new UserId { Text = text };
+                                                    }
+                                                    public struct Money { public int Cents { get; set; } }
+                                                    public struct Price { public int Cents { get; set; } }
+                                                    public class Src { public string? Id { get; set; } public Money? Cost { get; set; } }
+                                                    public record Dst(UserId? Id) { public Price? Cost { get; set; } }
+                                                    public class Node { public string? Id { get; set; } public Money? Cost { get; set; } public Node? Next { get; set; } }
+                                                    public class NodeDto { public UserId? Id { get; set; } public Price? Cost { get; set; } }
+                                                    public class Root { public List<Node> Entries { get; set; } = new(); }
+                                                    public class RootDto { public List<NodeDto> Nodes { get; set; } = new(); }
+                                                    [DwarfMapper]
+                                                    public partial class M
+                                                    {
+                                                        public partial Dst Map(Src s);
+                                                        [FlattenGraph(nameof(Root.Entries), nameof(RootDto.Nodes))]
+                                                        public partial RootDto Map(Root r);
+                                                    }
+                                                    """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

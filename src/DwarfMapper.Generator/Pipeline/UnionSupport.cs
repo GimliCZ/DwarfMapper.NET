@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -112,78 +109,6 @@ namespace DwarfMapper.Generator.Pipeline
         internal static bool IsUnionConversion(Conversion conversion)
         {
             return conversion.IsImplicit && !conversion.IsUserDefined && !conversion.IsMethodGroup && conversion.MethodSymbol is not null;
-        }
-
-        /// <summary>
-        ///     Gives every member lifted through <c>Nullable&lt;T&gt;</c> into a union - its converter a union dispatch of
-        ///     this class, under any of the names the passes before this one call it by - that union's type in
-        ///     <see cref="MemberMap.LiftTargetFqn" />, so the emitter writes the lift's null arm as <c>default(T?)</c>.
-        /// </summary>
-        /// <remarks>
-        ///     A pass over the finished models rather than a field set at resolution: the lift is decided inside
-        ///     <c>TryResolveConversion</c>, which hands back a converter NAME, and the converter is a method of this very
-        ///     class whose model knows its return type. A no-op in the Roslyn 5.0 build, which builds no union dispatch, and
-        ///     for every member whose converter is not one.
-        /// </remarks>
-        private static void TypeTheUnionLifts(List<MapMethodModel> methods)
-        {
-            var unionReturns = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var m in methods)
-            {
-                if (m.UnionEmpty == UnionEmptyArm.NotUnion)
-                {
-                    continue;
-                }
-
-                // The method itself, its depth companion, and its Preserve dispatch wrapper: the names a member's
-                // converter can carry by now.
-                unionReturns[m.MethodName] = m.ReturnTypeFullName;
-                unionReturns[GeneratedNames.Depth + m.MethodName] = m.ReturnTypeFullName;
-                unionReturns[NestedMappingRegistry.BuildDispatchWrapperName(m.ParameterTypeFullName, m.ReturnTypeFullName)] = m.ReturnTypeFullName;
-            }
-
-            if (unionReturns.Count == 0)
-            {
-                return;
-            }
-
-            for (var i = 0; i < methods.Count; i++)
-            {
-                var m = methods[i];
-                var members = Typed(m.Members, unionReturns, out var membersChanged);
-                var arguments = Typed(m.ConstructorArguments, unionReturns, out var argumentsChanged);
-                if (membersChanged || argumentsChanged)
-                {
-                    methods[i] = m with
-                    {
-                        Members = members,
-                        ConstructorArguments = arguments
-                    };
-                }
-            }
-        }
-
-        private static EquatableArray<MemberMap> Typed(EquatableArray<MemberMap> maps, Dictionary<string, string> unionReturns, out bool changed)
-        {
-            changed = false;
-            if (maps.Count == 0)
-            {
-                return maps;
-            }
-
-            var array = maps.ToArray();
-            for (var i = 0; i < array.Length; i++)
-                if (array[i].NullHandling == NullHandling.NullableProject && array[i].ConverterMethod is { } converter &&
-                    unionReturns.TryGetValue(converter, out var union))
-                {
-                    array[i] = array[i] with
-                    {
-                        LiftTargetFqn = union
-                    };
-                    changed = true;
-                }
-
-            return changed ? EquatableArray.From(array) : maps;
         }
 
         /// <summary>

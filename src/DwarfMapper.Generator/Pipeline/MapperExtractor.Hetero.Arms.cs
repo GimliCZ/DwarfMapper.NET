@@ -202,10 +202,10 @@ namespace DwarfMapper.Generator.Pipeline
 
                         sbArm.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
                         AppendFlatNodeMemberExpr(sbArm,
-                            "n",
                             leaf.Name,
                             leafConv,
                             leafNull,
+                            LiftTarget(dtoMemberType),
                             FlatLeafNeedsBang((leafConv, leafParamType), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics),
                         FlatLeafResultNeedsBang((leafConv, leafParamType), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics));
                         sbArm.AppendLine(",");

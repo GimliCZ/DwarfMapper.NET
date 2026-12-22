@@ -78,6 +78,12 @@ section must stay under 125,000 characters.
 
 ### Fixed
 
+- **A null stays null in a nullable struct whose type converts from a reference.** A null `string? Id` mapped to a
+  `UserId? Id`, where `UserId` declares `implicit operator UserId(string)`, came out as `UserId(null)`: C# passed the
+  `null` in the generated conditional to that operator. Any implicit operator of the struct that takes a reference or a
+  nullable value did it, whether or not the map used it. Members, constructor arguments, mapping parameters, flattened
+  and unflattened members and the nodes of a `[FlattenGraph]` were affected; collections, dictionaries and projections
+  were not. The null now stays null, as documented, and no operator is called for it.
 - **A converter the mapper declares for a nullable struct pair is no longer refused by the attempts it replaces.**
   With `[AutoNest(false)]`, a `Money? Price` mapped to a `MoneyDto? Price` through `MoneyDto? Conv(Money? m)` got
   `DWARF005` twice and no code: the pair was first tried unwrapped (`Money` to `MoneyDto`), and those failed

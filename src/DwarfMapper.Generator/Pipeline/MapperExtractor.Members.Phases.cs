@@ -655,6 +655,7 @@ namespace DwarfMapper.Generator.Pipeline
                         convNeedsCtx,
                         SourceMayBeNullRef(srcMatch),
                         ConverterParamTypeFqn: convParamType,
+                        LiftTargetFqn: LiftTarget(tgtType),
                         NullSubstituteLiteral: nullSubLit,
                         WhenPredicate: whenPred,
                         // NullSubstitute already coalesces the null away (`src.X ?? literal`), so the assignment
@@ -820,6 +821,7 @@ namespace DwarfMapper.Generator.Pipeline
                             false, // !epNeedsCtx is in the guard above: an extra parameter never threads (ctx, depth).
                             SourceMayBeNullRef(ep.Type),
                             ConverterParamTypeFqn: epConvParamType,
+                            LiftTargetFqn: LiftTarget(target.Type),
                             NullRefIntoNonNullable: IsDirectNullRefAssign(epConv, epNull, ep.Type, target.Type),
                             ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((epConv, epConvParamType),
                                 target.Type,
@@ -891,6 +893,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 fneedsCtx,
                                 SourceMayBeNullRef(fm.LeafType),
                                 ConverterParamTypeFqn: fconvParamType,
+                                LiftTargetFqn: LiftTarget(target.Type),
                                 NullRefIntoNonNullable:
                                 IsDirectNullRefAssign(fconv, fnull, fm.LeafType, target.Type),
                                 ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((fconv, fconvParamType),
@@ -1063,6 +1066,7 @@ namespace DwarfMapper.Generator.Pipeline
                         needsCtx,
                         SourceMayBeNullRef(source.Type),
                         ConverterParamTypeFqn: convParamType,
+                        LiftTargetFqn: LiftTarget(target.Type),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, source.Type, target.Type),
                         ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(
                             (conv, convParamType),
