@@ -181,6 +181,14 @@ section must stay under 125,000 characters.
   (`CS0111`, `CS0121`) and to a stream map held by a member or a list (`CS0759`, `CS1503`). A map that `DWARF001` refuses
   is now called by its own name, so the other maps no longer add `CS0103` to its error. The elements of a span map and a
   stream map share one context per call whether or not the name of their map is overloaded.
+- **Two maps no longer hand an object back and forth.** An arm of a `[MapDerivedType]` dispatch could be mapped by
+  another dispatch whose arm was mapped by this one: `[MapDerivedType<Dog, DogDto>]` on both `DogDto One(IPet)` and
+  `DogDto Two(IBark)` was enough, and so was a dispatch over `Dog` beside one over `Animal` that both return `PetDto`.
+  Two maps of one enum, number or text under two names used each other in the same way. The build was clean and no object
+  ever got through. An arm now uses another dispatch only when that one is declared for the arm's own source type or gives
+  it a more derived target, and a map of a value uses neither a dispatch nor another map of the same two types; what is
+  left is a map or a conversion of its own. An arm is also no longer handed to a dispatch that has no arm for it, which
+  could only throw, and dispatches that share an arm can stand beside a map declared for it (`DWARF013` before).
 - **A dictionary whose key and value both lead to a recursive map compiles.** A `Dictionary<Node, Section>`, where `Node`
   holds a `Node` and `Section` a `List<Node>`, called the map of the value (or of the key, the other way round) without the
   depth counter that map takes (`CS7036` in the generated file).

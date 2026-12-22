@@ -1423,16 +1423,8 @@ namespace DwarfMapper.Generator.Pipeline
                         // Both lists, not just the mapper-method one: a partial mapping method is an ordinary
                         // one-parameter method too, so it appears in decls.AllMethods as well and the auto-adoption
                         // scan would pick it up again from there.
-                        ExcludingMethod(decls.AllMethods, method.Name, sourceType, targetType),
-                        // The dispatching method is not a candidate for its own arms. It matches every arm
-                        // by signature — a derived source converts to the declared source type — so
-                        // [MapDerivedType<AliasCommand, CommandOverviewDto>] on
-                        // `partial CommandOverviewDto ToDto(Command)` resolved to ToDto itself and emitted
-                        // `AliasCommand __s => ToDto(__s)`. That is a switch arm calling its own switch:
-                        // it compiles, reports nothing, and overflows the stack for every AliasCommand.
-                        // Excluded, the arm synthesizes a real AliasCommand -> CommandOverviewDto mapper,
-                        // which is what "map this derived type differently" asked for.
-                        ExcludingMethod(decls.MapperMethods, method.Name, sourceType, targetType),
+                        ExcludingDispatchesThatHandBack(decls.AllMethods, decls.ClassSymbol, ctx.SemanticModel.Compilation, (sourceType, targetType), (derivedSrc, derivedTgt)),
+                        ExcludingDispatchesThatHandBack(decls.MapperMethods, decls.ClassSymbol, ctx.SemanticModel.Compilation, (sourceType, targetType), (derivedSrc, derivedTgt)),
                         acc.Synthesized,
                         methodLocation,
                         srcFqn,
@@ -1588,11 +1580,20 @@ namespace DwarfMapper.Generator.Pipeline
                     // The method itself is in AllMethods, and the user-declared-conversion arm scans that list
                     // too: an array return from a source no collection shape accepts (a ReadOnlySpan<S>) found
                     // ITSELF there and emitted a depth wrapper calling itself (CS0457). A List return never got
-                    // that far only because DWARF027 answers first for a named collection target.
-                    ExcludingMethod(decls.AllMethods, method.Name, sourceType, targetType),
+                    // that far only because DWARF027 answers first for a named collection target. So is any other
+                    // map declared for the pair, and a dispatch that has an arm for it.
+                    ExcludingDispatchesThatHandBack(ExcludingDeclaredMapsOf(decls.AllMethods, decls.ClassSymbol, sourceType, targetType),
+                        decls.ClassSymbol,
+                        ctx.SemanticModel.Compilation,
+                        (sourceType, targetType),
+                        (sourceType, targetType)),
                     // This pair is resolved as a WHOLE, so the method must not be a candidate for its own
                     // conversion — the same self-exclusion the [GenerateMap] collection path needs.
-                    ExcludingPair(decls.MapperMethods, sourceType, targetType),
+                    ExcludingDispatchesThatHandBack(ExcludingPair(decls.MapperMethods, sourceType, targetType),
+                        decls.ClassSymbol,
+                        ctx.SemanticModel.Compilation,
+                        (sourceType, targetType),
+                        (sourceType, targetType)),
                     acc.Synthesized,
                     methodLocation,
                     method.Name,
@@ -3174,9 +3175,10 @@ namespace DwarfMapper.Generator.Pipeline
                         genSrc,
                         genTgt,
                         null,
-                        decls.AllMethods,
+                        // A map declared for the pair stays: it never uses the generated one. A dispatch would.
+                        ExcludingDispatchesThatHandBack(decls.AllMethods, decls.ClassSymbol, genComp, (genSrc, genTgt), (genSrc, genTgt)),
                         // This pair is resolved as a WHOLE, so it must not be a candidate for its own conversion.
-                        ExcludingPair(decls.MapperMethods, genSrc, genTgt),
+                        ExcludingDispatchesThatHandBack(ExcludingPair(decls.MapperMethods, genSrc, genTgt), decls.ClassSymbol, genComp, (genSrc, genTgt), (genSrc, genTgt)),
                         acc.Synthesized,
                         genLoc,
                         GeneratedNames.PairMap,

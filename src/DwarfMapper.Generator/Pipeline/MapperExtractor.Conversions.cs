@@ -499,12 +499,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         internal static bool IsDeclaredDispatchOrFlattenMethod(INamedTypeSymbol classSymbol, string name, ITypeSymbol paramType)
         {
-            return classSymbol.GetMembers(name)
-                              .OfType<IMethodSymbol>()
-                              .Any(m => m.IsPartialDefinition &&
-                                        m.Parameters.Length == 1 &&
-                                        SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, paramType) &&
-                                        (ReadDerivedTypeAttributes(m).Count > 0 || ReadFlattenGraphAttributes(m).Count > 0));
+            return DeclaredMaps(classSymbol, name, paramType).Any(m => ReadDerivedTypeAttributes(m).Count > 0 || ReadFlattenGraphAttributes(m).Count > 0);
         }
 
         /// <summary>
@@ -1095,31 +1090,110 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The candidate list minus ONE named method — the one currently being resolved.
+        ///     The candidate list minus every map the class DECLARES for the pair being resolved, the one being resolved
+        ///     among them. A method written by hand for the pair stays: it is what converts it.
         /// </summary>
         /// <remarks>
-        ///     Narrower than <see cref="ExcludingPair" /> and necessary where a SIBLING may legitimately share the
-        ///     signature. A <c>[MapDerivedType]</c> dispatcher and its base arm are exactly that: two methods with
-        ///     the same parameter and return types and different names, which C# allows and <c>DWARF060</c> does
-        ///     not object to. Excluding by signature removed the arm along with the dispatcher, so the arm had
-        ///     nowhere to resolve and the pair failed its completeness gate on members the sibling configures.
-        ///     Found by converting a CLEAN-architecture corpus off AutoMapper, where a base and a derived source
-        ///     mapping to one DTO is the ordinary shape rather than an edge case.
+        ///     Two maps of one enum under two names - <c>partial KindDto One(Kind k)</c> and <c>Two(Kind k)</c> - each found
+        ///     the other here, and the value went round between them (round 37 E-15). Only a map of a value resolves its own
+        ///     pair whole; a map that builds an object never asks.
         /// </remarks>
-        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> ExcludingMethod(
+        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> ExcludingDeclaredMapsOf(
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> candidates,
-            string name,
+            INamedTypeSymbol classSymbol,
             ITypeSymbol src,
             ITypeSymbol tgt)
         {
-            var result = new List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)>(candidates.Count);
-            foreach (var c in candidates)
-                if (!string.Equals(c.Name, name, StringComparison.Ordinal) || !SymbolEqualityComparer.Default.Equals(c.ParamType, src) || !SymbolEqualityComparer.Default.Equals(c.ReturnType, tgt))
+            return candidates.Where(c => !SymbolEqualityComparer.Default.Equals(c.ParamType, src) ||
+                                         !SymbolEqualityComparer.Default.Equals(c.ReturnType, tgt) ||
+                                         !DeclaredMaps(classSymbol, c.Name, c.ParamType).Any())
+                             .ToList();
+        }
+
+        /// <summary>
+        ///     The candidate list for <paramref name="pair" /> - an arm of <paramref name="map" />, or the pair of a map of a
+        ///     value itself - minus the <c>[MapDerivedType]</c> dispatches that could only hand the object back to that map.
+        /// </summary>
+        /// <remarks>
+        ///     A dispatching method matches every arm of its own by signature — a derived source converts to the declared
+        ///     source type — so <c>[MapDerivedType&lt;AliasCommand, CommandOverviewDto&gt;]</c> on
+        ///     <c>partial CommandOverviewDto ToDto(Command)</c> resolved to ToDto itself and emitted
+        ///     <c>AliasCommand __s =&gt; ToDto(__s)</c>: a switch arm calling its own switch, in a clean build. Excluded,
+        ///     the arm synthesizes a real AliasCommand → CommandOverviewDto mapper, which is what "map this derived type
+        ///     differently" asked for. A map that builds the object stays, even one with the dispatch's own signature: a
+        ///     dispatcher and its base arm are exactly that, and without the arm the pair had nowhere to resolve.
+        ///     <para>
+        ///         Another dispatch matches the same way, and each can be what the other's arm chooses (round 37 E-14):
+        ///         <c>[MapDerivedType&lt;Dog, PetDto&gt;]</c> on both <c>PetDto One(IPet)</c> and <c>PetDto Two(IBark)</c>
+        ///         is enough. So another dispatch is a candidate only when it is declared for the pair's own source type,
+        ///         which is narrower than the type this map takes, or when every arm such an object can meet there has a
+        ///         target more derived than the type this map returns. Neither can go on for ever, so no object comes back.
+        ///         A dispatch without an arm for such an object is none either: all it could do is throw.
+        ///     </para>
+        ///     <para>
+        ///         Only for the pair itself: the elements of a collection are resolved with the same list, and an element
+        ///         is another object.
+        ///     </para>
+        /// </remarks>
+        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> ExcludingDispatchesThatHandBack(
+            List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> candidates,
+            INamedTypeSymbol classSymbol,
+            Compilation compilation,
+            (ITypeSymbol Source, ITypeSymbol Target) map,
+            (ITypeSymbol Source, ITypeSymbol Target) pair)
+        {
+            return candidates.Where(c => !Converts(pair.Source, c.ParamType) ||
+                                         !Converts(c.ReturnType, pair.Target) ||
+                                         DispatchArms(classSymbol, c.Name, c.ParamType) is not { Count: > 0 } arms ||
+                                         TakesItOnward(c.ParamType, arms))
+                             .ToList();
+
+            bool Converts(ITypeSymbol from, ITypeSymbol to)
+            {
+                return HasImplicitConversion(compilation, from, to);
+            }
+
+            bool TakesItOnward(ITypeSymbol dispatchSource, List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> arms)
+            {
+                if (SymbolEqualityComparer.Default.Equals(dispatchSource, pair.Source) && !Converts(map.Source, dispatchSource))
                 {
-                    result.Add(c);
+                    return true;
                 }
 
-            return result;
+                var met = arms.Where(arm => CanMeet(arm.Src, arms)).ToList();
+                return met.Count > 0 && met.All(arm => !Converts(map.Target, arm.Tgt));
+            }
+
+            // An object of the pair's source type can also be of any type that converts to or from it, or of an interface;
+            // and it never reaches an arm behind a more derived one that takes every such object.
+            bool CanMeet(INamedTypeSymbol other, List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> arms)
+            {
+                return (Converts(pair.Source, other) || Converts(other, pair.Source) || pair.Source.TypeKind == TypeKind.Interface || other.TypeKind == TypeKind.Interface) &&
+                       !arms.Any(arm => !SymbolEqualityComparer.Default.Equals(arm.Src, other) && Converts(pair.Source, arm.Src) && Converts(arm.Src, other));
+            }
+        }
+
+        /// <summary>The partial mapping methods the class declares under this name for exactly this parameter type.</summary>
+        private static IEnumerable<IMethodSymbol> DeclaredMaps(INamedTypeSymbol classSymbol, string name, ITypeSymbol paramType)
+        {
+            return classSymbol.GetMembers(name)
+                              .OfType<IMethodSymbol>()
+                              .Where(m => m.IsPartialDefinition &&
+                                          m.Parameters.Length == 1 &&
+                                          SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, paramType));
+        }
+
+        /// <summary>
+        ///     The arms of the declared <c>[MapDerivedType]</c> dispatch of this name and parameter type; none when it is a
+        ///     map that builds its object, a <c>[FlattenGraph]</c> method (whose arms are for the nodes it walks), a method
+        ///     written by hand, or a generated pair.
+        /// </summary>
+        private static List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> DispatchArms(INamedTypeSymbol classSymbol, string name, ITypeSymbol paramType)
+        {
+            return DeclaredMaps(classSymbol, name, paramType)
+                   .Where(m => ReadFlattenGraphAttributes(m).Count == 0)
+                   .SelectMany(ReadDerivedTypeAttributes)
+                   .ToList();
         }
 
         /// <summary>
