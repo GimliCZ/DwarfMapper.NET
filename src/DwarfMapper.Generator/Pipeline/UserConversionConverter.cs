@@ -49,8 +49,8 @@ namespace DwarfMapper.Generator.Pipeline
             var name = MethodName(src, tgt);
             if (!synthesized.ContainsKey(name))
             {
-                var fqSrc = Fq(src);
-                var fqTgt = Fq(tgt);
+                var fqSrc = TypeNames.Identity(src);
+                var fqTgt = TypeNames.Identity(tgt);
                 // An explicit cast invokes a user-defined implicit OR explicit operator.
                 var code = $"    private static {fqTgt} {name}({fqSrc} v) => ({fqTgt})v;\n";
                 synthesized[name] = new SynthesizedMethod(name, code);
@@ -82,14 +82,9 @@ namespace DwarfMapper.Generator.Pipeline
             return conversion.Exists && conversion.IsUserDefined;
         }
 
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
         private static string MethodName(ITypeSymbol src, ITypeSymbol tgt)
         {
-            return GeneratedNames.UserConv + Short(src) + "_To_" + Short(tgt) + "_" + StableHash.Fnv1a(Fq(src) + "|" + Fq(tgt));
+            return GeneratedNames.UserConv + Short(src) + "_To_" + Short(tgt) + "_" + StableHash.Fnv1a(TypeNames.Identity(src) + "|" + TypeNames.Identity(tgt));
         }
 
         private static string Short(ITypeSymbol t)

@@ -13,12 +13,6 @@ namespace DwarfMapper.Generator.Pipeline
         // Shared preserve-mode signature suffix.
         private const string CtxDepthParams = ", global::DwarfMapper.DwarfRefContext ctx, int depth";
 
-        // Nullable-aware format — includes ? on nullable reference type arguments.
-        private static readonly SymbolDisplayFormat NullableFullyQualifiedFormat =
-            SymbolDisplayFormat.FullyQualifiedFormat
-                .WithMiscellaneousOptions(
-                    SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
         /// <summary>Detect a dictionary source/target pair and its key/value element types.</summary>
         public static bool TryResolve(
             ITypeSymbol src,
@@ -137,8 +131,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // Use nullable-aware format for key/value types so the generated dict type args match
             // the actual target type (e.g. Dictionary<string, List<int>?> not Dictionary<string, List<int>>).
-            var keyFq = FqTypeArg(tgtKey);
-            var valFq = FqTypeArg(tgtVal);
+            var keyFq = TypeNames.Declared(tgtKey);
+            var valFq = TypeNames.Declared(tgtVal);
             var srcValIsNullableRef = SourceValueIsNullableRef(srcType);
             var srcKeyIsNullableRef = SourceKeyIsNullableRef(srcType);
             var nullTag = nullAsNull ? "_nn" : "";
@@ -171,7 +165,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Keyed on the source's inner annotations too, as the collection helpers are: `Dictionary<string, string?>` and
             // `Dictionary<string, string>` print alike in the plain format but need two bodies and two parameter types
             // (round 37, C-01).
-            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(FqNullableKey(srcType) + "=>" + retTypeFq + nullTag + preserveTag);
+            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + retTypeFq + nullTag + preserveTag);
             if (synth.ContainsKey(name))
             {
                 return name;
@@ -179,7 +173,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Nullable-aware param type: strips outer nullable, preserves inner nullable type arguments,
             // then adds ? for the outer — avoids CS8620 when source has nullable value/element types.
-            var srcParam = FqNullableParam(srcType);
+            var srcParam = TypeNames.AdmittingNull(srcType);
             var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
@@ -264,8 +258,8 @@ namespace DwarfMapper.Generator.Pipeline
             bool keyConverterParamIsNonNullableRef = false,
             bool keyConverterReturnIsNullableRef = false)
         {
-            var keyFq = FqTypeArg(tgtKey);
-            var valFq = FqTypeArg(tgtVal);
+            var keyFq = TypeNames.Declared(tgtKey);
+            var valFq = TypeNames.Declared(tgtVal);
             var srcValIsNullableRef = SourceValueIsNullableRef(srcType);
             var srcKeyIsNullableRef = SourceKeyIsNullableRef(srcType);
             var isImmutable = targetKind == DictTargetKind.ImmutableDictionary || targetKind == DictTargetKind.IImmutableDictionary;
@@ -273,7 +267,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ? "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">"
                 : "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
 
-            var srcParam = FqNullableParam(srcType);
+            var srcParam = TypeNames.AdmittingNull(srcType);
             var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
@@ -547,34 +541,6 @@ namespace DwarfMapper.Generator.Pipeline
             yield return t;
             foreach (var i in t.AllInterfaces)
                 yield return i;
-        }
-
-        /// <summary>
-        ///     Formats a type argument with nullable annotation preserved (e.g. <c>List&lt;int&gt;?</c>).
-        ///     Used for key/value type arguments in the generated dict type name.
-        /// </summary>
-        private static string FqTypeArg(ITypeSymbol t)
-        {
-            return t.ToDisplayString(NullableFullyQualifiedFormat);
-        }
-
-        /// <summary>
-        ///     Computes the nullable-outer parameter type for a dict helper: strips outer nullable annotation,
-        ///     preserves inner nullable type arguments, then adds <c>?</c> for the outer nullable.
-        /// </summary>
-        private static string FqNullableParam(ITypeSymbol t)
-        {
-            return FqNullableKey(t) + "?";
-        }
-
-        /// <summary>
-        ///     The source type a dict helper's name is keyed on: <see cref="FqNullableParam" /> without the outer
-        ///     <c>?</c>. Inner annotations are printed; a type without one prints exactly as the plain fully qualified
-        ///     format, which the name was keyed on before round 37 (C-01), so its helper keeps its name.
-        /// </summary>
-        private static string FqNullableKey(ITypeSymbol t)
-        {
-            return t.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(NullableFullyQualifiedFormat);
         }
 
         // the members deliberately carry the BCL interface names they classify

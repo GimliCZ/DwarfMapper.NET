@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using DwarfMapper.Generator.Core;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Pipeline
@@ -160,7 +161,7 @@ namespace DwarfMapper.Generator.Pipeline
             var definition = named.OriginalDefinition.ToDisplayString();
             if (ReadOnlySequenceInterfaces.Contains(definition) && named.TypeArguments.Length == 1)
             {
-                return "global::System.Array.Empty<" + Fqn(named.TypeArguments[0]) + ">()";
+                return "global::System.Array.Empty<" + TypeNames.Identity(named.TypeArguments[0]) + ">()";
             }
 
             // The `Empty` convention: a static, public, get-able member of the type's own constructed type.
@@ -185,8 +186,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // With the type ARGUMENTS' annotations: `ImmutableList<string>.Empty` assigned to an
                     // `ImmutableList<string?>` member is CS8619 in the generated file (the classes are invariant).
                     // Never with the type's own - `ImmutableList<string?>?.Empty` is not an expression.
-                    return named.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
-                        .ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat) + ".Empty";
+                    return TypeNames.Emitted(named) + ".Empty";
                 }
             }
 
@@ -202,11 +202,6 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return type is INamedTypeSymbol named &&
                    named.OriginalDefinition.ToDisplayString() == "System.Collections.Immutable.ImmutableArray<T>";
-        }
-
-        private static string Fqn(ITypeSymbol type)
-        {
-            return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         }
 
         private static ImmutabilityVerdict Classify(

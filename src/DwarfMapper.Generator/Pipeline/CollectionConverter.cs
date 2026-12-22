@@ -27,18 +27,6 @@ namespace DwarfMapper.Generator.Pipeline
             (SpecialType.System_Single, SpecialType.System_Double)
         };
 
-        // Nullable-aware fully-qualified format — includes ? on nullable reference type arguments.
-        // Used for PARAMETER types so the helper signature accepts nullable-annotated source types
-        // (e.g. Dictionary<string, List<int>?>) without a CS8620 mismatch.
-        // Internal (not private): round 29 T0.2b reuses it for the span map's declared parameter/return
-        // types (ReadOnlySpan<C?> / Span<D?>) — the same CS8611 partial-signature mismatch a plain
-        // FullyQualifiedFormat produces here (it silently drops the '?' on the span's nullable-annotated
-        // reference type argument) is the same hole this format was built to close.
-        internal static readonly SymbolDisplayFormat NullableFullyQualifiedFormat =
-            SymbolDisplayFormat.FullyQualifiedFormat
-                .WithMiscellaneousOptions(
-                    SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
         // ─── Projection-translatability classification ────────────────────────────
         /// <summary>
         ///     Returns true when the target collection kind is safe to inline into an
@@ -296,17 +284,17 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // Use nullable-aware format for element type so emitted container types and Add() calls match
             // nullable element types (e.g. List<List<int>?> not List<List<int>>).
-            var elemFq = FqTypeArg(tgtElem);
+            var elemFq = TypeNames.Declared(tgtElem);
             // A nullable-reference ELEMENT (`Child?[]`, `List<Child?>`) reaching a synthesized object helper: the
             // helper takes a non-nullable parameter and null-guards internally (null in, null out), exactly like the
             // converters on the member path, so the argument is null-forgiven the same way. Left bare it was a
             // CS8604 per element from inside the generated file — in a consumer where a null element is the NORMAL
             // case (an "empty slot"), and where no pragma or .editorconfig can reach a generated tree.
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
-            var srcFq = Fq(srcType);
+            var srcFq = TypeNames.Identity(srcType);
             // Nullable-aware param type: strips outer nullable annotation then re-adds ?, preserving
             // inner nullable type arguments (e.g. Dictionary<string, List<int>?> → Dictionary<string, List<int>?>?).
-            var srcParamType = FqNullableParam(srcType);
+            var srcParamType = TypeNames.AdmittingNull(srcType);
             var nullTag = shape.NullAsNull ? "_nn" : "";
             // Helper-name tag encodes which body variant is emitted (find-or-build memoizes by name):
             //   "_p" = Preserve (threads ctx AND register-before-fill) — UNCHANGED from before.
@@ -343,7 +331,7 @@ namespace DwarfMapper.Generator.Pipeline
             // `List<string>` print alike in the plain format, yet their bodies differ (the nullable one null-tests each
             // element) and so do their parameter types. Keyed on the plain name, the member mapped first wrote the helper
             // for both (round 37, C-01). A source without an inner annotation prints as it did, so its helper keeps its name.
-            var name = GeneratedNames.Collection + StableHash.Fnv1a(FqNullableKey(srcType) + "=>" + targetTag + nullTag + preserveTag);
+            var name = GeneratedNames.Collection + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + targetTag + nullTag + preserveTag);
             if (synth.ContainsKey(name))
             {
                 return name;
@@ -417,15 +405,15 @@ namespace DwarfMapper.Generator.Pipeline
             bool elemConverterParamIsNonNullableRef = false,
             bool elemConverterReturnIsNullableRef = false)
         {
-            var elemFq = FqTypeArg(tgtElem);
+            var elemFq = TypeNames.Declared(tgtElem);
             // A nullable-reference ELEMENT (`Child?[]`, `List<Child?>`) reaching a synthesized object helper: the
             // helper takes a non-nullable parameter and null-guards internally (null in, null out), exactly like the
             // converters on the member path, so the argument is null-forgiven the same way. Left bare it was a
             // CS8604 per element from inside the generated file — in a consumer where a null element is the NORMAL
             // case (an "empty slot"), and where no pragma or .editorconfig can reach a generated tree.
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
-            var srcFq = Fq(srcType);
-            var srcParamType = FqNullableParam(srcType);
+            var srcFq = TypeNames.Identity(srcType);
+            var srcParamType = TypeNames.AdmittingNull(srcType);
             // Recursion-capable element → identity fast-path is never applicable; element call threads ctx.
             var item = ElementExpr("__item",
                 ctxElementConverter,
@@ -1016,9 +1004,9 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem)
         {
-            var elem = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcArrayType);
+            var elem = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcArrayType);
             var name = GeneratedNames.Blit + StableHash.Fnv1a(srcFq + "=>" + elem + "[]");
             if (synth.ContainsKey(name))
             {
@@ -1026,9 +1014,9 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var w = new CodeWriter(1);
-            // FqNullableParam, as every other collection helper: the call site passes the member as declared, and a
+            // Admitting null, as every other collection helper: the call site passes the member as declared, and a
             // nullable-annotated one against a non-nullable parameter was CS8604 in the consumer's .g.cs.
-            using (w.Block("private static " + elem + "[] " + name + "(" + FqNullableParam(srcArrayType) + " src)"))
+            using (w.Block("private static " + elem + "[] " + name + "(" + TypeNames.AdmittingNull(srcArrayType) + " src)"))
             {
                 w.Line("if (src is null) return global::System.Array.Empty<" + elem + ">();");
                 w.Line("var __r = new " + elem + "[src.Length];");
@@ -1086,9 +1074,9 @@ namespace DwarfMapper.Generator.Pipeline
             BlitStorage source,
             BlitStorage target)
         {
-            var elem = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcCollType);
+            var elem = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcCollType);
             var listFq = "global::System.Collections.Generic.List<" + elem + ">";
             var iaFq = "global::System.Collections.Immutable.ImmutableArray<" + elem + ">";
             var ret = target switch
@@ -1130,7 +1118,7 @@ namespace DwarfMapper.Generator.Pipeline
             var w = new CodeWriter(1);
             // The nullable-aware parameter for a reference storage (SynthesizeBlit's reason); an ImmutableArray is a
             // struct, and `?` would make it a Nullable<T> without IsDefaultOrEmpty.
-            var param = source == BlitStorage.ImmutableArray ? srcFq : FqNullableParam(srcCollType);
+            var param = source == BlitStorage.ImmutableArray ? srcFq : TypeNames.AdmittingNull(srcCollType);
             using (w.Block("private static " + ret + " " + name + "(" + param + " src)"))
             {
                 // An ImmutableArray<T> is a struct: it is never null, but it CAN be `default`, which wraps a
@@ -1207,9 +1195,9 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem)
         {
-            var dst = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcArrayType);
+            var dst = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcArrayType);
             var name = GeneratedNames.Widen + StableHash.Fnv1a(srcFq + "=>" + dst + "[]");
             if (synth.ContainsKey(name))
             {
@@ -1217,8 +1205,8 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var w = new CodeWriter(1);
-            // FqNullableParam: see SynthesizeBlit.
-            using (w.Block("private static " + dst + "[] " + name + "(" + FqNullableParam(srcArrayType) + " src)"))
+            // Admitting null: see SynthesizeBlit.
+            using (w.Block("private static " + dst + "[] " + name + "(" + TypeNames.AdmittingNull(srcArrayType) + " src)"))
             {
                 w.Line("if (src is null) return global::System.Array.Empty<" + dst + ">();");
                 w.Line("var __r = new " + dst + "[src.Length];");
@@ -1273,9 +1261,9 @@ namespace DwarfMapper.Generator.Pipeline
             BlitStorage source,
             BlitStorage target)
         {
-            var elem = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcCollType);
+            var elem = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcCollType);
             var listFq = "global::System.Collections.Generic.List<" + elem + ">";
             var iaFq = "global::System.Collections.Immutable.ImmutableArray<" + elem + ">";
             var ret = target switch
@@ -1307,7 +1295,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var w = new CodeWriter(1);
             // The nullable-aware parameter for a reference storage, as SynthesizeBlitListShape and for its reason.
-            var param = source == BlitStorage.ImmutableArray ? srcFq : FqNullableParam(srcCollType);
+            var param = source == BlitStorage.ImmutableArray ? srcFq : TypeNames.AdmittingNull(srcCollType);
             using (w.Block("private static " + ret + " " + name + "(" + param + " src)"))
             {
                 // An ImmutableArray<T> is a struct: never null, but `default` wraps a null array and faults on AsSpan().
@@ -1741,44 +1729,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var i in t.AllInterfaces)
                 yield return i;
-        }
-
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
-        /// <summary>
-        ///     Formats a type argument with nullable annotation preserved (e.g. <c>List&lt;int&gt;?</c>).
-        ///     Used for element types in the generated container type names and Add() calls so nullable
-        ///     element types (e.g. element <c>List&lt;int&gt;?</c>) are correctly reflected in the helper.
-        /// </summary>
-        private static string FqTypeArg(ITypeSymbol t)
-        {
-            return t.ToDisplayString(NullableFullyQualifiedFormat);
-        }
-
-        /// <summary>
-        ///     Computes the nullable-outer parameter type for a collection/dict helper method.
-        ///     Strips any OUTER nullable annotation (e.g. <c>List&lt;int&gt;?</c> → <c>List&lt;int&gt;</c>),
-        ///     formats with inner nullable annotations preserved, then adds <c>?</c> for the outer nullable.
-        ///     This ensures the helper accepts both nullable and non-nullable outer types while correctly
-        ///     matching inner-nullable type arguments (e.g. <c>Dictionary&lt;string, List&lt;int&gt;?&gt;</c>).
-        /// </summary>
-        private static string FqNullableParam(ITypeSymbol t)
-        {
-            return FqNullableKey(t) + "?";
-        }
-
-        /// <summary>
-        ///     The source type a helper's name is keyed on: <see cref="FqNullableParam" /> without the outer <c>?</c> it
-        ///     adds. The outer annotation is stripped (<c>List&lt;int&gt;?</c> → <c>List&lt;int&gt;</c>) and inner ones are
-        ///     printed, so <c>List&lt;string?&gt;</c> and <c>List&lt;string&gt;</c> key two helpers. A type without an inner
-        ///     annotation prints exactly as <see cref="Fq" /> prints it.
-        /// </summary>
-        private static string FqNullableKey(ITypeSymbol t)
-        {
-            return t.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(NullableFullyQualifiedFormat);
         }
 
         // ─── Target kinds ─────────────────────────────────────────────────────────

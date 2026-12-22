@@ -297,8 +297,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         public string? GetOrReserve(ITypeSymbol src, INamedTypeSymbol tgt, LocationInfo? location, bool autoNest = true)
         {
-            var srcFqn = src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var tgtFqn = tgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var srcFqn = TypeNames.Identity(src);
+            var tgtFqn = TypeNames.Identity(tgt);
             var key = (srcFqn, tgtFqn);
 
             string methodName;

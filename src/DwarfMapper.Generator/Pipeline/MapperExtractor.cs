@@ -809,8 +809,8 @@ namespace DwarfMapper.Generator.Pipeline
 
                 result.Add(new HandWrittenProvide(
                     method.Name,
-                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(method.Parameters[0].Type),
+                    TypeNames.Identity(method.ReturnType),
                     method.IsStatic));
             }
 
@@ -1712,14 +1712,14 @@ namespace DwarfMapper.Generator.Pipeline
             // validate before calling (see the summary), so this is the non-failing path by construction.
             if (valueType is { TypeKind: TypeKind.Enum })
             {
-                var enumFqn = valueType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var enumFqn = TypeNames.Identity(valueType);
                 var enumValue = SymbolDisplay.FormatPrimitive(value, false, false) ?? "null";
                 return $"({enumFqn})({enumValue})";
             }
 
             var formatted = SymbolDisplay.FormatPrimitive(value, true, false) ?? "null";
             return targetType.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal
-                ? $"({targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({formatted})"
+                ? $"({TypeNames.Identity(targetType)})({formatted})"
                 : formatted;
         }
 

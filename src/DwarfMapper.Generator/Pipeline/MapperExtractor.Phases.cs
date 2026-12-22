@@ -75,7 +75,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // take the WHOLE class down for an unrelated hook mismatch on one pair (the exact I14
                 // shape ProjectionNotTranslatable's own ScopedToMethod comment warns against).
                 ScopedToMethod: true,
-                MessageArg2: $"the hook declares 'ref {hookParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}', this pair's destination is '{actualTarget.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'"));
+                MessageArg2: $"the hook declares 'ref {TypeNames.Identity(hookParamType)}', this pair's destination is '{TypeNames.Identity(actualTarget)}'"));
             return true;
         }
 
@@ -1270,8 +1270,8 @@ namespace DwarfMapper.Generator.Pipeline
                          !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.ReturnType))
                 {
                     // The model's spelling, so both halves of this check name a type the same way DWARF076 does.
-                    reason = $"its source '{method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}' " +
-                             $"and destination '{method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}' are different types";
+                    reason = $"its source '{TypeNames.Identity(method.Parameters[0].Type)}' " +
+                             $"and destination '{TypeNames.Identity(method.ReturnType)}' are different types";
                 }
 
                 if (reason is not null)
@@ -1552,7 +1552,7 @@ namespace DwarfMapper.Generator.Pipeline
             // members by name (precedence: explicit > extra parameter > by-name). Pre-format their
             // signature fragments ("global::Type name") for emission.
             //
-            // NullableFullyQualifiedFormat, not FullyQualifiedFormat: the fragment is re-emitted VERBATIM as
+            // The declared spelling, not the plain one: the fragment is re-emitted VERBATIM as
             // the implementing half of the user's partial declaration, so dropping the '?' off a nullable
             // reference parameter makes the two halves disagree — CS8611, inside the consumer's .g.cs, where
             // no pragma or NoWarn of theirs can reach it. Same hole the collection helper's declared
@@ -1570,7 +1570,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // `int class`, which is not C#. The consumer's .g.cs then fails to PARSE (a 27-diagnostic
                 // CS1001/CS1026/CS1519 cascade, ending in CS0111 and CS0756 against the partial), which is the
                 // same unfixable-file failure class as the CS8611 above, only louder.
-                extraParamSig.Add(ep.Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat) + " " + Identifiers.Escape(ep.Name));
+                extraParamSig.Add(TypeNames.Declared(ep.Type) + " " + Identifiers.Escape(ep.Name));
             }
 
             // Read methodAutoNest early — needed by both Plan 21 (derived dispatch) and the normal path.
@@ -1597,8 +1597,8 @@ namespace DwarfMapper.Generator.Pipeline
 
                 foreach (var (derivedSrc, derivedTgt, _) in rawDerivedPairs)
                 {
-                    var srcFqn = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    var tgtFqn = derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var srcFqn = TypeNames.Identity(derivedSrc);
+                    var tgtFqn = TypeNames.Identity(derivedTgt);
 
                     // 1. srcDerived must be assignable to method source type.
                     if (!HasImplicitConversion(ctx.SemanticModel.Compilation, derivedSrc, sourceType))
@@ -1606,7 +1606,7 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.InvalidMapDerivedType,
                             methodLocation,
-                            $"[MapDerivedType] source type '{srcFqn}' is not assignable to method source type '{sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; derived source must inherit from or implement the method's source type."));
+                            $"[MapDerivedType] source type '{srcFqn}' is not assignable to method source type '{TypeNames.Identity(sourceType)}'; derived source must inherit from or implement the method's source type."));
                         continue;
                     }
 
@@ -1616,7 +1616,7 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.InvalidMapDerivedType,
                             methodLocation,
-                            $"[MapDerivedType] target type '{tgtFqn}' is not assignable to method return type '{targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; derived target must inherit from or implement the method's return type."));
+                            $"[MapDerivedType] target type '{tgtFqn}' is not assignable to method return type '{TypeNames.Identity(targetType)}'; derived target must inherit from or implement the method's return type."));
                         continue;
                     }
 
@@ -1706,10 +1706,10 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var armModels = sortedArms
                     .Select(a => new DerivedTypeArm(
-                        a.Src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                        TypeNames.Identity(a.Src),
                         a.ConverterMethod,
                         a.NeedsCtx,
-                        armParamTypes[a.Src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)]))
+                        armParamTypes[TypeNames.Identity(a.Src)]))
                     .ToArray();
 
                 var (derivedBefore, derivedAfter) = CollectDispatchHooks(ctx.SemanticModel.Compilation,
@@ -1732,8 +1732,8 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(targetType),
+                    TypeNames.Identity(sourceType),
                     method.Parameters[0].Name,
                     sourceType.IsReferenceType,
                     EquatableArray.From(Array.Empty<MemberMap>()),
@@ -1746,7 +1746,7 @@ namespace DwarfMapper.Generator.Pipeline
                     targetType.IsReferenceType,
                     DerivedTypeArms: EquatableArray.From(armModels),
                     Withheld: withheld,
-                    ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 // A dispatch method's arm resolution is not an unscoped-ignore consumer this walk can see,
@@ -1867,8 +1867,8 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(targetType),
+                    TypeNames.Identity(sourceType),
                     method.Parameters[0].Name,
                     sourceType.IsReferenceType,
                     EquatableArray.From(new[]
@@ -1886,7 +1886,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterIsPublicType: IsEffectivelyPublic(sourceType),
                     ReturnIsPublicType: IsEffectivelyPublic(targetType),
                     Withheld: withheld,
-                    ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 // A top-level collection map's element pair is acc.Synthesized (pair-scoped config only), so
@@ -2282,8 +2282,8 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(method.ReturnType),
+                    TypeNames.Identity(method.Parameters[0].Type),
                     method.Parameters[0].Name,
                     false,
                     EquatableArray.From(new[]
@@ -2300,10 +2300,10 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnIsPublicType: IsEffectivelyPublic(method.ReturnType),
                     MaxDepth: policy.MaxDepth,
                     Withheld: withheld,
-                    ParameterTypeSignature: method.Parameters[0].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),
-                    AsyncStreamTargetElementFullName: asDstElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat)));
+                    AsyncStreamTargetElementFullName: TypeNames.Declared(asDstElem)));
                 return true;
             }
 
@@ -2511,20 +2511,20 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(method.ReturnType),
+                    TypeNames.Identity(method.Parameters[0].Type),
                     method.Parameters[0].Name,
                     true,
                     EquatableArray.From(Array.Empty<MemberMap>()),
                     EquatableArray.From(Array.Empty<string>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     true,
-                    projTargetNamed.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(projTargetNamed),
                     ProjectionMembers: EquatableArray.From(projMembers.ToArray()),
-                    ParameterTypeSignature: method.Parameters[0].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),
-                    ProjectionSourceElementFullName: projSource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    ProjectionSourceElementFullName: TypeNames.Identity(projSource),
                     ProjectionExpressionName: ProjectionExpressionNameFor(method, methodLocation, acc.Diagnostics)));
                 return true;
             }
@@ -2842,8 +2842,8 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    updTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    updSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(updTgt),
+                    TypeNames.Identity(updSrc),
                     method.Parameters[0].Name,
                     updSrc.IsReferenceType,
                     EquatableArray.From(updMembers),
@@ -2861,12 +2861,12 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterIsPublicType: IsEffectivelyPublic(updSrc),
                     ReturnIsPublicType: IsEffectivelyPublic(updTgt),
                     Withheld: withheld,
-                    ParameterTypeSignature: updSrc.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(updSrc),
                     // Two independently-annotated slots from two different symbols: the returning form
                     // `partial Dst Update(Src s, Dst? d)` annotates the parameter and not the return, so one
                     // string written into both would trade the parameter's CS8611 for a CS8819 on the return.
                     ReturnTypeSignature: DeclaredReturnSignature(method),
-                    UpdateTargetTypeSignature: updTgt.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    UpdateTargetTypeSignature: TypeNames.Declared(updTgt),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 return true;
             }
@@ -3298,14 +3298,14 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    // Nullable-aware format (round 29 T0.2b): a plain FullyQualifiedFormat silently drops the
+                    // The declared spelling (round 29 T0.2b): the plain one silently drops the
                     // '?' on a nullable-annotated REFERENCE type argument (Span<D?> → "global::T.D"), so the
                     // generated partial's declared parameter type stopped matching the user's own partial
                     // declaration — CS8611 in the consumer's build, on the signature itself, before element
                     // resolution is even reached. Same format CollectionConverter uses for its own helper
                     // parameter types, for the same reason.
-                    method.Parameters[1].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
-                    method.Parameters[0].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    TypeNames.Declared(method.Parameters[1].Type),
+                    TypeNames.Declared(method.Parameters[0].Type),
                     method.Parameters[0].Name,
                     false,
                     EquatableArray.From(new[]
@@ -3324,8 +3324,8 @@ namespace DwarfMapper.Generator.Pipeline
                     // is never also a blit (the sizes differ). Nothing here is a reference, so Preserve has nothing to
                     // track and does not change the answer.
                     SpanMapWidens: CollectionConverter.IsWidenPair(spanSrcElem, spanDstElem),
-                    SpanSourceElementFullName: spanSrcElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
-                    SpanTargetElementFullName: spanDstElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    SpanSourceElementFullName: TypeNames.Declared(spanSrcElem),
+                    SpanTargetElementFullName: TypeNames.Declared(spanDstElem),
                     // The create and update models carry MaxDepth and these did not, which was an omission
                     // relative to its siblings. Since B33 it is READ: when the element converter carries the
                     // (ctx, depth) tail, EmitContextLocal sizes the shared DwarfRefContext from this value,
@@ -3446,8 +3446,8 @@ namespace DwarfMapper.Generator.Pipeline
             acc.Methods.Add(new MapMethodModel(
                 method.Name,
                 AccessibilityText(method.DeclaredAccessibility),
-                targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(targetType),
+                TypeNames.Identity(sourceType),
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
                 EquatableArray.From(members),
@@ -3468,7 +3468,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // feature did.
                 ReturnIsReferenceType: targetType.IsReferenceType,
                 Withheld: withheld,
-                ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                ParameterTypeSignature: TypeNames.Declared(sourceType),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
             acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
@@ -3618,8 +3618,8 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Methods.Add(new MapMethodModel(
                         "Map",
                         "public",
-                        genTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                        genSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                        TypeNames.Identity(genTgt),
+                        TypeNames.Identity(genSrc),
                         "src",
                         genSrc.IsReferenceType,
                         EquatableArray.From(new[]
@@ -3840,8 +3840,8 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     "Map",
                     "public",
-                    genTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    genSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(genTgt),
+                    TypeNames.Identity(genSrc),
                     "src",
                     genSrc.IsReferenceType,
                     EquatableArray.From(genMembers),
@@ -4220,8 +4220,8 @@ namespace DwarfMapper.Generator.Pipeline
                 var nestedModel = new MapMethodModel(
                     nestedName,
                     "private",
-                    nestedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    nestedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(nestedTgt),
+                    TypeNames.Identity(nestedSrc),
                     "s",
                     nestedSrc.IsReferenceType,
                     EquatableArray.From(nestedMembers),

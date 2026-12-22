@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -1261,8 +1262,8 @@ namespace DwarfMapper.Generator.Pipeline
                     continue; // both concrete → safe
                 }
 
-                var aFqn = a.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var bFqn = b.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var aFqn = TypeNames.Identity(a);
+                var bFqn = TypeNames.Identity(b);
 
                 diagnostics.Add(new DiagnosticInfo(
                     DiagnosticDescriptors.AmbiguousDerivedType,

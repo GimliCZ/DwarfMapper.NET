@@ -293,7 +293,7 @@ namespace DwarfMapper.Generator.Pipeline
                     out var uConvParamType,
                     nestedRegistry))
             {
-                var rootFqn = rootType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var rootFqn = TypeNames.Identity(rootType);
                 result.Add(new MemberMap(tgtName,
                     srcName,
                     uConv,
@@ -434,7 +434,7 @@ namespace DwarfMapper.Generator.Pipeline
                 members[idx] = members[idx] with
                 {
                     UpsertKeyMember = keyMember,
-                    UpsertKeyTypeFqn = keyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                    UpsertKeyTypeFqn = TypeNames.Identity(keyType)
                 };
             }
         }

@@ -295,7 +295,7 @@ namespace DwarfMapper.Generator.Pipeline
                 dtoWritable[m.Name] = m.Type;
 
             // 8. Build hash key and helper names
-            var hashKey = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "=>" + nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var hashKey = TypeNames.Identity(nodeType) + "=>" + TypeNames.Identity(nodeDtoType);
             var hash = StableHash.Fnv1a(hashKey);
 
             var flatNodeHelperName = GeneratedNames.FlatNode + hash;
@@ -304,8 +304,8 @@ namespace DwarfMapper.Generator.Pipeline
             // 9. Synthesize __DwarfMap_FlatNode_HASH (maps one TNode leaf-only → TNodeDto)
             if (!acc.Synthesized.ContainsKey(flatNodeHelperName))
             {
-                var nodeFq = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var nodeFq = TypeNames.Identity(nodeType);
+                var dtoFq = TypeNames.Identity(nodeDtoType);
                 var sb = new StringBuilder();
                 sb.Append("    private ").Append(dtoFq).Append(' ').Append(flatNodeHelperName)
                     .Append('(').Append(nodeFq).AppendLine("? n)");
@@ -417,8 +417,8 @@ namespace DwarfMapper.Generator.Pipeline
             // 10. Synthesize __DwarfMap_FlattenGraph_HASH (BFS traversal → List<TNodeDto>)
             if (!acc.Synthesized.ContainsKey(traversalHelperName))
             {
-                var nodeFq = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var nodeFq = TypeNames.Identity(nodeType);
+                var dtoFq = TypeNames.Identity(nodeDtoType);
                 var listFq = "global::System.Collections.Generic.List<" + dtoFq + ">";
                 var queueFq = "global::System.Collections.Generic.Queue<" + nodeFq + ">";
                 var hashSetFq = "global::System.Collections.Generic.HashSet<object>";
@@ -533,7 +533,7 @@ namespace DwarfMapper.Generator.Pipeline
             string converterHelperName;
             if (needsToArray)
             {
-                var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var dtoFq = TypeNames.Identity(nodeDtoType);
                 var wrapperName = GeneratedNames.FlattenGraphArr + hash;
                 if (!acc.Synthesized.ContainsKey(wrapperName))
                 {

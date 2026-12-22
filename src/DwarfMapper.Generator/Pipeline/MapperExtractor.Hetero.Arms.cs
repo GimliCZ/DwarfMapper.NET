@@ -35,8 +35,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             foreach (var (derivedSrc, derivedTgt, _) in effectiveDerivedPairs)
             {
-                var srcFqn = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var tgtFqnArm = derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var srcFqn = TypeNames.Identity(derivedSrc);
+                var tgtFqnArm = TypeNames.Identity(derivedTgt);
 
                 // 1. derivedSrc must be assignable to nav.NodeType (the node base)
                 if (!HasImplicitConversion(req.Compilation, derivedSrc, nav.NodeType))
@@ -44,7 +44,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
                         req.Location,
                         $"[MapDerivedType] source type '{srcFqn}' is not assignable to node base type " +
-                        $"'{nav.NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; " +
+                        $"'{TypeNames.Identity(nav.NodeType)}'; " +
                         $"each derived node type must inherit from or implement the node base."));
                     anyArmError = true;
                     continue;
@@ -56,7 +56,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
                         req.Location,
                         $"[MapDerivedType] target type '{tgtFqnArm}' is not assignable to target collection " +
-                        $"element type '{nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; " +
+                        $"element type '{TypeNames.Identity(nav.NodeDtoType)}'; " +
                         $"each derived DTO type must inherit from or implement the base DTO."));
                     anyArmError = true;
                     continue;
@@ -131,15 +131,15 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // 5. Build the __DwarfMap_FlatNode_<TypeName>_<hash> helper for this concrete type
-                var armHashKey = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "=>" + derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "@FG";
+                var armHashKey = TypeNames.Identity(derivedSrc) + "=>" + TypeNames.Identity(derivedTgt) + "@FG";
                 var armHash = StableHash.Fnv1a(armHashKey);
                 var typeName = derivedSrc.Name;
                 var perTypeHelperName = GeneratedNames.FlatNode + typeName + "_" + armHash;
 
                 if (!acc.Synthesized.ContainsKey(perTypeHelperName))
                 {
-                    var nodeFqDerived = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    var dtoFqDerived = derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var nodeFqDerived = TypeNames.Identity(derivedSrc);
+                    var dtoFqDerived = TypeNames.Identity(derivedTgt);
                     var dtoWritableDerived = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
                     foreach (var wm in WritableMembers(derivedTgt, req.Compilation, req.AllowNonPublic))
                         dtoWritableDerived[wm.Name] = wm.Type;
@@ -259,8 +259,8 @@ namespace DwarfMapper.Generator.Pipeline
             if (leafConv is not null)
             {
                 req.NestedRegistry.RecordFlattenLeafCall(
-                    req.SourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    req.TargetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(req.SourceType),
+                    TypeNames.Identity(req.TargetType),
                     leafName,
                     leafConv,
                     leafParamType);

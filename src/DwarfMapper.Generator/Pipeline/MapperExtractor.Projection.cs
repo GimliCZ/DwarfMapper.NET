@@ -958,8 +958,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Use fully-qualified Enumerable.Select to avoid needing 'using System.Linq' in generated code.
-                var srcElemFqn = srcElem.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var tgtElemFqn = tgtElem.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var srcElemFqn = TypeNames.Identity(srcElem);
+                var tgtElemFqn = TypeNames.Identity(tgtElem);
                 var selectCall =
                     $"global::System.Linq.Enumerable.Select<{srcElemFqn}, {tgtElemFqn}>({srcExpr}, {elemParam} => {elemExpr})";
                 var collectionExpr = shape.Target switch
@@ -1094,7 +1094,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
             if (srcType.TypeKind == TypeKind.Enum && tgtType.TypeKind == TypeKind.Enum && req.EnumPolicy.Strategy == EnumStrategy.ByValue)
             {
-                var tgtFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var tgtFqn = TypeNames.Identity(tgtType);
                 return $"({tgtFqn}){srcExpr}";
             }
 
@@ -1108,7 +1108,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Width-safety check on the enum's underlying integral type.
                 if (EnumFitsIntegral(srcType, tgtType))
                 {
-                    var tgtFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var tgtFqn = TypeNames.Identity(tgtType);
                     return $"({tgtFqn}){srcExpr}";
                 }
 
@@ -1126,7 +1126,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // integral→enum: safe when source integral width ≤ enum underlying width.
                 if (IntegralFitsEnum(srcType, tgtType))
                 {
-                    var tgtFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var tgtFqn = TypeNames.Identity(tgtType);
                     return $"({tgtFqn}){srcExpr}";
                 }
 
@@ -1239,7 +1239,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // ResolveProjectionNestedObjectExpr has always emitted for a nullable reference source.
                     if (IsNullableValue(tgtType, out _))
                     {
-                        var tgtNullableFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        var tgtNullableFqn = TypeNames.Identity(tgtType);
                         return $"{srcExpr}.HasValue ? ({tgtNullableFqn}){innerExpr} : null";
                     }
 
@@ -1298,7 +1298,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // The cast is required here: null and U have no best common type (CS0173).
-                var refTgtNullableFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var refTgtNullableFqn = TypeNames.Identity(tgtType);
                 return $"{NullGuardOperand(srcExpr, srcType)} == null ? null : ({refTgtNullableFqn})({refInnerExpr})";
             }
 
@@ -1633,7 +1633,7 @@ namespace DwarfMapper.Generator.Pipeline
             List<DiagnosticInfo> diagnostics,
             string targetMemberName)
         {
-            var tgtFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var tgtFqn = TypeNames.Identity(tgtType);
 
             // C4: use the configured comparer for member lookup so CaseInsensitive applies here.
             var srcReadable = BuildProjectionSourceLookup(srcType, req.Comparer, req.Compilation, req.Location, diagnostics);
@@ -1846,7 +1846,7 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, string>? explicitArgExprs = null,
             HashSet<string>? explicitArgTargets = null)
         {
-            var tgtFqn = tgtType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var tgtFqn = TypeNames.Identity(tgtType);
             var srcReadable = BuildProjectionSourceLookup(srcType, req.Comparer, req.Compilation, req.Location, diagnostics);
 
             var argParts = new List<string>();

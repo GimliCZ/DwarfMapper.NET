@@ -107,7 +107,7 @@ namespace DwarfMapper.Generator.Registry
             {
                 diags.Add(new DiagnosticInfo(RegistryDiagnostics.GenericSource, location, source.ToDisplayString()));
                 return new Model(
-                    source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(source),
                     TypeFacts.CanBeNull(source),
                     ns,
                     "__DwarfRegistry_" + source.Name,
@@ -270,7 +270,7 @@ namespace DwarfMapper.Generator.Registry
 
                 ReportUnreadConstructorDirective(target, diags, location);
 
-                var targetFqn = target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var targetFqn = TypeNames.Identity(target);
                 var writables = MemberFacts.Writable(target, RegistryCompilation, RegistryAllowNonPublic).ToList();
                 var readOnly = ReadOnlyNames(target);
 
@@ -459,7 +459,7 @@ namespace DwarfMapper.Generator.Registry
             // [DwarfMapper] classes always had to.
             var isPublic = AssemblyConfiguration.PublicExtensions(compilation) && IsAccessiblePublic(source) && targets.All(IsAccessiblePublic);
             return new Model(
-                source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(source),
                 // Carried as a bool rather than re-derived in Emit, which sees only the cache-safe model and no
                 // symbols at all. [MapTo] is legal on a struct, and a struct source cannot be null — see
                 // TypeFacts.CanBeNull for why "can be null" is not the same question as "is a reference type".
@@ -591,11 +591,6 @@ namespace DwarfMapper.Generator.Registry
             return directives.Exists(d => !d.Ignore && d.ArgumentCount != 1);
         }
 
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
         /// <summary>
         ///     The named arguments of a member-form <c>[MapProperty]</c> this front door does not read, in the order the
         ///     attribute declares them ("Use", "Use and When", "Use, When and StringFormat"), or null when there are
@@ -654,21 +649,6 @@ namespace DwarfMapper.Generator.Registry
                     : "its source is not a nullable reference"
             };
         }
-
-        private static readonly SymbolDisplayFormat NullableFullyQualifiedFormat =
-            SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(
-                SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
-        /// <summary>
-        ///     Fully-qualified name WITH nullable reference annotations, for the places where the annotation is
-        ///     part of the contract: a collection helper declared over <c>Child[]</c> cannot take a
-        ///     <c>Child?[]</c> member (CS8620), and the class model's helpers already carry the annotation.
-        /// </summary>
-        private static string FqNullable(ITypeSymbol t)
-        {
-            return t.ToDisplayString(NullableFullyQualifiedFormat);
-        }
-
 
         private static string Emit(Model model)
         {
@@ -1087,8 +1067,8 @@ namespace DwarfMapper.Generator.Registry
                     return null;
                 }
 
-                var fqTgt = Fq(tgt);
-                var fqSrc = Fq(src);
+                var fqTgt = TypeNames.Identity(tgt);
+                var fqSrc = TypeNames.Identity(src);
                 // A source that can be null null-propagates; one that cannot has no null to propagate — and
                 // `s is null` against it would not compile. The SAME predicate the extension methods use, which
                 // is the point: this path had the discrimination and the other did not.
@@ -1149,13 +1129,13 @@ namespace DwarfMapper.Generator.Registry
 
                 // Keyed and typed WITH nullable annotations: `Child?[]` and `Child[]` sources are two helpers,
                 // and the declared parameter must admit the annotated member it is handed (CS8620 otherwise).
-                var key = "Coll|" + FqNullable(srcType) + "|" + FqNullable(tgtType);
+                var key = "Coll|" + TypeNames.Declared(srcType) + "|" + TypeNames.Declared(tgtType);
                 var name = "__DwarfMapColl_" + StableHash.Fnv1a(key);
                 if (!Synth.ContainsKey(name))
                 {
-                    var fqSrc = FqNullable(srcType); // as declared, annotations included; the outer form is unchanged from before
-                    var fqDElem = FqNullable(dElem);
-                    var fqTgt = FqNullable(tgtType); // the return type carries the element annotation the member declares (CS8619 otherwise)
+                    var fqSrc = TypeNames.Declared(srcType); // as declared, annotations included; the outer form is unchanged from before
+                    var fqDElem = TypeNames.Declared(dElem);
+                    var fqTgt = TypeNames.Declared(tgtType); // the return type carries the element annotation the member declares (CS8619 otherwise)
                     var emptyExpr = dstArray
                         ? $"global::System.Array.Empty<{fqDElem}>()"
                         : $"new global::System.Collections.Generic.List<{fqDElem}>()";
@@ -1203,7 +1183,7 @@ namespace DwarfMapper.Generator.Registry
 
             private static string Key(ITypeSymbol a, ITypeSymbol b)
             {
-                return "Obj|" + Fq(a) + "|" + Fq(b);
+                return "Obj|" + TypeNames.Identity(a) + "|" + TypeNames.Identity(b);
             }
         }
     }

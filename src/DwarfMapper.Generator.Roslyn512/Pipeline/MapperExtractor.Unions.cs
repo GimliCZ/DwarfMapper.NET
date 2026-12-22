@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Generator.Collections;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -102,8 +103,8 @@ namespace DwarfMapper.Generator.Pipeline
             acc.Methods.Add(new MapMethodModel(
                 method.Name,
                 AccessibilityText(method.DeclaredAccessibility),
-                targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(targetType),
+                TypeNames.Identity(sourceType),
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
                 EquatableArray.From(Array.Empty<MemberMap>()),
@@ -116,7 +117,7 @@ namespace DwarfMapper.Generator.Pipeline
                 targetType.IsReferenceType,
                 DerivedTypeArms: EquatableArray.From(arms),
                 Withheld: withheld,
-                ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                ParameterTypeSignature: TypeNames.Declared(sourceType),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method),
                 UnionEmpty: empty));
@@ -176,8 +177,8 @@ namespace DwarfMapper.Generator.Pipeline
             pendingNestedModels.Add((new MapMethodModel(
                 name,
                 "private",
-                tgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(tgt),
+                TypeNames.Identity(src),
                 "s",
                 src.IsReferenceType,
                 EquatableArray.From(Array.Empty<MemberMap>()),
@@ -218,8 +219,8 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var (armSrc, armTgt) in explicitArms)
             {
                 var pattern = PatternType(armSrc);
-                var srcFqn = armSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var tgtFqn = armTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var srcFqn = TypeNames.Identity(armSrc);
+                var tgtFqn = TypeNames.Identity(armTgt);
                 if (!srcCases.Any(c => SameType(PatternType(c), pattern) || IsStrictSubtype(compilation, pattern, PatternType(c)) || IsStrictSubtype(compilation, PatternType(c), pattern)))
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
@@ -277,7 +278,7 @@ namespace DwarfMapper.Generator.Pipeline
                     .Where(m => !decls.MapperReservedConverters.Contains(m.Name) &&
                                 (SameType(m.ParamType, c) || SameType(m.ParamType, pattern)) &&
                                 tgtCases.Any(t => SameType(t, m.ReturnType)))
-                    .GroupBy(m => m.Name + "|" + m.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal)
+                    .GroupBy(m => m.Name + "|" + TypeNames.Identity(m.ReturnType), StringComparer.Ordinal)
                     .Select(g => g.First())
                     .ToList();
                 if (candidates.Count == 1 &&
@@ -319,11 +320,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             return SortUnionArms(plans, compilation)
                 .Select(p => new DerivedTypeArm(
-                    p.Pattern.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(p.Pattern),
                     p.Converter,
                     p.NeedsCtx,
                     p.ConverterParamTypeFqn,
-                    p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? p.TargetCase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) : null))
+                    p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? TypeNames.Identity(p.TargetCase) : null))
                 .ToArray();
         }
 
@@ -349,7 +350,7 @@ namespace DwarfMapper.Generator.Pipeline
                 decls.MapperMethods,
                 acc.Synthesized,
                 location,
-                pattern.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(pattern),
                 acc.Diagnostics,
                 out var converter,
                 out _,

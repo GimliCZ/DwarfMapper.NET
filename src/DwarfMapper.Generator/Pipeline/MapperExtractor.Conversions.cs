@@ -139,7 +139,7 @@ namespace DwarfMapper.Generator.Pipeline
                         }
 
                         converterMethod = m.Name;
-                        converterParamTypeFqn = m.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        converterParamTypeFqn = TypeNames.Identity(m.ParamType);
                         return true;
                     }
 
@@ -273,7 +273,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // unwrapped pair as well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
                 diagnostics.RemoveRange(unwrappedAttempts, diagnostics.Count - unwrappedAttempts);
                 converterMethod = hit.Name;
-                converterParamTypeFqn = hit.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                converterParamTypeFqn = TypeNames.Identity(hit.ParamType);
                 nullHandling = UserConverterNullGuard(req, (converterMethod, converterParamTypeFqn));
                 return true;
             }
@@ -1195,7 +1195,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static string? LiftTarget(ITypeSymbol destination)
         {
             return IsNullableValue(destination, out _)
-                ? destination.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat)
+                ? TypeNames.Declared(destination)
                 : null;
         }
 
@@ -1393,7 +1393,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool IsConverter(string name, ITypeSymbol paramType, (string? Name, string? ParamTypeFqn) converter)
         {
             return string.Equals(name, converter.Name, StringComparison.Ordinal) &&
-                   string.Equals(paramType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), converter.ParamTypeFqn, StringComparison.Ordinal);
+                   string.Equals(TypeNames.Identity(paramType), converter.ParamTypeFqn, StringComparison.Ordinal);
         }
 
         /// <summary>

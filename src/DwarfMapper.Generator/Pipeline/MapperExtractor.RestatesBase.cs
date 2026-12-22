@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -295,7 +296,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 foreach (var candidate in ac.TypeArguments)
-                    if (string.Equals(candidate.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    if (string.Equals(TypeNames.Identity(candidate),
                             fqn,
                             StringComparison.Ordinal))
                     {
@@ -310,14 +311,14 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (string.Equals(m.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                if (string.Equals(TypeNames.Identity(m.Parameters[0].Type),
                         fqn,
                         StringComparison.Ordinal))
                 {
                     return m.Parameters[0].Type;
                 }
 
-                if (string.Equals(m.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                if (string.Equals(TypeNames.Identity(m.ReturnType),
                         fqn,
                         StringComparison.Ordinal))
                 {

@@ -79,7 +79,7 @@ namespace DwarfMapper.Generator.Pipeline
                 .ToList();
 
             // Build dispatch helper name and traversal helper name from the hetero hash
-            var heteroHashKey = nav.NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "=>" + nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "@Hetero";
+            var heteroHashKey = TypeNames.Identity(nav.NodeType) + "=>" + TypeNames.Identity(nav.NodeDtoType) + "@Hetero";
             var heteroHash = StableHash.Fnv1a(heteroHashKey);
 
             var dispatchHelperName = GeneratedNames.FlatNodeDispatch + heteroHash;
@@ -88,8 +88,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Synthesize __DwarfMap_FlatNodeDispatch_<hash>(TBase n) => n switch { ... }
             if (!acc.Synthesized.ContainsKey(dispatchHelperName))
             {
-                var nodeBaseFq = nav.NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoBaseFq = nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var nodeBaseFq = TypeNames.Identity(nav.NodeType);
+                var dtoBaseFq = TypeNames.Identity(nav.NodeDtoType);
                 var sbDisp = new StringBuilder();
                 sbDisp.Append("    private ").Append(dtoBaseFq).Append(' ').Append(dispatchHelperName)
                     .Append('(').Append(nodeBaseFq).AppendLine(" n)");
@@ -97,7 +97,7 @@ namespace DwarfMapper.Generator.Pipeline
                 sbDisp.AppendLine("        {");
                 foreach (var arm in sortedHeteroArms)
                 {
-                    var armSrcFq = arm.NodeDerived.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var armSrcFq = TypeNames.Identity(arm.NodeDerived);
                     sbDisp.Append("            ").Append(armSrcFq).Append(" __s => ")
                         .Append(arm.FlatNodeHelperName).AppendLine("(__s),");
                 }
@@ -114,8 +114,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Synthesize __DwarfMap_FlattenGraph_<hash>(TBase entry) BFS traversal
             if (!acc.Synthesized.ContainsKey(traversalHelperNameH))
             {
-                var nodeBaseFq = nav.NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoBaseFq = nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var nodeBaseFq = TypeNames.Identity(nav.NodeType);
+                var dtoBaseFq = TypeNames.Identity(nav.NodeDtoType);
                 var listFqH = "global::System.Collections.Generic.List<" + dtoBaseFq + ">";
                 var queueFqH = "global::System.Collections.Generic.Queue<" + nodeBaseFq + ">";
                 var hashSetFqH = "global::System.Collections.Generic.HashSet<object>";
@@ -165,7 +165,7 @@ namespace DwarfMapper.Generator.Pipeline
                 sbBfs.AppendLine("            {");
                 foreach (var arm in sortedHeteroArms)
                 {
-                    var armSrcFq = arm.NodeDerived.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var armSrcFq = TypeNames.Identity(arm.NodeDerived);
                     // Use braces around each case block to create a new scope (avoids CS0128
                     // when two arms both introduce locals with the same base name, e.g. __e_Parent).
                     sbBfs.Append("                case ").Append(armSrcFq).AppendLine(" __t:");
@@ -221,7 +221,7 @@ namespace DwarfMapper.Generator.Pipeline
             string converterHelperNameH;
             if (nav.NeedsToArray)
             {
-                var dtoBaseFq = nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var dtoBaseFq = TypeNames.Identity(nav.NodeDtoType);
                 var wrapperNameH = GeneratedNames.FlattenGraphArr + heteroHash;
                 if (!acc.Synthesized.ContainsKey(wrapperNameH))
                 {
