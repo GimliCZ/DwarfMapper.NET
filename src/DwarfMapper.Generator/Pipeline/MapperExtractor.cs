@@ -733,16 +733,14 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
-        // ISSUE-044: required for the same reason as ReadableMembers/WritableMembers — this wrapper composes
-        // both, so a defaulted call here drops the mapper's AllowNonPublic opt-in just as silently.
+        // ISSUE-044: required for the same reason as ReadableMembers/WritableMembers — the walk composes both, so a
+        // defaulted call here drops the mapper's AllowNonPublic opt-in just as silently.
         private static IEnumerable<(string Name, ITypeSymbol Type)> ReadOnlyMembers(
             ITypeSymbol type,
             Compilation? compilation,
             bool allowNonPublic)
         {
-            var writable = new HashSet<string>(WritableMembers(type, compilation, allowNonPublic).Select(m => m.Name),
-                StringComparer.Ordinal);
-            return ReadableMembers(type, compilation, allowNonPublic).Where(m => !writable.Contains(m.Name));
+            return MemberFacts.ReadOnly(type, compilation, allowNonPublic).Select(m => (m.Name, m.Type));
         }
 
         /// <summary>

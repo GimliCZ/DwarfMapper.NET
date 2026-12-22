@@ -387,8 +387,8 @@ model. `[MapProperty]` and `[MapIgnore]` are the same attributes the mapper clas
 the destination-name (member) form.
 
 What stays on the `[DwarfMapper]` class model (`[MapTo]` emits a diagnostic pointing you there): `Use=` custom
-converters, hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, `Dictionary<,>`, and
-nullable-unwrap. The `[MapTo]` diagnostics are listed under
+converters, hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, `Dictionary<,>`, and a
+nullable value C# does not convert by itself (`Kind?` to `KindDto?`). The `[MapTo]` diagnostics are listed under
 [Registry diagnostics](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/diagnostics.md#registry-diagnostics-mapto).
 
 ### Four ways to call a mapper

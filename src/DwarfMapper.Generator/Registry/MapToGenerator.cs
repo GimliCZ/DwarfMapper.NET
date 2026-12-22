@@ -252,6 +252,13 @@ namespace DwarfMapper.Generator.Registry
                     continue;
                 }
 
+                if (MemberFacts.IsUnwritableStruct(target, RegistryCompilation, RegistryAllowNonPublic))
+                {
+                    diags.Add(new DiagnosticInfo(RegistryDiagnostics.InvalidTarget, location, target.ToDisplayString()));
+                    hasError = true;
+                    continue;
+                }
+
                 if (!HasParameterlessCtor(target))
                 {
                     diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoParameterlessConstructor,
@@ -265,6 +272,7 @@ namespace DwarfMapper.Generator.Registry
 
                 var targetFqn = target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var writables = MemberFacts.Writable(target, RegistryCompilation, RegistryAllowNonPublic).ToList();
+                var readOnly = ReadOnlyNames(target);
 
                 // destName -> chosen source member (resolved per target, independently).
                 var chosen = new Dictionary<string, (ISymbol Sym, ITypeSymbol Type, bool AllowNull)>(StringComparer.Ordinal);
@@ -324,6 +332,13 @@ namespace DwarfMapper.Generator.Registry
                             diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
                                 namedAt ?? location,
                                 $"'{destName}' on '{target.Name}'"));
+                            hasError = true;
+                        }
+                        else if (readOnly.Contains(destName))
+                        {
+                            diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
+                                location,
+                                ReadOnlyMessage(destName, target, "write [MapIgnore] on the source member if that is intentional")));
                             hasError = true;
                         }
 
@@ -472,7 +487,34 @@ namespace DwarfMapper.Generator.Registry
 
         private static bool IsMappableTarget(INamedTypeSymbol target, INamedTypeSymbol source)
         {
-            return !SymbolEqualityComparer.Default.Equals(target, source) && (target.TypeKind == TypeKind.Class || target.TypeKind == TypeKind.Struct) && !target.IsAbstract;
+            return !SymbolEqualityComparer.Default.Equals(target, source) && (target.TypeKind == TypeKind.Class || target.TypeKind == TypeKind.Struct) && !target.IsAbstract && !IsBuiltIn(target);
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="type" /> is one of the language's own types, a nullable value (<c>int?</c>,
+        ///     <c>Price?</c>) included: C# converts such a value or it does not, and there is no member to assign. Asked of
+        ///     the DEFINITION, because a constructed <c>Nullable&lt;T&gt;</c> has no SpecialType of its own. It used to pass for
+        ///     an object with nothing to map, so <c>Money?</c> into <c>Price?</c> became <c>new Price?()</c>, a null whatever
+        ///     the source held (round 37, R-07).
+        /// </summary>
+        private static bool IsBuiltIn(INamedTypeSymbol type)
+        {
+            return type.OriginalDefinition.SpecialType != SpecialType.None;
+        }
+
+        /// <summary>The names of the members of <paramref name="type" /> a source value would be lost on (DWARFR18).</summary>
+        private static HashSet<string> ReadOnlyNames(INamedTypeSymbol type)
+        {
+            return new HashSet<string>(
+                MemberFacts.ReadOnly(type, RegistryCompilation, RegistryAllowNonPublic).Select(m => m.Name),
+                StringComparer.Ordinal);
+        }
+
+        /// <summary>DWARFR18's text: DWARF007's statement, with the remedy that exists where it is reported.</summary>
+        private static string ReadOnlyMessage(string member, INamedTypeSymbol type, string remedy)
+        {
+            return "Destination member '" + member + "' on '" + type.Name + "' is read-only; a matching source value cannot " +
+                   "be assigned and would be lost (make it settable, or " + remedy + ")";
         }
 
         /// <summary>
@@ -521,7 +563,7 @@ namespace DwarfMapper.Generator.Registry
         private static bool IsObjectType(INamedTypeSymbol t)
         {
             return (t.TypeKind == TypeKind.Class || t.TypeKind == TypeKind.Struct) &&
-                   t.SpecialType == SpecialType.None &&
+                   !IsBuiltIn(t) &&
                    !t.IsAbstract &&
                    !t.AllInterfaces.Any(i =>
                        i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
@@ -931,6 +973,12 @@ namespace DwarfMapper.Generator.Registry
                     return null;
                 }
 
+                // Left to the caller to report: DWARFR05 says there is no conversion, which is the whole truth here.
+                if (MemberFacts.IsUnwritableStruct(tgt, RegistryCompilation, RegistryAllowNonPublic))
+                {
+                    return null;
+                }
+
                 var key = Key(src, tgt);
                 var name = "__DwarfMapObj_" + StableHash.Fnv1a(key);
                 if (Synth.ContainsKey(name))
@@ -1018,9 +1066,24 @@ namespace DwarfMapper.Generator.Registry
                     }
                 }
 
+                var readOnly = ReadOnlyNames(tgt);
+                foreach (var lost in readable.Where(r => readOnly.Contains(r.Name)))
+                {
+                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
+                        _loc,
+                        ReadOnlyMessage(lost.Name,
+                            tgt,
+                            "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + tgt.Name + ">(\"" + lost.Name +
+                            "\")] states that losing it is intentional")));
+                    ok = false;
+                }
+
                 _inProgress.Remove(key);
                 if (!ok)
                 {
+                    // Every reason is reported by now, at the nested type it belongs to; DWARFR05 about the member that
+                    // led here would call the two types incompatible, which they are not.
+                    RefusalReported = true;
                     return null;
                 }
 

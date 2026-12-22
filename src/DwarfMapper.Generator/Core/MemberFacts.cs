@@ -254,6 +254,37 @@ namespace DwarfMapper.Generator.Core
                 }
         }
 
+        /// <summary>
+        ///     The members of <paramref name="type" /> that can be read and not written. A source value meant for one is
+        ///     lost: <c>DWARF007</c> in the class model, <c>DWARFR18</c> at the <c>[MapTo]</c> registry.
+        /// </summary>
+        internal static IEnumerable<(ISymbol Symbol, string Name, ITypeSymbol Type)> ReadOnly(
+            ITypeSymbol type,
+            Compilation? compilation,
+            bool allowNonPublic)
+        {
+            var writable = new HashSet<string>(Writable(type, compilation, allowNonPublic).Select(m => m.Name), StringComparer.Ordinal);
+            return Readable(type, compilation, allowNonPublic).Where(m => !writable.Contains(m.Name));
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="type" /> is a struct that holds a value and has no member to write it through:
+        ///     <c>Guid</c>, <c>DateOnly</c>, a <c>KeyValuePair</c>, a readonly struct of the caller's own. An object
+        ///     initializer builds an empty one whatever the source held (round 37, R-07).
+        /// </summary>
+        /// <remarks>
+        ///     A struct's private fields are visible in metadata as well as in source - the compiler imports them to tell
+        ///     an empty struct from one that holds something - so a type answers the same through a package as through a
+        ///     project reference. A class's are not, so a class is judged by its members instead
+        ///     (<see cref="ReadOnly" />).
+        /// </remarks>
+        internal static bool IsUnwritableStruct(ITypeSymbol type, Compilation? compilation, bool allowNonPublic)
+        {
+            return type.TypeKind == TypeKind.Struct &&
+                   type.GetMembers().Any(m => m is IFieldSymbol { IsStatic: false }) &&
+                   !Writable(type, compilation, allowNonPublic).Any();
+        }
+
         private const string MaybeNullAttribute = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
         private const string DisallowNullAttribute = "System.Diagnostics.CodeAnalysis.DisallowNullAttribute";
 

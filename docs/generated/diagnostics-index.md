@@ -142,5 +142,6 @@ severity a project sees.
 | `DWARFR15` | Warning | A nullable source is assigned where the destination forbids null |
 | `DWARFR16` | Warning | [MapProperty] argument is not read by the [MapTo] registry |
 | `DWARFR17` | Error | [MapProperty] destination member not found |
+| `DWARFR18` | Error | Destination member is read-only |
 
-133 diagnostics.
+134 diagnostics.

@@ -198,9 +198,11 @@ namespace DwarfMapper.Generator.Tests
         // ISSUE-009 — the registry filtered on the PROPERTY's accessibility but never the ACCESSOR's, so
         // `public int X { get; private set; }` counted as writable and emitted `new Dto { X = … }` → CS0272, and a
         // `private get` emitted `source.X` → CS0271: raw compiler errors out of generated code. Such a member is now
-        // simply not writable/readable, which the completeness gate turns into a proper DWARFR02.
+        // simply not writable/readable: an unreadable source is a proper DWARFR02, and an unwritable destination a
+        // source member matches is DWARFR18, the registry's DWARF007 (round 37, R-08 - until then it was dropped in
+        // silence, which this test used to pin).
         [Fact]
-        public void Private_setter_on_the_target_is_never_assigned()
+        public void Private_setter_on_the_target_is_never_assigned_and_is_reported()
         {
             const string s = """
                              using DwarfMapper;
@@ -210,12 +212,18 @@ namespace DwarfMapper.Generator.Tests
                              """;
             var (diags, generated) = GeneratorTestHarness.RunMapToWithSource(s);
 
-            // A private-set property is not an assignable destination at all (same as the class model treats it), so
-            // it is simply not a mapping target — the point is that the registry no longer EMITS `B = …`, which the
-            // compiler rejected with CS0272 out of generated code.
+            // A private-set property is not an assignable destination at all, so the registry must not EMIT `B = …`,
+            // which the compiler rejected with CS0272 out of generated code. B's value would be lost, so it is refused.
             Assert.DoesNotContain("B =", generated, StringComparison.Ordinal);
-            Assert.Contains("A =", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain(diags, d => d.Severity == DiagnosticSeverity.Error);
+            Assert.Single(diags, d => d.Id == "DWARFR18");
+            Assert.Single(diags);
+
+            // With the loss accepted at the source member, the rest of the pair maps and B still is not assigned.
+            var (accepted, mapped) = GeneratorTestHarness.RunMapToWithSource(
+                s.Replace("public int B { get; set; } }\npublic class Dto", "[MapIgnore] public int B { get; set; } }\npublic class Dto", StringComparison.Ordinal));
+            Assert.Empty(accepted);
+            Assert.Contains("A =", mapped, StringComparison.Ordinal);
+            Assert.DoesNotContain("B =", mapped, StringComparison.Ordinal);
         }
 
         [Fact]

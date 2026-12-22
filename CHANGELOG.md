@@ -65,6 +65,22 @@ section must stay under 125,000 characters.
   pair is still used, and an array, list or span map of two inline arrays that line up is still block-copied whole.
   Fix: declare a method on the mapper that takes the one inline array and returns the other (a `[MapTo]` pair moves
   to a `[DwarfMapper]` class), or keep one inline array type on both sides.
+- **The `[MapTo]` registry refuses what it cannot write, instead of mapping it to an empty value.** It builds an
+  object with `new T { ... }` and assigns the writable members, and a destination with none went through without a
+  word. A nullable value that needs a conversion (`Kind?` to `KindDto?`, `long?` to `int?`, one struct's `Money?` to
+  another's `Price?`) arrived as `null` even when the source held one. A `DateTimeOffset` into a `DateOnly`, a
+  `TimeSpan` into a `TimeOnly`, a `KeyValuePair` into one of other types and a readonly struct arrived as their
+  default. It happened to members and to collection elements. Those are now `DWARFR05`, and such a type named in
+  `[MapTo(typeof(...))]` is `DWARFR01`. A read-only member beside writable ones was skipped in the same silence; it is
+  now the new `DWARFR18` (Error), the registry's `DWARF007`. What C# converts implicitly (`int?` to `long?`) still
+  maps. Fix: map the pair with a `[DwarfMapper]` class, which maps nullable values and takes a converter for the rest;
+  for `DWARFR18`, make the member settable or write `[MapIgnore]` on the source member.
+
+### New diagnostics
+
+- `DWARF121` (Error) - an `[InlineArray]` struct cannot be mapped as an object.
+- `DWARFR18` (Error) - a source member of a `[MapTo]` pair matches a read-only destination member, so its value would
+  be lost.
 
 ### Changed
 
