@@ -6,7 +6,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
-// Unit tests for DiagnosticInfo.DropRepeats. Two maps of one pair of types repeat what is wrong with the types in one
+// Covers: DiagnosticInfo.DropRepeats — a repeat among the new entries, and an entry that differs in its place alone
+// Two maps of one pair of types repeat what is wrong with the types in one
 // order and at one place, so no mapper reaches a repeat among the new entries themselves, or a new entry that differs
 // from an old one in nothing but its place.
 namespace DwarfMapper.Generator.Tests.Coverage
