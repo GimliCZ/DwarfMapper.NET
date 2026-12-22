@@ -44,10 +44,13 @@ namespace DwarfMapper.Generator.Pipeline
 
             // One shim per spelling of the source: Wrapper<string?> passed to a shim over Wrapper<string> is CS8620 in the
             // generated file. It returns what that source's operator returns, and not what the destination would like.
-            // Its name says when that may be null (GeneratedNames.IsNullableUserConv), for the site that stores it to answer.
+            // The name ends with what the operator says about null, in and out: the site that calls it answers for both, by the
+            // rules a declared converter has (GeneratedNames.IsUserConvForbiddingNull, IsNullableUserConv).
             var fqSrc = TypeNames.Emitted(src);
+            var takesNull = src.IsReferenceType && conversion.Parameters[0].Type.NullableAnnotation != NullableAnnotation.NotAnnotated;
             var orNull = tgt.IsReferenceType && conversion.ReturnType.NullableAnnotation == NullableAnnotation.Annotated;
-            var name = GeneratedNames.UserConv + Short(src) + "_To_" + Short(tgt) + "_" + StableHash.Fnv1a(fqSrc + "|" + TypeNames.Identity(tgt)) + (orNull ? GeneratedNames.OrNull : "");
+            var name = GeneratedNames.UserConv + Short(src) + "_To_" + Short(tgt) + "_" + StableHash.Fnv1a(fqSrc + "|" + TypeNames.Identity(tgt)) +
+                       (takesNull ? GeneratedNames.TakesNull : "") + (orNull ? GeneratedNames.OrNull : "");
             if (!synthesized.ContainsKey(name))
             {
                 var fqTgt = TypeNames.Emitted(TypeFacts.ViewAs(conversion.ReturnType, tgt) ?? tgt) + (orNull ? "?" : "");

@@ -54,5 +54,33 @@ namespace DwarfMapper.Generator.Tests.Core
         {
             Assert.False(GeneratedNames.IsUserConv("MapFlat"));
         }
+
+        /// <summary>
+        ///     What the operator says about null is the END of the name, after the hash: a user type called
+        ///     <c>Tag_takesNull</c> or <c>Tag_orNull</c> sits before it and says nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("Tag_To_String_0123abcd", true, false)]
+        [InlineData("Tag_To_String_0123abcd" + GeneratedNames.TakesNull, false, false)]
+        [InlineData("Tag_To_String_0123abcd" + GeneratedNames.OrNull, true, true)]
+        [InlineData("Tag_To_String_0123abcd" + GeneratedNames.TakesNull + GeneratedNames.OrNull, false, true)]
+        [InlineData("Tag_takesNull_To_Tag_orNull_0123abcd", true, false)]
+        public void The_end_of_an_operator_s_name_says_what_it_does_with_null(string rest, bool forbidsNull, bool mayReturnNull)
+        {
+            var name = GeneratedNames.UserConv + rest;
+
+            Assert.Equal(forbidsNull, GeneratedNames.IsUserConvForbiddingNull(name));
+            Assert.Equal(mayReturnNull, GeneratedNames.IsNullableUserConv(name));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("MapFlat")]
+        [InlineData("Map" + GeneratedNames.OrNull)]
+        public void A_name_that_is_not_an_operator_s_says_nothing_about_null(string? name)
+        {
+            Assert.False(GeneratedNames.IsUserConvForbiddingNull(name));
+            Assert.False(GeneratedNames.IsNullableUserConv(name));
+        }
     }
 }

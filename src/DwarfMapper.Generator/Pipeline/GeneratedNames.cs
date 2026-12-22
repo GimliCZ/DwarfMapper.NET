@@ -53,6 +53,7 @@ namespace DwarfMapper.Generator.Pipeline
         // The dense enum-keyed dictionary helper ([MapDenseEnumKeys]).
         public const string DenseEnum = "__DwarfDense_";
         public const string UserConv = Base + "UserConv_"; // user-defined conversion operator
+        public const string TakesNull = "_takesNull"; // ends the name of one whose operator does not forbid a null source
         public const string OrNull = "_orNull"; // ends the name of one whose operator returns a nullable reference
         public const string EnumToStr = Base + "EnumStr_"; // enum -> string (by name)
         public const string StrToEnum = Base + "StrEnum_"; // string -> enum (by name)
@@ -101,6 +102,16 @@ namespace DwarfMapper.Generator.Pipeline
         public static bool IsNullableUserConv(string? name)
         {
             return IsUserConv(name) && name.EndsWith(OrNull, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     True when <paramref name="name" /> wraps a conversion operator whose parameter is a non-nullable reference
+        ///     (<c>implicit operator string(Wrapper w)</c>), so a null must not reach it unannounced. Meaningful for a
+        ///     reference source only: a value type is never null.
+        /// </summary>
+        public static bool IsUserConvForbiddingNull(string? name)
+        {
+            return IsUserConv(name) && !name.EndsWith(TakesNull, StringComparison.Ordinal) && !name.EndsWith(TakesNull + OrNull, StringComparison.Ordinal);
         }
 
         /// <summary>

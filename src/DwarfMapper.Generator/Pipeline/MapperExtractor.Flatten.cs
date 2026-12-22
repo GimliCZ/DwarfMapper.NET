@@ -306,13 +306,23 @@ namespace DwarfMapper.Generator.Pipeline
                     // so the cycle through the leaf was invisible and got no depth guard.
                     ConverterParamTypeFqn: uConvParamType,
                     LiftTargetFqn: LiftTarget(leafType),
-                    // Round 29 T2.9: the unflatten leaf writes its converter's result into a member of the
-                    // intermediate, and answers the RETURN question the same way every other member edge does.
+                    // The three null questions of every other member edge: an assignment as it is, the converter's
+                    // argument and its result (round 29 T2.9 brought the last; the first two were left unasked until
+                    // round 37, CS8601/CS8604 in the generated file and no report).
+                    NullRefIntoNonNullable: IsDirectNullRefAssign(uConv, uNullH, uSrc, leafType),
                     ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((uConv, uConvParamType),
                         leafType,
                         autoCandidates,
                         allMethods,
                         tgtName,
+                        location,
+                        diagnostics),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((uConv, uConvParamType),
+                        uSrc,
+                        leafType,
+                        autoCandidates,
+                        allMethods,
+                        srcName,
                         location,
                         diagnostics)));
                 handledTargets.Add(rootName);
@@ -767,7 +777,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         coupling contract on <see cref="ForgiveNestedNullableArg" /> forbids — a null the DTO member's
         ///         annotation forbids was silenced inside a <c>__DwarfMap_FlatNode_*</c> helper with no signal
         ///         anywhere. DWARF070 is reported here, on the same annotation-strict gate every other edge uses
-        ///         (<see cref="NullRefIntoNonNullableRef" />), so the EMITTED text is unchanged and only the
+        ///         (<see cref="NullRefTheDestinationCannotHold" />), so the EMITTED text is unchanged and only the
         ///         signal is added. The <c>IsSynthesized</c> arm keeps its long-standing silence deliberately: that
         ///         helper is null-TOLERANT (<c>if (s is null) return null!;</c>), so the null is preserved rather
         ///         than smuggled past a converter that would reject it — the class-wide exception recorded by
@@ -803,7 +813,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            if (NullRefIntoNonNullableRef(leafType, dtoMemberType) && ConverterParamIsNonNullableRef(conv, autoCandidates, allMethods))
+            if (NullRefTheDestinationCannotHold(leafType, dtoMemberType) && ConverterParamIsNonNullableRef(conv, autoCandidates, allMethods))
             {
                 diagnostics.Add(new DiagnosticInfo(
                     DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,

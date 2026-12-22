@@ -353,6 +353,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (userConv is not null)
             {
                 converterMethod = userConv;
+                nullHandling = UserConverterNullGuard(req, (userConv, null));
                 if (userConvExplicit)
                 {
                     EmitImplicitConversionDiag(diagnostics,
@@ -1324,6 +1325,17 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     True when a nullable-annotated reference source goes into a destination that cannot hold its null: a
+        ///     non-nullable reference (<see cref="NullRefIntoNonNullableRef" />), or a value type other than
+        ///     <c>Nullable&lt;T&gt;</c>. Only a converter reaches the second, which is why the direct assignment asks the
+        ///     narrower question.
+        /// </summary>
+        private static bool NullRefTheDestinationCannotHold(ITypeSymbol srcType, ITypeSymbol tgtType)
+        {
+            return NullRefIntoNonNullableRef(srcType, tgtType) || (IsNullableReferenceType(srcType) && !TypeFacts.CanBeNull(tgtType));
+        }
+
+        /// <summary>
         ///     True when this member resolves to a <b>raw</b> assignment of a nullable reference into a
         ///     non-nullable one — the only shape that actually emits CS8601. A converter or a NullHandling
         ///     strategy means the emitter routes the value through something that deals with the null
@@ -1339,8 +1351,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="converterMethod" /> resolves to a USER-declared map/converter method whose
-        ///     parameter is a non-nullable reference type. This is the fact the emitter's <c>IsSynthesized</c> proxy
+        ///     True when <paramref name="converter" /> resolves to a USER-declared map/converter method, or to a conversion
+        ///     operator of the user's, whose parameter is a non-nullable reference type. This is the fact the emitter's <c>IsSynthesized</c> proxy
         ///     stood in for: a synthesized nested mapper (<c>__DwarfMap_Obj_</c>) has a non-nullable parameter and
         ///     null-guards internally, so a nullable source argument is null-forgiven; a user-declared nested map
         ///     (<c>MapFlat(FlatSrc s)</c>) has the same non-nullable parameter but is invisible to
@@ -1356,8 +1368,9 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods)
         {
-            return FindConverter(converter, autoCandidates, allMethods) is { } m &&
-                   m.ParamType.IsReferenceType && m.ParamType.NullableAnnotation == NullableAnnotation.NotAnnotated;
+            return GeneratedNames.IsUserConvForbiddingNull(converter.Name) ||
+                   (FindConverter(converter, autoCandidates, allMethods) is { } m &&
+                    m.ParamType.IsReferenceType && m.ParamType.NullableAnnotation == NullableAnnotation.NotAnnotated);
         }
 
         /// <summary>
@@ -1397,7 +1410,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The null handling a <b>user-declared</b> converter's call site needs, asked once where that converter
+        ///     The null handling a <b>user-declared</b> converter's call site needs - a method's, or the type's own
+        ///     conversion operator's - asked once where that converter
         ///     is chosen so that every edge which routes through <c>TryResolveConversion</c> — a member, a collection
         ///     element, a dictionary value, a flatten leaf — gets the same answer.
         ///     <para>
@@ -1471,7 +1485,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     [MapProperty], flatten, and both constructor-argument paths): does a nullable-reference source flowing
         ///     into a user-declared converter with a non-nullable parameter need null-forgiving, AND — coupled here so
         ///     no site can forgive without also signalling — does it warrant DWARF070? Gated on the DESTINATION being
-        ///     non-nullable (<see cref="NullRefIntoNonNullableRef" />): a nullable destination legitimately propagates
+        ///     non-nullable (<see cref="NullRefTheDestinationCannotHold" />): a nullable destination legitimately propagates
         ///     the null. Emits DWARF070 exactly when it returns true, so the emitter's <c>!</c> and the diagnostic can
         ///     never diverge across sites. Returning the flag is what the emitter reads via
         ///     <c>MemberMap.ConverterParamIsNonNullableRef</c>.
@@ -1627,7 +1641,7 @@ namespace DwarfMapper.Generator.Pipeline
             List<DiagnosticInfo> diagnostics,
             NullSourceKind kind = NullSourceKind.SourceMember)
         {
-            var forgive = NullRefIntoNonNullableRef(srcType, tgtType) && ConverterParamIsNonNullableRef(converter, autoCandidates, allMethods);
+            var forgive = NullRefTheDestinationCannotHold(srcType, tgtType) && ConverterParamIsNonNullableRef(converter, autoCandidates, allMethods);
             if (forgive)
             {
                 // kind defaults to SourceMember and the member/flatten/constructor-argument callers take that

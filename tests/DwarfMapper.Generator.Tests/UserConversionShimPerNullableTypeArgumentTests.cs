@@ -78,8 +78,8 @@ namespace DwarfMapper.Generator.Tests
             var (diagnostics, generated, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
             Assert.True(assembly is not null,
                 "did not emit: " + string.Join(", ", diagnostics.Concat(errors).Select(e => e.Id + " " + e.GetMessage(CultureInfo.InvariantCulture))));
-            Assert.Contains("A = __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
-            Assert.Contains("B = __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
+            Assert.Contains("A = s.A is null ? null! : __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
+            Assert.Contains("B = s.B is null ? null! : __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
             Assert.Equal("a|b", assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
     }

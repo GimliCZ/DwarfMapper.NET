@@ -162,6 +162,17 @@ section must stay under 125,000 characters.
 - **A conversion operator that returns a nullable reference no longer warns in the generated file.** Calling
   `implicit operator string?(UserId id)` was CS8600 and CS8603 there, even for a `string?` member. Into a
   destination that forbids null the operator is now reported as `DWARF107`, as a converter method is.
+- **A null on its way into a conversion operator is handled as it is for a converter method.** The operator was given
+  the null with nothing said: a null `string?` mapped through `implicit operator Tag(string text)` reached the operator,
+  which usually threw on it, even for a `Tag?` that could hold the null. Where the destination is a nullable reference
+  the null now stays null and the operator is not called; where it is not nullable the member is reported as
+  `DWARF070`. An operator whose own parameter is nullable is still given the null.
+- **`DWARF070` covers a converter into a value type.** `string? Count` into `int Count` through your own
+  `static int Parse(string text)` was CS8604 inside the generated file, on a member, an element, a dictionary value,
+  a constructor argument or a mapping parameter. It is now reported at the mapper, as it already was for a converter
+  into a reference type.
+- **`DWARF070` covers an unflattened member (`[MapProperty("City", "Address.City")]`).** A nullable source there was
+  CS8601 inside the generated file, or CS8604 through a converter.
 - **A `[MapDerivedType]` arm over a C# 15 union takes the case as the union declares it.** An attribute cannot write
   `Holder<string?>`, so an arm naming `Holder<string>` mapped that case as if its value could not be null, without
   `DWARF070`. An arm's target case had the same gap, with CS8620 in the generated file.

@@ -626,7 +626,8 @@ The same destination member is configured more than once — by both an attribut
 Something that may be null is being written into a destination slot whose type says it cannot hold one. That
 something is one of four things, and the message says which:
 
-* **`Source member 'X'`** — a nullable reference member of the source type (`string?` into `string`). The
+* **`Source member 'X'`** — a nullable reference member of the source type (`string?` into `string`, or `string?` into
+  `int` through a converter whose parameter forbids null, `int Parse(string text)`; a conversion operator counts as one). The
   nullability is the one the compiler uses, attributes included: a `[MaybeNull] string` source counts as nullable,
   and a `[DisallowNull] string?` destination counts as non-nullable. `[NotNull]` and `[AllowNull]` are not read,
   so they cannot silence this warning.
