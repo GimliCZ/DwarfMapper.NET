@@ -35,7 +35,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static MapMethodModel Model(string returnType, bool generated) =>
             new("Map", "public", returnType, "global::Demo.Src", "s", true,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(Array.Empty<string>()),
+                EquatableArray.From(Array.Empty<HookCall>()),
                 EquatableArray.From(Array.Empty<HookCall>()),
                 false,
                 "",

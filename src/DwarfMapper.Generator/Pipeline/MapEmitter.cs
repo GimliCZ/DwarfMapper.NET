@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 
 namespace DwarfMapper.Generator.Pipeline
@@ -462,9 +463,7 @@ namespace DwarfMapper.Generator.Pipeline
             var willUsePreservePath = method.IsPreserveMode && method.ParameterIsReferenceType && (isSynthesizedRecursive || isPublicWithCtx);
             if (!willUsePreservePath && !willUseSetNullPath)
             {
-                foreach (var before in method.EmitBeforeHooks)
-                    sb.Append(indent).Append("    ").Append(before).Append('(').Append(method.EmitParameterName)
-                        .AppendLine(");");
+                AppendHooks(sb, indent + "    ", method.BeforeHooks, method.EmitParameterName);
             }
 
             var hasCtorArgs = method.ConstructorArguments.Count > 0;
@@ -569,21 +568,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 EmitUnflattenAssignments(sb, method, "__dwarf_target", ctxVarName, depthPassFwd, indent + "    ");
 
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(method.EmitParameterName).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "    ", method.AfterHooks, method.EmitParameterName, "__dwarf_target");
 
                 sb.Append(indent).AppendLine("    return __dwarf_target;");
                 sb.Append(indent).AppendLine("}");
@@ -674,26 +659,40 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (useLocalForm)
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(method.EmitParameterName).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "    ", method.AfterHooks, method.EmitParameterName, "__dwarf_target");
 
                 sb.Append(indent).Append("    return __dwarf_target;").AppendLine();
             }
 
             sb.Append(indent).AppendLine("}");
+        }
+
+        /// <summary>
+        ///     Writes the calls of <paramref name="hooks" />, one statement each, in the order the mapper declares them.
+        ///     <paramref name="target" /> is read by after-hooks only.
+        /// </summary>
+        private static void AppendHooks(StringBuilder sb, string indent, EquatableArray<HookCall> hooks, string source, string target = "")
+        {
+            foreach (var hook in hooks)
+            {
+                sb.Append(indent).Append(hook.EmitName).Append('(');
+                if (hook.TakesSource)
+                {
+                    sb.Append(Cast(hook.SourceCast)).Append(source);
+                }
+
+                if (hook.TakesTarget)
+                {
+                    sb.Append(hook.TakesSource ? ", " : "").Append(hook.TargetByRef ? "ref " : Cast(hook.TargetCast)).Append(target);
+                }
+
+                sb.AppendLine(");");
+            }
+
+            static string Cast(string? type)
+            {
+                return type is null ? "" : "(" + type + ")";
+            }
         }
 
         /// <summary>
@@ -761,8 +760,7 @@ namespace DwarfMapper.Generator.Pipeline
             // A cached node returns immediately above; hooks must not fire again for the same source.
             if (isPublicMethod)
             {
-                foreach (var before in method.EmitBeforeHooks)
-                    sb.Append(indent).Append("    ").Append(before).Append('(').Append(p).AppendLine(");");
+                AppendHooks(sb, indent + "    ", method.BeforeHooks, p);
             }
 
             // Step 2: Construct target. For the register-before-populate algorithm, the ctor
@@ -860,23 +858,9 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // After hooks (public methods only), then return.
-            if (isPublicMethod && method.AfterHooks.Count > 0)
+            if (isPublicMethod)
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(p).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_t").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "    ", method.AfterHooks, p, "__dwarf_t");
             }
 
             // Step 5: Register a struct, now that it is complete.
@@ -1138,8 +1122,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            foreach (var before in method.EmitBeforeHooks)
-                sb.Append(indent).Append("    ").Append(before).Append('(').Append(src).AppendLine(");");
+            AppendHooks(sb, indent + "    ", method.BeforeHooks, src);
 
             foreach (var member in method.Members)
             {
@@ -1173,21 +1156,7 @@ namespace DwarfMapper.Generator.Pipeline
                 EmitDeferredAssignments(sb, method, dst, ctxVar, "0", indent + "    ");
             }
 
-            foreach (var after in method.AfterHooks)
-            {
-                sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                if (after.TakesSource)
-                {
-                    sb.Append(src).Append(", ");
-                }
-
-                if (after.TargetByRef)
-                {
-                    sb.Append("ref ");
-                }
-
-                sb.Append(dst).AppendLine(");");
-            }
+            AppendHooks(sb, indent + "    ", method.AfterHooks, src, dst);
 
             if (!method.UpdateReturnsVoid)
             {
@@ -1297,8 +1266,7 @@ namespace DwarfMapper.Generator.Pipeline
             // enter so they fire exactly once for the root.
             if (isPublicMethod)
             {
-                foreach (var before in method.EmitBeforeHooks)
-                    sb.Append(indent).Append("        ").Append(before).Append('(').Append(p).AppendLine(");");
+                AppendHooks(sb, indent + "        ", method.BeforeHooks, p);
             }
 
             var hasCtorArgs = method.ConstructorArguments.Count > 0;
@@ -1412,21 +1380,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (useLocal)
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("        ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(p).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "        ", method.AfterHooks, p, "__dwarf_target");
 
                 sb.Append(indent).AppendLine("        return __dwarf_target;");
             }
@@ -1475,8 +1429,7 @@ namespace DwarfMapper.Generator.Pipeline
             var depthPassFwd = isSynthesizedRecursive ? "depth + 1" : "0";
 
             // Before hooks (if any)
-            foreach (var before in method.EmitBeforeHooks)
-                sb.Append(indent).Append("    ").Append(before).Append('(').Append(p).AppendLine(");");
+            AppendHooks(sb, indent + "    ", method.BeforeHooks, p);
 
             // Switch expression. `return {p} switch` is TARGET-TYPED by the method's own return type
             // (the `return` statement's context), so each arm's converter — which naturally returns the
@@ -1512,21 +1465,7 @@ namespace DwarfMapper.Generator.Pipeline
             // After hooks (if any), then return
             if (hasAfter)
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(p).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "    ", method.AfterHooks, p, "__dwarf_target");
 
                 sb.Append(indent).AppendLine("    return __dwarf_target;");
             }

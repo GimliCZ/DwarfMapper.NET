@@ -949,6 +949,27 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                         public partial RootDto Map(Root r);
                                                     }
                                                     """, "DwarfGenerator");
+
+            // Hooks whose name the mapper gives another method too (round 37, H-04): the call writes the types the hook
+            // declares, or C# takes the overload closer to the map's. The one hook case above has its name to itself.
+            yield return ("OverloadedHooks", """
+                                             #nullable enable
+                                             using DwarfMapper;
+                                             namespace Demo;
+                                             public class Animal { public int X { get; set; } }
+                                             public class Dog : Animal { }
+                                             public class AnimalDto { public int X { get; set; } }
+                                             public class DogDto : AnimalDto { }
+                                             [DwarfMapper]
+                                             public partial class M
+                                             {
+                                                 public partial DogDto Map(Dog s);
+                                                 [BeforeMap] private void Check(Animal s) { }
+                                                 private void Check(Dog s) { }
+                                                 [AfterMap] private void Finish(Animal s, AnimalDto d) { }
+                                                 [AfterMap] private void Finish(Dog s, DogDto d) { }
+                                             }
+                                             """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

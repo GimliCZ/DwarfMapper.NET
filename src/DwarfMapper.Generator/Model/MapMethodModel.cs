@@ -272,7 +272,7 @@ namespace DwarfMapper.Generator.Model
         string ParameterName,
         bool ParameterIsReferenceType,
         EquatableArray<MemberMap> Members,
-        EquatableArray<string> BeforeHooks,
+        EquatableArray<HookCall> BeforeHooks,
         EquatableArray<HookCall> AfterHooks,
         bool IsProjection,
         string ElementTargetTypeFullName,
@@ -408,11 +408,5 @@ namespace DwarfMapper.Generator.Model
         ///     lookup and a synthesized signature take. For an update-into it is the parameter written to.
         /// </summary>
         public string EmitReturnType => TypeNames.Emitted(IsUpdateInto ? EmitUpdateTargetTypeSignature : EmitReturnTypeSignature, ReturnTypeFullName);
-
-        /// <summary>
-        ///     <see cref="BeforeHooks" /> as they must be written into emitted C# — a <c>[BeforeMap]</c> method
-        ///     the consumer named <c>@class</c> is called by name from the generated body.
-        /// </summary>
-        public IEnumerable<string> EmitBeforeHooks => BeforeHooks.Select(Identifiers.Escape);
     }
 }

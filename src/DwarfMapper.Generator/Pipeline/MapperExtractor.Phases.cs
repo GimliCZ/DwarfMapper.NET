@@ -1823,7 +1823,7 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         tlMember
                     }),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     false,
                     "",
@@ -2238,7 +2238,7 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         asElemMember
                     }),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     false,
                     "",
@@ -2441,7 +2441,7 @@ namespace DwarfMapper.Generator.Pipeline
                     method.Parameters[0].Name,
                     true,
                     EquatableArray.From(Array.Empty<MemberMap>()),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     true,
                     TypeNames.Identity(projTargetNamed),
@@ -3130,7 +3130,7 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         spanElemMember
                     }),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     false,
                     "",
@@ -3346,7 +3346,7 @@ namespace DwarfMapper.Generator.Pipeline
                         ExcludingPair(decls.MapperMethods, genSrc, genTgt),
                         acc.Synthesized,
                         genLoc,
-                        "Map",
+                        GeneratedNames.PairMap,
                         acc.Diagnostics,
                         out var gConv,
                         out var gNull,
@@ -3390,7 +3390,7 @@ namespace DwarfMapper.Generator.Pipeline
                     withheld = false;
 
                     acc.Methods.Add(new MapMethodModel(
-                        "Map",
+                        GeneratedNames.PairMap,
                         "public",
                         TypeNames.Identity(genTgt),
                         TypeNames.Identity(genSrc),
@@ -3400,7 +3400,7 @@ namespace DwarfMapper.Generator.Pipeline
                         {
                             gMember
                         }),
-                        EquatableArray.From(Array.Empty<string>()),
+                        EquatableArray.From(Array.Empty<HookCall>()),
                         EquatableArray.From(Array.Empty<HookCall>()),
                         false,
                         "",
@@ -3571,7 +3571,7 @@ namespace DwarfMapper.Generator.Pipeline
                 withheld = false;
 
                 acc.Methods.Add(new MapMethodModel(
-                    "Map",
+                    GeneratedNames.PairMap,
                     "public",
                     TypeNames.Identity(genTgt),
                     TypeNames.Identity(genSrc),

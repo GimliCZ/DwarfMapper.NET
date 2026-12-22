@@ -30,7 +30,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static MapMethodModel Dispatch(bool isRecursionCapable = true, bool isPartial = true) =>
             new("Map", "public", AnimalDtoFqn, AnimalFqn, "a", true,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(Array.Empty<string>()),
+                EquatableArray.From(Array.Empty<HookCall>()),
                 EquatableArray.From(Array.Empty<HookCall>()),
                 false,
                 "",
@@ -41,7 +41,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static MapMethodModel Caller(string name, MemberMap[] members, MemberMap[]? ctorArgs = null, bool isPartial = true, bool isRecursionCapable = false, int maxDepth = 64) =>
             new(name, "public", "global::Demo.ZooDto", "global::Demo.Zoo", "z", true,
                 EquatableArray.From(members),
-                EquatableArray.From(Array.Empty<string>()),
+                EquatableArray.From(Array.Empty<HookCall>()),
                 EquatableArray.From(Array.Empty<HookCall>()),
                 false,
                 "",

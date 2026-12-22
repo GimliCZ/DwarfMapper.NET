@@ -23,7 +23,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static MapMethodModel Dispatch(string name, bool isPartial, params DerivedTypeArm[] arms) =>
             new(name, "public", "global::Demo.AnimalDto", "global::Demo.Animal", "a", true,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(Array.Empty<string>()),
+                EquatableArray.From(Array.Empty<HookCall>()),
                 EquatableArray.From(Array.Empty<HookCall>()),
                 false,
                 "",

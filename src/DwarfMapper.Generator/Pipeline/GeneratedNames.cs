@@ -28,6 +28,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public const string Base = Root + "_";
 
+        /// <summary>
+        ///     The method a <c>[GenerateMap]</c> pair adds to the mapper. The one generated name a consumer calls, and the one
+        ///     a method of the mapper can share.
+        /// </summary>
+        public const string PairMap = "Map";
+
         // ── Base-sharing category prefixes (IsSynthesized covers all of these) ──
         public const string ObjectMap = Base + "Obj_"; // auto-nested object mapper
         public const string Dispatch = Base + "Disp_"; // [MapDerivedType] Preserve dispatch wrapper

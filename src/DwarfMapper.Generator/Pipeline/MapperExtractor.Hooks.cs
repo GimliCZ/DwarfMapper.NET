@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Generator.Collections;
@@ -131,7 +132,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     element, a <c>[MapDerivedType]</c> or C# 15 union dispatch. There were five copies of this, and what one of
         ///     them reported the others left out in silence (round 37, H-02).
         /// </remarks>
-        private static (EquatableArray<string> Before, EquatableArray<HookCall> After) HooksFor(
+        private static (EquatableArray<HookCall> Before, EquatableArray<HookCall> After) HooksFor(
             Compilation compilation,
             MapperDeclarations decls,
             ITypeSymbol source,
@@ -143,7 +144,7 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var hook in decls.AfterHookDefs.Where(h => h.AppliesTo(compilation, source, target)))
                 if (WhyItCannotRun(hook, target, location) is not { } refusal)
                 {
-                    after.Add(new HookCall(hook.Name, hook.Source is not null, hook.TargetRefKind == RefKind.Ref));
+                    after.Add(CallOf(decls, hook, source, target));
                 }
                 else if (!diagnostics.Contains(refusal))
                 {
@@ -151,8 +152,48 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(refusal);
                 }
 
-            return (EquatableArray.From(decls.BeforeHookDefs.Where(h => h.AppliesTo(compilation, source, target)).Select(h => h.Name)),
-                EquatableArray.From(after));
+            var before = decls.BeforeHookDefs.Where(h => h.AppliesTo(compilation, source, target)).Select(h => CallOf(decls, h, source, target));
+            return (EquatableArray.From(before), EquatableArray.From(after));
+        }
+
+        /// <summary>
+        ///     The call that reaches <paramref name="hook" /> from a map of <paramref name="source" /> to
+        ///     <paramref name="target" />, and no other method of its name.
+        /// </summary>
+        private static HookCall CallOf(MapperDeclarations decls, HookDeclaration hook, ITypeSymbol source, ITypeSymbol target)
+        {
+            return new HookCall(hook.Name,
+                hook.Source is not null,
+                hook.Target is not null,
+                hook.TargetRefKind == RefKind.Ref,
+                CastTo(hook.Source, source),
+                CastTo(hook.Target, target));
+
+            string? CastTo(ITypeSymbol? declared, ITypeSymbol argument)
+            {
+                return declared is not null && !SymbolEqualityComparer.Default.Equals(declared, argument) && SharesItsName(decls, hook.Name)
+                    ? TypeNames.Emitted(declared)
+                    : null;
+            }
+        }
+
+        /// <summary>
+        ///     Whether a call of <paramref name="name" /> could reach another method than the hook of that name: one the
+        ///     mapper declares or inherits, or the <c>Map</c> a <c>[GenerateMap]</c> pair adds, which no symbol shows. An
+        ///     override counts with the method it overrides - C# resolves the call in that one's class, among its overloads.
+        /// </summary>
+        private static bool SharesItsName(MapperDeclarations decls, string name)
+        {
+            if (decls.GenPairs.Count > 0 && string.Equals(name, GeneratedNames.PairMap, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var found = 0;
+            for (INamedTypeSymbol? type = decls.ClassSymbol; type is not null; type = type.BaseType)
+                found += type.GetMembers(name).Length;
+
+            return found > 1;
         }
 
         /// <summary>

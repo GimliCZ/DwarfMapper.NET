@@ -114,7 +114,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         [
             "TargetName", "SourceName", "MethodName", "ParameterName", "ClassName", "ContainingTypes",
             "ConventionMethodNames", "UpdateTargetParameterName", "SpanTargetParameterName",
-            "AsyncCancellationParam", "FactoryMethod", "BeforeHooks", "ConverterMethod", "WhenPredicate",
+            "AsyncCancellationParam", "FactoryMethod", "ConverterMethod", "WhenPredicate",
             "UpsertKeyMember", "ForwardName", "BackwardName", "DestMember",
 
             // Not a model field: ISymbol.Name itself, the accessor every one of the above ultimately came from

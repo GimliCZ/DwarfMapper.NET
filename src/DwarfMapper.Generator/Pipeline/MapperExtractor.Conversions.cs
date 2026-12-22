@@ -1057,10 +1057,9 @@ namespace DwarfMapper.Generator.Pipeline
                         }
                 }
 
-                // "Map" is the name the [GenerateMap] emission loop gives every pair it produces.
                 if (!alreadyDeclared)
                 {
-                    candidates.Add(("Map", src, tgt));
+                    candidates.Add((GeneratedNames.PairMap, src, tgt));
                 }
             }
 

@@ -384,6 +384,35 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Equal("rex!|1", Run(run));
         }
 
+        /// <summary>Round 37 H-04, on a union map: the hook that was declared runs, not an overload closer to the union.</summary>
+        [Fact]
+        public void A_hook_that_shares_its_name_with_a_closer_overload_runs_on_a_union_map()
+        {
+            var run = Roslyn512Harness.CompilesClean(Pets + """
+                [DwarfMapper] public partial class M
+                {
+                    public static string Text = "";
+                    public partial PetDto Map(Pet p);
+                    public partial CatDto Map(Cat c);
+                    public partial DogDto Map(Dog d);
+                    [BeforeMap] private void H(System.ValueType p) => Text += "before ";
+                    private void H(Pet p) => Text += "NOT-A-HOOK ";
+                    [AfterMap] private void H(System.ValueType p, System.ValueType d) => Text += "after ";
+                    private void H(Pet p, PetDto d) => Text += "NOT-A-HOOK ";
+                }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        new M().Map(new Pet(new Dog("rex")));
+                        return M.Text;
+                    }
+                }
+                """);
+
+            Assert.Equal("before after ", Run(run));
+        }
+
         [Fact]
         public void A_case_with_no_arm_is_DWARF114_naming_it_and_the_two_remedies()
         {

@@ -235,6 +235,9 @@ namespace DwarfMapper.Generator.Tests.Golden
                 {
                     // The lift's converted value cast to the destination, which no member was before round 37 (C-16).
                     "NullIntoNullableStruct", "Cost = s.Cost.HasValue ? (global::Demo.Price?)"
+                },
+                {
+                    "OverloadedHooks", "Finish((global::Demo.Animal)s, (global::Demo.AnimalDto)__dwarf_target);"
                 }
             };
         }

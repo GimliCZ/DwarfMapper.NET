@@ -1,4 +1,4 @@
-# DwarfMapper golden output manifest — 1030 cases.
+# DwarfMapper golden output manifest — 1031 cases.
 # One line per pinned case: <case-id> <sha256 of generated source + full diagnostics>.
 # Regenerate deliberately with DWARF_GOLDEN_UPDATE=1; never edit by hand.
 cmb:Cmb_FlagsEnum|DictStringKey|Identity 5c7416d48daa6302abd2fd4c9502f656bdf1499616d39a6fd2fc2fdfe932e3ca
@@ -970,6 +970,7 @@ feat:NullableExtraParameter e33671f22954466a7cc1a19b3f1845e5b98d22eb09aa15481f21
 feat:NullableReturnConverter 9ab526964580c058dc2cb67c25b2059ef82fd749908e2b08520700ebead644e0
 feat:NullableReturnType e729039406f5e714d5b34c76dfde1ed14d9e36acb8af94482022805a66af5465
 feat:NullableSourceParameter efe62264a80f16fed28f515cf37e143116ef2d6e833d98a37c6b2d1fbe2a07ff
+feat:OverloadedHooks ca5d770da66f3301c67615f7c22a2b66e667d75982123bb993b0d1206eae8fbe
 feat:PreserveReferences 9d2c4d34923143fea115e75074ad5ab66fb9412d624d7d15cc63946579c43404
 feat:Projection 961122d8a2a833842322689f302c79c109f3c87f038a336a1f992fbbf72356a2
 feat:RegistryBasic 0fe877a3c63b87acfd6ad29a263290e7821c717b0ef1ed45803d2fcf80a578d8
