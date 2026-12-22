@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -52,6 +53,7 @@ namespace DwarfMapper.Generator.Pipeline
         // The dense enum-keyed dictionary helper ([MapDenseEnumKeys]).
         public const string DenseEnum = "__DwarfDense_";
         public const string UserConv = Base + "UserConv_"; // user-defined conversion operator
+        public const string OrNull = "_orNull"; // ends the name of one whose operator returns a nullable reference
         public const string EnumToStr = Base + "EnumStr_"; // enum -> string (by name)
         public const string StrToEnum = Base + "StrEnum_"; // string -> enum (by name)
 
@@ -93,6 +95,15 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     True when <paramref name="name" /> wraps a conversion operator that is declared to return a nullable reference
+        ///     (<c>implicit operator string?(UserId id)</c>), so what it hands back may be null.
+        /// </summary>
+        public static bool IsNullableUserConv(string? name)
+        {
+            return IsUserConv(name) && name.EndsWith(OrNull, StringComparison.Ordinal);
+        }
+
+        /// <summary>
         ///     True when <paramref name="name" /> wraps a USER-DEFINED conversion operator
         ///     (<see cref="UserConv" />) — <c>UserConversionConverter</c>'s synthesized shim around an
         ///     <c>implicit</c>/<c>explicit operator</c> the caller wrote. Round 29 T0.2 fix-round-2: a span map's
@@ -101,7 +112,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     map separately checks for pair-scoped customization of that) or the enum arms (byte-identical
         ///     <c>CreateChecked</c>, no customization surface at all).
         /// </summary>
-        public static bool IsUserConv(string? name)
+        public static bool IsUserConv([NotNullWhen(true)] string? name)
         {
             return name is not null && name.StartsWith(UserConv, StringComparison.Ordinal);
         }

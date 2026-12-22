@@ -2426,8 +2426,9 @@ sight says nothing at all. This reports the conflict, not the attribute.
 **A converter's nullable return is stored where null is forbidden** · Warning
 
 A map or converter method you declared is typed to hand back a nullable reference — `partial ChildDto? ToDto(Child c)`
-— and DwarfMapper is writing its result somewhere that cannot hold null: a member, a collection element, a
-dictionary value, a constructor parameter, a span element or an async-stream element.
+— or a conversion operator is, `implicit operator string?(UserId id)`, and DwarfMapper is writing its result somewhere
+that cannot hold null: a member, a collection element, a dictionary key or value, a constructor parameter, a span
+element or an async-stream element. An operator is named by what it returns, `operator string?`.
 
 The generated call is **null-forgiven** (`ToDto(s.Inner)!`), because the alternative is `CS8600`/`CS8601`/
 `CS8603`/`CS8604` inside a `.g.cs` you cannot edit and cannot suppress. That trade is the whole reason this
@@ -2437,7 +2438,7 @@ at the mapping site.
 
 | You want | Use |
 |---|---|
-| the converter never to return null | declare it non-nullable (`partial ChildDto ToDto(Child c)`) |
+| the converter never to return null | declare it non-nullable (`partial ChildDto ToDto(Child c)`, `operator string(UserId id)`) |
 | null to be a legal value here | make the destination nullable (`ChildDto? Inner`, `List<ChildDto?>`, `Dictionary<string, ChildDto?>`) |
 | to accept the stored null knowingly | `dotnet_diagnostic.DWARF107.severity = none` in a `.globalconfig` |
 

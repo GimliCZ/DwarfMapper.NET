@@ -159,6 +159,9 @@ section must stay under 125,000 characters.
 - **A conversion operator of a generic type no longer warns in the generated file.** A `Wrapper<string>` and a
   `Wrapper<string?>` member converted by the same operator shared one generated call, typed for `Wrapper<string>`
   (CS8620), and an operator returning `Box<string?>` was called through a method returning `Box<string>` (CS8619).
+- **A conversion operator that returns a nullable reference no longer warns in the generated file.** Calling
+  `implicit operator string?(UserId id)` was CS8600 and CS8603 there, even for a `string?` member. Into a
+  destination that forbids null the operator is now reported as `DWARF107`, as a converter method is.
 - **A `[MapDerivedType]` arm over a C# 15 union takes the case as the union declares it.** An attribute cannot write
   `Holder<string?>`, so an arm naming `Holder<string>` mapped that case as if its value could not be null, without
   `DWARF070`. An arm's target case had the same gap, with CS8620 in the generated file.

@@ -1549,8 +1549,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="converterMethod" /> resolves to a USER-declared map/converter method whose
-        ///     RETURN is a nullable-annotated reference type. The mirror of
+        ///     True when <paramref name="converter" /> resolves to a USER-declared map/converter method, or to a conversion
+        ///     operator of the user's, whose RETURN is a nullable-annotated reference type. The mirror of
         ///     <see cref="ConverterParamIsNonNullableRef" />, reading the third element of the same tuples, and the
         ///     fact <c>MemberMap</c> was missing entirely: it carried the argument side and nothing at all for the
         ///     result side, so <c>partial ChildDto? ToDto(Child c)</c> feeding a non-nullable <c>ChildDto Inner</c>
@@ -1562,8 +1562,9 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods)
         {
-            return FindConverter(converter, autoCandidates, allMethods) is { } m &&
-                   m.ReturnType.IsReferenceType && m.ReturnType.NullableAnnotation == NullableAnnotation.Annotated;
+            return GeneratedNames.IsNullableUserConv(converter.Name) ||
+                   (FindConverter(converter, autoCandidates, allMethods) is { } m &&
+                    m.ReturnType.IsReferenceType && m.ReturnType.NullableAnnotation == NullableAnnotation.Annotated);
         }
 
         /// <summary>
@@ -1608,7 +1609,7 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(
                     DiagnosticDescriptors.ConverterNullableReturnToNonNullableTarget,
                     location,
-                    converter.Name,
+                    GeneratedNames.IsUserConv(converter.Name) ? "operator " + tgtType.ToDisplayString() + "?" : converter.Name,
                     MessageArg2: NullTargetLabel(targetName, kind)));
             }
 
