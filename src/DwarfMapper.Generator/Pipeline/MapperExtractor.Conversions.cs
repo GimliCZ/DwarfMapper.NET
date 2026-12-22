@@ -420,7 +420,7 @@ namespace DwarfMapper.Generator.Pipeline
             ambiguous = false;
 
             foreach (var c in req.AutoCandidates)
-                if (!IsReserved(req.ReservedConverters, c.Name) && HasImplicitConversion(req.Compilation, req.SrcType, c.ParamType) && HasImplicitConversion(req.Compilation, c.ReturnType, req.TgtType))
+                if (!IsReserved(req.ReservedConverters, c.Name) && Fits(req.Compilation, c, req.SrcType, req.TgtType))
                 {
                     ambiguous |= found is not null;
                     found ??= (c.Name, c.ParamType);
@@ -440,7 +440,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (HasImplicitConversion(req.Compilation, req.SrcType, m.ParamType) && HasImplicitConversion(req.Compilation, m.ReturnType, req.TgtType))
+                if (Fits(req.Compilation, m, req.SrcType, req.TgtType))
                 {
                     ambiguous |= found is not null;
                     found ??= (m.Name, m.ParamType);
@@ -1062,57 +1062,35 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The candidate list minus the pair being resolved.
+        ///     The candidate lists for a map of a value, an enum or a collection, which is converted as a whole: without any
+        ///     map of the mapper that fits the pair, the one being resolved among them. A method written by hand that fits it
+        ///     stays: it is what converts it.
         /// </summary>
         /// <remarks>
-        ///     Only matters for a pair resolved as a whole rather than member by member — a top-level collection,
-        ///     dictionary or value-like <c>[GenerateMap]</c>. Left in, the pair finds ITSELF:
-        ///     <c>
-        ///         [GenerateMap&lt;int,
-        ///         long&gt;]
-        ///     </c>
-        ///     would resolve its own <c>Map</c> as its converter and emit <c>return Map(src);</c>,
-        ///     which compiles, reports nothing, and recurses until the stack ends.
+        ///     Such a pair finds ITSELF by signature: <c>[GenerateMap&lt;int, long&gt;]</c> would resolve its own <c>Map</c> as
+        ///     its converter and emit <c>return Map(src);</c>, which compiles, reports nothing, and recurses until the stack
+        ///     ends. Two maps of one enum under two names each found the other (round 37 E-15). And a map between other types
+        ///     took the value through a conversion that changes it (round 37 C-32): beside <c>string Two(int)</c>, <c>string
+        ///     One(char)</c> gave "97" for 'a'; beside <c>float Two(string)</c>, <c>double One(string)</c> gave what a float
+        ///     can hold. What such a map does, this one does itself.
+        ///     <para>
+        ///         Only for the pair as a whole: the elements of a collection are resolved with the same lists, and go to
+        ///         the maps declared for them.
+        ///     </para>
         /// </remarks>
-        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> ExcludingPair(
-            List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> candidates,
+        private static (List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> Methods, List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> Maps) CandidatesForAWholePair(
+            MapperDeclarations decls,
+            Compilation compilation,
             ITypeSymbol src,
             ITypeSymbol tgt)
         {
-            var result = new List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)>(candidates.Count);
-            foreach (var c in candidates)
-                if (!SymbolEqualityComparer.Default.Equals(c.ParamType, src) || !SymbolEqualityComparer.Default.Equals(c.ReturnType, tgt))
-                {
-                    result.Add(c);
-                }
-
-            return result;
+            return (decls.AllMethods.Where(m => !Fits(compilation, m, src, tgt) || !DeclaredMaps(decls.ClassSymbol, m.Name, m.ParamType).Any()).ToList(),
+                decls.MapperMethods.Where(m => !Fits(compilation, m, src, tgt)).ToList());
         }
 
         /// <summary>
-        ///     The candidate list minus every map the class DECLARES for the pair being resolved, the one being resolved
-        ///     among them. A method written by hand for the pair stays: it is what converts it.
-        /// </summary>
-        /// <remarks>
-        ///     Two maps of one enum under two names - <c>partial KindDto One(Kind k)</c> and <c>Two(Kind k)</c> - each found
-        ///     the other here, and the value went round between them (round 37 E-15). Only a map of a value resolves its own
-        ///     pair whole; a map that builds an object never asks.
-        /// </remarks>
-        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> ExcludingDeclaredMapsOf(
-            List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> candidates,
-            INamedTypeSymbol classSymbol,
-            ITypeSymbol src,
-            ITypeSymbol tgt)
-        {
-            return candidates.Where(c => !SymbolEqualityComparer.Default.Equals(c.ParamType, src) ||
-                                         !SymbolEqualityComparer.Default.Equals(c.ReturnType, tgt) ||
-                                         !DeclaredMaps(classSymbol, c.Name, c.ParamType).Any())
-                             .ToList();
-        }
-
-        /// <summary>
-        ///     The candidate list for <paramref name="pair" /> - an arm of <paramref name="map" />, or the pair of a map of a
-        ///     value itself - minus the <c>[MapDerivedType]</c> dispatches that could only hand the object back to that map.
+        ///     The candidate list for an <paramref name="arm" /> of <paramref name="dispatch" />, minus the
+        ///     <c>[MapDerivedType]</c> dispatches that could only hand its object back, the arm's own among them.
         /// </summary>
         /// <remarks>
         ///     A dispatching method matches every arm of its own by signature — a derived source converts to the declared
@@ -1125,25 +1103,24 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <para>
         ///         Another dispatch matches the same way, and each can be what the other's arm chooses (round 37 E-14):
         ///         <c>[MapDerivedType&lt;Dog, PetDto&gt;]</c> on both <c>PetDto One(IPet)</c> and <c>PetDto Two(IBark)</c>
-        ///         is enough. So another dispatch is a candidate only when it is declared for the pair's own source type,
-        ///         which is narrower than the type this map takes, or when every arm such an object can meet there has a
-        ///         target more derived than the type this map returns. Neither can go on for ever, so no object comes back.
-        ///         A dispatch without an arm for such an object is none either: all it could do is throw.
+        ///         is enough. So another dispatch is a candidate only when it is declared for the arm's own source type,
+        ///         which is narrower than the type this one takes, or when every arm such an object can meet there has a
+        ///         target more derived than the type this one returns. Neither can go on for ever, so no object comes back.
+        ///         A dispatch with no arm for such an object is none either: all it could do is throw.
         ///     </para>
         ///     <para>
-        ///         Only for the pair itself: the elements of a collection are resolved with the same list, and an element
-        ///         is another object.
+        ///         Only for the arm as a whole: when it maps a collection, the elements are resolved with the same list, and
+        ///         an element is another object.
         ///     </para>
         /// </remarks>
         private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> ExcludingDispatchesThatHandBack(
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> candidates,
             INamedTypeSymbol classSymbol,
             Compilation compilation,
-            (ITypeSymbol Source, ITypeSymbol Target) map,
-            (ITypeSymbol Source, ITypeSymbol Target) pair)
+            (ITypeSymbol Source, ITypeSymbol Target) dispatch,
+            (ITypeSymbol Source, ITypeSymbol Target) arm)
         {
-            return candidates.Where(c => !Converts(pair.Source, c.ParamType) ||
-                                         !Converts(c.ReturnType, pair.Target) ||
+            return candidates.Where(c => !Fits(compilation, c, arm.Source, arm.Target) ||
                                          DispatchArms(classSymbol, c.Name, c.ParamType) is not { Count: > 0 } arms ||
                                          TakesItOnward(c.ParamType, arms))
                              .ToList();
@@ -1153,24 +1130,33 @@ namespace DwarfMapper.Generator.Pipeline
                 return HasImplicitConversion(compilation, from, to);
             }
 
-            bool TakesItOnward(ITypeSymbol dispatchSource, List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> arms)
+            bool TakesItOnward(ITypeSymbol otherSource, List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> others)
             {
-                if (SymbolEqualityComparer.Default.Equals(dispatchSource, pair.Source) && !Converts(map.Source, dispatchSource))
+                if (SymbolEqualityComparer.Default.Equals(otherSource, arm.Source) && !Converts(dispatch.Source, otherSource))
                 {
                     return true;
                 }
 
-                var met = arms.Where(arm => CanMeet(arm.Src, arms)).ToList();
-                return met.Count > 0 && met.All(arm => !Converts(map.Target, arm.Tgt));
+                var met = others.Where(other => CanMeet(other.Src, others)).ToList();
+                return met.Any(other => arm.Source.IsAbstract || Converts(arm.Source, other.Src)) && met.All(other => !Converts(dispatch.Target, other.Tgt));
             }
 
-            // An object of the pair's source type can also be of any type that converts to or from it, or of an interface;
+            // An object of the arm's source type can also be of any type that converts to or from it, or of an interface;
             // and it never reaches an arm behind a more derived one that takes every such object.
-            bool CanMeet(INamedTypeSymbol other, List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> arms)
+            bool CanMeet(INamedTypeSymbol type, List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> others)
             {
-                return (Converts(pair.Source, other) || Converts(other, pair.Source) || pair.Source.TypeKind == TypeKind.Interface || other.TypeKind == TypeKind.Interface) &&
-                       !arms.Any(arm => !SymbolEqualityComparer.Default.Equals(arm.Src, other) && Converts(pair.Source, arm.Src) && Converts(arm.Src, other));
+                return (Converts(arm.Source, type) || Converts(type, arm.Source) || arm.Source.TypeKind == TypeKind.Interface || type.TypeKind == TypeKind.Interface) &&
+                       !others.Any(other => !SymbolEqualityComparer.Default.Equals(other.Src, type) && Converts(arm.Source, other.Src) && Converts(other.Src, type));
             }
+        }
+
+        /// <summary>
+        ///     True when <paramref name="method" /> takes a <paramref name="src" /> and gives a <paramref name="tgt" />, each
+        ///     as it is or by an implicit conversion: how a method of the mapper is adopted for a pair.
+        /// </summary>
+        private static bool Fits(Compilation compilation, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType) method, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return HasImplicitConversion(compilation, src, method.ParamType) && HasImplicitConversion(compilation, method.ReturnType, tgt);
         }
 
         /// <summary>The partial mapping methods the class declares under this name for exactly this parameter type.</summary>

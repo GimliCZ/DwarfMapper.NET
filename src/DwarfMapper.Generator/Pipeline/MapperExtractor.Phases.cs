@@ -1572,28 +1572,18 @@ namespace DwarfMapper.Generator.Pipeline
                     return;
                 }
 
+                var tlCandidates = CandidatesForAWholePair(decls, ctx.SemanticModel.Compilation, sourceType, targetType);
                 var tlResolved = TryResolveConversion(
                     PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
                     sourceType,
                     targetType,
                     null,
-                    // The method itself is in AllMethods, and the user-declared-conversion arm scans that list
-                    // too: an array return from a source no collection shape accepts (a ReadOnlySpan<S>) found
-                    // ITSELF there and emitted a depth wrapper calling itself (CS0457). A List return never got
-                    // that far only because DWARF027 answers first for a named collection target. So is any other
-                    // map declared for the pair, and a dispatch that has an arm for it.
-                    ExcludingDispatchesThatHandBack(ExcludingDeclaredMapsOf(decls.AllMethods, decls.ClassSymbol, sourceType, targetType),
-                        decls.ClassSymbol,
-                        ctx.SemanticModel.Compilation,
-                        (sourceType, targetType),
-                        (sourceType, targetType)),
-                    // This pair is resolved as a WHOLE, so the method must not be a candidate for its own
-                    // conversion — the same self-exclusion the [GenerateMap] collection path needs.
-                    ExcludingDispatchesThatHandBack(ExcludingPair(decls.MapperMethods, sourceType, targetType),
-                        decls.ClassSymbol,
-                        ctx.SemanticModel.Compilation,
-                        (sourceType, targetType),
-                        (sourceType, targetType)),
+                    // The method itself is in this list too, and the user-declared-conversion arm scans it: an array
+                    // return from a source no collection shape accepts (a ReadOnlySpan<S>) found ITSELF there and
+                    // emitted a depth wrapper calling itself (CS0457). A List return never got that far only because
+                    // DWARF027 answers first for a named collection target.
+                    tlCandidates.Methods,
+                    tlCandidates.Maps,
                     acc.Synthesized,
                     methodLocation,
                     method.Name,
@@ -3170,15 +3160,14 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (genIsColl || genIsDict || genIsValueLike)
                 {
+                    var gCandidates = CandidatesForAWholePair(decls, genComp, genSrc, genTgt);
                     var gResolved = TryResolveConversion(
                         PolicySettings(policy, genComp, policy.ClassAutoNest),
                         genSrc,
                         genTgt,
                         null,
-                        // A map declared for the pair stays: it never uses the generated one. A dispatch would.
-                        ExcludingDispatchesThatHandBack(decls.AllMethods, decls.ClassSymbol, genComp, (genSrc, genTgt), (genSrc, genTgt)),
-                        // This pair is resolved as a WHOLE, so it must not be a candidate for its own conversion.
-                        ExcludingDispatchesThatHandBack(ExcludingPair(decls.MapperMethods, genSrc, genTgt), decls.ClassSymbol, genComp, (genSrc, genTgt), (genSrc, genTgt)),
+                        gCandidates.Methods,
+                        gCandidates.Maps,
                         acc.Synthesized,
                         genLoc,
                         GeneratedNames.PairMap,

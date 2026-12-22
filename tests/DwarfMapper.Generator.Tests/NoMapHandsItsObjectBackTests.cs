@@ -28,6 +28,7 @@ namespace DwarfMapper.Generator.Tests
             #nullable enable
             using System;
             using System.Collections.Generic;
+            using System.Linq;
             using DwarfMapper;
             namespace Demo;
             public enum Size { Small, Large }
@@ -43,7 +44,7 @@ namespace DwarfMapper.Generator.Tests
                 public static explicit operator string(Dog? d) => "the " + d?.Kind;
                 public static explicit operator int[](Dog? d) => new[] { d?.Nick.Length ?? 0 };
             }
-            public class Husky : Dog { public new string Kind => "husky"; }
+            public class Husky : Dog { public new string Kind => "husky"; public static explicit operator string(Husky? h) => "a sled " + h?.Kind; }
             public class Cat : Animal, IPet { public new string Kind => "cat"; }
             public abstract class AnyDto { public string Kind { get; set; } = ""; }
             public class PetDto : AnyDto { }
@@ -190,6 +191,33 @@ namespace DwarfMapper.Generator.Tests
                 """,
                 "Show(m.One(dog)), Show(m.Two(cat))",
                 "DogDto dog, PetDto cat"
+            },
+            {
+                "the other has a more derived target, and an arm for an interface such an object can have",
+                """
+                [MapDerivedType<Cat, PetDto>] public partial PetDto One(IThing s);
+                [MapDerivedType<IThing, DogDto>] [MapDerivedType<IBark, PetDto>] public partial PetDto Two(IThing s);
+                """,
+                "Show(m.One(cat)), Show(m.Two(cat)), Show(m.Two(dog))",
+                "PetDto cat, DogDto cat, PetDto dog"
+            },
+            {
+                "an arm for an interface, the other has a more derived target, and an arm for a class that can have it",
+                """
+                [MapDerivedType<IBark, PetDto>] public partial PetDto One(IThing s);
+                [MapDerivedType<IThing, DogDto>] [MapDerivedType<Cat, PetDto>] public partial PetDto Two(IThing s);
+                """,
+                "Show(m.One(dog)), Show(m.Two(dog)), Show(m.Two(cat))",
+                "PetDto dog, DogDto dog, PetDto cat"
+            },
+            {
+                "the other has a more derived target, but only for some of the arm's objects",
+                """
+                [MapDerivedType<Dog, PetDto>] public partial PetDto One(IPet s);
+                [MapDerivedType<Husky, DogDto>] public partial PetDto Two(IBark s);
+                """,
+                "Show(m.One(dog)), Show(m.One(husky)), Show(m.Two(husky))",
+                "PetDto dog, PetDto dog, DogDto husky"
             }
         };
 
@@ -215,6 +243,24 @@ namespace DwarfMapper.Generator.Tests
                 "DogDto dog, PetDto animal"
             },
             {
+                "the other has an arm for the base alone",
+                """
+                [MapDerivedType<Dog, PetDto>] public partial PetDto One(IPet s);
+                [MapDerivedType<Animal, DogDto>] public partial PetDto Two(IThing s);
+                """,
+                "Show(m.One(dog)), Show(m.Two(cat))",
+                "DogDto animal, DogDto animal"
+            },
+            {
+                "the other has an arm for each type of an abstract one",
+                """
+                [MapDerivedType<Animal, AnyDto>] public partial AnyDto One(IThing s);
+                [MapDerivedType<Dog, DogDto>] [MapDerivedType<Cat, PetDto>] public partial AnyDto Two(object s);
+                """,
+                "Show(m.One(dog)), Show(m.One(cat))",
+                "DogDto dog, PetDto cat"
+            },
+            {
                 "the other returns a more derived type",
                 """
                 [MapDerivedType<Dog, DogDto>] public partial PetDto One(IPet s);
@@ -234,6 +280,9 @@ namespace DwarfMapper.Generator.Tests
             { "a struct nothing can be set of", "public partial Half One(double s); public partial Half Two(double s);", "(double)m.One(7), (double)m.Two(7)", "7, 7" },
             { "text, by an operator", "public partial string One(Dog s); public partial string Two(Dog s);", "m.One(dog), m.Two(dog)", "the dog, the dog" },
             { "an array, by an operator", "public partial int[] One(Dog s); public partial int[] Two(Dog s);", "m.One(dog)[0], m.Two(dog)[0]", "3, 3" },
+            { "a character, beside a map of a number", "public partial string One(char s); public partial string Two(int s);", "m.One('a'), m.Two(7)", "a, 7" },
+            { "a number, beside a map to a narrower one", "public partial double One(string s); public partial float Two(string s);", "m.One(\"0.1\") == 0.1, m.Two(\"0.1\") == 0.1f", "True, True" },
+            { "text, by an operator of its own, beside a map of its base", "public partial string One(Husky s); public partial string Two(Dog s);", "m.One(husky), m.Two(dog)", "a sled husky, the dog" },
             {
                 "beside a method written by hand",
                 "public partial SizeDto One(Size s); public partial SizeDto Two(Size s); private static SizeDto Always(Size s) => SizeDto.Small;",
@@ -319,10 +368,14 @@ namespace DwarfMapper.Generator.Tests
                     "m.Map(dog), m.Two(dog)"));
         }
 
-        [Fact]
-        public void A_generated_pair_beside_a_map_declared_for_it_converts_too()
+        [Theory]
+        [InlineData("[GenerateMap<Size, SizeDto>]", "public partial SizeDto One(Size s);", "m.One(Size.Large), m.Map(Size.Large)", "Large, Large")]
+        [InlineData("[GenerateMap<char, string>]", "public partial string One(int s);", "m.One(7), m.Map('a')", "7, a")]
+        [InlineData("[GenerateMap<string, double>]", "public partial float One(string s);", "m.One(\"0.1\") == 0.1f, m.Map(\"0.1\") == 0.1", "True, True")]
+        [InlineData("[GenerateMap<Husky, string>] [GenerateMap<Dog, string>]", "", "m.Map(husky), m.Map(dog)", "a sled husky, the dog")]
+        public void A_generated_pair_beside_another_map_to_its_type_converts_too(string attributes, string maps, string calls, string expected)
         {
-            Assert.Equal("Large, Large", Mapped("[GenerateMap<Size, SizeDto>]", Default, "public partial SizeDto One(Size s);", "m.One(Size.Large), m.Map(Size.Large)"));
+            Assert.Equal(expected, Mapped(attributes, Default, maps, calls));
         }
 
         // The elements of a list are other objects than the list: a dispatch that has nothing to do with the list maps them.
@@ -339,15 +392,28 @@ namespace DwarfMapper.Generator.Tests
                     $"Show(({call})[0]), Show(({call})[1])"));
         }
 
-        // The nodes a [FlattenGraph] method's arms name are not what the method takes: it is a map, not a dispatch.
+        // It does not matter that the dispatch would take the list too: what it gives is no list.
         [Fact]
-        public void A_flattened_graph_with_arms_for_its_nodes_is_a_map_an_arm_can_use()
+        public void The_elements_of_a_list_still_go_to_a_dispatch_over_anything()
+        {
+            Assert.Equal("DogDto dog",
+                Mapped("",
+                    Default,
+                    "[MapDerivedType<Dog, DogDto>] public partial PetDto One(object s); public partial List<PetDto> Map(List<object> s);",
+                    "Show(m.Map(new List<object> { dog })[0])"));
+        }
+
+        // The nodes a [FlattenGraph] method's arms name are not what the method takes: it is a map, not a dispatch.
+        [Theory]
+        [InlineData("IHouse")]
+        [InlineData("Kennel")]
+        public void A_flattened_graph_with_arms_for_its_nodes_is_a_map_an_arm_can_use(string over)
         {
             Assert.Equal("2",
                 Mapped("",
                     Default,
+                    $"[MapDerivedType<Kennel, KennelDto>] public partial KennelDto One({over} s);" +
                     """
-                    [MapDerivedType<Kennel, KennelDto>] public partial KennelDto One(IHouse s);
                     [FlattenGraph(nameof(Kennel.First), nameof(KennelDto.All))] [MapDerivedType<Guard, GuardDto>] [MapDerivedType<Puppy, PuppyDto>]
                     public partial KennelDto Flat(Kennel k);
                     """,
