@@ -134,18 +134,15 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(given == "token 5" && Refusals(diagnostics).Length == 0, route + ": '" + Refusals(diagnostics) + "', gives " + given);
         }
 
-        /// <summary>
-        ///     Under Preserve the map of a member runs no hook, so the hook cannot fill the member and the pair is refused. The
-        ///     declared map of the pair runs it, and a member of the pair is given to that map.
-        /// </summary>
+        /// <summary>Under Preserve the map of a member runs its hooks as any other does (E-02), with or without a declared map of the pair.</summary>
         [Theory]
-        [InlineData("", "DWARF005", "")]
-        [InlineData("public partial Token One(Body b); ", "", "token 5")]
-        public void Under_Preserve_the_hook_fills_it_through_the_declared_map(string declared, string refusal, string expected)
+        [InlineData("")]
+        [InlineData("public partial Token One(Body b); ")]
+        public void The_hook_fills_it_under_Preserve_too(string declared)
         {
             var (diagnostics, given) = Run("a member under Preserve", static text => text, declared + "[AfterMap] private static void Fill(Body b, ref Token d) => d = Token.Of(b.X); ");
 
-            Assert.True(Refusals(diagnostics) == refusal && (refusal == "DWARF005" || given == expected), declared + ": '" + Refusals(diagnostics) + "', gives " + given);
+            Assert.True(given == "token 5" && Refusals(diagnostics).Length == 0, declared + ": '" + Refusals(diagnostics) + "', gives " + given);
         }
 
         /// <summary>A hook that cannot fill it - for another source, or taking the struct by value - changes nothing.</summary>

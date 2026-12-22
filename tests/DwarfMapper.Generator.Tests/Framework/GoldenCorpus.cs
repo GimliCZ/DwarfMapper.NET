@@ -970,6 +970,47 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                  [AfterMap] private void Finish(Dog s, DogDto d) { }
                                              }
                                              """, "DwarfGenerator");
+
+            // Hooks behind a dispatch (round 37, M-05): the map of the arm runs them, and the dispatch asks which arm it is
+            // to run them for the one that is a method written by hand. No case above has both a dispatch and a hook.
+            yield return ("DispatchHooks", """
+                                           #nullable enable
+                                           using DwarfMapper;
+                                           namespace Demo;
+                                           public abstract class Animal { public int X { get; set; } }
+                                           public class Dog : Animal { }
+                                           public class Cat : Animal { }
+                                           public abstract class AnimalDto { public int X { get; set; } }
+                                           public class DogDto : AnimalDto { }
+                                           public class CatDto : AnimalDto { }
+                                           [DwarfMapper]
+                                           public partial class M
+                                           {
+                                               [MapDerivedType<Dog, DogDto>]
+                                               [MapDerivedType<Cat, CatDto>]
+                                               public partial AnimalDto Map(Animal s);
+                                               private static CatDto Convert(Cat s) => new CatDto { X = s.X };
+                                               [BeforeMap] private void Check(Animal s) { }
+                                               [AfterMap] private void Finish(Animal s, AnimalDto d) { }
+                                           }
+                                           """, "DwarfGenerator");
+
+            // Hooks of a nested object under Preserve (round 37, E-02): after the identity lookup, and what a ref hook leaves
+            // is registered again. The hook case above is a flat map in the default mode.
+            yield return ("PreservedHooks", """
+                                            #nullable enable
+                                            using DwarfMapper;
+                                            namespace Demo;
+                                            public class Node { public int X { get; set; } public Node? Next { get; set; } }
+                                            public class NodeDto { public int X { get; set; } public NodeDto? Next { get; set; } }
+                                            [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                                            public partial class M
+                                            {
+                                                public partial NodeDto Map(Node s);
+                                                [BeforeMap] private void Check(Node s) { }
+                                                [AfterMap] private void Finish(ref NodeDto d) { }
+                                            }
+                                            """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

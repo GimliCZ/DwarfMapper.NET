@@ -13,7 +13,7 @@ when you do not set it, which is the question a reference page is usually opened
 
 ### attribute `AfterMapAttribute`
 
-Marks a method to run after mapping. Signature: void Hook(TTarget target) or void Hook(TSource source, TTarget target). Applies to every mapping method whose source/target types are assignable to the parameters.
+Marks a method to run after mapping. Signature: void Hook(TTarget target) or void Hook(TSource source, TTarget target). Applies to every mapping method whose source/target types are assignable to the parameters, the maps of nested members and collection elements included, and runs once for each object mapped.
 
 _No public settable surface._
 
@@ -27,7 +27,7 @@ Per-method override for the AutoNest class-level setting. Applying [AutoNest(fal
 
 ### attribute `BeforeMapAttribute`
 
-Marks a method to run before mapping. Signature: void Hook(TSource source). Applies to every mapping method whose source type is assignable to the parameter.
+Marks a method to run before mapping. Signature: void Hook(TSource source). Applies to every mapping method whose source type is assignable to the parameter, the maps of nested members and collection elements included, and runs once for each object mapped.
 
 _No public settable surface._
 

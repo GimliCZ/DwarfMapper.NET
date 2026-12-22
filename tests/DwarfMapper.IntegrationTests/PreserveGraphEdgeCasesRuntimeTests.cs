@@ -208,7 +208,8 @@ namespace DwarfMapper.IntegrationTests
 
         /// <summary>
         ///     A shared source node (reached from two distinct paths) must fire its BeforeMap hook
-        ///     exactly ONCE — on the first (construct) path — not on the cache-return path.
+        ///     exactly ONCE — on the first (construct) path — not on the cache-return path. Each node of the graph has
+        ///     its own first path.
         /// </summary>
         [Fact]
         public void B2_BeforeMap_fires_once_for_shared_node_not_per_inbound_edge()
@@ -235,12 +236,10 @@ namespace DwarfMapper.IntegrationTests
 
             Assert.NotNull(dto);
             Assert.Equal(1, dto.V);
-            // The [BeforeMap] hook is declared on the PUBLIC mapper class and only fires for the
-            // entry-point call (Map(a)). Node b is mapped via the synthesized private method which
-            // has no hooks. When the cycle brings us back to 'a' via the synthesized method,
-            // TryGetReference returns the cached instance before any hook could fire.
-            // Total count = 1: the hook fires once for 'a' (the entry), never re-fires for cache hits.
-            Assert.Equal(1, B2Mapper.BeforeCallCount);
+            // Two objects are mapped, so the hook fires twice: once for 'a' at the entry, once for 'b' in the synthesized
+            // private method (which ran no hooks under Preserve until round 37, E-02). When the cycle brings us back to
+            // 'a', TryGetReference returns the cached instance before any hook could fire.
+            Assert.Equal(2, B2Mapper.BeforeCallCount);
 
             // The cache hit that skips the hook still closes the cycle: b's DTO points back at a's.
             var next = dto.Next;

@@ -312,6 +312,8 @@ namespace DwarfMapper.Generator.Tests
         // `foreach (before in method.EmitBeforeHooks)`, the whole `if (hasAfter)` block (the
         // `var __dwarf_target = ... switch` form, the after-hook loop, TakesSource, TargetByRef,
         // and the trailing `return __dwarf_target;`) were all 0%.
+        // Round 37, M-05: the dispatch runs a hook only for an arm whose map does not, so the arm of these fixtures is a
+        // method written by hand. HookOncePerObjectTests holds the rule.
 
         [Fact]
         public void MapDerivedType_BeforeMap_hook_runs_ahead_of_the_switch()
@@ -328,7 +330,7 @@ namespace DwarfMapper.Generator.Tests
                                {
                                    [MapDerivedType<Dog, DogDto>]
                                    public partial AnimalDto Map(Animal a);
-                                   public partial DogDto Map(Dog d);
+                                   private static DogDto ToDog(Dog d) => new() { Name = d.Name, Breed = d.Breed };
                                    [BeforeMap] private static void Check(Animal a) { }
                                }
                                """;
@@ -355,7 +357,7 @@ namespace DwarfMapper.Generator.Tests
                                {
                                    [MapDerivedType<Dog, DogDto>]
                                    public partial AnimalDto Map(Animal a);
-                                   public partial DogDto Map(Dog d);
+                                   private static DogDto ToDog(Dog d) => new() { Name = d.Name, Breed = d.Breed };
                                    [AfterMap] private static void Finish(AnimalDto d) { }
                                }
                                """;
@@ -386,7 +388,7 @@ namespace DwarfMapper.Generator.Tests
                                {
                                    [MapDerivedType<Dog, DogDto>]
                                    public partial AnimalDto Map(Animal a);
-                                   public partial DogDto Map(Dog d);
+                                   private static DogDto ToDog(Dog d) => new() { Name = d.Name, Breed = d.Breed };
                                    [AfterMap] private static void Finish(Animal a, AnimalDto d) { }
                                }
                                """;

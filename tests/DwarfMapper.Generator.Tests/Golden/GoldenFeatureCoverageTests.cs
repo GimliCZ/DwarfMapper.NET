@@ -238,6 +238,12 @@ namespace DwarfMapper.Generator.Tests.Golden
                 },
                 {
                     "OverloadedHooks", "Finish((global::Demo.Animal)s, (global::Demo.AnimalDto)__dwarf_target);"
+                },
+                {
+                    "DispatchHooks", "if (s switch { global::Demo.Dog _ => false, _ => true }) Check(s);"
+                },
+                {
+                    "PreservedHooks", "Finish(ref __dwarf_t);"
                 }
             };
         }

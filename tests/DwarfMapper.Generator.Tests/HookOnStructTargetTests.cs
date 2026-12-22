@@ -48,6 +48,7 @@ namespace DwarfMapper.Generator.Tests
             { "", "public partial ManyDto Map(Many s);", "new M().Map(new Many { D = { dog } }).D[0]" },
             { "", "public partial ManyArray Map(Many s);", "new M().Map(new Many { D = { dog } }).D[0]" },
             { "", "public partial KeyedDto Map(Keyed s);", "new M().Map(new Keyed { D = { [\"k\"] = dog } }).D[\"k\"]" },
+            { "", "[MapDerivedType(typeof(Dog), typeof(Dto))] public partial Dto Map(Animal s);", "new M().Map((Animal)dog)" },
             { "", "[MapDerivedType(typeof(Dog), typeof(Dto))] public partial Dto Map(Animal s); private static Dto Make(Dog s) => new() { X = s.X };", "new M().Map((Animal)dog)" }
         };
 

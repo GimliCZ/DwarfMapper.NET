@@ -413,6 +413,107 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Equal("before after ", Run(run));
         }
 
+        /// <summary>
+        ///     Round 37 M-05 on a union: a hook that takes the union and its cases alike runs once for a value, in the map of
+        ///     the case where there is one. The union map runs it itself where no map of an arm does: a method written by
+        ///     hand, a case handed on as it is, and an empty union, wherever the other arms stand.
+        /// </summary>
+        [Theory]
+        [InlineData("a map for each", "", "public partial CatDto Map(Cat c); public partial DogDto Map(Dog d);", "bCat aCat |bDog aDog |bPet aPet ")]
+        [InlineData("a map for each, a case handed on above", "int, ", "public partial CatDto Map(Cat c); public partial DogDto Map(Dog d);", "bCat aCat |bDog aDog |bPet aPet |bPet aPet ")]
+        [InlineData("the first by hand", "", "private static CatDto Conv(Cat c) => new(c.Name); public partial DogDto Map(Dog d);", "bPet aPet |bDog aDog |bPet aPet ")]
+        [InlineData("the second by hand", "", "public partial CatDto Map(Cat c); private static DogDto Conv(Dog d) => new(d.Name);", "bCat aCat |bPet aPet |bPet aPet ")]
+        [InlineData("both by hand", "", "private static CatDto Conv(Cat c) => new(c.Name); private static DogDto Conv(Dog d) => new(d.Name);", "bPet aPet |bPet aPet |bPet aPet ")]
+        public void A_hook_that_takes_the_union_and_its_cases_runs_once_for_a_value(string arms, string alsoHeld, string maps, string expected)
+        {
+            ArgumentNullException.ThrowIfNull(alsoHeld);
+
+            foreach (var mode in new[] { "", "OnCycle = OnCycleStrategy.SetNull", "ReferenceHandling = ReferenceHandlingStrategy.Preserve" })
+            {
+                var run = Roslyn512Harness.CompilesClean($$"""
+                    #nullable enable
+                    using DwarfMapper;
+                    namespace Demo;
+                    public record class Cat(string Name);
+                    public record class Dog(string Name);
+                    public record class CatDto(string Name);
+                    public record class DogDto(string Name);
+                    public union Pet({{alsoHeld}}Cat, Dog);
+                    public union PetDto({{alsoHeld}}CatDto, DogDto);
+                    [DwarfMapper({{mode}})] public partial class M
+                    {
+                        public string Text = "";
+                        public partial PetDto Map(Pet p);
+                        {{maps}}
+                        [BeforeMap] private void Before(object s) => Text += "b" + s.GetType().Name + " ";
+                        [AfterMap] private void After(object s, object d) => Text += "a" + s.GetType().Name + " ";
+                    }
+                    public static class Probe
+                    {
+                        private static string Of(Pet pet) { var m = new M(); m.Map(pet); return m.Text; }
+                        public static string Run() => Of(new Pet(new Cat("tom"))) + "|" + Of(new Pet(new Dog("rex"))) + "|" + {{(alsoHeld.Length == 0 ? "" : "Of(new Pet(7)) + \"|\" + ")}}Of(default(Pet));
+                    }
+                    """);
+
+                Assert.Equal((arms, mode, expected), (arms, mode, Run(run)));
+            }
+        }
+
+        /// <summary>A hook of the union alone is not one its cases' maps run, although they run one of their own.</summary>
+        [Fact]
+        public void A_hook_of_the_union_runs_beside_the_hook_of_its_case()
+        {
+            var run = Roslyn512Harness.CompilesClean(Pets + """
+                [DwarfMapper] public partial class M
+                {
+                    public string Text = "";
+                    public partial PetDto Map(Pet p);
+                    public partial CatDto Map(Cat c);
+                    public partial DogDto Map(Dog d);
+                    [BeforeMap] private void OfCat(Cat c) => Text += "cat-before ";
+                    [BeforeMap] private void OfPet(Pet p) => Text += "pet-before ";
+                    [AfterMap] private void OfPet(Pet p, PetDto d) => Text += "pet-after ";
+                    [AfterMap] private void OfCat(CatDto d) => Text += "cat-after ";
+                    [AfterMap] private void OfDog(Dog s, DogDto d) => Text += "dog-after ";
+                }
+                public static class Probe
+                {
+                    public static string Run() { var m = new M(); m.Map(new Pet(new Cat("tom"))); m.Map(new Pet(new Dog("rex"))); return m.Text; }
+                }
+                """);
+
+            Assert.Equal("pet-before cat-before cat-after pet-after pet-before dog-after pet-after ", Run(run));
+        }
+
+        /// <summary>The same behind a member, where the union map is a helper written for the pair.</summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("OnCycle = OnCycleStrategy.SetNull")]
+        [InlineData("ReferenceHandling = ReferenceHandlingStrategy.Preserve")]
+        public void A_hook_that_takes_the_union_and_its_cases_runs_once_for_a_member(string mode)
+        {
+            var run = Roslyn512Harness.CompilesClean(Pets + $$"""
+                public class Box { public Pet P { get; set; } }
+                public class BoxDto { public PetDto P { get; set; } }
+                [DwarfMapper({{mode}})] public partial class M
+                {
+                    public string Text = "";
+                    public partial BoxDto Map(Box b);
+                    private static CatDto Conv(Cat c) => new(c.Name);
+                    private static DogDto Make(Dog d) => new(d.Name);
+                    [BeforeMap] private void Before(System.ValueType s) => Text += "b" + s.GetType().Name + " ";
+                    [BeforeMap] private void Before(Dog s) => Text += "NOT-MAPPED ";
+                    [AfterMap] private void After(System.ValueType s, object d) => Text += "a" + s.GetType().Name + " ";
+                }
+                public static class Probe
+                {
+                    public static string Run() { var m = new M(); m.Map(new Box { P = new Pet(new Dog("rex")) }); return m.Text; }
+                }
+                """);
+
+            Assert.Equal("bPet aPet ", Run(run));
+        }
+
         [Fact]
         public void A_case_with_no_arm_is_DWARF114_naming_it_and_the_two_remedies()
         {

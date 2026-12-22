@@ -19,7 +19,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="Source">The type its source parameter declares, or <see langword="null" /> when it takes the target alone.</param>
         /// <param name="Target">The type its target parameter declares, or <see langword="null" /> for a <c>[BeforeMap]</c> method.</param>
         /// <param name="TargetRefKind">How it takes the target.</param>
-        private sealed record HookDeclaration(string Name, ITypeSymbol? Source, ITypeSymbol? Target, RefKind TargetRefKind)
+        /// <param name="Index">Its place among the mapper's hooks of its kind (<see cref="HookCall.Declaration" />).</param>
+        private sealed record HookDeclaration(string Name, ITypeSymbol? Source, ITypeSymbol? Target, RefKind TargetRefKind, int Index)
         {
             /// <summary>
             ///     The rule the attributes document: a hook belongs to every map whose types convert to its parameters. Whether
@@ -99,7 +100,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                     else
                     {
-                        before.Add(new HookDeclaration(m.Name, m.Parameters[0].Type, null, RefKind.None));
+                        before.Add(new HookDeclaration(m.Name, m.Parameters[0].Type, null, RefKind.None, before.Count));
                     }
                 }
 
@@ -107,11 +108,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     if (m.Parameters.Length == 1)
                     {
-                        after.Add(new HookDeclaration(m.Name, null, m.Parameters[0].Type, m.Parameters[0].RefKind));
+                        after.Add(new HookDeclaration(m.Name, null, m.Parameters[0].Type, m.Parameters[0].RefKind, after.Count));
                     }
                     else if (m.Parameters.Length == 2)
                     {
-                        after.Add(new HookDeclaration(m.Name, m.Parameters[0].Type, m.Parameters[1].Type, m.Parameters[1].RefKind));
+                        after.Add(new HookDeclaration(m.Name, m.Parameters[0].Type, m.Parameters[1].Type, m.Parameters[1].RefKind, after.Count));
                     }
                     else
                     {
@@ -167,7 +168,8 @@ namespace DwarfMapper.Generator.Pipeline
                 hook.Target is not null,
                 hook.TargetRefKind == RefKind.Ref,
                 CastTo(hook.Source, source),
-                CastTo(hook.Target, target));
+                CastTo(hook.Target, target),
+                hook.Index);
 
             string? CastTo(ITypeSymbol? declared, ITypeSymbol argument)
             {
@@ -194,6 +196,65 @@ namespace DwarfMapper.Generator.Pipeline
                 found += type.GetMembers(name).Length;
 
             return found > 1;
+        }
+
+        /// <summary>
+        ///     Leaves to the map an arm leads to the hooks that map runs itself. A dispatch and the map of its arm are two maps
+        ///     of one object, a hook declared for the base applies to both, and it ran twice (round 37, M-05). The dispatch keeps
+        ///     what no arm's map runs, and asks which arm it is where they differ: a method written by hand runs none.
+        /// </summary>
+        /// <remarks>
+        ///     Runs while a call still carries the name it was resolved to, before the recursion phases turn some to companions
+        ///     - which copy the dispatch, and so what it kept. Every dispatch is compared with the hooks the other maps were
+        ///     GIVEN: an arm can lead to another dispatch, which answers for a hook whether it runs it or leaves it to an arm.
+        /// </remarks>
+        private static void LeaveHooksToTheMapsOfTheArms(List<MapMethodModel> methods)
+        {
+            var given = methods.ToArray();
+            for (var i = 0; i < given.Length; i++)
+            {
+                var dispatch = given[i];
+                var maps = dispatch.DerivedTypeArms.Select(arm => MapCalled(given, arm)).ToList();
+                // An empty union is mapped by the dispatch itself, through a null arm that leads to no map.
+                var mapsNull = dispatch.UnionEmpty == UnionEmptyArm.Default;
+                methods[i] = dispatch with
+                {
+                    BeforeHooks = Kept(dispatch.BeforeHooks, maps.Select(map => map?.BeforeHooks), mapsNull),
+                    AfterHooks = Kept(dispatch.AfterHooks, maps.Select(map => map?.AfterHooks), mapsNull)
+                };
+            }
+
+            static EquatableArray<HookCall> Kept(EquatableArray<HookCall> own, IEnumerable<EquatableArray<HookCall>?> ofTheArms, bool mapsNull)
+            {
+                var kept = new List<HookCall>();
+                foreach (var hook in own)
+                {
+                    var arms = ofTheArms.Select(hooks => hooks is not { } run || !run.Any(h => h.Declaration == hook.Declaration)).ToArray();
+                    if (arms.All(runsHere => runsHere))
+                    {
+                        kept.Add(hook);
+                    }
+                    else if (mapsNull || arms.Any(runsHere => runsHere))
+                    {
+                        kept.Add(hook with { Arms = EquatableArray.From(arms) });
+                    }
+                }
+
+                return EquatableArray.From(kept);
+            }
+        }
+
+        /// <summary>
+        ///     The map <paramref name="arm" /> leads to, or <see langword="null" /> when the generator writes none for it: a
+        ///     method written by hand, a conversion, a union case handed on as it is. A map that takes more than its source
+        ///     shares the name and the source type of one that does not, and no arm calls it.
+        /// </summary>
+        private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, DerivedTypeArm arm)
+        {
+            return maps.FirstOrDefault(map => string.Equals(map.MethodName, arm.ConverterMethod, StringComparison.Ordinal) &&
+                                              (arm.ConverterParamTypeFqn is null || string.Equals(map.ParameterTypeFullName, arm.ConverterParamTypeFqn, StringComparison.Ordinal)) &&
+                                              !map.IsUpdateInto &&
+                                              map.ExtraParameters.Count == 0);
         }
 
         /// <summary>

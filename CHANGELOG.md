@@ -87,6 +87,19 @@ section must stay under 125,000 characters.
   declared map already said so. A `[GenerateMap]` pair, a nested member, a collection element and a `[MapDerivedType]`
   dispatch left the hook out without a word, and the value it was to fix stayed as mapped. Take the target by `ref`, or
   declare a parameter type the struct does not convert to. The report no longer withholds the whole mapper.
+- **Hooks run for nested objects under `ReferenceHandling = Preserve` and `OnCycle = SetNull` as they do by default.**
+  Under `Preserve` a `[BeforeMap]` or `[AfterMap]` hook ran for the object handed to the mapping method alone. It was
+  left out for every member, collection element and dictionary value below it, and nothing reported it: a validation did
+  not validate, and a member the hook fills stayed empty. Under `SetNull` the same happened to the before-hooks of
+  elements, dictionary values and objects whose type leads back to itself. Both kinds now run once for each object. An
+  object reached again under `Preserve` is not mapped again and runs none. Fix: if a mapper relied on the hook running
+  for the outermost object only, declare the hook for that object's type.
+- **A hook runs once for an object behind a `[MapDerivedType]` dispatch.** A hook that takes the base types applies to
+  the dispatch and to the map of each arm, and both ran it: twice for every object, three times behind a dispatch in a
+  dispatch. A hook that adds to a value added it twice. The map of the arm now runs it, together with the hooks declared
+  for the derived type, in the order the mapper declares them. The dispatch runs a hook only for an arm that leads to a
+  method written by hand. A C# 15 union map and the maps of its cases follow the same rule. Fix: if a mapper relied on
+  the second run, do the work twice in the hook.
 - **A struct nothing can be set of is converted or refused, instead of being mapped to its default.** A struct that holds
   a value but has no settable member and no constructor that takes one (`JsonElement`, `Half`, a readonly struct with a
   private constructor) was built as an empty object: `new JsonElement { }`, whatever the source held, with no diagnostic.

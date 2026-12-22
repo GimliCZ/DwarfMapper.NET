@@ -640,8 +640,13 @@ values explicitly where needed.
 **Hooks.** `[BeforeMap]` (`void Hook(TSource)`) and `[AfterMap]` (`void Hook(TTarget)` or `void Hook(TSource, TTarget)`)
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination
 members. Hooks apply to every mapping whose types are assignable to their parameters, nested members and collection
-elements included. A struct target is taken by `ref`, or the hook would change a copy (`DWARF023`); a `readonly` struct
-or an `in` parameter has nothing to lose and needs none. An invalid signature is `DWARF018`.
+elements included, and run in the order the mapper declares them. A hook runs once for each object that is mapped, in
+every reference mode. Behind a `[MapDerivedType]` dispatch the map of the arm runs it, and the dispatch only for an arm
+that is a method of your own. Under `Preserve` an object reached again is not mapped again, so its hooks do not run
+again. A struct target is taken by `ref`, or the hook would change a copy (`DWARF023`); a `readonly` struct or an `in`
+parameter has nothing to lose and needs none. A `ref` hook can also put another object in the target's place: every
+reference then gets that one, except a cycle that led back to the first object before the hook ran. An invalid
+signature is `DWARF018`.
 
 **Dictionaries.** `Dictionary<K,V>` (and `IDictionary<K,V>`/`IReadOnlyDictionary<K,V>` sources) map to a dictionary
 **target** — `Dictionary<K2,V2>`, the `IDictionary`/`IReadOnlyDictionary` interfaces (which resolve to `Dictionary`), or
