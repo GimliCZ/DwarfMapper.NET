@@ -105,6 +105,33 @@ namespace DwarfMapper.Generator.Tests
             GeneratorAssert.DoesNotReport(src, Id);
         }
 
+        /// <summary>
+        ///     Round 37, C-13: the two maps had one name, so two mappers that agree were reported as one pair mapped two ways.
+        /// </summary>
+        [Fact]
+        public void Is_silent_when_the_pairs_differ_in_a_nullable_type_argument()
+        {
+            const string src = """
+                               #nullable enable
+                               using DwarfMapper;
+                               namespace Demo;
+                               public class Holder<T> { public T Value { get; set; } = default!; }
+                               public class HolderDto { public string? Value { get; set; } }
+                               public class Plain { public Holder<string> Child { get; set; } = new(); }
+                               public class Nullable { public Holder<string?> Child { get; set; } = new(); }
+                               public class OuterDto { public HolderDto Child { get; set; } = new(); }
+
+                               [DwarfMapper]
+                               public partial class First { public partial OuterDto Map(Plain s); }
+
+                               [DwarfMapper]
+                               public partial class Second { public partial OuterDto Map(Nullable s); }
+                               """;
+
+            GeneratorAssert.CompilesClean(src);
+            GeneratorAssert.DoesNotReport(src, Id);
+        }
+
         [Fact]
         public void Is_silent_for_a_single_mapper()
         {

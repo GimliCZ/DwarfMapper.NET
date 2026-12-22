@@ -178,10 +178,12 @@ namespace DwarfMapper.Generator.Model
     ///     aggregation sites skip it, so the single thing that changes is what reaches the consumer's file.
     /// </param>
     /// <param name="ParameterTypeSignature">
-    ///     <see cref="ParameterTypeFullName" /> WITH its nullable reference annotations, for the one place the
-    ///     annotation is part of the contract: the source parameter of a signature that must match a partial
-    ///     method the USER declared. Null on every model whose signature the generator both writes and calls,
-    ///     which then falls back to <see cref="ParameterTypeFullName" />.
+    ///     <see cref="ParameterTypeFullName" /> WITH its nullable reference annotations, for the places that write the
+    ///     type into the generated file: the source parameter of a signature that must match a partial method the USER
+    ///     declared (<see cref="EmitParameterTypeSignature" />), and the signatures and bodies the generator writes for
+    ///     itself (<see cref="EmitParameterType" />), where <c>Holder&lt;string?&gt;</c> and <c>Holder&lt;string&gt;</c> are two
+    ///     types as well. Null where no annotation can be written - a <c>[GenerateMap&lt;S, T&gt;]</c> pair, whose types
+    ///     are an attribute's type arguments - which then falls back to <see cref="ParameterTypeFullName" />.
     ///     <para>
     ///         It is a SEPARATE field rather than an annotation on <see cref="ParameterTypeFullName" /> because
     ///         that string is not only a signature: it is the operand of <c>typeof(…)</c> in the ambient
@@ -198,8 +200,8 @@ namespace DwarfMapper.Generator.Model
     ///     <c>new …()</c> the emitter writes, a cast target, the <c>typeof(…)</c> operand and registry key, a dedup
     ///     key and diagnostic message text — so annotating it in place trades <c>CS8611</c> for <c>CS8628</c>
     ///     ("cannot use a nullable reference type in object creation"). Task 2.7 applied that patch, probed it and
-    ///     reverted it; this field is what shipped instead. Null on every model whose signature the generator both
-    ///     writes and calls, which then falls back to <see cref="ReturnTypeFullName" />.
+    ///     reverted it; this field is what shipped instead. Null exactly where <see cref="ParameterTypeSignature" />
+    ///     is, which then falls back to <see cref="ReturnTypeFullName" />, and for an update-into returning void.
     ///     <para>
     ///         Read at the three branches that write a RETURN slot which must match a user's own declaration (the
     ///         create-map partial, the async-stream iterator, the returning form of update-into) and by the
@@ -393,6 +395,19 @@ namespace DwarfMapper.Generator.Model
         ///     when the model carries none.
         /// </summary>
         public string EmitUpdateTargetTypeSignature => UpdateTargetTypeSignature ?? ReturnTypeFullName;
+
+        /// <summary>
+        ///     The source type as the generated code names it anywhere but in a signature the user declared: the
+        ///     annotations of its type arguments are kept (<c>Holder&lt;string?&gt;</c>), its own is not. A synthesized map
+        ///     is declared over it - the null guard such a map opens with relies on a parameter that is not annotated.
+        /// </summary>
+        public string EmitParameterType => TypeNames.Emitted(EmitParameterTypeSignature, ParameterTypeFullName);
+
+        /// <summary>
+        ///     The destination type's twin of <see cref="EmitParameterType" />: what <c>new</c>, <c>default</c>, a typed
+        ///     lookup and a synthesized signature take. For an update-into it is the parameter written to.
+        /// </summary>
+        public string EmitReturnType => TypeNames.Emitted(IsUpdateInto ? EmitUpdateTargetTypeSignature : EmitReturnTypeSignature, ReturnTypeFullName);
 
         /// <summary>
         ///     <see cref="BeforeHooks" /> as they must be written into emitted C# — a <c>[BeforeMap]</c> method

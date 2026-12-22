@@ -11,7 +11,8 @@ namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
     ///     Memoized find-or-build registry for auto-synthesized nested object mapper methods.
-    ///     Keyed by (srcFqn, tgtFqn) string pairs — no ISymbol stored (value-equatable safe).
+    ///     Keyed by (srcFqn, tgtFqn) string pairs, spelled by <see cref="TypeNames.Emitted(ITypeSymbol)" /> — no ISymbol
+    ///     stored (value-equatable safe).
     ///     The register-before-build contract guarantees the generator never infinite-loops on
     ///     recursive types: the key is inserted BEFORE the body is built, so a re-entrant pair
     ///     hits the "already registered" path and returns the reserved method name immediately.
@@ -280,8 +281,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///         recursion without needing a separate depth counter.
         ///     </para>
         /// </summary>
-        /// <param name="src">The nested pair's source type; its fully-qualified name is half the registry key.</param>
-        /// <param name="tgt">The nested pair's destination type; its fully-qualified name is the other half.</param>
+        /// <param name="src">
+        ///     The nested pair's source type; its fully-qualified name, with the annotations of its type arguments, is half
+        ///     the registry key. Its own annotation is not part of it: the map takes a null either way.
+        /// </param>
+        /// <param name="tgt">The nested pair's destination type; its name, spelled the same way, is the other half.</param>
         /// <param name="location">
         ///     The site the caller is resolving at. Stored with the enqueued pair and handed back by
         ///     <see cref="Dequeue" /> as the anchor for every diagnostic the pair's own resolution reports:
@@ -297,8 +301,10 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         public string? GetOrReserve(ITypeSymbol src, INamedTypeSymbol tgt, LocationInfo? location, bool autoNest = true)
         {
-            var srcFqn = TypeNames.Identity(src);
-            var tgtFqn = TypeNames.Identity(tgt);
+            // Annotations of type arguments included: Holder<string?> -> Dto stores a null that Holder<string> -> Dto
+            // never meets, so they are two maps, and a member passed to the other one's is CS8620 in the generated file.
+            var srcFqn = TypeNames.Emitted(src);
+            var tgtFqn = TypeNames.Emitted(tgt);
             var key = (srcFqn, tgtFqn);
 
             string methodName;
@@ -316,7 +322,7 @@ namespace DwarfMapper.Generator.Pipeline
                 CapExceeded = true;
                 if (string.IsNullOrEmpty(CapTriggerType))
                 {
-                    CapTriggerType = $"{srcFqn} → {tgtFqn}";
+                    CapTriggerType = $"{TypeNames.Identity(src)} → {TypeNames.Identity(tgt)}";
                 }
 
                 return null;

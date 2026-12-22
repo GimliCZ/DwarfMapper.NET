@@ -190,6 +190,8 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 tgt.IsReferenceType,
                 DerivedTypeArms: EquatableArray.From(arms),
+                ParameterTypeSignature: TypeNames.Emitted(src),
+                ReturnTypeSignature: TypeNames.Emitted(tgt),
                 UnionEmpty: empty), name, origin));
             return true;
         }
@@ -218,7 +220,9 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var (armSrc, armTgt) in explicitArms)
             {
-                var pattern = PatternType(armSrc);
+                // An attribute cannot spell an annotation (CS8970): an arm that names a case means the case as its union
+                // declares it, or the null a Holder<string?> can hold would be mapped as a Holder<string>'s.
+                var pattern = PatternType(srcCases.FirstOrDefault(c => SameType(PatternType(c), PatternType(armSrc))) ?? armSrc);
                 var srcFqn = TypeNames.Identity(armSrc);
                 var tgtFqn = TypeNames.Identity(armTgt);
                 if (!srcCases.Any(c => SameType(PatternType(c), pattern) || IsStrictSubtype(compilation, pattern, PatternType(c)) || IsStrictSubtype(compilation, PatternType(c), pattern)))
@@ -245,7 +249,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (ResolveUnionArm(settings, pattern, armTgt, decls, acc, location) is not { } plan)
+                if (ResolveUnionArm(settings, pattern, tgtCases.FirstOrDefault(c => SameType(c, armTgt)) ?? armTgt, decls, acc, location) is not { } plan)
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
                         location,
@@ -320,11 +324,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             return SortUnionArms(plans, compilation)
                 .Select(p => new DerivedTypeArm(
-                    TypeNames.Identity(p.Pattern),
+                    TypeNames.Emitted(p.Pattern),
                     p.Converter,
                     p.NeedsCtx,
                     p.ConverterParamTypeFqn,
-                    p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? TypeNames.Identity(p.TargetCase) : null))
+                    p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? TypeNames.Emitted(p.TargetCase) : null))
                 .ToArray();
         }
 

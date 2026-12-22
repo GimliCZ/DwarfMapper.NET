@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Core
@@ -42,6 +43,19 @@ namespace DwarfMapper.Generator.Core
         }
 
         /// <summary>
+        ///     <see cref="Emitted(ITypeSymbol)" /> for the emitters, which are handed a model's strings and no symbol: the
+        ///     <paramref name="declared" /> spelling without the type's own annotation. The <paramref name="identity" /> tells
+        ///     whether it has one - a plain spelling ends in <c>?</c> only for a <c>Nullable&lt;T&gt;</c>, whose <c>?</c>
+        ///     belongs to the type.
+        /// </summary>
+        internal static string Emitted(string declared, string identity)
+        {
+            return declared.EndsWith("?", StringComparison.Ordinal) && !identity.EndsWith("?", StringComparison.Ordinal)
+                ? declared.Substring(0, declared.Length - 1)
+                : declared;
+        }
+
+        /// <summary>
         ///     The type exactly as it is declared, its own <c>?</c> included: a signature that has to match the consumer's
         ///     partial method, a type argument that is an element (<c>List&lt;Box&lt;string?&gt;?&gt;</c>), and a cast to a
         ///     destination that admits null.
@@ -53,7 +67,7 @@ namespace DwarfMapper.Generator.Core
 
         /// <summary>
         ///     The type of a helper's parameter that takes null whether or not the member it is called with admits one:
-        ///     <see cref="Emitted" /> with a <c>?</c> of its own, so one helper serves <c>List&lt;string?&gt;</c> and
+        ///     <see cref="Emitted(ITypeSymbol)" /> with a <c>?</c> of its own, so one helper serves <c>List&lt;string?&gt;</c> and
         ///     <c>List&lt;string?&gt;?</c>. For a reference type only - on a value type the <c>?</c> is another type.
         /// </summary>
         internal static string AdmittingNull(ITypeSymbol type)

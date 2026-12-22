@@ -319,9 +319,9 @@ namespace DwarfMapper.Generator.Pipeline
             // ParameterTypeSignature ?? ParameterTypeFullName, here and in the async-stream and update-into
             // signatures: those three plus the span map are every place the generator writes a signature that
             // must MATCH a declaration the user wrote, and a dropped '?' there is CS8611 inside the .g.cs. The
-            // two synthesized branches below deliberately do NOT read it — the generator writes and calls those
-            // itself, and the nested helper's `if (s is null) return null!;` contract depends on its parameter
-            // staying non-nullable-annotated.
+            // two synthesized branches below write EmitParameterType and EmitReturnType instead: the annotations of
+            // the type arguments, which the call has to match, without the type's own - the nested helper's
+            // `if (s is null) return null!;` contract depends on its parameter staying non-nullable-annotated.
             //
             // ReturnTypeSignature ?? ReturnTypeFullName is the same rule on the return slot (round 29 task 2.8).
             // A SCALAR nullable return is silent here — a stricter return is always safe — but a GENERIC one is
@@ -344,16 +344,16 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // Depth-guarded synthesized private method: extra (DwarfRefContext ctx, int depth) params.
                 sb.Append(indent).Append("private ")
-                    .Append(method.ReturnTypeFullName).Append(' ').Append(method.EmitMethodName)
-                    .Append('(').Append(method.ParameterTypeFullName).Append(' ').Append(method.EmitParameterName)
+                    .Append(method.EmitReturnType).Append(' ').Append(method.EmitMethodName)
+                    .Append('(').Append(method.EmitParameterType).Append(' ').Append(method.EmitParameterName)
                     .Append(", global::DwarfMapper.DwarfRefContext ctx, int depth")
                     .AppendLine(")");
             }
             else
             {
                 sb.Append(indent).Append("private ")
-                    .Append(method.ReturnTypeFullName).Append(' ').Append(method.EmitMethodName)
-                    .Append('(').Append(method.ParameterTypeFullName).Append(' ').Append(method.EmitParameterName)
+                    .Append(method.EmitReturnType).Append(' ').Append(method.EmitMethodName)
+                    .Append('(').Append(method.EmitParameterType).Append(' ').Append(method.EmitParameterName)
                     .AppendLine(")");
             }
 
@@ -592,7 +592,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Begin construction expression: "var __dwarf_target = new T(...)" or "return new T(...)".
             sb.Append(indent).Append("    ").Append(useLocalForm ? "var __dwarf_target = new " : "return new ")
-                .Append(method.ReturnTypeFullName);
+                .Append(method.EmitReturnType);
 
             if (hasCtorArgs)
             {
@@ -741,7 +741,7 @@ namespace DwarfMapper.Generator.Pipeline
             // keeps every target of a source. Round 36 B4: the untyped lookup returned whichever target the source had
             // and `(T)__dwarf_cached` threw InvalidCastException on the second type.
             sb.Append(indent).Append("    if (").Append(ctxVarName).Append(".TryGetReference<")
-                .Append(method.ReturnTypeFullName).Append(">(")
+                .Append(method.EmitReturnType).Append(">(")
                 .Append(p).AppendLine(", out var __dwarf_cached)) return __dwarf_cached;");
 
             // Depth guard for synthesized recursion-capable methods only (public methods have no depth guard).
@@ -793,7 +793,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (hasCtorArgs)
             {
-                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.ReturnTypeFullName).AppendLine("(");
+                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.EmitReturnType).AppendLine("(");
                 var ctorArgs = method.ConstructorArguments;
                 for (var i = 0; i < ctorArgs.Count; i++)
                 {
@@ -813,7 +813,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else
             {
-                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.ReturnTypeFullName).Append("()");
+                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.EmitReturnType).Append("()");
                 AppendPreserveInitializer(sb, initializerMembers, p, ctxVarName, depthPassFwd, indent);
             }
 
@@ -1321,7 +1321,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // Construction — identical shape to the normal None path, indented inside the try block.
                 sb.Append(indent).Append("        ").Append(useLocal ? "var __dwarf_target = new " : "return new ")
-                    .Append(method.ReturnTypeFullName);
+                    .Append(method.EmitReturnType);
 
                 if (hasCtorArgs)
                 {
@@ -1477,7 +1477,7 @@ namespace DwarfMapper.Generator.Pipeline
             // the same target-typed context `return` already had, so every arm converts the same way
             // regardless of hook presence.
             var switchLine = hasAfter
-                ? $"    {method.ReturnTypeFullName} __dwarf_target = {p} switch"
+                ? $"    {method.EmitReturnType} __dwarf_target = {p} switch"
                 : $"    return {p} switch";
             sb.Append(indent).AppendLine(switchLine);
             sb.Append(indent).AppendLine("    {");
@@ -1564,7 +1564,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (method.UnionEmpty == UnionEmptyArm.Default)
             {
-                sb.Append(armIndent).Append("null => default(").Append(method.ReturnTypeFullName).AppendLine("),");
+                sb.Append(armIndent).Append("null => default(").Append(method.EmitReturnType).AppendLine("),");
             }
 
             // UnionEmptyArm.None: no tail - the switch is exhaustive over the union's case types.

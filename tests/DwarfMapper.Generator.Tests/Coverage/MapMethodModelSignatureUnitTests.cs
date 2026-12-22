@@ -50,5 +50,48 @@ namespace DwarfMapper.Generator.Tests.Coverage
             Assert.Equal("global::Demo.Dst?", declared.EmitReturnTypeSignature);
             Assert.Equal("global::Demo.Dst?", declared.EmitUpdateTargetTypeSignature);
         }
+
+        [Fact]
+        public void The_types_a_map_builds_and_casts_to_keep_what_is_annotated_inside_them()
+        {
+            var generic = Bare with
+            {
+                ParameterTypeFullName = "global::Demo.Src<string>",
+                ReturnTypeFullName = "global::Demo.Dst<string>",
+                ParameterTypeSignature = "global::Demo.Src<string?>?",
+                ReturnTypeSignature = "global::Demo.Dst<string?>?"
+            };
+
+            Assert.Equal("global::Demo.Src<string?>", generic.EmitParameterType);
+            Assert.Equal("global::Demo.Dst<string?>", generic.EmitReturnType);
+            Assert.Equal("global::Demo.Src", Bare.EmitParameterType);
+            Assert.Equal("global::Demo.Dst", Bare.EmitReturnType);
+        }
+
+        [Fact]
+        public void An_update_builds_the_type_of_its_destination_and_not_what_it_returns()
+        {
+            var update = Bare with
+            {
+                IsUpdateInto = true,
+                ReturnTypeFullName = "global::Demo.Dst<string>",
+                ReturnTypeSignature = "void",
+                UpdateTargetTypeSignature = "global::Demo.Dst<string?>"
+            };
+
+            Assert.Equal("global::Demo.Dst<string?>", update.EmitReturnType);
+        }
+
+        [Fact]
+        public void The_question_mark_of_a_nullable_value_type_is_part_of_the_type()
+        {
+            var value = Bare with
+            {
+                ParameterTypeFullName = "int?",
+                ParameterTypeSignature = "int?"
+            };
+
+            Assert.Equal("int?", value.EmitParameterType);
+        }
     }
 }

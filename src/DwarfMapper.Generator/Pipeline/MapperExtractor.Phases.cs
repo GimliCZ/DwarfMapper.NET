@@ -343,8 +343,8 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     var wrapperName = NestedMappingRegistry.BuildDispatchWrapperName(
-                        m.ParameterTypeFullName,
-                        m.ReturnTypeFullName);
+                        m.EmitParameterType,
+                        m.EmitReturnType);
 
                     wrapperModels[wrapperName] = m;
                     dispatchWrapperByPublicName[m.MethodName] = wrapperName;
@@ -3863,18 +3863,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
 
-        // ── Drain the NestedMappingRegistry queue ────────────────────────────────
-        // User-declared partial methods are already registered in mapperMethods (autoCandidates).
-        // We process synthesized pairs AFTER declared methods so user methods always win.
-        // Each dequeued pair may enqueue further pairs → loop until empty (terminates because
-        // each pair is registered-before-built, so revisits hit the memoization branch).
-        // We also track dependency edges (nestedRegistry.SetCurrentPair) so that after the
-        // drain we can compute which pairs are recursion-capable (Plan 19 C1).
-        // Temporary list: collect models before we know their IsRecursionCapable flag.
-        // pendingNestedModels is owned by the caller: this phase FILLS it and the
-        // recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
-        // anything moved, which is the check this round added after three boundary bugs found the other
-        // way round.
         /// <summary>
         ///     The partial mapping method this class declares for exactly <paramref name="src" /> →
         ///     <paramref name="tgt" /> - one source parameter, that return type - or <see langword="null" /> when there
@@ -3890,353 +3878,390 @@ namespace DwarfMapper.Generator.Pipeline
                                              SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt));
         }
 
+        // ── Drain the NestedMappingRegistry queue ────────────────────────────────
+        // User-declared partial methods are already registered in mapperMethods (autoCandidates).
+        // We process synthesized pairs AFTER declared methods so user methods always win.
+        // Each dequeued pair may enqueue further pairs → loop until empty (terminates because
+        // each pair is registered-before-built, so revisits hit the memoization branch).
+        // We also track dependency edges (nestedRegistry.SetCurrentPair) so that after the
+        // drain we can compute which pairs are recursion-capable (Plan 19 C1).
+        // Temporary list: collect models before we know their IsRecursionCapable flag.
+        // pendingNestedModels is owned by the caller: this phase FILLS it and the
+        // recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
+        // anything moved, which is the check this round added after three boundary bugs found the other
+        // way round.
         private static void DrainNestedMappingQueue(
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
             MapperAccumulators acc,
             List<(ITypeSymbol Src, ITypeSymbol Tgt)> genPairs,
-            Compilation genComp,
             List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels,
             CancellationToken ct)
         {
-
+            // The pairs built so far, without the annotations of their type arguments.
+            var built = new HashSet<(string Src, string Tgt)>();
             while (acc.NestedRegistry.HasPending)
             {
                 ct.ThrowIfCancellationRequested();
 
                 var pending = acc.NestedRegistry.Dequeue();
+                var reported = acc.Diagnostics.Count;
 
                 // Round 35 T23: two different C# 15 unions are a case dispatch, which only the Roslyn 5.12 build builds
-                // (UnionSupport.cs). Before anything below reads the pair as an object to construct.
-                if (TryBuildUnionHelper(pending, ctx, decls, policy, acc, pendingNestedModels))
+                // (UnionSupport.cs). Before the pair is read as an object to construct.
+                if (!TryBuildUnionHelper(pending, ctx, decls, policy, acc, pendingNestedModels) &&
+                    BuildNestedObjectMap(pending, ctx, decls, policy, acc, genPairs) is { } model)
                 {
-                    continue;
+                    pendingNestedModels.Add((model, pending.Name, pending.Origin));
                 }
 
-                var (nestedSrc, nestedTgt, nestedName, pairAutoNest, nestedOrigin) = pending;
-
-                // Pair-scoped member config for this acc.Synthesized pair (empty when none declared on the class), so a
-                // [MapProperty<S,T>] rename applies even when S -> T is mapped as a nested/collection element.
-                var (nestedExplicit, nestedExtras) = MatchPairProps(decls.PairProps, nestedSrc, nestedTgt);
-                var nestedIgnores = MatchPairIgnores(decls.PairIgnores, nestedTgt);
-                var nestedValues = MatchPairValues(decls.PairValues, nestedTgt);
-
-                // Round 35 T2. A helper synthesized for a pair the class DECLARES AS A PARTIAL must map it the way that
-                // partial does - with the directives written on the method, not only the class's pair-scoped ones.
-                // Under Preserve/SetNull a nested use of the pair is REQUIRED to go through this helper (the public
-                // method cannot take the shared context; PrefersSynthesizedObjectMap), so the method's own
-                // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
-                // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
-                // pair-scoped ones fill the gaps, class-level ignores apply as they do to the method.
-                var declaredPartial = DeclaredPartialFor(decls, nestedSrc, nestedTgt);
-                Dictionary<string, string>? nestedStringFormats = null;
-                var nestedFlattenRoots = new List<string>();
-                var nestedReinterpret = new List<string>();
-                List<string>? nestedShare = null;
-                List<(string Member, int Offset)>? nestedDense = null;
-                var nestedIgnoredSources = ClassIgnoredSources(decls);
-                if (declaredPartial is not null)
+                // Holder<string> -> Dto and Holder<string?> -> Dto are two maps of one pair of types.
+                if (!built.Add((TypeNames.Identity(pending.Src), TypeNames.Identity(pending.Tgt))))
                 {
-                    var methodExplicit = ReadExplicitMaps(declaredPartial);
-                    // Inherited [ReverseMap] renames too; what they have to report was reported at the method.
-                    methodExplicit.AddRange(CollectReverseRenames(decls.ClassSymbol, declaredPartial, nestedSrc, nestedTgt,
-                        methodExplicit, new List<DiagnosticInfo>(), nestedOrigin));
-                    var explicitTargets = new HashSet<string>(methodExplicit.Select(m => m.Target), StringComparer.Ordinal);
-                    foreach (var pe in nestedExplicit)
-                        if (explicitTargets.Add(pe.Target))
-                        {
-                            methodExplicit.Add(pe);
-                        }
-
-                    nestedExplicit = methodExplicit;
-
-                    var methodExtras = ReadMapPropertyExtras(declaredPartial);
-                    var extraTargets = new HashSet<string>(methodExtras.Select(e => e.Target), StringComparer.Ordinal);
-                    foreach (var pe in nestedExtras)
-                        if (extraTargets.Add(pe.Target))
-                        {
-                            methodExtras.Add(pe);
-                        }
-
-                    nestedExtras = methodExtras;
-
-                    foreach (var name in decls.ClassIgnores) nestedIgnores.Add(name);
-                    foreach (var name in ReadIgnores(declaredPartial)) nestedIgnores.Add(name);
-
-                    var methodValues = ReadMapValues(declaredPartial);
-                    var valueTargets = new HashSet<string>(methodValues.Select(v => v.Target), StringComparer.Ordinal);
-                    foreach (var pv in nestedValues)
-                        if (valueTargets.Add(pv.Target))
-                        {
-                            methodValues.Add(pv);
-                        }
-
-                    nestedValues = methodValues;
-
-                    nestedStringFormats = ReadStringFormats(declaredPartial);
-                    nestedFlattenRoots = ReadFlattenRoots(declaredPartial);
-                    nestedReinterpret = ReadReinterpretMembers(declaredPartial);
-                    nestedShare = ReadShareMembers(declaredPartial);
-                    nestedDense = ReadDenseEnumKeys(declaredPartial);
-                    nestedIgnoredSources = IgnoredSourcesFor(decls, declaredPartial);
+                    DiagnosticInfo.DropRepeats(acc.Diagnostics, reported);
                 }
+            }
+        }
 
-                // Inform the registry that we are now building this pair's body,
-                // so subsequent GetOrReserve calls record edges in the dependency graph.
-                acc.NestedRegistry.SetCurrentPair(nestedName);
+        /// <summary>
+        ///     The private map of a pair that a member or an element reached, or <see langword="null" /> when its
+        ///     destination cannot be constructed, which is reported by then.
+        /// </summary>
+        private static MapMethodModel? BuildNestedObjectMap(
+            (ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin) pending,
+            GeneratorAttributeSyntaxContext ctx,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            MapperAccumulators acc,
+            List<(ITypeSymbol Src, ITypeSymbol Tgt)> genPairs)
+        {
+            var (nestedSrc, nestedTgt, nestedName, pairAutoNest, nestedOrigin) = pending;
 
-                // The diagnostic anchor for everything this pair's resolution reports (DWARF001/005/025/038/070,
-                // …): the site that first requested the pair — the declared method whose member reached it, or
-                // for a deeper pair the anchor its requester was built under, since the requester resolves its
-                // members at this very location and threads it into GetOrReserve. C3 intended this ("use the first
-                // declared method's location"), ISSUE-012 found the code that was supposed to compute it dead and
-                // recorded null as the contract — which put every nested-pair error on the project node instead
-                // of a line, with a remedy ("annotate the method") that names nothing the reader can find.
-                LocationInfo? nestedLocation = nestedOrigin;
+            // Pair-scoped member config for this acc.Synthesized pair (empty when none declared on the class), so a
+            // [MapProperty<S,T>] rename applies even when S -> T is mapped as a nested/collection element.
+            var (nestedExplicit, nestedExtras) = MatchPairProps(decls.PairProps, nestedSrc, nestedTgt);
+            var nestedIgnores = MatchPairIgnores(decls.PairIgnores, nestedTgt);
+            var nestedValues = MatchPairValues(decls.PairValues, nestedTgt);
 
-                // A helper acc.Synthesized for a pair the class ALSO declares must construct it the way the declared
-                // pair does. Under Preserve/SetNull the element route is REQUIRED to be a acc.Synthesized helper —
-                // calling the public method from a collection helper would allocate a fresh DwarfRefContext per
-                // element and lose the identity map — so this is the one place the two routes can still diverge
-                // after element resolution learned to reuse declared pairs. Left alone, `Map(node)` ran the
-                // factory and `Map(node).Kids[0]` did not.
-                //
-                // Scoped to DECLARED pairs deliberately: a [MapConstructor] naming a pair with no [GenerateMap]
-                // is already refused by DWARF056 ("matches no pair"), and quietly honouring it here would make
-                // that diagnostic untrue.
-                string? nestedFactory = null;
-                if (genPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(gp.Tgt, nestedTgt)))
-                {
-                    foreach (var pc in decls.PairConstructors)
+            // Round 35 T2. A helper synthesized for a pair the class DECLARES AS A PARTIAL must map it the way that
+            // partial does - with the directives written on the method, not only the class's pair-scoped ones.
+            // Under Preserve/SetNull a nested use of the pair is REQUIRED to go through this helper (the public
+            // method cannot take the shared context; PrefersSynthesizedObjectMap), so the method's own
+            // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
+            // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
+            // pair-scoped ones fill the gaps, class-level ignores apply as they do to the method.
+            var declaredPartial = DeclaredPartialFor(decls, nestedSrc, nestedTgt);
+            Dictionary<string, string>? nestedStringFormats = null;
+            var nestedFlattenRoots = new List<string>();
+            var nestedReinterpret = new List<string>();
+            List<string>? nestedShare = null;
+            List<(string Member, int Offset)>? nestedDense = null;
+            var nestedIgnoredSources = ClassIgnoredSources(decls);
+            if (declaredPartial is not null)
+            {
+                var methodExplicit = ReadExplicitMaps(declaredPartial);
+                // Inherited [ReverseMap] renames too; what they have to report was reported at the method.
+                methodExplicit.AddRange(CollectReverseRenames(decls.ClassSymbol, declaredPartial, nestedSrc, nestedTgt,
+                    methodExplicit, new List<DiagnosticInfo>(), nestedOrigin));
+                var explicitTargets = new HashSet<string>(methodExplicit.Select(m => m.Target), StringComparer.Ordinal);
+                foreach (var pe in nestedExplicit)
+                    if (explicitTargets.Add(pe.Target))
                     {
-                        if (!IsPairCtorMatch(pc, nestedSrc, nestedTgt))
-                        {
-                            continue;
-                        }
-
-                        // A factory that does not resolve is already reported against the declared pair; saying
-                        // it twice, once without a usable location, would only add noise.
-                        var nestedFactorySym = decls.AllMethods.FirstOrDefault(m =>
-                            string.Equals(m.Name, pc.Method, StringComparison.Ordinal) && HasImplicitConversion(genComp, nestedSrc, m.ParamType) && HasImplicitConversion(genComp, m.ReturnType, nestedTgt));
-                        if (nestedFactorySym.Name is not null)
-                        {
-                            nestedFactory = nestedFactorySym.Name;
-                        }
-
-                        break;
+                        methodExplicit.Add(pe);
                     }
-                }
 
-                // Choose construction strategy for the nested target type — the generic path's shape: a factory
-                // builds the object, otherwise the selected constructor does. Whether that constructor already
-                // satisfies every `required` member is tracked as a flag, as there, because the constructor is
-                // scoped to the pattern below.
-                var nestedCtorSetsRequired = false;
-                MemberMap[] nestedCtorArgs;
-                HashSet<string> nestedConsumed;
-                HashSet<string> nestedRequiredMustInit;
-                HashSet<string>? nestedFactoryExcluded = null;
+                nestedExplicit = methodExplicit;
 
-                if (nestedFactory is not null)
+                var methodExtras = ReadMapPropertyExtras(declaredPartial);
+                var extraTargets = new HashSet<string>(methodExtras.Select(e => e.Target), StringComparer.Ordinal);
+                foreach (var pe in nestedExtras)
+                    if (extraTargets.Add(pe.Target))
+                    {
+                        methodExtras.Add(pe);
+                    }
+
+                nestedExtras = methodExtras;
+
+                foreach (var name in decls.ClassIgnores) nestedIgnores.Add(name);
+                foreach (var name in ReadIgnores(declaredPartial)) nestedIgnores.Add(name);
+
+                var methodValues = ReadMapValues(declaredPartial);
+                var valueTargets = new HashSet<string>(methodValues.Select(v => v.Target), StringComparer.Ordinal);
+                foreach (var pv in nestedValues)
+                    if (valueTargets.Add(pv.Target))
+                    {
+                        methodValues.Add(pv);
+                    }
+
+                nestedValues = methodValues;
+
+                nestedStringFormats = ReadStringFormats(declaredPartial);
+                nestedFlattenRoots = ReadFlattenRoots(declaredPartial);
+                nestedReinterpret = ReadReinterpretMembers(declaredPartial);
+                nestedShare = ReadShareMembers(declaredPartial);
+                nestedDense = ReadDenseEnumKeys(declaredPartial);
+                nestedIgnoredSources = IgnoredSourcesFor(decls, declaredPartial);
+            }
+
+            // Inform the registry that we are now building this pair's body,
+            // so subsequent GetOrReserve calls record edges in the dependency graph.
+            acc.NestedRegistry.SetCurrentPair(nestedName);
+
+            // The diagnostic anchor for everything this pair's resolution reports (DWARF001/005/025/038/070,
+            // …): the site that first requested the pair — the declared method whose member reached it, or
+            // for a deeper pair the anchor its requester was built under, since the requester resolves its
+            // members at this very location and threads it into GetOrReserve. C3 intended this ("use the first
+            // declared method's location"), ISSUE-012 found the code that was supposed to compute it dead and
+            // recorded null as the contract — which put every nested-pair error on the project node instead
+            // of a line, with a remedy ("annotate the method") that names nothing the reader can find.
+            LocationInfo? nestedLocation = nestedOrigin;
+
+            // A helper acc.Synthesized for a pair the class ALSO declares must construct it the way the declared
+            // pair does. Under Preserve/SetNull the element route is REQUIRED to be a acc.Synthesized helper —
+            // calling the public method from a collection helper would allocate a fresh DwarfRefContext per
+            // element and lose the identity map — so this is the one place the two routes can still diverge
+            // after element resolution learned to reuse declared pairs. Left alone, `Map(node)` ran the
+            // factory and `Map(node).Kids[0]` did not.
+            //
+            // Scoped to DECLARED pairs deliberately: a [MapConstructor] naming a pair with no [GenerateMap]
+            // is already refused by DWARF056 ("matches no pair"), and quietly honouring it here would make
+            // that diagnostic untrue.
+            string? nestedFactory = null;
+            if (genPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(gp.Tgt, nestedTgt)))
+            {
+                foreach (var pc in decls.PairConstructors)
                 {
-                    // The factory builds the object; only settable members are assigned afterwards, so init-only
-                    // and required members are excluded — the factory owns them. Same shape as the declared path.
-                    nestedCtorArgs = Array.Empty<MemberMap>();
-                    nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
-                    nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    nestedFactoryExcluded = nestedConsumed;
+                    if (!IsPairCtorMatch(pc, nestedSrc, nestedTgt))
+                    {
+                        continue;
+                    }
+
+                    // A factory that does not resolve is already reported against the declared pair; saying
+                    // it twice, once without a usable location, would only add noise.
+                    var nestedFactorySym = decls.AllMethods.FirstOrDefault(m =>
+                        string.Equals(m.Name, pc.Method, StringComparison.Ordinal) && HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, m.ParamType) && HasImplicitConversion(ctx.SemanticModel.Compilation, m.ReturnType, nestedTgt));
+                    if (nestedFactorySym.Name is not null)
+                    {
+                        nestedFactory = nestedFactorySym.Name;
+                    }
+
+                    break;
                 }
-                else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
-                             nestedTgt,
-                             acc.Diagnostics,
-                             nestedLocation,
-                             out var nestedObjInitOnly,
-                             policy.AllowNonPublic,
-                             nestedSrc,
-                             nestedExplicit) is not { } nestedCtor)
+            }
+
+            // Choose construction strategy for the nested target type — the generic path's shape: a factory
+            // builds the object, otherwise the selected constructor does. Whether that constructor already
+            // satisfies every `required` member is tracked as a flag, as there, because the constructor is
+            // scoped to the pattern below.
+            var nestedCtorSetsRequired = false;
+            MemberMap[] nestedCtorArgs;
+            HashSet<string> nestedConsumed;
+            HashSet<string> nestedRequiredMustInit;
+            HashSet<string>? nestedFactoryExcluded = null;
+
+            if (nestedFactory is not null)
+            {
+                // The factory builds the object; only settable members are assigned afterwards, so init-only
+                // and required members are excluded — the factory owns them. Same shape as the declared path.
+                nestedCtorArgs = Array.Empty<MemberMap>();
+                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
+                nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                nestedFactoryExcluded = nestedConsumed;
+            }
+            else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
+                         nestedTgt,
+                         acc.Diagnostics,
+                         nestedLocation,
+                         out var nestedObjInitOnly,
+                         policy.AllowNonPublic,
+                         nestedSrc,
+                         nestedExplicit) is not { } nestedCtor)
+            {
+                // DWARF025/026 already reported; skip body emission for this pair.
+                acc.NestedRegistry.ClearCurrentPair();
+                return null;
+            }
+            else if (nestedObjInitOnly)
+            {
+                nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
+                nestedCtorArgs = Array.Empty<MemberMap>();
+                nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
+                if (!ResolveConstructorArguments(nestedCtor,
+                        nestedSrc,
+                        PolicySettings(policy, ctx.SemanticModel.Compilation, pairAutoNest),
+                        nestedLocation,
+                        acc.Diagnostics,
+                        nestedExplicit,
+                        decls.AllMethods,
+                        decls.MapperMethods,
+                        acc.Synthesized,
+                        acc.NestedRegistry,
+                        out nestedCtorArgs,
+                        out nestedConsumed))
                 {
-                    // DWARF025/026 already reported; skip body emission for this pair.
                     acc.NestedRegistry.ClearCurrentPair();
-                    continue;
+                    return null;
                 }
-                else if (nestedObjInitOnly)
+
+                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
+                nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
+            }
+
+            // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
+            var nestedMembers = ResolveMembers(
+                nestedSrc,
+                nestedTgt,
+                nestedIgnores, // pair-scoped [MapIgnore<T>] (empty when none declared)
+                new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
+                    CaseInsensitive: policy.CaseInsensitive,
+                    AutoNest: pairAutoNest,
+                    NullAsNull: policy.NullCollections == NullCollectionsBehavior.AsNull,
+                    IsPreserve: policy.IsPreserveMode,
+                    IsSetNull: policy.IsSetNullMode,
+                    ImplicitConversions: policy.ImplicitConversions,
+                    NameConvention: 0,
+                    // A acc.Synthesized nested pair honours its own [MapNullSkip<S,T>] if the author declared
+                    // one, otherwise the enclosing class's policy. Without the pair-scoped lookup the
+                    // enclosing class's value is the ONLY input, which is how one logical nested pair
+                    // reached from two classes ended up with opposite null semantics.
+                    SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, declaredPartial, nestedSrc, nestedTgt, policy.SkipNullSrc),
+                    AllowNonPublic: policy.AllowNonPublic,
+                    // FALSE on purpose: this is the auto-acc.Synthesized NESTED mapper. Explicit-only guards
+                    // the TOP-LEVEL trust boundary; reaching a nested pair already required the developer
+                    // to map that edge explicitly (top-level auto-nest is blocked by DWARF072), so the
+                    // nested contents map normally. Propagating it would give every nested member DWARF072
+                    // — a acc.Synthesized mapper has no [MapProperty] to satisfy it — making nested objects
+                    // unmappable. For a nested trust boundary, declare that pair's own
+                    // [DwarfMapper(AutoMatchMembers = false)] mapper.
+                    ExplicitOnly: false,
+                    // IgnoreObsolete DOES propagate, unlike ExplicitOnly: skipping an obsolete nested
+                    // member just leaves it at its default — safe and consistent, with no "unmappable"
+                    // hazard.
+                    IgnoreObsolete: policy.IgnoreObsolete)),
+                nestedLocation,
+                acc.Diagnostics,
+                nestedExplicit, // pair-scoped [MapProperty<S,T>] (empty when none declared)
+                decls.AllMethods,
+                decls.MapperMethods,
+                acc.Synthesized,
+                nestedFlattenRoots,
+                nestedReinterpret, // empty unless the pair's declared partial names some
+                // A synthesized nested mapper must not adopt a dedicated converter either — the author never wrote
+                // this pair, so they certainly did not offer it one.
+                decls.MapperReservedConverters,
+                nestedConsumed,
+                nestedRequiredMustInit,
+                acc.NestedRegistry,
+                nestedValues,
+                decls.ValueProviders,
+                mapPropertyExtras: nestedExtras,
+                stringFormats: nestedStringFormats,
+                requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
+                factoryExcludedMembers: nestedFactoryExcluded,
+                ignoredSourceMembers: nestedIgnoredSources,
+                shareMembers: nestedShare,
+                denseEnumMembers: nestedDense);
+
+            // Only the pairs registered above — a genuinely NESTED member pair is deliberately left alone,
+            // because source coverage has never applied at depth and turning it on for every acc.Synthesized pair
+            // would be a broad behavioural change rather than closing this gap.
+            //
+            // Every method that owes coverage of the pair is judged on its own: another one accepting a source member
+            // unread ([MapIgnoreSource]) says nothing about this one. One map is built per spelling of the pair, so the
+            // pair is matched as spelled - and a nullable struct element goes through the map of the struct itself.
+            var (pairSrc, pairTgt) = (TypeNames.Emitted(nestedSrc), TypeNames.Emitted(nestedTgt));
+            foreach (var owed in acc.ElementPairsOwedCoverage)
+                if (string.Equals(TypeNames.Emitted(UnwrapNullable(owed.Src)), pairSrc, StringComparison.Ordinal) &&
+                    string.Equals(TypeNames.Emitted(UnwrapNullable(owed.Tgt)), pairTgt, StringComparison.Ordinal))
                 {
-                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
-                    nestedCtorArgs = Array.Empty<MemberMap>();
-                    nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    EmitSourceCoverage(
+                        nestedSrc,
+                        nestedMembers,
+                        null,
+                        decls.ClassIgnoreSources,
+                        owed.IgnoreSources,
+                        policy,
+                        ctx.SemanticModel.Compilation,
+                        owed.Loc,
+                        acc.Diagnostics);
+                }
+
+            acc.NestedRegistry.ClearCurrentPair();
+
+            // Hooks ([BeforeMap]/[AfterMap]) bound to THIS pair must also run when the pair is mapped as a
+            // nested member or collection element — otherwise a target produced via the private helper silently
+            // skips its post-processing (e.g. an AfterMap that rebuilds a dictionary), a data-loss bug.
+            // Match by the same implicit-conversion rule the public pairs use (see ~line 835).
+            var nestedBefore = new List<string>();
+            foreach (var h in decls.BeforeHookDefs)
+                if (HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.ParamType))
+                {
+                    nestedBefore.Add(h.Name);
+                }
+
+            var nestedAfter = new List<HookCall>();
+            foreach (var h in decls.AfterHookDefs)
+            {
+                bool applies;
+                bool takesSource;
+                if (h.P1 is null)
+                {
+                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P0);
+                    takesSource = false;
                 }
                 else
                 {
-                    // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
-                    if (!ResolveConstructorArguments(nestedCtor,
-                            nestedSrc,
-                            PolicySettings(policy, ctx.SemanticModel.Compilation, pairAutoNest),
-                            nestedLocation,
-                            acc.Diagnostics,
-                            nestedExplicit,
-                            decls.AllMethods,
-                            decls.MapperMethods,
-                            acc.Synthesized,
-                            acc.NestedRegistry,
-                            out nestedCtorArgs,
-                            out nestedConsumed))
-                    {
-                        acc.NestedRegistry.ClearCurrentPair();
-                        continue;
-                    }
-
-                    nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
-                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
+                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P1);
+                    takesSource = true;
                 }
 
-                // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
-                var nestedMembers = ResolveMembers(
-                    nestedSrc,
-                    nestedTgt,
-                    nestedIgnores, // pair-scoped [MapIgnore<T>] (empty when none declared)
-                    new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
-                        CaseInsensitive: policy.CaseInsensitive,
-                        AutoNest: pairAutoNest,
-                        NullAsNull: policy.NullCollections == NullCollectionsBehavior.AsNull,
-                        IsPreserve: policy.IsPreserveMode,
-                        IsSetNull: policy.IsSetNullMode,
-                        ImplicitConversions: policy.ImplicitConversions,
-                        NameConvention: 0,
-                        // A acc.Synthesized nested pair honours its own [MapNullSkip<S,T>] if the author declared
-                        // one, otherwise the enclosing class's policy. Without the pair-scoped lookup the
-                        // enclosing class's value is the ONLY input, which is how one logical nested pair
-                        // reached from two classes ended up with opposite null semantics.
-                        SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, declaredPartial, nestedSrc, nestedTgt, policy.SkipNullSrc),
-                        AllowNonPublic: policy.AllowNonPublic,
-                        // FALSE on purpose: this is the auto-acc.Synthesized NESTED mapper. Explicit-only guards
-                        // the TOP-LEVEL trust boundary; reaching a nested pair already required the developer
-                        // to map that edge explicitly (top-level auto-nest is blocked by DWARF072), so the
-                        // nested contents map normally. Propagating it would give every nested member DWARF072
-                        // — a acc.Synthesized mapper has no [MapProperty] to satisfy it — making nested objects
-                        // unmappable. For a nested trust boundary, declare that pair's own
-                        // [DwarfMapper(AutoMatchMembers = false)] mapper.
-                        ExplicitOnly: false,
-                        // IgnoreObsolete DOES propagate, unlike ExplicitOnly: skipping an obsolete nested
-                        // member just leaves it at its default — safe and consistent, with no "unmappable"
-                        // hazard.
-                        IgnoreObsolete: policy.IgnoreObsolete)),
-                    nestedLocation,
-                    acc.Diagnostics,
-                    nestedExplicit, // pair-scoped [MapProperty<S,T>] (empty when none declared)
-                    decls.AllMethods,
-                    decls.MapperMethods,
-                    acc.Synthesized,
-                    nestedFlattenRoots,
-                    nestedReinterpret, // empty unless the pair's declared partial names some
-                    // A synthesized nested mapper must not adopt a dedicated converter either — the author never wrote
-                    // this pair, so they certainly did not offer it one.
-                    decls.MapperReservedConverters,
-                    nestedConsumed,
-                    nestedRequiredMustInit,
-                    acc.NestedRegistry,
-                    nestedValues,
-                    decls.ValueProviders,
-                    mapPropertyExtras: nestedExtras,
-                    stringFormats: nestedStringFormats,
-                    requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
-                    factoryExcludedMembers: nestedFactoryExcluded,
-                    ignoredSourceMembers: nestedIgnoredSources,
-                    shareMembers: nestedShare,
-                    denseEnumMembers: nestedDense);
-
-                // Only the pairs registered above — a genuinely NESTED member pair is deliberately left alone,
-                // because source coverage has never applied at depth and turning it on for every acc.Synthesized pair
-                // would be a broad behavioural change rather than closing this gap.
-                foreach (var owed in acc.ElementPairsOwedCoverage)
-                    if (SymbolEqualityComparer.Default.Equals(owed.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(owed.Tgt, nestedTgt))
-                    {
-                        EmitSourceCoverage(
-                            nestedSrc,
-                            nestedMembers,
-                            null,
-                            decls.ClassIgnoreSources,
-                            owed.IgnoreSources,
-                            policy,
-                            ctx.SemanticModel.Compilation,
-                            owed.Loc,
-                            acc.Diagnostics);
-                        break;
-                    }
-
-                acc.NestedRegistry.ClearCurrentPair();
-
-                // Hooks ([BeforeMap]/[AfterMap]) bound to THIS pair must also run when the pair is mapped as a
-                // nested member or collection element — otherwise a target produced via the private helper silently
-                // skips its post-processing (e.g. an AfterMap that rebuilds a dictionary), a data-loss bug.
-                // Match by the same implicit-conversion rule the public pairs use (see ~line 835).
-                var nestedBefore = new List<string>();
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.ParamType))
-                    {
-                        nestedBefore.Add(h.Name);
-                    }
-
-                var nestedAfter = new List<HookCall>();
-                foreach (var h in decls.AfterHookDefs)
+                if (!applies)
                 {
-                    bool applies;
-                    bool takesSource;
-                    if (h.P1 is null)
-                    {
-                        applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P0);
-                        takesSource = false;
-                    }
-                    else
-                    {
-                        applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P1);
-                        takesSource = true;
-                    }
-
-                    if (!applies)
-                    {
-                        continue;
-                    }
-
-                    var nestedTargetIsRef = h.TargetRefKind == RefKind.Ref;
-                    // Struct target passed by value would lose the hook's mutations; skip it here (the public /
-                    // update-into path for the same pair surfaces the AfterMapValueTargetByValue diagnostic).
-                    if (nestedTgt.IsValueType && !nestedTargetIsRef)
-                    {
-                        continue;
-                    }
-
-                    if (RefHookTargetMismatches(nestedTgt, h, nestedLocation, acc.Diagnostics))
-                    {
-                        continue;
-                    }
-
-                    nestedAfter.Add(new HookCall(h.Name, takesSource, nestedTargetIsRef));
+                    continue;
                 }
 
-                // Build a private (non-partial) MapMethodModel for this acc.Synthesized pair.
-                // IsRecursionCapable is set to false here and patched below after ComputeRecursionCapability().
-                var nestedModel = new MapMethodModel(
-                    nestedName,
-                    "private",
-                    TypeNames.Identity(nestedTgt),
-                    TypeNames.Identity(nestedSrc),
-                    "s",
-                    nestedSrc.IsReferenceType,
-                    EquatableArray.From(nestedMembers),
-                    EquatableArray.From(nestedBefore),
-                    EquatableArray.From(nestedAfter),
-                    false,
-                    "",
-                    EquatableArray.From(nestedCtorArgs),
-                    false,
-                    nestedTgt.IsReferenceType, // patched below
-                    FactoryMethod: nestedFactory);
+                var nestedTargetIsRef = h.TargetRefKind == RefKind.Ref;
+                // Struct target passed by value would lose the hook's mutations; skip it here (the public /
+                // update-into path for the same pair surfaces the AfterMapValueTargetByValue diagnostic).
+                if (nestedTgt.IsValueType && !nestedTargetIsRef)
+                {
+                    continue;
+                }
 
-                pendingNestedModels.Add((nestedModel, nestedName, nestedLocation));
+                if (RefHookTargetMismatches(nestedTgt, h, nestedLocation, acc.Diagnostics))
+                {
+                    continue;
+                }
+
+                nestedAfter.Add(new HookCall(h.Name, takesSource, nestedTargetIsRef));
             }
 
+            // Build a private (non-partial) MapMethodModel for this acc.Synthesized pair.
+            // IsRecursionCapable is set to false here and patched below after ComputeRecursionCapability().
+            return new MapMethodModel(
+                nestedName,
+                "private",
+                TypeNames.Identity(nestedTgt),
+                TypeNames.Identity(nestedSrc),
+                "s",
+                nestedSrc.IsReferenceType,
+                EquatableArray.From(nestedMembers),
+                EquatableArray.From(nestedBefore),
+                EquatableArray.From(nestedAfter),
+                false,
+                "",
+                EquatableArray.From(nestedCtorArgs),
+                false,
+                nestedTgt.IsReferenceType, // patched below
+                FactoryMethod: nestedFactory,
+                ParameterTypeSignature: TypeNames.Emitted(nestedSrc),
+                ReturnTypeSignature: TypeNames.Emitted(nestedTgt));
         }
     }
 }

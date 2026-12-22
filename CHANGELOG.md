@@ -44,6 +44,14 @@ section must stay under 125,000 characters.
   Each source now gets its own helper, and a null is handled as it already was when the nullable member was mapped
   first or alone. Fix: if a mapper relied on the null passing through, make the destination element or value nullable
   (`List<string?>`).
+- **Two nested types that differ in a nullable type argument get a map each.** `Holder<string?>` and `Holder<string>`
+  mapped to one destination shared one generated map, built for whichever member was mapped first; so did two
+  destinations such as `Box<string?>` and `Box<string>`, the elements of two lists, the cases of two C# 15 unions and
+  the nested types of a `[MapTo]` pair. After the plain member, the null inside the nullable one was stored in a
+  non-nullable destination without `DWARF070` (`DWARFR15` in the registry), and a null element of a list inside it was
+  copied where `NullStrategy` throws by default. The only sign, in either order, was CS8620 or CS8619 inside the
+  generated file. Each pair now has its own map and its own reports, and what is wrong with both is still said once.
+  Fix: if a mapper relied on the null passing through, make the destination nullable.
 - **A collection of structs is copied in one block only where mapping one element copies it field by field.** An
   array, list, immutable array or span of two structs with the same layout was copied with `MemoryMarshal.Cast` in
   place of the map built for one element, and the copy did not do what that map does. It copied an `[Obsolete]` member
@@ -140,6 +148,17 @@ section must stay under 125,000 characters.
 - **`[FlattenGraph]` from a dictionary into an array compiles.** `Dictionary<string, Node> Entries` flattened into
   `NodeDto[] Nodes` gave CS1503 twice in the generated file, with or without `[MapDerivedType]`: the array wrapper took
   an `IEnumerable<Node>` where the walk takes the dictionary. Into a `List<NodeDto>` it already worked.
+- **`DWARF081` no longer compares maps of two different pairs.** One mapper reaching `Holder<string>` and another
+  reaching `Holder<string?>` were reported as one pair mapped two ways.
+- **`RequiredMapping.Source` and `Both` check every span and async-stream method.** Two methods over the same element
+  types share the element's map, and only the first was checked for source members nothing reads: a `[MapIgnoreSource]`
+  on that one hid the member for the other. Nullable struct elements (`ReadOnlySpan<Src?>`) were not checked at all.
+  Both now report `DWARF039`.
+- **The `[MapTo]` registry reports a nested pair it cannot map once.** Every further member that needed the pair repeated
+  the same report at the same place.
+- **A `[MapDerivedType]` arm over a C# 15 union takes the case as the union declares it.** An attribute cannot write
+  `Holder<string?>`, so an arm naming `Holder<string>` mapped that case as if its value could not be null, without
+  `DWARF070`. An arm's target case had the same gap, with CS8620 in the generated file.
 - **A `[MapDerivedType]` method whose parameter is named with a keyword compiles under `ReferenceHandling = Preserve`.**
   `AnimalDto Map(Animal @class)` was repeated without the `@` in the private copy of the dispatch that a member's
   mapping calls, so the generated file did not parse.

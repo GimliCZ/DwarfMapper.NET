@@ -752,6 +752,11 @@ namespace DwarfMapper.Generator.Registry
             private readonly Compilation _comp;
             private readonly List<DiagnosticInfo> _diags;
             private readonly HashSet<string> _inProgress = new(StringComparer.Ordinal);
+
+            // The nested pairs asked for so far, without the annotations of their type arguments, and whether what is wrong
+            // with one was reported and refused it. It refuses every other member that needs the pair as well, and every
+            // other spelling of it (Holder<string> and Holder<string?>), and is not to be said again for each.
+            private readonly Dictionary<string, bool> _refusedPairs = new(StringComparer.Ordinal);
             private readonly LocationInfo? _loc;
 
             public Resolver(Compilation comp, List<DiagnosticInfo> diags, LocationInfo? loc)
@@ -959,22 +964,50 @@ namespace DwarfMapper.Generator.Registry
                     return null;
                 }
 
-                var key = Key(src, tgt);
-                var name = "__DwarfMapObj_" + StableHash.Fnv1a(key);
+                // One helper per spelling: Holder<string?> stores a null that Holder<string> never meets, and either one's
+                // member passed to the other's helper is CS8620 in the generated file.
+                var name = "__DwarfMapObj_" + StableHash.Fnv1a("Obj|" + TypeNames.Emitted(src) + "|" + TypeNames.Emitted(tgt));
                 if (Synth.ContainsKey(name))
                 {
                     return name;
                 }
 
-                if (!_inProgress.Add(key))
+                var pair = TypeNames.Identity(src) + "|" + TypeNames.Identity(tgt);
+                var seen = _refusedPairs.TryGetValue(pair, out var refused);
+                if (refused)
                 {
-                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.RecursiveNesting,
-                        _loc,
-                        $"'{src.Name}' → '{tgt.Name}'"));
                     RefusalReported = true;
                     return null;
                 }
 
+                if (!_inProgress.Add(name))
+                {
+                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.RecursiveNesting,
+                        _loc,
+                        $"'{src.Name}' → '{tgt.Name}'"));
+                    _refusedPairs[pair] = true;
+                    RefusalReported = true;
+                    return null;
+                }
+
+                var reported = _diags.Count;
+                var built = BuildNested(src, tgt, name, targetName);
+                _inProgress.Remove(name);
+                _refusedPairs[pair] = !built;
+                if (seen)
+                {
+                    DiagnosticInfo.DropRepeats(_diags, reported);
+                }
+
+                return built ? name : null;
+            }
+
+            /// <summary>
+            ///     Writes the helper <paramref name="name" /> for one nested pair into <see cref="Synth" />, or reports why it
+            ///     cannot be written and answers false. <paramref name="targetName" /> is the member that needed it first.
+            /// </summary>
+            private bool BuildNested(INamedTypeSymbol src, INamedTypeSymbol tgt, string name, string targetName)
+            {
                 // The second — and last — type this front door constructs. Same object initializer, so the SAME
                 // two questions the target is asked have to be asked here, or the answer only holds one level up.
                 ReportUnreadConstructorDirective(tgt, _diags, _loc);
@@ -999,8 +1032,7 @@ namespace DwarfMapper.Generator.Registry
                         "one. Add a public parameterless constructor, or map the pair with the [DwarfMapper] " +
                         "class model, which supports constructor mapping"));
                     RefusalReported = true;
-                    _inProgress.Remove(key);
-                    return null;
+                    return false;
                 }
 
                 var members = new List<(string Name, string Expr)>();
@@ -1058,17 +1090,16 @@ namespace DwarfMapper.Generator.Registry
                     ok = false;
                 }
 
-                _inProgress.Remove(key);
                 if (!ok)
                 {
                     // Every reason is reported by now, at the nested type it belongs to; DWARFR05 about the member that
                     // led here would call the two types incompatible, which they are not.
                     RefusalReported = true;
-                    return null;
+                    return false;
                 }
 
-                var fqTgt = TypeNames.Identity(tgt);
-                var fqSrc = TypeNames.Identity(src);
+                var fqTgt = TypeNames.Emitted(tgt);
+                var fqSrc = TypeNames.Emitted(src);
                 // A source that can be null null-propagates; one that cannot has no null to propagate — and
                 // `s is null` against it would not compile. The SAME predicate the extension methods use, which
                 // is the point: this path had the discrimination and the other did not.
@@ -1090,7 +1121,7 @@ namespace DwarfMapper.Generator.Registry
                 }
 
                 Synth[name] = new SynthesizedMethod(name, bodyWriter.ToString());
-                return name;
+                return true;
             }
 
             private string? TryCollection(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, string targetName)
@@ -1179,11 +1210,6 @@ namespace DwarfMapper.Generator.Registry
                     CollectionConverter.CountKind.Count => "s.Count",
                     _ => string.Empty
                 };
-            }
-
-            private static string Key(ITypeSymbol a, ITypeSymbol b)
-            {
-                return "Obj|" + TypeNames.Identity(a) + "|" + TypeNames.Identity(b);
             }
         }
     }

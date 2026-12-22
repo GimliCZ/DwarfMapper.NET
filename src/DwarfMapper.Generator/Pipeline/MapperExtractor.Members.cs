@@ -1296,8 +1296,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var sb = new StringBuilder();
             var p = dispatchMethod.EmitParameterName;
-            var src = dispatchMethod.ParameterTypeFullName;
-            var tgt = dispatchMethod.ReturnTypeFullName;
+            var src = dispatchMethod.EmitParameterType;
+            var tgt = dispatchMethod.EmitReturnType;
             var arms = dispatchMethod.DerivedTypeArms;
 
             sb.Append("    private ").Append(tgt).Append(' ').Append(wrapperName)

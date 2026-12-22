@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
@@ -87,6 +88,20 @@ namespace DwarfMapper.Generator.Diagnostics
 
         /// <summary>Property bag key under which <see cref="TransferModelSize" /> reaches a CodeFixProvider.</summary>
         public const string TransferModelSizePropertyKey = "TransferModelSize";
+
+        /// <summary>
+        ///     Removes from <paramref name="diagnostics" /> every entry at or after <paramref name="since" /> that repeats
+        ///     one before it word for word at the same place. For a pair of types mapped twice because their type arguments
+        ///     are annotated differently: what is wrong with the types themselves is wrong with both maps and is said once.
+        /// </summary>
+        internal static void DropRepeats(List<DiagnosticInfo> diagnostics, int since)
+        {
+            for (var i = diagnostics.Count - 1; i >= since; i--)
+                if (diagnostics.IndexOf(diagnostics[i], 0, since) >= 0)
+                {
+                    diagnostics.RemoveAt(i);
+                }
+        }
 
         public bool IsError => (SeverityOverride ?? Descriptor.DefaultSeverity) == DiagnosticSeverity.Error;
 
