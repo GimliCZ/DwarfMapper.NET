@@ -246,15 +246,13 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     The map <paramref name="arm" /> leads to, or <see langword="null" /> when the generator writes none for it: a
-        ///     method written by hand, a conversion, a union case handed on as it is. A map that takes more than its source
-        ///     shares the name and the source type of one that does not, and no arm calls it.
+        ///     method written by hand, a conversion, a union case handed on as it is.
         /// </summary>
         private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, DerivedTypeArm arm)
         {
             return maps.FirstOrDefault(map => string.Equals(map.MethodName, arm.ConverterMethod, StringComparison.Ordinal) &&
                                               (arm.ConverterParamTypeFqn is null || string.Equals(map.ParameterTypeFullName, arm.ConverterParamTypeFqn, StringComparison.Ordinal)) &&
-                                              !map.IsUpdateInto &&
-                                              map.ExtraParameters.Count == 0);
+                                              TakesItsSourceAlone(map));
         }
 
         /// <summary>

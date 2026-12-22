@@ -991,7 +991,10 @@ namespace DwarfMapper.Generator.Pipeline
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                if (!m.IsPartial)
+                // A refused map is not written, and neither would its companion be: it keeps the call by its own name, which
+                // the user declared. A stream map returns before it maps anything, so nothing it leads to runs inside the
+                // call that led to it: it bounds the depth of what it maps on its own, each time it is read.
+                if (!m.IsPartial || m.Withheld || m.IsAsyncStreamMap)
                 {
                     continue;
                 }
@@ -1000,7 +1003,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // ... or a helper already calls its companion (Preserve, round 35 T12): the companion has to exist.
                 // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per
                 // call, and a companion nothing calls).
-                if (nodesOnCycle.Contains(key) || nestedRegistry.RequiresDepthCompanion(m.MethodName, m.ParameterTypeFullName))
+                if (nodesOnCycle.Contains(key) || (TakesItsSourceAlone(m) && nestedRegistry.RequiresDepthCompanion(m.MethodName, m.ParameterTypeFullName)))
                 {
                     selfRecursivePublicMethods.Add(key);
                     // Add the companion name so call-sites in synthesized methods can reference it.
@@ -1270,12 +1273,31 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <paramref name="declaredNameCount" />. Extracting the phases showed a SECOND phase computing the
         ///     same key, so it became a shared helper — two phases keying the same graph two ways would be a
         ///     silent mismatch, and the split is what made the sharing visible.
+        ///     <para>
+        ///         A map that updates an object, or takes parameters of its own, is called by no other map, and can share
+        ///         the name and the source type of one that is. Its key says so: under the key of its namesake it lent that
+        ///         map its calls, which put it on a cycle it is not on, and got a companion of its own beside the
+        ///         namesake's - a <c>private partial</c> method no one declared (round 37, M-09).
+        ///     </para>
         /// </remarks>
         private static string DeclKey(MapMethodModel mm, Dictionary<string, int> declaredNameCount)
         {
-            return declaredNameCount.TryGetValue(mm.MethodName, out var cnt) && cnt > 1
-                ? mm.MethodName + "\u00a7" + mm.ParameterTypeFullName
-                : mm.MethodName;
+            if (!declaredNameCount.TryGetValue(mm.MethodName, out var cnt) || cnt <= 1)
+            {
+                return mm.MethodName;
+            }
+
+            var key = mm.MethodName + "\u00a7" + mm.ParameterTypeFullName;
+            return TakesItsSourceAlone(mm) ? key : key + "\u00a7";
+        }
+
+        /// <summary>
+        ///     Whether another map can call <paramref name="map" />. A call hands over a source and nothing else, which is too
+        ///     little for a map that updates an object or takes parameters of its own.
+        /// </summary>
+        private static bool TakesItsSourceAlone(MapMethodModel map)
+        {
+            return !map.IsUpdateInto && map.ExtraParameters.Count == 0;
         }
 
         /// <summary>
@@ -2195,6 +2217,7 @@ namespace DwarfMapper.Generator.Pipeline
                     asNull,
                     asNeedsCtx,
                     SourceIsNullableRef: asSrcElemIsNullableRef,
+                    ConverterParamTypeFqn: asParamType,
                     // Round 29 T2.9: the '!' above is only reached for a SYNTHESIZED element helper. A map
                     // method the USER declared has an equally non-nullable parameter and was left un-forgiven —
                     // CS8604 per element in the consumer's .g.cs. Same coupled call the member and collection
@@ -3081,6 +3104,7 @@ namespace DwarfMapper.Generator.Pipeline
                     spanNull,
                     spanNeedsCtx,
                     SourceIsNullableRef: spanSrcElemIsNullableRef,
+                    ConverterParamTypeFqn: spanParamType,
                     // Round 29 T2.9, exactly as the async-stream endpoint one screen up: IsSynthesized is blind
                     // to a user-declared element map, so ReadOnlySpan<Child?> -> Span<ChildDto> through a
                     // declared ToDto emitted a bare, un-forgiven call. Forgiven and reported through the one

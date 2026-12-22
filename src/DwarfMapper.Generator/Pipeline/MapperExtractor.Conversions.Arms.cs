@@ -1514,7 +1514,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static string? PreserveCompanionFor(ConversionRequest req, ITypeSymbol elementSource, string? converter, string? parameterTypeFqn, ref bool needsCtx)
         {
-            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || !IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
+            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || TryGetAsyncEnumerableElement(elementSource, out _) || !IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
             {
                 return converter;
             }
