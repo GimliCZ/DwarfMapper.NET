@@ -474,10 +474,17 @@ namespace DwarfMapper.Generator.Pipeline
             // Owned here because later phases read them; the phase below is what fills them.
             var declaredNameCount = CountHandWrittenConverters(classSymbol);
             var allCallGraph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            // Keyed like the call graph's nodes (DeclKey): an overloaded name is one entry per overload on a cycle.
+            // The declared maps called through a depth companion: those on a cycle and, under Preserve, those that share the
+            // identity map of their caller. Keyed like the call graph's nodes (DeclKey), one entry per overload.
             var selfRecursivePublicMethods = new HashSet<string>(StringComparer.Ordinal);
 
             DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+            // ── Preserve: a declared map that another map calls keeps identity in the caller's map ──
+            if (isPreserveMode)
+            {
+                ShareTheIdentityMapWithDeclaredMaps(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+            }
+
             // ── DWARF030: while converter names are still the call graph's own node names ──
             ReportCyclicConstructorParameters(methods, allCallGraph, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
             // ── DWARF118: a [FlattenGraph] method on a cycle through its own node leaves ──
@@ -491,8 +498,6 @@ namespace DwarfMapper.Generator.Pipeline
             PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);
             // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
             ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
-            // ── MF-B fix: Preserve + [MapDerivedType] dispatch wrapper synthesis ─────────
-            SynthesizePreserveDispatchWrappers(methods, recursionCapableNames, synthesized, maxDepth, isPreserveMode);
             // ── Plan 19 C2: Preserve mode post-processing ───────────────────────────
             MarkPreserveModeMethods(methods, isPreserveMode);
             // ── OnCycle = SetNull post-processing (None mode) ────────────────────────

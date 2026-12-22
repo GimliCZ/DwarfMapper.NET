@@ -244,6 +244,9 @@ namespace DwarfMapper.Generator.Tests.Golden
                 },
                 {
                     "PreservedHooks", "Finish(ref __dwarf_t);"
+                },
+                {
+                    "SharedIdentity", "if (s switch { global::Demo.Dog _ => false, _ => true }) ctx.SetReferenceAs<global::Demo.AnimalDto>(s, __dwarf_target);"
                 }
             };
         }

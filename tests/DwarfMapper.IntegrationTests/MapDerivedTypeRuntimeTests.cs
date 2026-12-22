@@ -619,9 +619,9 @@ namespace DwarfMapper.IntegrationTests
     }
 
 // PsvAnimal is abstract, so C2b does NOT bypass the dispatch method for the container's
-// PsvAnimal→PsvAnimalDto member mapping. The MF-B fix synthesizes a private ctx-accepting
-// dispatch wrapper __DwarfMap_Disp_* so the container shares ctx across both members,
-// enabling identity dedup when First and Second point to the same Dog instance.
+// PsvAnimal→PsvAnimalDto member mapping. Both members call the dispatch's context-taking
+// companion __DwarfMap_Depth_Map, so they share one identity map and First and Second become
+// one object when they point to the same Dog instance.
     [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
     public partial class PsvDerivedMapper
     {

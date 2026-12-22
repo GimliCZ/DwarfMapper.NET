@@ -21,8 +21,8 @@ namespace DwarfMapper.Generator.Pipeline
     ///         value has exactly one of the target union's case types and becomes the target union by the language's own
     ///         union conversion; an empty source union (its <c>Value</c> null) becomes an empty target union where the
     ///         target can hold one. The arms are the <c>[MapDerivedType]</c> dispatch's own model
-    ///         (<see cref="DerivedTypeArm" />), so the context threading, the dispatch wrapper and the recursion passes
-    ///         that serve a derived dispatch serve this one too.
+    ///         (<see cref="DerivedTypeArm" />), so the context threading and the recursion passes that serve a
+    ///         derived dispatch serve this one too.
     ///     </para>
     ///     <para>
     ///         <b>Pairing is strict</b> (anti-mislinking; DWARF114's remarks already rule that arms are not inferred). A

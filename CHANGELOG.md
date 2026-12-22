@@ -108,6 +108,16 @@ section must stay under 125,000 characters.
   dispatch handed out what another map had made of its source. Nothing reported it. Each target type now gets its own
   object, and members of one target type still share theirs. Fix: if a mapper relied on the shared object, declare both
   members with the same type.
+- **Under `ReferenceHandling = Preserve`, an object held twice is one target, also where a declared map converts it.** A
+  mapping method that another map calls opened an identity map of its own for each call. One object in two members or two
+  constructor arguments came out as two objects when a declared map converted it (with `AutoNest = false`), a
+  `[GenerateMap]` pair, a `[FlattenGraph]` map, a map of a struct that holds the object, or a `[MapDerivedType]` dispatch
+  whose arm is a declared map or a method written by hand. For the last two it happened in lists and dictionaries too, and
+  for every declared map in a span or an async stream. Nothing reported it. The maps one call leads to now share its
+  identity map, and a method written by hand behind a dispatch, with the hooks around it, runs once for each object. A
+  null that reaches such a map through a nullable member is now handed on, as a nested map does, where it was an
+  `ArgumentNullException`; `DWARF070` still reports it. Fix: if a mapper relied on separate objects, do that map with a
+  mapper that does not use `Preserve`.
 - **A struct nothing can be set of is converted or refused, instead of being mapped to its default.** A struct that holds
   a value but has no settable member and no constructor that takes one (`JsonElement`, `Half`, a readonly struct with a
   private constructor) was built as an empty object: `new JsonElement { }`, whatever the source held, with no diagnostic.
@@ -171,6 +181,9 @@ section must stay under 125,000 characters.
   (`CS0111`, `CS0121`) and to a stream map held by a member or a list (`CS0759`, `CS1503`). A map that `DWARF001` refuses
   is now called by its own name, so the other maps no longer add `CS0103` to its error. The elements of a span map and a
   stream map share one context per call whether or not the name of their map is overloaded.
+- **Under `ReferenceHandling = Preserve`, a map can call a `[MapDerivedType]` dispatch over siblings.** A member held by a
+  dispatch with an arm for an `Oak` and one for an `Elm`, neither target derived from the other, did not compile (`CS8506`).
+  Nor did a member mapped by another method of the dispatch's name: its call was turned to the dispatch (`CS1503`).
 - **A `[BeforeMap]` or `[AfterMap]` hook runs although another method of its name fits the map more closely.** The hook
   was called by its name alone, and C# chose among the methods of that name by the map's own types. Of two hooks
   `Finish(Animal, AnimalDto)` and `Finish(Dog, DogDto)` the second ran twice for a `Dog` and the first never; a plain

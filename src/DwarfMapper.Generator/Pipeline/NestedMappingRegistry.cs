@@ -85,10 +85,6 @@ namespace DwarfMapper.Generator.Pipeline
         // costs a fast path and never a value.
         private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
 
-        // A declared method by its name and parameter type: one overload of a name can need its companion while another
-        // does not.
-        private readonly HashSet<(string Method, string? ParamTypeFqn)> _requiredDepthCompanions = new();
-
         private readonly List<(string FlattenSourceFqn, string FlattenTargetFqn, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
 
         // Cached result; empty until ComputeRecursionCapability() replaces it.
@@ -113,32 +109,6 @@ namespace DwarfMapper.Generator.Pipeline
         public IReadOnlyList<(string HelperName, (string Method, string? ParamTypeFqn)[] Elements, Action<Func<string, string?, (string Call, bool TakesContext)>> ReSynth)>
             CtxUpgradeCandidates
             => _ctxUpgradeCandidates;
-
-        /// <summary>
-        ///     True for the declared mapper method <paramref name="methodName" /> taking
-        ///     <paramref name="parameterTypeFqn" /> when its context-taking depth companion must be emitted although
-        ///     nothing found it on a recursion cycle: under Preserve a collection or dictionary helper calls the
-        ///     companion from the start (see <see cref="RequireDepthCompanion" />).
-        /// </summary>
-        public bool RequiresDepthCompanion(string methodName, string parameterTypeFqn)
-        {
-            return _requiredDepthCompanions.Contains((methodName, parameterTypeFqn));
-        }
-
-        /// <summary>
-        ///     Records that the overload of the declared method <paramref name="methodName" /> taking
-        ///     <paramref name="parameterTypeFqn" /> is called by a helper through its depth companion, and returns that
-        ///     companion's name. Round 35 T12: under Preserve an element that resolves to a declared mapper method (a
-        ///     <c>[MapDerivedType]</c> dispatch, a map from an abstract source) was called as the PUBLIC method, each
-        ///     call on a fresh context - two references to one element became two objects, and a cycle through the
-        ///     collection never met itself. Companions overload on the parameter type exactly as their public methods
-        ///     do, so the call binds to the companion of the overload it resolved.
-        /// </summary>
-        public string RequireDepthCompanion(string methodName, string? parameterTypeFqn)
-        {
-            _requiredDepthCompanions.Add((methodName, parameterTypeFqn));
-            return GeneratedNames.Depth + methodName;
-        }
 
         /// <summary>The recorded helper → element-method edges (see <see cref="RecordHelperElementEdge" />).</summary>
         public IReadOnlyList<(string HelperName, string ElemMethod, string? ElemParamTypeFqn)> HelperElementEdges => _helperElementEdges;
@@ -261,7 +231,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     True when nested uses of the declared method <paramref name="name" /> taking
-        ///     <paramref name="paramType" /> must call it (through its context-taking companion or wrapper) instead of
+        ///     <paramref name="paramType" /> must call it (through its context-taking companion) instead of
         ///     a synthesized object map. False until <see cref="SetDeclaredRouteRule" /> installs a rule.
         /// </summary>
         public bool KeepsDeclaredRoute(string name, ITypeSymbol paramType)
@@ -471,22 +441,6 @@ namespace DwarfMapper.Generator.Pipeline
             // generated helper (and move the golden fingerprint) for zero behavioural benefit.
             var hash = StableHash.Fnv1aPerByte(srcFqn + "\x00" + tgtFqn).ToUpperInvariant();
             return $"{GeneratedNames.ObjectMap}{srcSan}_{tgtSan}_{hash}";
-        }
-
-        /// <summary>
-        ///     Produces a deterministic private name for a Preserve-mode dispatch wrapper for the given
-        ///     (source, target) pair. Uses prefix <c>__DwarfMap_Disp_</c> to distinguish it from the
-        ///     regular auto-nest <c>__DwarfMap_Obj_</c> helpers.
-        ///     Called by MapperExtractor after the MF-A fix to synthesize ctx-threading wrappers for
-        ///     [MapDerivedType] dispatch methods under ReferenceHandling=Preserve.
-        /// </summary>
-        internal static string BuildDispatchWrapperName(string srcFqn, string tgtFqn)
-        {
-            var srcSan = Sanitize(srcFqn);
-            var tgtSan = Sanitize(tgtFqn);
-            // Uppercased — see BuildMethodName's remarks: this is the historical "{hash:X8}" case, preserved.
-            var hash = StableHash.Fnv1aPerByte(srcFqn + "\x00" + tgtFqn).ToUpperInvariant();
-            return $"{GeneratedNames.Dispatch}{srcSan}_{tgtSan}_{hash}";
         }
 
         /// <summary>Strips non-identifier characters, keeping only letters, digits, underscores.</summary>

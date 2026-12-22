@@ -441,15 +441,17 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Single(run.GeneratorDiagnostics, d => string.Equals(d.Id, "DWARF114", StringComparison.Ordinal));
         }
 
-        [Fact]
-        public void Under_Preserve_a_case_value_reached_through_two_union_members_is_mapped_once()
+        [Theory]
+        [InlineData("public Pet First { get; set; } public Pet Second { get; set; }", "public PetDto First { get; set; } public PetDto Second { get; set; }", "First = cat, Second = cat", "(dto.First, dto.Second)")]
+        [InlineData("public List<Pet> All { get; set; } = new();", "public List<PetDto> All { get; set; } = new();", "All = { cat, cat }", "(dto.All[0], dto.All[1])")]
+        [InlineData("public Pet First { get; set; } public Cat? Second { get; set; }", "public PetDto First { get; set; } public CatDto? Second { get; set; }", "First = cat, Second = cat", "(dto.First, new PetDto(dto.Second!))")]
+        public void Under_Preserve_a_case_value_a_declared_union_map_meets_twice_is_mapped_once(string held, string heldDto, string filled, string both)
         {
-            // A declared union map that members call goes through a ctx-taking dispatch wrapper under Preserve, like a
-            // [MapDerivedType] dispatch does. The union itself is a value with no identity to keep, so the wrapper only
-            // threads the context; the case helpers keep the case values' identity.
-            var run = Roslyn512Harness.CompilesClean(Pets + """
-                public class Owner { public Pet First { get; set; } public Pet Second { get; set; } }
-                public class OwnerDto { public PetDto First { get; set; } public PetDto Second { get; set; } }
+            // The union itself is a value with no identity to keep, so the map of the union only hands the identity map on;
+            // the case helpers keep the case values' identity.
+            var run = Roslyn512Harness.CompilesClean(Pets + $$"""
+                public class Owner { {{held}} }
+                public class OwnerDto { {{heldDto}} }
                 [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
                 public partial class M
                 {
@@ -463,39 +465,41 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
                     public static string Run()
                     {
                         var cat = new Cat("tom");
-                        var dto = new M().ToOwner(new Owner { First = cat, Second = cat });
-                        return ReferenceEquals(dto.First.Value, dto.Second.Value) ? "one instance" : "two instances";
+                        var dto = new M().ToOwner(new Owner { {{filled}} });
+                        var (first, second) = {{both}};
+                        return ReferenceEquals(first.Value, second.Value) ? "one instance" : "two instances";
                     }
                 }
                 """);
 
             Assert.Equal("one instance", Run(run));
-            const string wrapper = "__DwarfMap_Disp_global__Demo_Pet_global__Demo_PetDto_";
-            Assert.Contains("private global::Demo.PetDto " + wrapper, run.Generated, StringComparison.Ordinal);
-            Assert.Contains("        return p switch", run.Generated, StringComparison.Ordinal);
-            // No identity lookup on the wrapper's own parameter, in the typed form (round 36 B4) or the untyped one.
+            Assert.Contains("private global::Demo.PetDto __DwarfMap_Depth_Map(global::Demo.Pet p, global::DwarfMapper.DwarfRefContext ctx, int depth)", run.Generated, StringComparison.Ordinal);
+            // No identity lookup on the union itself, in the typed form (round 36 B4) or the untyped one.
             Assert.DoesNotMatch(new Regex(@"ctx\.TryGetReference(<[^()]*>)?\(p,", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture), run.Generated);
         }
 
         [Fact]
-        public void Under_Preserve_a_class_hierarchy_dispatch_keeps_its_identity_wrapper_on_this_build_too()
+        public void Under_Preserve_a_class_hierarchy_dispatch_keeps_its_identity_on_this_build_too()
         {
-            // The class-hierarchy side of the wrapper above, on the Roslyn 5.12 build (Generator.Tests holds it on the
-            // 5.0 build): the base reference is cached, so the wrapper keeps its null guard, lookup and registration.
+            // The class-hierarchy side of the union above, on the Roslyn 5.12 build (Generator.Tests holds it on the
+            // 5.0 build): the map of the arm keeps the object's identity, so the dispatch hands the identity map on.
             var run = Roslyn512Harness.CompilesClean("""
                 #nullable enable
                 using DwarfMapper;
                 namespace Demo;
                 public abstract class Animal { public string Name { get; set; } = ""; }
                 public class Dog : Animal { public string Breed { get; set; } = ""; }
+                public class Cat : Animal { }
                 public abstract class AnimalDto { public string Name { get; set; } = ""; }
                 public class DogDto : AnimalDto { public string Breed { get; set; } = ""; }
-                public class Zoo { public Animal First { get; set; } = new Dog(); public Animal Second { get; set; } = new Dog(); }
-                public class ZooDto { public AnimalDto First { get; set; } = new DogDto(); public AnimalDto Second { get; set; } = new DogDto(); }
+                public class CatDto : AnimalDto { }
+                public class Zoo { public Animal First { get; set; } = new Dog(); public Animal Second { get; set; } = new Dog(); public Animal Third { get; set; } = new Cat(); }
+                public class ZooDto { public AnimalDto First { get; set; } = new DogDto(); public AnimalDto Second { get; set; } = new DogDto(); public AnimalDto Third { get; set; } = new CatDto(); }
                 [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
                 public partial class M
                 {
                     [MapDerivedType<Dog, DogDto>]
+                    [MapDerivedType<Cat, CatDto>]
                     public partial AnimalDto Map(Animal a);
                     public partial ZooDto ToZoo(Zoo z);
                 }
@@ -505,14 +509,14 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
                     {
                         var dog = new Dog { Name = "rex" };
                         var dto = new M().ToZoo(new Zoo { First = dog, Second = dog });
-                        return ReferenceEquals(dto.First, dto.Second) ? "one instance" : "two instances";
+                        return (ReferenceEquals(dto.First, dto.Second) ? "one instance " : "two instances ") + dto.Third.GetType().Name;
                     }
                 }
                 """);
 
-            Assert.Equal("one instance", Run(run));
-            Assert.Contains("if (ctx.TryGetReference<global::Demo.AnimalDto>(a, out var __dwarf_cached)) return __dwarf_cached;", run.Generated, StringComparison.Ordinal);
-            Assert.Contains("ctx.SetReferenceAs<global::Demo.AnimalDto>(a, __dwarf_t);", run.Generated, StringComparison.Ordinal);
+            Assert.Equal("one instance CatDto", Run(run));
+            Assert.Contains("__DwarfMap_Depth_Map(z.First, __dwarf_ctx, 0);", run.Generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("TryGetReference<global::Demo.AnimalDto>", run.Generated, StringComparison.Ordinal);
         }
 
         [Fact]

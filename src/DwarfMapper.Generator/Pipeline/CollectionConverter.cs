@@ -380,17 +380,15 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Re-emits an EXISTING collection helper (keyed by <paramref name="existingName" />) so it threads
         ///     <c>(ctx, depth)</c> and routes each element through <paramref name="ctxElementConverter" />
         ///     (a recursion-capable method — typically a <c>__DwarfMap_Depth_*</c> companion). Used by the
-        ///     post-pass when a None-mode collection's element method is discovered to be self-recursive:
-        ///     the originally-emitted body (which called the public entry on a fresh context → StackOverflow)
-        ///     is overwritten in place with a depth-guarded, ctx-threaded body. Overwriting in place keeps the helper name stable, so existing member
+        ///     post-pass when the collection's element method is found to be self-recursive or, under Preserve, to share
+        ///     the identity map of its caller: the originally-emitted body, which called the public entry on a fresh
+        ///     context, is overwritten in place with a depth-guarded, ctx-threaded body. Overwriting in place keeps the
+        ///     helper name stable, so existing member
         ///     references stay valid — they just gain <c>ConverterNeedsDepthCtx = true</c>.
         ///     <para>
-        ///         The helper it replaces keeps its register-before-fill (<see cref="SynthesizedMethod.RegistersBeforeFill" />).
-        ///         This used to be dropped on the assumption that under Preserve every element that could take the
-        ///         context later is routed through its depth companion when the helper is first built (round 35
-        ///         T12). A <c>[FlattenGraph]</c> method over a STRUCT is not: the companion route is for reference
-        ///         types, so the helper over it is re-emitted here once the method turns out to be on a cycle - and a
-        ///         list two members shared came out as two lists, with no diagnostic.
+        ///         The helper it replaces keeps its register-before-fill (<see cref="SynthesizedMethod.RegistersBeforeFill" />):
+        ///         under Preserve a list two members share is one list, whatever its elements turn out to need. This used to be
+        ///         dropped, and such a list over a <c>[FlattenGraph]</c> method on a cycle came out as two, with no diagnostic.
         ///     </para>
         /// </summary>
         public static void SynthesizeInPlace(

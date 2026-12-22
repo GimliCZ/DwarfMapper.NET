@@ -41,6 +41,12 @@ namespace DwarfMapper.Generator.Tests
             public class PuppyDto : DogDto { }
             public class CatDto : AnimalDto { }
             public class CatView : AnimalDto { }
+            public abstract class Tree { public int X { get; set; } }
+            public class Oak : Tree { }
+            public class Elm : Tree { }
+            public abstract class TreeDto { public int X { get; set; } }
+            public class OakDto : TreeDto { }
+            public class ElmDto : TreeDto { }
 
             """;
 
@@ -65,6 +71,9 @@ namespace DwarfMapper.Generator.Tests
             ["a declared list map"] = ("", "public partial List<D> Map(List<S> l);", "m.Map(new List<S> { x, y });"),
             ["an update into an object"] = ("public class K { public S? A { get; set; } public S? B { get; set; } } public class KDto { public D? A { get; set; } public D? B { get; set; } }",
                 "public partial void Map(K k, KDto t);", "m.Map(new K { A = x, B = y }, new KDto());"),
+            ["a span map"] = ("", "public partial void Map(ReadOnlySpan<S> s, Span<D> t);", "m.Map(new S[] { x, y }, new D[2]);"),
+            ["a stream map"] = ("public static class Two { public static async IAsyncEnumerable<S> Of(S x, S y) { yield return x; await Task.Yield(); yield return y; } }",
+                "public partial IAsyncEnumerable<D> Map(IAsyncEnumerable<S> s);", "m.Map(Two.Of(x, y)).ToBlockingEnumerable().Count();"),
         };
 
         public static TheoryData<string, string> PlacesInEveryMode()
@@ -81,7 +90,8 @@ namespace DwarfMapper.Generator.Tests
         [MemberData(nameof(PlacesInEveryMode))]
         public void Both_hooks_run_once_for_an_object_held_by(string place, string mode)
         {
-            Assert.Equal((place, "b1 a1 b2 a2 "), (place, Held(place, "Body", "Dto", mode, "public partial Dto Map(Body b); " + BodyHooks, "new Body { X = 1 }", "new Body { X = 2 }")));
+            foreach (var options in WithNestingAndWithout(mode))
+                Assert.Equal((place, options, "b1 a1 b2 a2 "), (place, options, Held(place, "Body", "Dto", options, "public partial Dto Map(Body b); " + BodyHooks, "new Body { X = 1 }", "new Body { X = 2 }")));
         }
 
         [Theory]
@@ -91,16 +101,43 @@ namespace DwarfMapper.Generator.Tests
             const string dispatch = "[MapDerivedType<Dog, DogDto>] [MapDerivedType<Cat, CatDto>] public partial AnimalDto Map(Animal s); ";
 
             Assert.Equal((place, "bDog1 aDog1 bCat2 aCat2 "), (place, Held(place, "Animal", "AnimalDto", mode, dispatch + AnimalHooks, "new Dog { X = 1 }", "new Cat { X = 2 }")));
+            // the same over trees, which hold no member that leads back to the dispatch
+            Assert.Equal((place, "bOak1 aOak1 bElm2 aElm2 "), (place, Held(place, "Tree", "TreeDto", mode, AsTrees(dispatch + AnimalHooks), "new Oak { X = 1 }", "new Elm { X = 2 }")));
+        }
+
+        [Theory]
+        [MemberData(nameof(PlacesInEveryMode))]
+        public void Both_hooks_run_once_for_an_object_a_method_by_hand_maps_behind_a_dispatch_held_by(string place, string mode)
+        {
+            const string maps = """[MapDerivedType<Dog, DogDto>] [MapDerivedType<Cat, CatDto>] public partial AnimalDto Map(Animal s); private CatDto Convert(Cat s) { Log.Add("cat"); return new CatDto { X = s.X }; } """;
+
+            Assert.Equal((place, "bCat1 cat aCat1 bDog2 aDog2 "), (place, Held(place, "Animal", "AnimalDto", mode, maps + AnimalHooks, "new Cat { X = 1 }", "new Dog { X = 2 }")));
+
+            var twice = Held(place, "Animal", "AnimalDto", mode, maps + AnimalHooks, "new Cat { X = 1 }", "x");
+            Assert.Equal((place, mode == Preserve && place != "itself" ? "bCat1 cat aCat1 " : "bCat1 cat aCat1 bCat1 cat aCat1 "), (place, twice));
         }
 
         [Theory]
         [MemberData(nameof(PlacesInEveryMode))]
         public void An_object_held_twice_runs_them_once_under_Preserve_and_once_for_each_map_elsewhere(string place, string mode)
         {
-            var shared = Held(place, "Body", "Dto", mode, "public partial Dto Map(Body b); " + BodyHooks, "new Body { X = 1 }", "x");
-
             // Two calls are two maps, with an identity map each.
-            Assert.Equal((place, mode == Preserve && place != "itself" ? "b1 a1 " : "b1 a1 b1 a1 "), (place, shared));
+            var expected = mode == Preserve && place != "itself" ? "b1 a1 " : "b1 a1 b1 a1 ";
+
+            foreach (var options in WithNestingAndWithout(mode))
+                Assert.Equal((place, options, expected), (place, options, Held(place, "Body", "Dto", options, "public partial Dto Map(Body b); " + BodyHooks, "new Body { X = 1 }", "x")));
+        }
+
+        /// <summary>A declared map beside the nested one the generator would write for the pair, and the declared map alone.</summary>
+        private static IEnumerable<string> WithNestingAndWithout(string mode)
+        {
+            yield return mode;
+            yield return string.IsNullOrEmpty(mode) ? "AutoNest = false" : mode + ", AutoNest = false";
+        }
+
+        private static string AsTrees(string animals)
+        {
+            return animals.Replace("Animal", "Tree", StringComparison.Ordinal).Replace("Dog", "Oak", StringComparison.Ordinal).Replace("Cat", "Elm", StringComparison.Ordinal);
         }
 
         /// <summary>What maps an arm, and which hooks run for a puppy (1), a dog (2) and a cat (3).</summary>
@@ -195,15 +232,24 @@ namespace DwarfMapper.Generator.Tests
         [InlineData(Preserve, "a5 | 105 105 105 105 | 1")]
         public void The_object_a_hook_puts_in_the_targets_place_is_kept(string mode, string expected)
         {
-            const string types = "public class K { public Body? A { get; set; } public Body? B { get; set; } public List<Body> L { get; set; } = new(); } public class KDto { public Dto? A { get; set; } public Dto? B { get; set; } public List<Dto> L { get; set; } = new(); }";
-            const string maps = """public partial KDto Map(K k); [AfterMap] private void After(Body s, ref Dto d) { Log.Add("a" + d.X); d = new Dto { X = d.X + 100 }; }""";
-            const string run = """
-                var x = new Body { X = 5 }; var k = m.Map(new K { A = x, B = x, L = { x, x } });
-                var all = new[] { k.A!, k.B!, k.L[0], k.L[1] };
-                return Log.Text + "| " + string.Join(" ", all.Select(d => d.X)) + " | " + all.Distinct().Count();
-                """;
+            Assert.Equal(expected, Replaced("Body", "Dto", "Dto", "", "Body"));
+            Assert.Equal(expected, Replaced("Animal", "AnimalDto", "CatDto", "[MapDerivedType<Cat, CatDto>] public partial AnimalDto Map(Animal s); private CatDto Convert(Cat s) => new CatDto { X = s.X };", "Cat"));
 
-            Assert.Equal(expected, Run(types, mode, maps, run));
+            string Replaced(string source, string target, string another, string route, string built)
+            {
+                var types = $$"""
+                    public class K { public {{source}}? A { get; set; } public {{source}}? B { get; set; } public List<{{source}}> L { get; set; } = new(); }
+                    public class KDto { public {{target}}? A { get; set; } public {{target}}? B { get; set; } public List<{{target}}> L { get; set; } = new(); }
+                    """;
+                var maps = $$"""public partial KDto Map(K k); {{route}} [AfterMap] private void After({{source}} s, ref {{target}} d) { Log.Add("a" + d.X); d = new {{another}} { X = d.X + 100 }; }""";
+                var run = $$"""
+                    var x = new {{built}} { X = 5 }; var k = m.Map(new K { A = x, B = x, L = { x, x } });
+                    var all = new[] { k.A!, k.B!, k.L[0], k.L[1] };
+                    return Log.Text + "| " + string.Join(" ", all.Select(d => d.X)) + " | " + all.Distinct().Count();
+                    """;
+
+                return Run(types, mode, maps, run);
+            }
         }
 
         /// <summary>A cycle: the way back to an object is no second map of it.</summary>

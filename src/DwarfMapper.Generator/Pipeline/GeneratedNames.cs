@@ -36,7 +36,6 @@ namespace DwarfMapper.Generator.Pipeline
 
         // ── Base-sharing category prefixes (IsSynthesized covers all of these) ──
         public const string ObjectMap = Base + "Obj_"; // auto-nested object mapper
-        public const string Dispatch = Base + "Disp_"; // [MapDerivedType] Preserve dispatch wrapper
         public const string Depth = Base + "Depth_"; // recursion-capable ctx-threaded companion
         public const string Numeric = Base + "Num_"; // checked numeric conversion
 

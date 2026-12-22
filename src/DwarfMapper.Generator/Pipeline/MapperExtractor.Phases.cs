@@ -111,7 +111,7 @@ namespace DwarfMapper.Generator.Pipeline
         //     the source graph into the target by reference — bare, or as the elements a same-type collection
         //     helper copies without mapping them (MemberMap.SourceReachesSourceType).
         // Runs on the call graph exactly as DetectDeclaredMethodsOnRecursionCycle left it: the later phases redirect
-        // converters to depth companions and dispatch wrappers, names that are not nodes of this graph.
+        // converters to depth companions, names that are not nodes of this graph.
         //
         // It used to name every converter-less argument of a recursion-capable self-map (`v` for
         // `Node(int v, List<Node> kids)`, never `kids`), every argument of any other self-map (`V` beside `Next`),
@@ -242,156 +242,6 @@ namespace DwarfMapper.Generator.Pipeline
                     IsPreserveMode = true
                 };
             }
-        }
-
-        // ── MF-B fix: Preserve + [MapDerivedType] dispatch wrapper synthesis ─────────
-        // Problem: a container mapper under Preserve has a member like First=Map(animal) where
-        // Map(PsvAnimal) is a [MapDerivedType] dispatch method. Each call to the PUBLIC dispatch
-        // creates a FRESH DwarfRefContext — so two members sharing the same source object land in
-        // different identity maps and never deduplicate.
-        //
-        // Fix: synthesize a private ctx-accepting dispatch wrapper __DwarfMap_Disp_*(s, ctx, depth)
-        // for every public dispatch method that is recursion-capable (arms use ctx) in Preserve mode.
-        // The wrapper:
-        //   1. Null-guards the source.
-        //   2. TryGetReference — returns the cached target if the source was already mapped.
-        //   3. Depth-guards against infinite dispatch chains.
-        //   4. Dispatches via the same switch expression (forwarding ctx+depth to arm converters).
-        //   5. SetReferenceAs — caches the result keyed by the BASE source reference.
-        //
-        // Then patch every member/ctor-arg (in both synthesized and public methods) that calls the
-        // PUBLIC dispatch by name to instead call the wrapper (with ConverterNeedsDepthCtx=true).
-        // Any public method with patched members is promoted to IsRecursionCapable+IsPreserveMode
-        // so the emitter creates a shared DwarfRefContext and threads it through all members.
-        internal static void SynthesizePreserveDispatchWrappers(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, Dictionary<string, SynthesizedMethod> synthesized, int maxDepth, bool isPreserveMode)
-        {
-            var dispatchWrapperByPublicName = new Dictionary<string, string>(
-                StringComparer.Ordinal);
-            if (isPreserveMode)
-            {
-                // Candidates first; a wrapper is synthesized only once a caller has actually been redirected to it.
-                // A dispatch method on a recursion cycle already had every caller redirected to its depth companion
-                // by MarkRecursionCapableCallers, so its wrapper would be a private method nothing calls — emitted
-                // into the consumer's .g.cs all the same.
-                var wrapperModels = new Dictionary<string, MapMethodModel>(StringComparer.Ordinal);
-                for (var i = 0; i < methods.Count; i++)
-                {
-                    var m = methods[i];
-                    if (m.DerivedTypeArms.Count == 0)
-                    {
-                        continue; // not a dispatch method
-                    }
-
-                    if (!m.IsRecursionCapable)
-                    {
-                        continue; // arm converters don't need ctx
-                    }
-
-                    if (!m.IsPartial)
-                    {
-                        continue; // only public declared dispatch methods
-                    }
-
-                    var wrapperName = NestedMappingRegistry.BuildDispatchWrapperName(
-                        m.EmitParameterType,
-                        m.EmitReturnType);
-
-                    wrapperModels[wrapperName] = m;
-                    dispatchWrapperByPublicName[m.MethodName] = wrapperName;
-                }
-
-                // Patch: redirect members/ctor-args that call a public dispatch method to the wrapper.
-                if (dispatchWrapperByPublicName.Count > 0)
-                {
-                    var usedWrappers = new HashSet<string>(StringComparer.Ordinal);
-                    for (var i = 0; i < methods.Count; i++)
-                    {
-                        var m = methods[i];
-                        if (m.DerivedTypeArms.Count > 0)
-                        {
-                            continue; // skip the dispatch methods themselves
-                        }
-
-                        var patched = false;
-                        var newMembers = m.Members.ToArray();
-                        for (var mi = 0; mi < newMembers.Length; mi++)
-                        {
-                            var mem = newMembers[mi];
-                            if (mem.ConverterMethod is null || mem.ConverterNeedsDepthCtx)
-                            {
-                                continue;
-                            }
-
-                            if (dispatchWrapperByPublicName.TryGetValue(mem.ConverterMethod, out var wn))
-                            {
-                                newMembers[mi] = mem with
-                                {
-                                    ConverterMethod = wn,
-                                    ConverterNeedsDepthCtx = true
-                                };
-                                usedWrappers.Add(wn);
-                                patched = true;
-                            }
-                        }
-
-                        var newCtorArgs = m.ConstructorArguments.ToArray();
-                        for (var ci = 0; ci < newCtorArgs.Length; ci++)
-                        {
-                            var arg = newCtorArgs[ci];
-                            if (arg.ConverterMethod is null || arg.ConverterNeedsDepthCtx)
-                            {
-                                continue;
-                            }
-
-                            if (dispatchWrapperByPublicName.TryGetValue(arg.ConverterMethod, out var wn))
-                            {
-                                newCtorArgs[ci] = arg with
-                                {
-                                    ConverterMethod = wn,
-                                    ConverterNeedsDepthCtx = true
-                                };
-                                usedWrappers.Add(wn);
-                                patched = true;
-                            }
-                        }
-
-                        if (patched)
-                        {
-                            // Public methods patched to use ctx-accepting wrappers must create a shared
-                            // DwarfRefContext. Promote to IsRecursionCapable+IsPreserveMode so the emitter
-                            // generates: var __dwarf_ctx = new DwarfRefContext(maxDepth, true); and threads
-                            // ctx into all wrapper calls via the register-before-populate path.
-                            var newRc = m.IsPartial ? true : m.IsRecursionCapable;
-                            methods[i] = m with
-                            {
-                                Members = EquatableArray.From(newMembers),
-                                ConstructorArguments = EquatableArray.From(newCtorArgs),
-                                IsRecursionCapable = newRc,
-                                MaxDepth = m.IsPartial && !m.IsRecursionCapable ? maxDepth : m.MaxDepth,
-                                IsPreserveMode = m.IsPartial ? true : m.IsPreserveMode
-                            };
-                        }
-                    }
-
-                    // In candidate order, so the synthesized table fills in the order it always did.
-                    foreach (var candidate in wrapperModels)
-                    {
-                        if (!usedWrappers.Contains(candidate.Key))
-                        {
-                            continue;
-                        }
-
-                        if (!synthesized.ContainsKey(candidate.Key))
-                        {
-                            synthesized[candidate.Key] = new SynthesizedMethod(candidate.Key, BuildDispatchWrapperCode(candidate.Value, candidate.Key));
-                        }
-
-                        recursionCapableNames.Add(candidate.Key);
-                    }
-                }
-            }
-            // ── End MF-B fix ─────────────────────────────────────────────────────────
-
         }
 
         // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
@@ -542,101 +392,18 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 var m = methods[i];
 
-                // For self-recursive declared methods: generate a companion and redirect.
+                // A declared method another map must hand its context to: the companion is the same map with (ctx, depth).
+                // Its calls, and the public method's, are turned to the companions of what they call below.
                 if (m.IsPartial && selfRecursivePublicMethods.Contains(DeclKey(m, declaredNameCount)))
                 {
-                    var companionName = GeneratedNames.Depth + m.MethodName;
-
-                    // Patch the members/ctor-args of the declared method:
-                    // (a) calls to a self-recursive declared method, this one included → redirect to its companion
-                    // (b) calls to recursion-capable synthesized methods → add depth ctx
-                    // (c) already-set ConverterNeedsDepthCtx (e.g. Preserve-mode collection helpers) → keep as-is
-                    // A call is matched by the overload it resolved, never by name: a self-call by NAME also caught a
-                    // call to a flat namesake, and redirected it to a companion that overload does not have.
-                    var newMembers2 = m.Members.ToArray();
-                    for (var mi = 0; mi < newMembers2.Length; mi++)
+                    methods.Add(m with
                     {
-                        var mem = newMembers2[mi];
-                        if (mem.ConverterMethod is null)
-                        {
-                            continue;
-                        }
-
-                        if (mem.ConverterNeedsDepthCtx)
-                        {
-                            // Already marked (Preserve collection helper or previously patched).
-                        }
-                        else if (selfRecursivePublicMethods.Contains(CallKey(mem.ConverterMethod, mem.ConverterParamTypeFqn, declaredNameCount)))
-                        {
-                            // Recursive declared method, this one or another: redirect to its companion.
-                            newMembers2[mi] = mem with
-                            {
-                                ConverterMethod = GeneratedNames.Depth + mem.ConverterMethod,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (recursionCapableNames.Contains(mem.ConverterMethod))
-                        {
-                            // Recursion-capable synthesized method: pass depth ctx.
-                            newMembers2[mi] = mem with
-                            {
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                    }
-
-                    var newCtorArgs2 = m.ConstructorArguments.ToArray();
-                    for (var ci = 0; ci < newCtorArgs2.Length; ci++)
-                    {
-                        var arg = newCtorArgs2[ci];
-                        if (arg.ConverterMethod is null)
-                        {
-                            continue;
-                        }
-
-                        if (arg.ConverterNeedsDepthCtx)
-                        {
-                            // Already marked (Preserve collection helper or previously patched).
-                        }
-                        else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
-                        {
-                            newCtorArgs2[ci] = arg with
-                            {
-                                ConverterMethod = GeneratedNames.Depth + arg.ConverterMethod,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (recursionCapableNames.Contains(arg.ConverterMethod))
-                        {
-                            newCtorArgs2[ci] = arg with
-                            {
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                    }
-
-                    // Mark public method as needing ctx creation.
-                    methods[i] = m with
-                    {
-                        IsRecursionCapable = true,
-                        MaxDepth = maxDepth,
-                        Members = EquatableArray.From(newMembers2),
-                        ConstructorArguments = EquatableArray.From(newCtorArgs2)
-                    };
-
-                    // Synthesize the companion: same body, but IsRecursionCapable=true, IsPartial=false.
-                    var companion = m with
-                    {
-                        MethodName = companionName,
+                        MethodName = GeneratedNames.Depth + m.MethodName,
                         Accessibility = "private",
                         IsPartial = false,
                         IsRecursionCapable = true,
-                        MaxDepth = maxDepth,
-                        Members = EquatableArray.From(newMembers2),
-                        ConstructorArguments = EquatableArray.From(newCtorArgs2)
-                        // Companion's self-calls also use the companion (already patched above).
-                    };
-                    methods.Add(companion);
+                        MaxDepth = maxDepth
+                    });
                 }
             }
 
@@ -648,10 +415,10 @@ namespace DwarfMapper.Generator.Pipeline
             // step is idempotent, so it is repeated until a whole pass changes nothing; the set only grows, and it
             // is bounded by the number of methods.
             //
-            // This loop is the ONLY propagation. The loop above used to take one propagation step itself for every
-            // method it did not give a companion; this fixed point redid all of it, so the step changed no generated
-            // byte - and it gave the loop below a free first pass, which is why no test noticed when the loop below
-            // was cut to a single pass (a mutation run of round 37 found both).
+            // This loop is the ONLY propagation. The loop above used to take a propagation step itself, and gave the loop
+            // below a free first pass, which is why no test noticed when the loop below was cut to a single pass (a
+            // mutation run of round 37 found it). It also opened a context in every public method that has a companion,
+            // needed or not.
             //
             // Collection and dictionary helpers are not method models, so each pass also upgrades the helpers one of
             // whose elements has come to take the context (UpgradeHelpersWhoseElementsTakeTheContext) - and the pass
@@ -988,9 +755,18 @@ namespace DwarfMapper.Generator.Pipeline
             // question) keeps its DFS: SCC membership cannot answer reachability between distinct nodes.
             var nodesOnCycle = StronglyConnected.NodesOnACycle(allCallGraph);
 
-            for (var i = 0; i < methods.Count; i++)
+            // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per call, and a
+            // companion nothing calls).
+            RequireCompanions(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, nodesOnCycle.Contains);
+        }
+
+        /// <summary>
+        ///     Records that the declared maps whose key <paramref name="needed" /> accepts are called through a depth companion.
+        /// </summary>
+        private static void RequireCompanions(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Func<string, bool> needed)
+        {
+            foreach (var m in methods)
             {
-                var m = methods[i];
                 // A refused map is not written, and neither would its companion be: it keeps the call by its own name, which
                 // the user declared. A stream map returns before it maps anything, so nothing it leads to runs inside the
                 // call that led to it: it bounds the depth of what it maps on its own, each time it is read.
@@ -1000,18 +776,58 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var key = DeclKey(m, declaredNameCount);
-                // ... or a helper already calls its companion (Preserve, round 35 T12): the companion has to exist.
-                // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per
-                // call, and a companion nothing calls).
-                if (nodesOnCycle.Contains(key) || (TakesItsSourceAlone(m) && nestedRegistry.RequiresDepthCompanion(m.MethodName, m.ParameterTypeFullName)))
+                if (needed(key))
                 {
                     selfRecursivePublicMethods.Add(key);
-                    // Add the companion name so call-sites in synthesized methods can reference it.
-                    var companionName = GeneratedNames.Depth + m.MethodName;
-                    recursionCapableNames.Add(companionName);
+                    // The companion's name too, so call sites in synthesized methods can reference it.
+                    recursionCapableNames.Add(GeneratedNames.Depth + m.MethodName);
                 }
             }
+        }
 
+        /// <summary>
+        ///     <c>ReferenceHandling = Preserve</c>: a declared map that another map calls shares that map's identity map. It
+        ///     takes its source alone and opens an identity map of its own, so an object the caller had mapped already was
+        ///     mapped again, into a second object (round 37, M-08). It is called through its depth companion instead, as a map
+        ///     on a recursion cycle is.
+        /// </summary>
+        /// <remarks>
+        ///     Only a map that can do something with the identity map gets a companion: one that keeps the identity of its own
+        ///     source, or that calls such a map. So the question goes over the call graph, from the maps that keep an identity
+        ///     back to everything that leads to them. A map of an enum, or of a struct that holds values, is called as it was.
+        /// </remarks>
+        private static void ShareTheIdentityMapWithDeclaredMaps(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        {
+            for (var i = 0; i < methods.Count; i++)
+            {
+                // Asked here, while an arm still names the map it was resolved to.
+                methods[i] = methods[i] with
+                {
+                    DerivedTypeArms = EquatableArray.From(methods[i].DerivedTypeArms.Select(arm => arm with
+                    {
+                        KeptByDispatch = arm.SourceHasIdentity && MapCalled(methods, arm) is null or { IsTopLevelCollectionConversion: true }
+                    }).ToArray())
+                };
+            }
+
+            var callers = allCallGraph.SelectMany(node => node.Value.Select(callee => (Callee: callee, Caller: node.Key)))
+                .ToLookup(edge => edge.Callee, edge => edge.Caller, StringComparer.Ordinal);
+            var takers = new HashSet<string>(methods.Where(KeepsAnIdentity).Select(m => DeclKey(m, declaredNameCount)), StringComparer.Ordinal);
+            var pending = new Queue<string>(takers);
+            while (pending.Count > 0)
+                foreach (var caller in callers[pending.Dequeue()].Where(takers.Add))
+                    pending.Enqueue(caller);
+
+            RequireCompanions(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, key => takers.Contains(key) && callers.Contains(key));
+
+            // An object map keeps the identity of its source, a map of a struct that of the collections it holds, and a
+            // dispatch that of the arms that lead to no map.
+            static bool KeepsAnIdentity(MapMethodModel m)
+            {
+                return (m.ParameterIsReferenceType && m.DerivedTypeArms.Count == 0 && !m.IsTopLevelCollectionConversion) ||
+                       m.Members.Concat(m.ConstructorArguments).Any(member => member.ConverterNeedsDepthCtx) ||
+                       m.DerivedTypeArms.Any(arm => arm.KeptByDispatch);
+            }
         }
 
         // ── DWARF060: same-source / multiple-target signature collision ──────────
@@ -1681,7 +1497,8 @@ namespace DwarfMapper.Generator.Pipeline
                         TypeNames.Identity(a.Src),
                         a.ConverterMethod,
                         a.NeedsCtx,
-                        armParamTypes[TypeNames.Identity(a.Src)]))
+                        armParamTypes[TypeNames.Identity(a.Src)],
+                        SourceHasIdentity: a.Src.IsReferenceType && a.Src.SpecialType != SpecialType.System_String))
                     .ToArray();
 
                 var (derivedBefore, derivedAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);

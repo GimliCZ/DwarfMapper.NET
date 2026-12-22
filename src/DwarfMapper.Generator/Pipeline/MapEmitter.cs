@@ -678,7 +678,8 @@ namespace DwarfMapper.Generator.Pipeline
                 sb.Append(indent);
                 if (hook.Arms.Count > 0)
                 {
-                    AppendArmTest(sb, hook.Arms, method);
+                    AppendArmTest(sb.Append("if ("), hook.Arms.ToArray(), method);
+                    sb.Append(") ");
                 }
 
                 sb.Append(hook.EmitName).Append('(');
@@ -702,20 +703,20 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Writes <c>if (</c>the arm the source takes is one of <paramref name="chosen" /><c>)</c>. The arms are asked in the
-        ///     dispatch's own order, because the first that matches is the one taken: <c>source is Dog</c> would answer for the
-        ///     <c>Puppy</c> of an arm above it. The last arm is the default: written out, it would leave nothing for a default
-        ///     to match in a switch over the cases of a union.
+        ///     Writes the question whether the arm the source takes is one of <paramref name="chosen" />. The arms are asked in
+        ///     the dispatch's own order, because the first that matches is the one taken: <c>source is Dog</c> would answer for
+        ///     the <c>Puppy</c> of an arm above it. The last answer is the default's. For the last arm that is enough: written
+        ///     out, it would leave nothing for a default to match in a switch over the cases of a union.
         /// </summary>
-        private static void AppendArmTest(StringBuilder sb, EquatableArray<bool> chosen, MapMethodModel dispatch)
+        private static void AppendArmTest(StringBuilder sb, bool[] chosen, MapMethodModel dispatch)
         {
-            var last = chosen.Count - 1;
+            var last = chosen.Length - 1;
 
-            sb.Append("if (").Append(dispatch.EmitParameterName).Append(" switch { ");
+            sb.Append(dispatch.EmitParameterName).Append(" switch { ");
             if (dispatch.UnionEmpty == UnionEmptyArm.Default) sb.Append("null => true, ");
 
             for (var i = 0; i < last; i++) sb.Append(dispatch.DerivedTypeArms[i].SrcFqn).Append(" _ => ").Append(Answer(i)).Append(", ");
-            sb.Append("_ => ").Append(Answer(last)).Append(" }) ");
+            sb.Append("_ => ").Append(Answer(last)).Append(" }");
 
             string Answer(int arm)
             {
@@ -760,9 +761,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Buyer and Payer are one Customer, mapped to a CustomerDto and a CustomerRef), and the identity map
             // keeps every target of a source. Round 36 B4: the untyped lookup returned whichever target the source had
             // and `(T)__dwarf_cached` threw InvalidCastException on the second type.
-            sb.Append(indent).Append("    if (").Append(ctxVarName).Append(".TryGetReference<")
-                .Append(method.EmitReturnType).Append(">(")
-                .Append(p).AppendLine(", out var __dwarf_cached)) return __dwarf_cached;");
+            AppendLookup(sb.Append(indent).Append("    if ("), ctxVarName, method).AppendLine(") return __dwarf_cached;");
 
             // Depth guard for synthesized recursion-capable methods only (public methods have no depth guard).
             // Condition: depth >= ctx.MaxDepth so that MaxDepth=8 allows depths 0..7 and throws at 8.
@@ -845,7 +844,7 @@ namespace DwarfMapper.Generator.Pipeline
             // holds it, and each of those registers itself first.
             if (method.ReturnIsReferenceType)
             {
-                AppendRegistration(sb, indent, ctxVarName, method, p, "__dwarf_t");
+                AppendRegistration(sb.Append(indent).Append("    "), ctxVarName, method, "__dwarf_t");
             }
 
             // Step 4: Populate settable members via individual assignment statements.
@@ -881,7 +880,7 @@ namespace DwarfMapper.Generator.Pipeline
             // have put another in its place, which is then the one every later reference gets.
             if (!method.ReturnIsReferenceType || method.AfterHooks.Any(h => h.TargetByRef))
             {
-                AppendRegistration(sb, indent, ctxVarName, method, p, "__dwarf_t");
+                AppendRegistration(sb.Append(indent).Append("    "), ctxVarName, method, "__dwarf_t");
             }
 
             // Step 6: Return the fully-populated target.
@@ -889,14 +888,24 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Registers <paramref name="target" /> in the identity map as what <paramref name="source" /> is mapped to. The type
-        ///     is written out: it is the one <paramref name="method" /> declares and its lookup names, where the local may be
-        ///     of a type a factory derived from it.
+        ///     Registers <paramref name="target" /> in the identity map as what the source of <paramref name="method" /> is mapped
+        ///     to. The type is written out: it is the one the method declares and its lookup names, where the local may be of a
+        ///     type a factory derived from it.
         /// </summary>
-        private static void AppendRegistration(StringBuilder sb, string indent, string ctxVarName, MapMethodModel method, string source, string target)
+        private static void AppendRegistration(StringBuilder sb, string ctxVarName, MapMethodModel method, string target)
         {
-            sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReferenceAs<").Append(method.EmitReturnType).Append(">(")
-                .Append(source).Append(", ").Append(target).AppendLine(");");
+            sb.Append(ctxVarName).Append(".SetReferenceAs<").Append(method.EmitReturnType).Append(">(")
+                .Append(method.EmitParameterName).Append(", ").Append(target).AppendLine(");");
+        }
+
+        /// <summary>
+        ///     Writes <c>ctx.TryGetReference&lt;T&gt;(source, out var __dwarf_cached)</c>: whether the source of
+        ///     <paramref name="method" /> has been mapped to the type the method declares.
+        /// </summary>
+        private static StringBuilder AppendLookup(StringBuilder sb, string ctxVarName, MapMethodModel method)
+        {
+            return sb.Append(ctxVarName).Append(".TryGetReference<").Append(method.EmitReturnType).Append(">(")
+                .Append(method.EmitParameterName).Append(", out var __dwarf_cached)");
         }
 
         // A member the register-before-populate form writes in its object initializer: init-only or required, and not
@@ -1136,7 +1145,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     if (method.IsPreserveMode)
                     {
-                        AppendRegistration(sb, indent, ctxVar, method, src, dst);
+                        AppendRegistration(sb.Append(indent).Append("    "), ctxVar, method, dst);
                     }
                     else if (method.IsSetNullMode)
                     {
@@ -1435,18 +1444,28 @@ namespace DwarfMapper.Generator.Pipeline
             // companion for every partial method whose declaration (DeclKey) is in selfRecursivePublicMethods,
             // via `m with { IsPartial = false, … }` — which carries DerivedTypeArms along. So a
             // [MapDerivedType] dispatch method that is itself on a cycle (`AnimalDto Map(Animal)` whose arm's
-            // Friend maps back through it), or whose companion a helper calls under Preserve, gets a
+            // Friend maps back through it), or that another map calls under Preserve, gets a
             // `__DwarfMap_Depth_Map(Animal a, ctx, depth)` companion whose body is emitted here. Until the set
             // was keyed by declaration, sharing a NAME with an overload on a cycle was enough. Round 30's 7635d71
             // deleted this branch as dead on the premise that a
             // DerivedTypeArms-bearing model is always partial; the companion then referenced the public
-            // method's `__dwarf_ctx` local — CS0103 in the consumer's .g.cs. BuildDispatchWrapperCode
-            // (MapperExtractor.Members.cs) is the other ctx-accepting dispatch shape and forwards the same
-            // `ctx, depth + 1`.
+            // method's `__dwarf_ctx` local — CS0103 in the consumer's .g.cs.
             var isSynthesizedRecursive = !method.IsPartial && method.IsRecursionCapable;
             var isPublicWithCtx = method.IsPartial && method.IsRecursionCapable;
             var ctxVarName = isPublicWithCtx ? "__dwarf_ctx" : "ctx";
             var depthPassFwd = isSynthesizedRecursive ? "depth + 1" : "0";
+
+            // The map of an arm keeps the identity of its object itself, and then the dispatch asks nothing: an object some other
+            // map has given a target of the dispatch's own type would come back as that target. For an arm that leads to no
+            // such map the dispatch keeps it: asked before its hooks and registered after them, so that both run once for the
+            // object. Every arm is written out in the first question, because a type no arm names has to reach the throw.
+            var kept = arms.Select(arm => arm.KeptByDispatch).ToArray();
+            var keepsIdentity = isSynthesizedRecursive && kept.Contains(true);
+            if (keepsIdentity)
+            {
+                AppendArmTest(sb.Append(indent).Append("    if ("), kept.Append(false).ToArray(), method);
+                AppendLookup(sb.Append(" && "), ctxVarName, method).AppendLine(") return __dwarf_cached;");
+            }
 
             // Before hooks (if any)
             AppendHooks(sb, indent + "    ", method, method.BeforeHooks);
@@ -1465,7 +1484,7 @@ namespace DwarfMapper.Generator.Pipeline
             // regression test. Explicitly typing the local as the method's declared return type gives it
             // the same target-typed context `return` already had, so every arm converts the same way
             // regardless of hook presence.
-            var switchLine = hasAfter
+            var switchLine = hasAfter || keepsIdentity
                 ? $"    {method.EmitReturnType} __dwarf_target = {p} switch"
                 : $"    return {p} switch";
             sb.Append(indent).AppendLine(switchLine);
@@ -1483,10 +1502,22 @@ namespace DwarfMapper.Generator.Pipeline
             sb.Append(indent).AppendLine("    };");
 
             // After hooks (if any), then return
-            if (hasAfter)
-            {
-                AppendHooks(sb, indent + "    ", method, method.AfterHooks, "__dwarf_target");
+            AppendHooks(sb, indent + "    ", method, method.AfterHooks, "__dwarf_target");
 
+            if (keepsIdentity)
+            {
+                sb.Append(indent).Append("    ");
+                if (kept.Contains(false))
+                {
+                    AppendArmTest(sb.Append("if ("), kept, method);
+                    sb.Append(") ");
+                }
+
+                AppendRegistration(sb, ctxVarName, method, "__dwarf_target");
+            }
+
+            if (hasAfter || keepsIdentity)
+            {
                 sb.Append(indent).AppendLine("    return __dwarf_target;");
             }
         }
@@ -1494,9 +1525,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     One dispatch arm's value: the converter call (with the shared context where it takes one), or - a union's
         ///     pass-through arm - the matched value itself, converted to the target case type first when it is not that
-        ///     type already. Shared with the Preserve dispatch wrapper (<c>MapperExtractor.BuildDispatchWrapperCode</c>).
+        ///     type already.
         /// </summary>
-        internal static void AppendArmValue(StringBuilder sb, DerivedTypeArm arm, string ctxVarName, string depthPassFwd)
+        private static void AppendArmValue(StringBuilder sb, DerivedTypeArm arm, string ctxVarName, string depthPassFwd)
         {
             if (arm.IsPassThrough)
             {
@@ -1524,7 +1555,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>null =&gt; default(T)</c> for an empty source, or nothing - a union switch is exhaustive over its case
         ///     types, and a wildcard after a null arm is CS8510.
         /// </summary>
-        internal static void AppendDispatchTail(StringBuilder sb, string armIndent, MapMethodModel method, string p)
+        private static void AppendDispatchTail(StringBuilder sb, string armIndent, MapMethodModel method, string p)
         {
             // Two tests rather than a switch over the three values: a switch carries a fourth, unreachable outcome for a
             // value outside the enum, and every branch here is one a test takes.

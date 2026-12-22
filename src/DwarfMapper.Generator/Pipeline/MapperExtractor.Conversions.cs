@@ -476,8 +476,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // Round 35 T13: a [MapDerivedType] dispatch does NOT yield. The synthesized form maps the declared
             // types' members and cannot choose the destination type from the runtime type, so a Dog held as an
-            // Animal came out as an AnimalDto. The dispatch is reached with the shared context all the same:
-            // through its depth companion when it is on a recursion cycle, through its Preserve wrapper otherwise.
+            // Animal came out as an AnimalDto. The dispatch is reached with the shared context all the same,
+            // through its depth companion.
             // T15: nor does a [FlattenGraph] method, whose destination collection has no source member at all -
             // the synthesized form could only report it unmapped (DWARF001, advising an ignore that would have
             // emptied the list).

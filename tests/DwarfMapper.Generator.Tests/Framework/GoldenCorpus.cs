@@ -1011,6 +1011,39 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                 [AfterMap] private void Finish(ref NodeDto d) { }
                                             }
                                             """, "DwarfGenerator");
+
+            // Under Preserve a declared map that another map calls takes the identity map of its caller (round 37, M-08): a
+            // plain map and a dispatch, from a member, a list and an immutable array. The dispatch keeps the identity of the
+            // arm a method by hand maps. In every Preserve case above, the maps that share an object are nested ones.
+            yield return ("SharedIdentity", """
+                                            #nullable enable
+                                            using System.Collections.Generic;
+                                            using System.Collections.Immutable;
+                                            using DwarfMapper;
+                                            namespace Demo;
+                                            public class Tag { public int Id { get; set; } }
+                                            public class TagDto { public int Id { get; set; } }
+                                            public abstract class Animal { public int X { get; set; } }
+                                            public class Dog : Animal { public Tag? Tag { get; set; } }
+                                            public class Cat : Animal { }
+                                            public abstract class AnimalDto { public int X { get; set; } }
+                                            public class DogDto : AnimalDto { public TagDto? Tag { get; set; } }
+                                            public class CatDto : AnimalDto { }
+                                            public class Zoo { public Animal? Star { get; set; } public List<Animal> All { get; set; } = new(); public ImmutableArray<Tag> Tags { get; set; } }
+                                            public class ZooDto { public AnimalDto? Star { get; set; } public List<AnimalDto> All { get; set; } = new(); public ImmutableArray<TagDto> Tags { get; set; } }
+                                            [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve, AutoNest = false)]
+                                            public partial class M
+                                            {
+                                                public partial ZooDto Map(Zoo s);
+                                                [MapDerivedType<Dog, DogDto>]
+                                                [MapDerivedType<Cat, CatDto>]
+                                                public partial AnimalDto Map(Animal s);
+                                                public partial DogDto Map(Dog s);
+                                                public partial TagDto Map(Tag s);
+                                                private static CatDto Convert(Cat s) => new CatDto { X = s.X };
+                                                [AfterMap] private void Finish(Animal s, AnimalDto d) { }
+                                            }
+                                            """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

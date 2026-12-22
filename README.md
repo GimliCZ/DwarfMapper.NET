@@ -826,7 +826,8 @@ public partial class Mapper
   isomorphically; two distinct-but-value-equal records are never merged. A source object reached as two different target
   types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each, shared wherever its type
   recurs, also when one of the two types derives from the other. A struct target is a value, so every reference gets an
-  equal copy of it. One small dictionary per top-level `Map` call.
+  equal copy of it. One small dictionary per top-level `Map` call, shared by every mapping method that call leads to. An
+  `IAsyncEnumerable` is read after the call that returned it, and has one of its own.
 - **`OnCycle = SetNull`** (None mode only): breaks a reference cycle by **nulling the re-entrant back-edge** —
   equivalent to `System.Text.Json`'s `ReferenceHandler.IgnoreCycles`. A node already on the active mapping stack is not
   mapped again; the member pointing back to it becomes `null`, yielding a finite acyclic projection (handy for

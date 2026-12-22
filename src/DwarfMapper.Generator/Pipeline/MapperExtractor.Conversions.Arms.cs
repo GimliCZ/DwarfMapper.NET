@@ -1376,16 +1376,12 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics,
                     NullSourceKind.CollectionElement);
 
-                // Round 35 T12, Preserve: a declared mapper method as the element is called through its depth
-                // companion from the start, so every element shares the one context. (Everything above asked its
-                // questions of the declared name; only the call changes.)
-                var elemCall = PreserveCompanionFor(req, srcElem, elemConv, elemParamType, ref elemNeedsCtx);
                 converterMethod = CollectionConverter.Synthesize(synthesized,
                     req.SrcType,
                     srcElem,
                     tgtElem,
                     collShape,
-                    elemCall,
+                    elemConv,
                     elemNull,
                     req.IsPreserve,
                     elemNeedsCtx,
@@ -1474,9 +1470,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///             context up front;
         ///         </item>
         ///         <item>
-        ///             a declared mapper method, in every mode and for every pair (round 35 T12). Once it is on a cycle it
-        ///             is called through its depth companion. Under Preserve a reference-type element gets the companion
-        ///             up front.
+        ///             a declared mapper method, in every mode and for every pair (round 35 T12). It is called through its
+        ///             depth companion once it has one: on a cycle, and under Preserve wherever it keeps an identity.
         ///         </item>
         ///     </list>
         ///     A hand-written converter never takes the context, so it is never a candidate.
@@ -1500,27 +1495,6 @@ namespace DwarfMapper.Generator.Pipeline
             return converter is not null && !takesContext && (GeneratedNames.IsComplexHelper(converter) || IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
                 ? converter
                 : null;
-        }
-
-        /// <summary>
-        ///     Under Preserve, the name a collection or dictionary helper calls for an element that resolved to a
-        ///     declared mapper method: its depth companion, which takes the shared context. Otherwise
-        ///     <paramref name="converter" /> unchanged. Only for a reference-type element - identity is a property of
-        ///     references, and a declared enum or struct map called per element needs no context and gets none. An
-        ///     overloaded name is no exception: the companion is required for the overload resolution adopted
-        ///     (<paramref name="parameterTypeFqn" />), and companions overload on the parameter type exactly as their
-        ///     public methods do, so the call binds to that overload's companion. Leaving the public call, which opens
-        ///     a context of its own per element, is what lost identity - and the depth bound - for an overloaded name.
-        /// </summary>
-        private static string? PreserveCompanionFor(ConversionRequest req, ITypeSymbol elementSource, string? converter, string? parameterTypeFqn, ref bool needsCtx)
-        {
-            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || TryGetAsyncEnumerableElement(elementSource, out _) || !IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
-            {
-                return converter;
-            }
-
-            needsCtx = true;
-            return req.NestedRegistry.RequireDepthCompanion(converter, parameterTypeFqn);
         }
 
         /// <summary>
@@ -1679,18 +1653,15 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics,
                     NullSourceKind.CollectionElement);
 
-                // Round 35 T12, Preserve: as for a collection element above.
-                var keyCall = PreserveCompanionFor(req, srcKey, keyConv, keyParamType, ref keyNeedsCtx);
-                var valCall = PreserveCompanionFor(req, srcVal, valConv, valParamType, ref valNeedsCtx);
                 converterMethod = DictionaryConverter.Synthesize(synthesized,
                     req.SrcType,
                     tgtKey,
                     tgtVal,
                     dictHasCount,
                     dictTargetKind,
-                    keyCall,
+                    keyConv,
                     keyNull,
-                    valCall,
+                    valConv,
                     valNull,
                     dictEffectiveNullAsNull,
                     req.IsPreserve,
@@ -1745,14 +1716,13 @@ namespace DwarfMapper.Generator.Pipeline
                         var cTv = tgtVal;
                         var cHas = dictHasCount;
                         var cKind = dictTargetKind;
-                        // The side that is not a candidate keeps the call the helper was built with, context and all:
-                        // under Preserve that is a declared key's companion, under Preserve and SetNull a synthesized
-                        // key's context. (It used to fall back to the bare converter without the context, which a
-                        // re-synthesis for the OTHER side then wrote into the helper.)
-                        var cKeyCall = keyCall;
+                        // The side that is not a candidate keeps the call the helper was built with, context and all, which
+                        // under Preserve and SetNull a synthesized key takes. (It used to lose the context, and a re-synthesis
+                        // for the OTHER side then wrote the call without it into the helper.)
+                        var cKeyConv = keyConv;
                         var cKeyNeedsCtx = keyNeedsCtx;
                         var cKeyNull = keyNull;
-                        var cValCall = valCall;
+                        var cValConv = valConv;
                         var cValNeedsCtx = valNeedsCtx;
                         var cValNull = valNull;
                         var cNullAsNull = dictEffectiveNullAsNull;
@@ -1765,8 +1735,8 @@ namespace DwarfMapper.Generator.Pipeline
                             resolve =>
                             {
                                 // A candidate that does not take the context resolves to its own name and no context.
-                                var (nk, nkCtx) = keyCandidate is null ? (cKeyCall, cKeyNeedsCtx) : resolve(keyCandidate, cKeyParamType);
-                                var (nv, nvCtx) = valCandidate is null ? (cValCall, cValNeedsCtx) : resolve(valCandidate, cValParamType);
+                                var (nk, nkCtx) = keyCandidate is null ? (cKeyConv, cKeyNeedsCtx) : resolve(keyCandidate, cKeyParamType);
+                                var (nv, nvCtx) = valCandidate is null ? (cValConv, cValNeedsCtx) : resolve(valCandidate, cValParamType);
                                 DictionaryConverter.SynthesizeInPlace(synthesized,
                                     hName,
                                     cSrc,
