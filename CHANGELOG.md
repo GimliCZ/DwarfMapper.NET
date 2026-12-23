@@ -162,6 +162,14 @@ section must stay under 125,000 characters.
   refused too (`DWARF028`). Fix: give the parameter a default, map it from another source member, or mark a constructor
   without it `[DwarfMapperConstructor]`. An ignore written for the whole mapper but meant for one map belongs on the
   method of that map, or in `[MapIgnore<TTarget>("…")]`.
+- **`IgnoreObsoleteMembers` holds for a member that a constructor sets, and inside the objects of a projection.** The
+  option leaves an `[Obsolete]` member out of the map, but a constructor's parameter for such a member was given the
+  source's value all the same, by `.Map` and by `.Project`, and nothing reported it. Below its top level a projection
+  did not look at the option at all, and filled the member of a nested object that `.Map` leaves alone. Such a parameter
+  is now left out of the call and takes its default, and a constructor that can do without it is preferred to one that
+  cannot. A parameter without a default is refused (`DWARF079`), as is any in a projection, whose expression tree can
+  leave no argument out (`DWARF028`). Fix: give the parameter a default, name the member in a `[MapProperty]`, which maps
+  it all the same, or mark a constructor without the parameter `[DwarfMapperConstructor]`.
 - **A `When` guard on a member that is set while the object is built is refused with `DWARF050` (Error).** A guard leaves
   an assignment out, and such a member has none: a constructor's parameter sets it, as with every member of a positional
   record, or it is `init`-only or `required` and stands in the object initializer. For a constructor's argument the

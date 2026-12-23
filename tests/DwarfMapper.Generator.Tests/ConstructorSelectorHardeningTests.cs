@@ -438,7 +438,8 @@ namespace DwarfMapper.Generator.Tests
             return new ConstructorDirectives([(source, target, null, false)],
                 [],
                 new Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>(),
-                null);
+                null,
+                []);
         }
 
         [Fact]

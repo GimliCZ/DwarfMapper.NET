@@ -897,16 +897,22 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The directives of a map as its target's constructor reads them. Of the ignores, those that name one of
         ///     <paramref name="memberNames" /> (<see cref="IgnorableMemberNames" />): any other excludes nothing, and is reported
         ///     for it (<c>DWARF095</c>). A copy, because <c>[FlattenGraph]</c> later adds the members it fills to
-        ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever.
+        ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever. Of the
+        ///     <paramref name="retired" /> members (<see cref="RetiredMembers" />) as well: a private field can bear a parameter's name.
         /// </summary>
         private static ConstructorDirectives DirectivesForTheConstructor(
             IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
             HashSet<string> ignores,
             HashSet<string> memberNames,
             IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras,
-            IReadOnlyDictionary<string, string>? formats)
+            IReadOnlyDictionary<string, string>? formats,
+            List<string> retired)
         {
-            return new ConstructorDirectives(explicitMaps, ignores.Where(memberNames.Contains).ToList(), ExtrasByTarget(extras), formats);
+            return new ConstructorDirectives(explicitMaps,
+                ignores.Where(memberNames.Contains).ToList(),
+                ExtrasByTarget(extras),
+                formats,
+                retired.Where(memberNames.Contains).ToList());
         }
 
         /// <summary>

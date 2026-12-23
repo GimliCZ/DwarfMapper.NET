@@ -165,19 +165,8 @@ namespace DwarfMapper.Generator.Pipeline
             // honours `ignores`, so this one addition covers them all. An obsolete member that IS explicitly
             // targeted (by [MapProperty]/[MapValue]) is left OUT of the ignore set, so the developer can opt a
             // specific one back in without tripping the ignore-vs-explicit conflict (DWARF012).
-            if (options.IgnoreObsolete)
-            {
-                var explicitTargets = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var em in explicitMaps) explicitTargets.Add(em.Target);
-                foreach (var mv in mapValues) explicitTargets.Add(mv.Target);
-
-                ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-                foreach (var name in ObsoleteMemberNames(targetType))
-                    if (!explicitTargets.Contains(name))
-                    {
-                        ignores.Add(name);
-                    }
-            }
+            ignores = new HashSet<string>(ignores, IgnoreNameComparer);
+            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, targetType, explicitMaps, mapValues));
 
             var extrasByTarget = ExtrasByTarget(mapPropertyExtras);
 
@@ -610,7 +599,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     For each constructor parameter, find a matching source member and resolve the conversion.
         ///     Every parameter is mandatory — if any fails, DWARF024 is reported and the method returns false. The parameter
-        ///     of an ignored member has no source: it is left to its default, or reported (DWARF079) when it has none.
+        ///     of an ignored or retired member has no source: it is left to its default, or reported (DWARF079) when it has none.
         /// </summary>
         private static bool ResolveConstructorArguments(
             IMethodSymbol ctor,
@@ -808,7 +797,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // 2. Auto-match by name under the configured comparer.
-                if (ignored is not null || !readableByName.TryGetValue(param.Name, out var matches) || matches.Count == 0)
+                var retired = directives.RetiredMember(param);
+                if (ignored is not null || retired is not null || !readableByName.TryGetValue(param.Name, out var matches) || matches.Count == 0)
                 {
                     // No source member for it. If the parameter is OPTIONAL (author-declared default)
                     // or a params array, omit it from the emitted call so C# supplies the default /
@@ -824,9 +814,9 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    diagnostics.Add(ignored is null
-                        ? new DiagnosticInfo(DiagnosticDescriptors.ConstructorParameterUnmapped, location, param.Name)
-                        : IgnoredParameter(param, ignored, location));
+                    diagnostics.Add(ignored is not null ? IgnoredParameter(param, ignored, location)
+                        : retired is not null ? RetiredParameter(param, retired, location, "Give the parameter a default, name the member in a [MapProperty] to map it all the same")
+                        : new DiagnosticInfo(DiagnosticDescriptors.ConstructorParameterUnmapped, location, param.Name));
                     allOk = false;
                     continue;
                 }
@@ -977,13 +967,19 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.</summary>
         private static DiagnosticInfo IgnoredRequired(string member, LocationInfo? location)
         {
+            return RequiredLeftOut(member, location, $"Supply a placeholder with [MapValue(\"{member}\", …)], map it");
+        }
+
+        /// <summary>The same for any member that is left out, with the <paramref name="ways" /> out where it is.</summary>
+        private static DiagnosticInfo RequiredLeftOut(string member, LocationInfo? location, string ways)
+        {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
                 location,
                 member,
                 MemberName: member,
-                MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). Supply a placeholder " +
-                             $"with [MapValue(\"{member}\", …)], map it, or drop `required` from the member");
+                MessageArg2: $"it is `required`, so an object initializer that omits it does not compile (CS9035). {ways}, or drop `required` " +
+                             "from the member");
         }
 
         /// <summary>
@@ -1001,6 +997,21 @@ namespace DwarfMapper.Generator.Pipeline
                              "parameter a default, map it from another source member with [MapProperty], or mark a constructor without it " +
                              "[DwarfMapperConstructor]; an ignore meant for another map belongs on the method of that map, or in " +
                              $"[MapIgnore<TTarget>(\"{member}\")]");
+        }
+
+        /// <summary>
+        ///     DWARF079 for a member that <c>IgnoreObsoleteMembers</c> leaves out and that a constructor's
+        ///     <paramref name="parameter" /> sets. The other ways out differ by where the call stands (<paramref name="ways" />).
+        /// </summary>
+        private static DiagnosticInfo RetiredParameter(IParameterSymbol parameter, string member, LocationInfo? location, string ways)
+        {
+            return new DiagnosticInfo(
+                DiagnosticDescriptors.IgnoredRequiredMember,
+                location,
+                member,
+                MemberName: member,
+                MessageArg2: $"IgnoreObsoleteMembers leaves it out, being [Obsolete], and the constructor of '{parameter.ContainingType.ToDisplayString()}' " +
+                             $"has to be given its parameter '{parameter.Name}'. {ways}, or mark a constructor without it [DwarfMapperConstructor]");
         }
 
         /// <summary>

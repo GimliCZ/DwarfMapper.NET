@@ -17,11 +17,13 @@ namespace DwarfMapper.Generator.Pipeline
     /// <param name="Ignored">The members of the target a <c>[MapIgnore]</c> names.</param>
     /// <param name="Extras">What the directives say about a null and a guard, by the name each gives its target.</param>
     /// <param name="Formats">Their <c>StringFormat</c>s, by the same name.</param>
+    /// <param name="Retired">The <c>[Obsolete]</c> members that <c>IgnoreObsoleteMembers</c> leaves out and no directive names.</param>
     internal sealed record ConstructorDirectives(
         IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> Maps,
         IReadOnlyList<string> Ignored,
         IReadOnlyDictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras,
-        IReadOnlyDictionary<string, string>? Formats)
+        IReadOnlyDictionary<string, string>? Formats,
+        IReadOnlyList<string> Retired)
     {
         /// <summary>
         ///     The ignored member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. Such a
@@ -33,8 +35,23 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         public string? IgnoredMember(IParameterSymbol parameter)
         {
+            return SetBy(parameter, Ignored);
+        }
+
+        /// <summary>
+        ///     The retired member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. It has no
+        ///     source either, unless a <c>[MapProperty]</c> names the parameter: that maps a retired member all the same, and is
+        ///     no contradiction, as it is beside a <c>[MapIgnore]</c>.
+        /// </summary>
+        public string? RetiredMember(IParameterSymbol parameter)
+        {
+            return SetBy(parameter, Retired);
+        }
+
+        private static string? SetBy(IParameterSymbol parameter, IReadOnlyList<string> members)
+        {
             var ctor = (IMethodSymbol)parameter.ContainingSymbol;
-            return Ignored.FirstOrDefault(name => ConstructorSelector.ParameterNamed(ctor, name)?.Ordinal == parameter.Ordinal);
+            return members.FirstOrDefault(name => ConstructorSelector.ParameterNamed(ctor, name)?.Ordinal == parameter.Ordinal);
         }
     }
 
@@ -272,7 +289,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     True when every parameter of <paramref name="ctor" /> has somewhere to come from: an author-declared
         ///     default (or <c>params</c>), an explicit <c>[MapProperty]</c> for it (<see cref="ParameterNamed" />) naming a
         ///     real source member, or a readable source member matching the parameter name - unless the member it sets is
-        ///     ignored.
+        ///     ignored or retired.
         ///     <para>
         ///         This deliberately mirrors the NAME-binding rules of <c>ResolveConstructorArguments</c> — same
         ///         <see cref="MemberFacts.Readable" /> enumeration, same ordinal-ignore-case parameter matching, same
@@ -348,7 +365,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (!byName.Contains(param.Name) || directives?.IgnoredMember(param) is not null)
+                if (!byName.Contains(param.Name) || directives?.IgnoredMember(param) is not null || directives?.RetiredMember(param) is not null)
                 {
                     return false;
                 }

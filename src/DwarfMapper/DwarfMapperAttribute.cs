@@ -127,6 +127,10 @@ namespace DwarfMapper
         ///         An explicit <c>[MapProperty]</c>/<c>[MapValue]</c> targeting an obsolete member still wins, so you
         ///         can opt a specific one back in.
         ///     </para>
+        ///     <para>
+        ///         A constructor parameter that sets an obsolete member is left to its default. A member C# has no way to
+        ///         leave out is reported (<c>DWARF079</c>): one that is <c>required</c>, or whose parameter has no default.
+        ///     </para>
         /// </summary>
         public bool IgnoreObsoleteMembers { get; set; }
 

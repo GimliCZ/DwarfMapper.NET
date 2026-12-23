@@ -1080,6 +1080,11 @@ A parameter that has a default is left to it, and of several constructors one wi
 is reported. `[MapValue]` is no way out here: it does not reach a constructor parameter (`DWARF042`). In a projection a
 default does not help either, since an expression tree can leave no argument out; that is `DWARF028`.
 
+**`IgnoreObsoleteMembers`** leaves an `[Obsolete]` member out as a `[MapIgnore]` does, so one that is `required`, or that
+a parameter without a default sets, is reported as well. Besides the ways above, a `[MapProperty]` that names the member
+maps it all the same. No directive reaches an object inside a projection: map that type at runtime, or mark a constructor
+that does without the member.
+
 ---
 
 ## dwarf080

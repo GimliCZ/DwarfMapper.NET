@@ -187,6 +187,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>[DwarfMapper(ImplicitConversions = …)]</c>, forwarded to the <c>DWARF038</c> report for a
         ///     cross-category numeric pair: an Info suggestion when true, a build Error when false.
         /// </param>
+        /// <param name="IgnoreObsolete">
+        ///     <c>[DwarfMapper(IgnoreObsoleteMembers = …)]</c>, for the objects below the top level: the retired members of one are left
+        ///     out as they are of the nested map <c>.Map</c> calls.
+        /// </param>
         private sealed record ProjectionRequest(
             Compilation Compilation,
             LocationInfo? Location,
@@ -194,7 +198,8 @@ namespace DwarfMapper.Generator.Pipeline
             StringComparer Comparer,
             bool AutoNest,
             bool NullAsNull,
-            bool ImplicitConversions);
+            bool ImplicitConversions,
+            bool IgnoreObsolete);
 
         private static bool IsQueryable(ITypeSymbol type, out ITypeSymbol element)
         {
@@ -364,34 +369,19 @@ namespace DwarfMapper.Generator.Pipeline
             var compilation = settings.Compilation;
             var enumPolicy = settings.EnumPolicy;
             var options = settings.Options;
+            var retired = RetiredMembers(options.IgnoreObsolete, targetType, explicitMaps, mapValues);
             // Without the directives' other parts, which this endpoint refuses before it comes to an argument (DWARF028).
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
                 IgnorableMemberNames(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
                 null,
-                null);
+                null,
+                retired);
 
             // IgnoreObsoleteMembers, target side: fold obsolete destination members into the ignore set,
-            // exactly as ResolveMembers does, so every downstream check honours it through one addition. An
-            // obsolete member that IS explicitly targeted stays out of the set — opting a retired member back
-            // in deliberately must keep working at both endpoints.
-            if (options.IgnoreObsolete)
-            {
-                var explicitTargets = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var em in explicitMaps) explicitTargets.Add(em.Target);
-                // A [MapValue]'d target is explicitly targeted too, exactly as ResolveMembers reads it: opting a
-                // retired member back in deliberately must keep working at both endpoints, and reading only
-                // [MapProperty] here would have made "at both endpoints" false the moment [MapValue] arrived.
-                foreach (var mv in mapValues)
-                    explicitTargets.Add(mv.Target);
-
-                ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-                foreach (var name in ObsoleteMemberNames(targetType))
-                    if (!explicitTargets.Contains(name))
-                    {
-                        ignores.Add(name);
-                    }
-            }
+            // exactly as ResolveMembers does, so every downstream check honours it through one addition.
+            ignores = new HashSet<string>(ignores, IgnoreNameComparer);
+            ignores.UnionWith(retired);
 
             // Targets the runtime COULD have deferred under SkipNullSourceMembers (settable, not init-only, not
             // required). Mirrors ResolveMembers' rule so the projection diagnostic fires on exactly the members the
@@ -446,7 +436,8 @@ namespace DwarfMapper.Generator.Pipeline
                 comparer,
                 options.AutoNest,
                 options.NullAsNull,
-                options.ImplicitConversions);
+                options.ImplicitConversions,
+                options.IgnoreObsolete);
 
             // [Flatten] roots, through the SAME walk the runtime resolver uses — one refusal of an invalid root
             // rather than two that can disagree. PUBLIC ONLY (ProjectionPublicOnly) because a leaf the provider
@@ -711,29 +702,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return result;
                 }
 
-                // The parameter of an ignored member has no source. One without a default is missing from the call here as it is
-                // for .Map; one with a default is as well, since an expression tree cannot leave an argument out.
-                foreach (var p in projectionCtor.Parameters)
-                {
-                    if (ctorDirectives.IgnoredMember(p) is not { } member || !ctorArgTargets.Add(p.Name))
-                    {
-                        continue;
-                    }
-
-                    if (p.HasExplicitDefaultValue || p.IsParams)
-                    {
-                        EmitDwarf028(diagnostics,
-                            location,
-                            member,
-                            $"[MapIgnore] would leave the constructor's parameter '{p.Name}' to its default, and an expression tree cannot " +
-                            "leave an argument out (CS0854); map this type at runtime, or mark a constructor without the parameter " +
-                            "[DwarfMapperConstructor]");
-                    }
-                    else
-                    {
-                        diagnostics.Add(IgnoredParameter(p, member, location));
-                    }
-                }
+                RefuseLeftOutArguments(projectionCtor, ctorDirectives, "", ctorArgTargets, location, diagnostics);
 
                 // C4: pass comparer (carries CaseInsensitive setting) to ctor projection resolver.
                 var ctorExpr = ResolveProjectionCtorExpr(
@@ -1525,7 +1494,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         /// <param name="directives">
         ///     What the method's directives say about constructor parameters, so selection scores one fed only by a rename as
-        ///     satisfiable and one whose member is ignored as not — <c>null</c> for a nested target, which takes none.
+        ///     satisfiable and one whose member is ignored or retired as not. No directive reaches a nested target, only the
+        ///     option that retires its obsolete members.
         /// </param>
         /// <returns>
         ///     <c>Ok</c> is <see langword="false" /> when selection reported a blocking <c>DWARF025</c> /
@@ -1541,7 +1511,7 @@ namespace DwarfMapper.Generator.Pipeline
             Compilation compilation,
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics,
-            ConstructorDirectives? directives)
+            ConstructorDirectives directives)
         {
             var hasParameterlessCtor = targetType.InstanceConstructors.Any(c =>
                 c.DeclaredAccessibility == Accessibility.Public && !c.IsStatic && c.Parameters.Length == 0);
@@ -1709,7 +1679,15 @@ namespace DwarfMapper.Generator.Pipeline
             // A nested target takes no explicit maps: [MapProperty] names members of the OUTER pair, and the
             // nested resolver binds by name alone (see MemberParts below). Passing none is the honest input,
             // not a shortcut — a satisfiability score computed against the outer method's renames would be
-            // scoring this constructor against maps that can never reach it.
+            // scoring this constructor against maps that can never reach it. What the options say holds here as well:
+            // a retired member is left out, and nothing at this level can name one to map it all the same.
+            var retired = RetiredMembers(req.IgnoreObsolete, tgtType, [], []);
+            var directives = DirectivesForTheConstructor([],
+                [],
+                IgnorableMemberNames(tgtType, req.Compilation, ProjectionPublicOnly, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
+                null,
+                null,
+                retired);
             var (ctorDecided, usesNestedCtorProjection, bestCtor) = ChooseProjectionConstructor(
                 tgtType,
                 srcType,
@@ -1717,11 +1695,13 @@ namespace DwarfMapper.Generator.Pipeline
                 req.Compilation,
                 req.Location,
                 diagnostics,
-                null);
+                directives);
             if (!ctorDecided)
             {
                 return null;
             }
+
+            var setsRequiredMembers = bestCtor is not null && CtorSetsRequiredMembers(bestCtor);
 
             // Member-init parts for a set of target members — `P1 = expr1`, one per member. Shared by both
             // branches below, because the constructor branch has to assign whatever the constructor did not take
@@ -1733,6 +1713,17 @@ namespace DwarfMapper.Generator.Pipeline
 
                 foreach (var tgtMember in members)
                 {
+                    if (retired.Contains(tgtMember.Name))
+                    {
+                        // CS9035 in the generated file, as it would be for .Map (ResolveAutoMatchedMembers).
+                        if (!setsRequiredMembers && IsRequiredMember(tgtType, tgtMember.Name))
+                        {
+                            diagnostics.Add(RequiredLeftOut(targetMemberName + "." + tgtMember.Name, req.Location, "Map this type at runtime"));
+                        }
+
+                        continue;
+                    }
+
                     if (!srcReadable.TryGetValue(tgtMember.Name, out var srcMember))
                     {
                         diagnostics.Add(new DiagnosticInfo(
@@ -1786,6 +1777,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // AutoNest = false still auto-nested through THIS path (nested object → ctor projection) while
                 // every sibling path honoured the setting. The parameter is required now, so the omission
                 // cannot come back.
+                var refused = new HashSet<string>(StringComparer.Ordinal);
+                RefuseLeftOutArguments(bestCtor, directives, targetMemberName + ".", refused, req.Location, diagnostics);
                 var ctorExpr = ResolveProjectionCtorExpr(
                     bestCtor,
                     srcType,
@@ -1793,7 +1786,8 @@ namespace DwarfMapper.Generator.Pipeline
                     depth,
                     req,
                     diagnostics,
-                    tgtType);
+                    tgtType,
+                    explicitArgTargets: refused);
                 if (ctorExpr is null)
                 {
                     return null;
@@ -1854,6 +1848,51 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return innerBodyExpr;
+        }
+
+        /// <summary>
+        ///     Reports every parameter of <paramref name="ctor" /> whose member the projection leaves out, unless
+        ///     <paramref name="settled" /> has it, and adds it there. One without a default is missing from the call as it is for
+        ///     <c>.Map</c> (DWARF079). One with a default is as well (DWARF028): an expression tree cannot leave an argument out.
+        /// </summary>
+        /// <param name="ctor">The constructor the projection calls.</param>
+        /// <param name="directives">What leaves a member out: a <c>[MapIgnore]</c>, or <c>IgnoreObsoleteMembers</c>.</param>
+        /// <param name="path">The way to the object, ending in a dot; empty at the top level, the one a directive reaches.</param>
+        /// <param name="settled">The parameters a <c>[MapProperty]</c> names.</param>
+        /// <param name="location">Where to report.</param>
+        /// <param name="diagnostics">What is reported.</param>
+        private static void RefuseLeftOutArguments(
+            IMethodSymbol ctor,
+            ConstructorDirectives directives,
+            string path,
+            HashSet<string> settled,
+            LocationInfo? location,
+            List<DiagnosticInfo> diagnostics)
+        {
+            foreach (var p in ctor.Parameters)
+            {
+                var ignored = directives.IgnoredMember(p);
+                if ((ignored ?? directives.RetiredMember(p)) is not { } member || !settled.Add(p.Name))
+                {
+                    continue;
+                }
+
+                if (p.HasExplicitDefaultValue || p.IsParams)
+                {
+                    EmitDwarf028(diagnostics,
+                        location,
+                        path + member,
+                        $"{(ignored is null ? "IgnoreObsoleteMembers" : "[MapIgnore]")} would leave the constructor's parameter '{p.Name}' to its " +
+                        "default, and an expression tree cannot leave an argument out (CS0854); map this type at runtime, or mark a constructor " +
+                        "without the parameter [DwarfMapperConstructor]");
+                }
+                else
+                {
+                    diagnostics.Add(ignored is null
+                        ? RetiredParameter(p, path + member, location, path.Length == 0 ? "Name the member in a [MapProperty] to map it all the same" : "Map this type at runtime")
+                        : IgnoredParameter(p, member, location));
+                }
+            }
         }
 
         /// <summary>

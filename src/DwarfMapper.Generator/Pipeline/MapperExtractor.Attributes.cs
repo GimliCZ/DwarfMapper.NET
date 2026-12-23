@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
@@ -381,6 +382,22 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         yield return member.Name;
                     }
+        }
+
+        /// <summary>
+        ///     The members of <paramref name="target" /> that a map leaves out under <c>IgnoreObsoleteMembers</c>: the
+        ///     <c>[Obsolete]</c> ones, save those a <c>[MapProperty]</c> or <c>[MapValue]</c> of the map names, which is how a
+        ///     single one is mapped all the same. None without the option.
+        /// </summary>
+        private static List<string> RetiredMembers(
+            bool ignoreObsolete,
+            ITypeSymbol target,
+            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
+            IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> mapValues)
+        {
+            return ignoreObsolete
+                ? ObsoleteMemberNames(target).Except(explicitMaps.Select(m => m.Target).Concat(mapValues.Select(v => v.Target)), StringComparer.Ordinal).ToList()
+                : [];
         }
 
         /// <summary>

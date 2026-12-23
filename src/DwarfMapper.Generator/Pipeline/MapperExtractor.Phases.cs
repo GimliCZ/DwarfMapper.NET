@@ -1669,12 +1669,22 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var i in ReadIgnores(method)) ignores.Add(i);
             foreach (var pim in MatchPairIgnores(decls.PairIgnores, targetType)) ignores.Add(pim);
 
+            // And the values: one names a retired member as a [MapProperty] does, which keeps it in the map.
+            var mapValues = ReadMapValues(method);
+            var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
+            foreach (var pv in MatchPairValues(decls.PairValues, targetType))
+                if (methodValueTargets.Add(pv.Target))
+                {
+                    mapValues.Add(pv);
+                }
+
             // Choose construction strategy for the target type, now with the full rename set visible.
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
                 IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
                 mapPropExtras,
-                stringFormats);
+                stringFormats,
+                RetiredMembers(policy.IgnoreObsolete, targetType, explicitMaps, mapValues));
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1709,14 +1719,6 @@ namespace DwarfMapper.Generator.Pipeline
                         $"[ReverseMap] on '{method.Name}' has no inverse mapping method '{sourceType.ToDisplayString()} X({targetType.ToDisplayString()})'"));
                 }
             }
-
-            var mapValues = ReadMapValues(method);
-            var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
-            foreach (var pv in MatchPairValues(decls.PairValues, targetType))
-                if (methodValueTargets.Add(pv.Target))
-                {
-                    mapValues.Add(pv);
-                }
 
             var flattenRoots = ReadFlattenRoots(method);
             var reinterpretMembers = ReadReinterpretMembers(method);
@@ -3217,11 +3219,13 @@ namespace DwarfMapper.Generator.Pipeline
                 // a different question of it — see CtorSetsRequiredMembers.
                 var genCtorSetsRequired = false;
                 HashSet<string>? genFactoryExcluded = null;
+                var genValues = MatchPairValues(decls.PairValues, genTgt);
                 var genDirectives = DirectivesForTheConstructor(genExplicit,
                     genIgnores,
                     IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo),
                     genExtras,
-                    genFormats);
+                    genFormats,
+                    RetiredMembers(policy.IgnoreObsolete, genTgt, genExplicit, genValues));
 
                 if (genFactory is not null)
                 {
@@ -3303,7 +3307,7 @@ namespace DwarfMapper.Generator.Pipeline
                     genConsumed,
                     genRequiredInit,
                     acc.NestedRegistry,
-                    MatchPairValues(decls.PairValues, genTgt),
+                    genValues,
                     decls.ValueProviders,
                     mapPropertyExtras: genExtras,
                     // StringFormat rides on the SAME [MapProperty] the rename does, so a path that reads the
@@ -3560,7 +3564,8 @@ namespace DwarfMapper.Generator.Pipeline
                 nestedIgnores,
                 IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
                 nestedExtras,
-                nestedStringFormats);
+                nestedStringFormats,
+                RetiredMembers(policy.IgnoreObsolete, nestedTgt, nestedExplicit, nestedValues));
 
             if (nestedFactory is not null)
             {
