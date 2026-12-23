@@ -168,6 +168,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("string te_xt", "Text = te_xt + \"!\"; } public string Text { get; set; } public string Both => Text; }", "[MapIgnore(nameof(Dst.Text))]", "DWARF079")]
         [InlineData("string te_xt = \"default\"", "Text = te_xt; } public string Text { get; } public string Both => Text; }", "[MapIgnore(nameof(Dst.Text))]", "DWARF028")]
         [InlineData("string te_xt", "Text = te_xt; } [System.Obsolete] public string Text { get; } public string Both => \"\"; }", "", "DWARF079")]
+        [InlineData("string te_xt, string text", "Text = te_xt + \"/\" + text; } public string Text { get; } public string Both => Text; }", "[MapProperty(nameof(Src.Other), nameof(Dst.Text))]", "text/other")]
         [InlineData("string text", "Text = text; } public string Text { get; } public string te_xt { get; set; } = \"init\"; public string Both => Text + \"/\" + te_xt; }", "", "text/text")]
         [InlineData("string text", "Text = text; } public string Text { get; } public string te_xt { get; set; } = \"init\"; public string Both => Text + \"/\" + te_xt; }", "[MapIgnore(nameof(Dst.te_xt))]", "text/init")]
         public void A_query_takes_what_is_said_of_a_member_to_the_parameter_the_convention_finds(string parameter, string members, string directives, string expected)

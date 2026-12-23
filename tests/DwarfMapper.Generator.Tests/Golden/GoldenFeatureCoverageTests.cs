@@ -269,6 +269,12 @@ namespace DwarfMapper.Generator.Tests.Golden
                 {
                     // The walk from the list, beside the two from a node.
                     "SeveralWalks", "(global::System.Collections.Generic.IEnumerable<global::Demo.Node>? entry)"
+                },
+                {
+                    "PreservedDictionaries", "ctx.SetReferenceAs<global::System.Collections.Generic.Dictionary<int, global::Demo.ItemDto>>(src, __r);"
+                },
+                {
+                    "SetNullDictionaries", "(__kv.Value, ctx, depth + 1); }"
                 }
             };
         }

@@ -1187,6 +1187,34 @@ namespace DwarfMapper.Generator.Tests.Framework
                                               public partial LeavesDto ToLeaves(Tree t);
                                           }
                                           """, "DwarfGenerator");
+
+            // Dictionaries of objects in the two modes that keep a context: each helper hands it on to the map of the values, and
+            // under Preserve the one that fills a dictionary somebody else may hold registers it first.
+            yield return ("PreservedDictionaries", """
+                                                   #nullable enable
+                                                   using DwarfMapper;
+                                                   using System.Collections.Generic;
+                                                   using System.Collections.Immutable;
+                                                   namespace Demo;
+                                                   public class Item { public int N { get; set; } }
+                                                   public class ItemDto { public int N { get; set; } }
+                                                   public class Src { public Dictionary<int, Item> D { get; set; } = new(); public Dictionary<int, Item> I { get; set; } = new(); }
+                                                   public class Dst { public Dictionary<int, ItemDto> D { get; set; } = new(); public ImmutableDictionary<int, ItemDto> I { get; set; } = ImmutableDictionary<int, ItemDto>.Empty; }
+                                                   [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)] public partial class M { public partial Dst Map(Src s); }
+                                                   """, "DwarfGenerator");
+
+            yield return ("SetNullDictionaries", """
+                                                 #nullable enable
+                                                 using DwarfMapper;
+                                                 using System.Collections.Generic;
+                                                 using System.Collections.Immutable;
+                                                 namespace Demo;
+                                                 public class Item { public int N { get; set; } }
+                                                 public class ItemDto { public int N { get; set; } }
+                                                 public class Src { public Dictionary<int, Item> D { get; set; } = new(); public Dictionary<int, Item> I { get; set; } = new(); }
+                                                 public class Dst { public Dictionary<int, ItemDto> D { get; set; } = new(); public ImmutableDictionary<int, ItemDto> I { get; set; } = ImmutableDictionary<int, ItemDto>.Empty; }
+                                                 [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)] public partial class M { public partial Dst Map(Src s); }
+                                                 """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)
