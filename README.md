@@ -693,7 +693,8 @@ members that are satisfied by a constructor parameter are not double-assigned in
 Obsolete constructors and the implicit record copy constructor (`R(R original)`) are always excluded from selection.
 
 **`[MapProperty]` works with constructor parameters.** Use `[MapProperty("SourceMember", "ctorParamName")]` to redirect
-a source member onto a differently-named constructor parameter.
+a source member onto a differently-named constructor parameter. A parameter that sets a member of its own name (`text`
+sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]`.
 
 **All conversions apply to constructor parameters.** `CreateChecked` narrowing, `IParsable<T>` string parsing, enum
 conversions, nullable unwrap, and `T?→U?` null-preserving mapping all work identically on constructor parameters.

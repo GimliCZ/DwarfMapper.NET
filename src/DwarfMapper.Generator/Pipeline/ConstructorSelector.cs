@@ -225,9 +225,24 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     The parameter of <paramref name="ctor" /> a directive that names <paramref name="target" /> is for: the one
+        ///     spelled so, or else the one that sets the member of that name, since a parameter is matched to its member
+        ///     without regard to case (<c>text</c> sets <c>Text</c>). <see langword="null" /> when there is none.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37 (M-14): the arguments looked for the exact spelling alone, while the member pass left the directive to
+        ///     the constructor because IT compares without regard to case. Neither applied it, and nothing was reported.
+        /// </remarks>
+        internal static IParameterSymbol? ParameterNamed(IMethodSymbol ctor, string target)
+        {
+            return ctor.Parameters.FirstOrDefault(p => StringComparer.Ordinal.Equals(p.Name, target)) ??
+                   ctor.Parameters.FirstOrDefault(p => StringComparer.OrdinalIgnoreCase.Equals(p.Name, target));
+        }
+
+        /// <summary>
         ///     True when every parameter of <paramref name="ctor" /> has somewhere to come from: an author-declared
-        ///     default (or <c>params</c>), an explicit <c>[MapProperty(src, paramName)]</c> naming a real source
-        ///     member, or a readable source member matching the parameter name.
+        ///     default (or <c>params</c>), an explicit <c>[MapProperty]</c> for it (<see cref="ParameterNamed" />) naming a
+        ///     real source member, or a readable source member matching the parameter name.
         ///     <para>
         ///         This deliberately mirrors the NAME-binding rules of <c>ResolveConstructorArguments</c> — same
         ///         <see cref="MemberFacts.Readable" /> enumeration, same ordinal-ignore-case parameter matching, same
@@ -268,14 +283,14 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                // An explicit [MapProperty(src, paramName)] wins, but only when `src` names a real source member —
+                // An explicit [MapProperty] for the parameter wins, but only when `src` names a real source member —
                 // otherwise resolution reports DWARF012 and this ctor is not actually satisfiable.
                 //
                 // R18-31: `src` may be a dotted PATH ("Window.Start"), which resolution accepts and a flat set
                 // lookup does not. Scoring it unsatisfiable here would make selection prefer a different ctor —
                 // or report DWARF024/DWARF026 — for a parameter that has a source, which is the same shape as
                 // ISSUE-044 above. The path walk is the one MemberFacts owns, so the two cannot drift.
-                var mapped = explicitMaps?.FirstOrDefault(m => StringComparer.Ordinal.Equals(m.Target, param.Name));
+                var mapped = explicitMaps?.FirstOrDefault(m => ParameterNamed(ctor, m.Target)?.Ordinal == param.Ordinal);
                 if (mapped is { Target: not null })
                 {
                     var src = mapped.Value.Source;

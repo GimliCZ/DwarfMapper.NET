@@ -189,7 +189,8 @@ one, or pin the intended one with `[MapProperty]`.
 ## dwarf011
 **Duplicate explicit mapping** · Error
 
-A destination member has more than one `[MapProperty]`. **Fix:** keep a single mapping for it.
+A destination member has more than one `[MapProperty]`. A constructor parameter and the member it sets count as one
+(`"text"` and `nameof(Dst.Text)`). **Fix:** keep a single mapping for it.
 
 ## dwarf012
 **Conflicting [MapIgnore] and a mapping directive** · Error

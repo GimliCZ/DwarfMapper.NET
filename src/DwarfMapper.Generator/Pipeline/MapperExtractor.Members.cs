@@ -660,9 +660,26 @@ namespace DwarfMapper.Generator.Pipeline
             // why the settings' CaseInsensitive is deliberately not read here.
             var comparer = StringComparer.OrdinalIgnoreCase;
 
-            // Build explicit-maps index: target (param) name → source name (exact match).
-            var explicitForParams = new Dictionary<string, (string Source, string? Use, bool AllowNull)>(StringComparer.Ordinal);
-            foreach (var (srcName, tgtName, use, allowNull) in explicitMaps) explicitForParams[tgtName] = (srcName, use, allowNull);
+            // The [MapProperty] for each parameter, by the parameter's name. Two can reach one parameter under two names, its
+            // own and its member's. The member pass sees two targets in them, so the second is reported here; a second one of
+            // the SAME name is reported there.
+            var explicitForParams = new Dictionary<string, (string Source, string Target, string? Use, bool AllowNull)>(StringComparer.Ordinal);
+            foreach (var map in explicitMaps)
+            {
+                if (ConstructorSelector.ParameterNamed(ctor, map.Target) is not { } named)
+                {
+                    continue;
+                }
+
+                if (!explicitForParams.TryGetValue(named.Name, out var first))
+                {
+                    explicitForParams.Add(named.Name, map);
+                }
+                else if (!StringComparer.Ordinal.Equals(first.Target, map.Target))
+                {
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DuplicateMapProperty, location, map.Target));
+                }
+            }
 
             // Same reservation rule as ResolveMembers: a converter named for one constructor parameter is
             // not offered up for signature-based auto-adoption by the others.
@@ -684,7 +701,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var param in ctor.Parameters)
             {
-                // 1. Check for an explicit [MapProperty(src, paramName)] override.
+                // 1. Check for an explicit [MapProperty] override.
                 if (explicitForParams.TryGetValue(param.Name, out var explicitInfo))
                 {
                     // A dotted source path resolves hop-by-hop, exactly as it does for a member target — the leaf

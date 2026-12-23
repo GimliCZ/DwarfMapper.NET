@@ -485,15 +485,14 @@ namespace DwarfMapper.Generator.Pipeline
                 return new List<ProjectionMemberMap>();
             }
 
-            // Parameter name → type, for resolving an explicit map whose target is a parameter rather than a
-            // member. Ordinal, matching ResolveConstructorArguments' explicit-map index. Empty when the target
-            // will be built by member-init, where a map naming a parameter stays DWARF008 (unknown destination)
-            // — the constructor is not used there, so there is nothing for it to bind to.
-            var ctorParamTypes = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
+            // The parameters' names, empty when the target will be built by member-init: a map naming a parameter stays
+            // DWARF008 (unknown destination) there — the constructor is not used, so there is nothing for it to bind to.
+            var ctorParams = new HashSet<string>(StringComparer.Ordinal);
+            var requiredMustInitialize = new HashSet<string>(StringComparer.Ordinal);
             if (projectionCtor is not null)
             {
-                foreach (var p in projectionCtor.Parameters)
-                    ctorParamTypes[p.Name] = p.Type;
+                ctorParams.UnionWith(projectionCtor.Parameters.Select(p => p.Name));
+                requiredMustInitialize = RequiredBesideItsParameter(projectionCtor, targetType);
             }
 
             var result = new List<ProjectionMemberMap>();
@@ -530,16 +529,20 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                // A constructor parameter is a legitimate target: a positional record's parameter also surfaces
-                // as an init property (so both lookups hit, same type), but a ctor-only type's parameter surfaces
-                // as nothing writable at all — and used to be refused as an unknown target for that reason.
-                var isCtorArg = ctorParamTypes.ContainsKey(tgtName);
-                if (isCtorArg)
+                // A constructor parameter is a legitimate target, under its own name or the name of the member it sets: a
+                // positional record's parameter also surfaces as an init property, but a ctor-only type's parameter
+                // surfaces as nothing writable at all — and used to be refused as an unknown target for that reason.
+                var ctorParam = projectionCtor is null ? null : ConstructorSelector.ParameterNamed(projectionCtor, tgtName);
+                if (ctorParam is not null && !ctorArgTargets.Add(ctorParam.Name))
                 {
-                    ctorArgTargets.Add(tgtName);
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DuplicateMapProperty, location, tgtName));
+                    continue;
                 }
 
-                if (!writableByName.TryGetValue(tgtName, out var tgtType) && !ctorParamTypes.TryGetValue(tgtName, out tgtType))
+                // A member C# requires in the initializer beside its parameter is named by its own name alone, as it is for
+                // .Map: the parameter's would leave the initializer to the member of the same name on the source.
+                var isInitialized = ctorParam is null || requiredMustInitialize.Contains(tgtName);
+                if (!writableByName.TryGetValue(tgtName, out var tgtType) && isInitialized)
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapPropertyUnknownTarget, location, tgtName));
                     continue;
@@ -595,29 +598,22 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var srcExprForExplicit = paramExpr + "." + Identifiers.EscapePath(srcName);
-                var inlineExpr = ResolveProjectionExpr(
-                    sm,
-                    tgtType,
-                    srcExprForExplicit,
-                    0,
-                    req,
-                    diagnostics,
-                    tgtName);
-                if (inlineExpr is null)
+                string? Read(ITypeSymbol type)
                 {
-                    continue;
+                    return ResolveProjectionExpr(sm, type, srcExprForExplicit, 0, req, diagnostics, tgtName);
                 }
 
                 // A parameter's expression goes into the constructor CALL, never into an initializer beside it:
                 // an init-only member cannot be assigned after the constructor that already set it, and emitting
-                // both produced `new T(x) { Same = x }`.
-                if (isCtorArg)
+                // both produced `new T(x) { Same = x }`. The exception is a member C# requires there.
+                if (ctorParam is not null && Read(ctorParam.Type) is { } argument)
                 {
-                    ctorArgExprs[tgtName] = inlineExpr;
+                    ctorArgExprs[ctorParam.Name] = argument;
                 }
-                else
+
+                if (isInitialized && Read(tgtType) is { } value)
                 {
-                    result.Add(new ProjectionMemberMap(tgtName, inlineExpr));
+                    result.Add(new ProjectionMemberMap(tgtName, value));
                 }
             }
 
@@ -635,7 +631,7 @@ namespace DwarfMapper.Generator.Pipeline
                 if (ValidateMapValueTarget(mv.Target,
                         handled,
                         ignores,
-                        ctorParamTypes.ContainsKey,
+                        ctorParams.Contains,
                         writableByName,
                         // The projection lookup is already keyed the way this pair matches and carries the real
                         // source name — the spelling [MapIgnoreSource] is read under, here and for source coverage.
@@ -733,7 +729,7 @@ namespace DwarfMapper.Generator.Pipeline
                     handled.Add(p.Name);
 
                 foreach (var m in writableMembers)
-                    if (ConstructorFeedsMember(projectionCtor, m.Name, comparer))
+                    if (ConstructorFeedsMember(projectionCtor, m.Name, comparer) && !requiredMustInitialize.Contains(m.Name))
                     {
                         handled.Add(m.Name);
                     }
@@ -1434,6 +1430,15 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     The members C# wants in the initializer although a parameter of <paramref name="ctor" /> sets them: the
+        ///     <c>required</c> ones, unless the constructor says <c>[SetsRequiredMembers]</c> (CS9035).
+        /// </summary>
+        private static HashSet<string> RequiredBesideItsParameter(IMethodSymbol ctor, INamedTypeSymbol targetType)
+        {
+            return ComputeRequiredMustInitialize(ctor, targetType, new HashSet<string>(ctor.Parameters.Select(p => p.Name), StringComparer.Ordinal));
+        }
+
+        /// <summary>
         ///     How a projected target is BUILT: by member initializer, or by a constructor call — and if so
         ///     which constructor. The ONE answer, for the top-level projection and for every nested one.
         ///     <para>
@@ -1754,8 +1759,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // R18-32, nested half: a member the constructor did not take used to be dropped here in silence,
                 // exactly as at the top level — `new InnerDto(__s.Inner.Start)` with InnerDto.Extra never
                 // assigned, while .Map assigned it. It becomes an object initializer on the constructor call.
+                var requiredMustInitialize = RequiredBesideItsParameter(bestCtor, tgtType);
                 var leftover = MemberParts(writableTargetMembers
-                    .Where(m => !ConstructorFeedsMember(bestCtor, m.Name, req.Comparer)));
+                    .Where(m => !ConstructorFeedsMember(bestCtor, m.Name, req.Comparer) || requiredMustInitialize.Contains(m.Name)));
                 if (leftover is null)
                 {
                     return null;
