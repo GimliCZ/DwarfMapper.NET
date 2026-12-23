@@ -1751,7 +1751,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    parts.Add($"{tgtMember.Name} = {memberInlineExpr}");
+                    parts.Add($"{Identifiers.Escape(tgtMember.Name)} = {memberInlineExpr}");
                 }
 
                 return failed ? null : parts;

@@ -354,6 +354,8 @@ section must stay under 125,000 characters.
   mapping calls, so the generated file did not parse.
 - **A `KeepDefault = true` with no guard is reported (`DWARF116`) beside a shared or densely filled member too.** It is
   accepted for a default that nothing leaves in place, and was passed over where the value is not converted.
+- **A projection compiles where the object of a member has a member named with a keyword.** `@class` was written as `class`
+  in the initializer of such an object, and the generated file did not parse.
 - **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the
   initializer, and the only sign was CS9035 inside the generated file.
 

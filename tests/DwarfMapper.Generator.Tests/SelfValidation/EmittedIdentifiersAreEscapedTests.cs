@@ -396,6 +396,33 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         }
 
         /// <summary>
+        ///     The scan must see an assignment that is put together before it is written. A projection collects those of a nested
+        ///     object in a list and joins them, so no writer's argument held the name, and the object of a member came out as
+        ///     <c>new PartDto { class = __s.Part.@class }</c>.
+        /// </summary>
+        [Fact]
+        public void A_raw_name_an_interpolated_assignment_begins_with_is_an_offender()
+        {
+            const string code = """
+                                class C
+                                {
+                                    void M(System.Collections.Generic.List<string> parts, X m, string value)
+                                    {
+                                        parts.Add($"{m.Name} = {value}");
+                                        parts.Add($"{Identifiers.Escape(m.Name)} = {value}");
+                                        parts.Add($"{m.EmitTargetName} = {value}");
+                                        parts.Add($"'{m.Name}' = {value}");
+                                    }
+                                }
+                                """;
+            var offenders = new List<string>();
+
+            ScanFile("Probe.cs", code, offenders);
+
+            Assert.Equal(["Probe.cs:5  parts.Add($\"{m.Name} = {value}\");"], offenders);
+        }
+
+        /// <summary>
         ///     Walks one file's text-writing calls, adding every raw symbol-derived name that reaches one to
         ///     <paramref name="offenders" />, and answers how many writer calls and escaped names it saw.
         /// </summary>
@@ -465,6 +492,16 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                     offenders.Add($"{relative}:{line + 1}  {text.Split('\n')[line].Trim()}");
                 }
             }
+
+            foreach (var fragment in root.DescendantNodes().OfType<InterpolatedStringExpressionSyntax>())
+                for (var i = 0; i + 1 < fragment.Contents.Count; i++)
+                    if (fragment.Contents[i] is InterpolationSyntax { Expression: var assigned } &&
+                        fragment.Contents[i + 1] is InterpolatedStringTextSyntax { TextToken.ValueText: var next } && next.StartsWith(" = ", StringComparison.Ordinal) &&
+                        MemberName(assigned) is { } name && RawNameFields.Contains(name.Identifier.ValueText, StringComparer.Ordinal))
+                    {
+                        var line = fragment.GetLocation().GetLineSpan().StartLinePosition.Line;
+                        offenders.Add($"{relative}:{line + 1}  {text.Split('\n')[line].Trim()}");
+                    }
 
             return (writeCalls, escapedSites);
         }
