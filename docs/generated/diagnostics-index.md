@@ -125,6 +125,7 @@ severity a project sees.
 | `DWARF119` | Error | A [MapDerivedType] dispatch has no arm for its own instantiable base type |
 | `DWARF120` | Error | [DwarfMapper] and [GenerateMap] are not read on a record |
 | `DWARF121` | Error | An inline array cannot be mapped as an object |
+| `DWARF122` | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it |
 | `DWARFR01` | Error | Invalid [MapTo] target |
 | `DWARFR02` | Error | Destination member is not mapped |
 | `DWARFR03` | Error | Conflicting sources for one destination member |
@@ -144,4 +145,4 @@ severity a project sees.
 | `DWARFR17` | Error | [MapProperty] destination member not found |
 | `DWARFR18` | Error | Destination member is read-only |
 
-134 diagnostics.
+135 diagnostics.

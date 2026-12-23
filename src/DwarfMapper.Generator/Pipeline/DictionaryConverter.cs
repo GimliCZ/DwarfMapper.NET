@@ -407,7 +407,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             string Call(string arg)
             {
-                return conv + "(" + arg + extra + ")" + resultBang;
+                return Identifiers.Escape(conv) + "(" + arg + extra + ")" + resultBang;
             }
 
             return nh switch

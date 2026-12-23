@@ -24,7 +24,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <see cref="MapperAccumulators" /> is what the loop fills.
         /// </remarks>
         private sealed record MapperDeclarations(
-            INamedTypeSymbol ClassSymbol,
+            OwnMethods Own,
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AllMethods,
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> MapperMethods,
             List<string> ClassIgnores,
@@ -43,7 +43,11 @@ namespace DwarfMapper.Generator.Pipeline
             // lets it sit here among the read-only facts. Round 29 T0.2c review fix 1 needed it: two of the
             // pair-scoped directives are honoured only for a declared pair, so "is this pair customized?"
             // cannot be answered without knowing which pairs are declared.
-            List<(ITypeSymbol Src, ITypeSymbol Tgt)> GenPairs);
+            List<(ITypeSymbol Src, ITypeSymbol Tgt)> GenPairs)
+        {
+            /// <summary>The type that declares the maps.</summary>
+            public INamedTypeSymbol ClassSymbol => Own.Declaring;
+        }
 
         /// <summary>
         ///     The mapper's configuration, as read from its attributes. Every value is a class-level default; the

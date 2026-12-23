@@ -132,6 +132,10 @@ attribute. Two consequences follow from it, and both are enforced:
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
 
+A class that hosts its own maps (`[GenerateMap]` on a DTO) offers its methods by the same three routes. Its mapper is
+another class, `<Host>Mapper`, so a method it uses has to be `static` and at least `internal`. One that a map needs and
+that is not is an error (`DWARF122`), never passed over.
+
 > **Why this is spelled out.** Both rules exist because their absence produced silent data loss in a real
 > migration: a `string BuildDocumentId(Guid)` written for one member was also serving a plain `Guid`→`string`
 > member on the same type, and a `[MapConstructor]` factory was adopted as a collection's element converter,

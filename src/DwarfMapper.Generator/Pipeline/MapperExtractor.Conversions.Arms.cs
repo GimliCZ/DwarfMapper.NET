@@ -444,7 +444,7 @@ namespace DwarfMapper.Generator.Pipeline
             // DWARF013, and a block copy that quietly resolved the ambiguity by ignoring both candidates would
             // be the loudest possible bypass.
             FindUserDeclaredConversion(elemReq, out var found, out var ambiguous);
-            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit.Name, hit.ParamType)))
+            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit)))
             {
                 return true;
             }

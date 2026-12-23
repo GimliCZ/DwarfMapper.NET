@@ -1182,11 +1182,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             ct.ThrowIfCancellationRequested();
 
-            if (method.MethodKind != MethodKind.Ordinary || !method.IsPartialDefinition)
-            {
-                return;
-            }
-
             // A generic mapping method (arity > 0) cannot be implemented: the generator emits a
             // type-parameter-less body that fails to satisfy the generic partial declaration, producing
             // a confusing downstream C# error with no DwarfMapper signal. Refuse loudly (DWARF053) and
@@ -3219,7 +3214,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                     else
                     {
-                        genFactory = factory.Name;
+                        genFactory = acc.NestedRegistry.CallTo(factory.Name, factory.ParamType, acc.Diagnostics);
                         genFactoryParamType = TypeNames.Identity(factory.ParamType);
                     }
 
@@ -3389,7 +3384,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return decls.ClassSymbol.GetMembers()
                         .OfType<IMethodSymbol>()
-                        .FirstOrDefault(m => m.IsPartialDefinition && m.Parameters.Length == 1 &&
+                        .FirstOrDefault(m => decls.Own.IsMap(m) && m.Parameters.Length == 1 &&
                                              SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
                                              SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
                                              !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
@@ -3560,7 +3555,7 @@ namespace DwarfMapper.Generator.Pipeline
                     var nestedFactorySym = FactoryCalled(ctx.SemanticModel.Compilation, decls.AllMethods, pc);
                     if (nestedFactorySym.Name is not null)
                     {
-                        nestedFactory = nestedFactorySym.Name;
+                        nestedFactory = acc.NestedRegistry.CallTo(nestedFactorySym.Name, nestedFactorySym.ParamType, acc.Diagnostics);
                         nestedFactoryParamType = TypeNames.Identity(nestedFactorySym.ParamType);
                     }
 

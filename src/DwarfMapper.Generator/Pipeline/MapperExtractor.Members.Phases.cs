@@ -238,7 +238,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // EXPRESSION that MapEmitter appends verbatim — the model-transitive shape the b888cc3 defect
                     // had. `Use` names a method the consumer declared, so it may legally be `@class`, and the
                     // attribute carries the bare `class` that ISymbol.Name would also have given.
-                    acc.Result.Add(new MemberMap(mvTgt, "", ValueExpression: Identifiers.Escape(mv.Use) + "()"));
+                    acc.Result.Add(new MemberMap(mvTgt, "", ValueExpression: Identifiers.Escape(req.NestedRegistry.CallTo(mv.Use, null, acc.Diagnostics)) + "()"));
                 }
                 else
                 {
@@ -464,9 +464,8 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         acc.Diagnostics.Add(GuardWhileBuilding(tgtName, extras.When, how, req.Location));
                     }
-                    else if (!req.AllMethods.Any(m => StringComparer.Ordinal.Equals(m.Name, extras.When) &&
-                                                      m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-                                                      HasImplicitConversion(req.Compilation, req.SourceType, m.ParamType)))
+                    else if (OverloadsTaking(req.Compilation, req.AllMethods, extras.When, req.SourceType)
+                                 .Find(m => m.ReturnType.SpecialType == SpecialType.System_Boolean) is not { Name: not null } guard)
                     {
                         acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.WhenPredicateInvalid,
                             req.Location,
@@ -474,7 +473,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                     else
                     {
-                        whenPred = extras.When;
+                        whenPred = req.NestedRegistry.CallTo(guard.Name, guard.ParamType, acc.Diagnostics);
                         // Item 14 (DWARF066): a When guard on a non-nullable reference target leaves it at
                         // its default (null) when the predicate is false — a latent null in a non-null
                         // contract. Restricted to non-nullable reference targets; Info to limit false

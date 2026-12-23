@@ -208,6 +208,8 @@ section must stay under 125,000 characters.
 ### New diagnostics
 
 - `DWARF121` (Error) - an `[InlineArray]` struct cannot be mapped as an object.
+- `DWARF122` (Error) - a map of a type that hosts its own maps needs a method of the type that the mapper generated for it
+  cannot call. Such code did not compile before either.
 - `DWARFR18` (Error) - a source member of a `[MapTo]` pair matches a read-only destination member, so its value would
   be lost.
 
@@ -369,6 +371,18 @@ section must stay under 125,000 characters.
   in the initializer of such an object, and the generated file did not parse.
 - **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the
   initializer, and the only sign was CS9035 inside the generated file.
+- **A type that hosts its own maps can use its own methods in them.** `[GenerateMap]` on a DTO generates a mapper of its
+  own beside it, and that mapper called the DTO's converters, `When` guards, `[MapValue]` providers, factories, hooks and
+  `[ProvidesMap]` methods by their bare names, which mean nothing in another class: CS0103 in the generated file. They are
+  called through the DTO now. One that is not `static`, or not at least `internal`, is refused with `DWARF122`. A partial
+  method of the DTO is no longer written into the generated mapper (CS0759).
+- **A converter whose name is a keyword converts the elements of a collection.** `static string @class(int value)` worked
+  for a member, and for a list, an array, a dictionary key or a dictionary value it was called without the `@`, so the
+  generated file did not parse.
+- **A `When` guard is checked against the overload C# calls.** `string Check(Order o)` beside `bool Check(object o)` was
+  accepted and gave CS0029 inside the generated file. It is `DWARF050` now.
+- **A partial method with both halves written by hand is not implemented again.** It got a second body in the generated file
+  (CS0757). It is a method like any other now, and converts what it converts.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

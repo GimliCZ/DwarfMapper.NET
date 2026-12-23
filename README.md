@@ -341,6 +341,8 @@ The same attributes let a DTO declare its own mapping. A class that carries `[Ge
 `[DwarfMapper]` mapper gets its mapping emitted into a separate generated `<Host>Mapper` type, so the DTO stays a plain
 (even `sealed`, non-`partial`) data class, consumed through the generated extension or `AddDwarfMappers()`. Delete the
 type and its mapping goes with it; the trade-off is that the host takes a compile-time dependency on the other type.
+Its methods serve the mapping as a mapper's own do (converters, guards, factories, hooks), as long as `<Host>Mapper` can
+call them: they have to be `static` and at least `internal` (`DWARF122`).
 
 <!-- snippet: co-located -->
 ```csharp

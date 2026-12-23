@@ -227,7 +227,8 @@ namespace DwarfMapper.Generator.Pipeline
             var caseInsensitive = ReadCaseInsensitive(opts);
             var generateExtensions = ReadGenerateExtensions(opts); // default true (opt-out)
             var registerCollectionShapes = ReadRegisterCollectionShapes(opts); // default true (opt-out)
-            var handWrittenProvides = CollectHandWrittenProvides(classSymbol, diagnostics);
+            var own = new OwnMethods(classSymbol, separateEmit ? emitClassName : null, ctx.SemanticModel.Compilation);
+            var handWrittenProvides = CollectHandWrittenProvides(own, diagnostics);
             // The convenience facade caches a `new()` mapper singleton, so it can only be emitted for a mapper
             // that has an accessible parameterless constructor (the implicit one counts).
             // For separateEmit the cached facade singleton is `new <Host>Mapper()` — the generated mapper always
@@ -293,7 +294,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var synthesized = new Dictionary<string, SynthesizedMethod>(StringComparer.Ordinal);
             var allMethods = CollectMethods(classSymbol);
-            var mapperMethods = CollectMapperMethods(classSymbol);
+            var mapperMethods = CollectMapperMethods(own);
 
             // ── [GenerateMap<S,T>] pairs, collected HERE rather than at their emission loop far below ──────────
             // Collect every (source, target) pair to emit: the [GenerateMap<S,T>] attributes, then — for each
@@ -374,7 +375,7 @@ namespace DwarfMapper.Generator.Pipeline
             // The three bundles the per-method loop threads. Built ONCE, here, so every value is decided at
             // a single site — the property that made required parameters the right answer to ISSUE-044, kept
             // while the parameter list that answer cost us goes away.
-            var decls = new MapperDeclarations(classSymbol, allMethods, mapperMethods, classIgnores,
+            var decls = new MapperDeclarations(own, allMethods, mapperMethods, classIgnores,
                 classIgnoreSources, mapperReservedConverters, valueProviders, pairProps, pairIgnores,
                 pairValues, pairConstructors, pairNullSkips, beforeHookDefs, afterHookDefs, genPairs);
 
@@ -385,6 +386,10 @@ namespace DwarfMapper.Generator.Pipeline
             // is the single site where every value it reads is decided.
             nestedRegistry.SetPairCustomizationRule((s, t) => DescribeElementPairCustomization(decls, genComp, s, t));
             nestedRegistry.SetDeclaredRouteRule((name, paramType) => IsDeclaredDispatchOrFlattenMethod(classSymbol, name, paramType));
+            if (separateEmit)
+            {
+                nestedRegistry.SetCallRule(own.Call);
+            }
 
             var policy = new MapperPolicy(allowNonPublic, caseInsensitive, classAutoNest, explicitOnly,
                 ignoreObsolete, implicitConversions, isPreserveMode, isSetNullMode, skipNullSrc, maxDepth,
@@ -402,7 +407,7 @@ namespace DwarfMapper.Generator.Pipeline
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
                 publicMethodLocs, liveClassIgnores, elementPairsOwedCoverage, ignorableNamesMemo);
 
-            foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>())
+            foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
                 ProcessDeclaredMethod(method, ctx, decls, policy, acc, ref classIgnoreLivenessBlinded, ct);
             }
@@ -681,13 +686,22 @@ namespace DwarfMapper.Generator.Pipeline
         {
             for (var type = mapper; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
                 foreach (var member in type.GetMembers())
-                    if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsAbstract: false } method &&
-                        !(method.IsPartialDefinition && method.PartialImplementationPart is null))
+                    if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsAbstract: false } method && IsWrittenByHand(method))
                     {
                         return true;
                     }
 
             return false;
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="method" /> is its author's own, body and all. The other kind is a partial declaration
+        ///     nobody has implemented, which asks for a body: a map. Of a partial method that is implemented both halves are
+        ///     its author's, and a second body beside theirs is <c>CS0757</c> (round 37, E-19).
+        /// </summary>
+        private static bool IsWrittenByHand(IMethodSymbol method)
+        {
+            return !method.IsPartialDefinition || method.PartialImplementationPart is not null;
         }
 
         /// <summary>
@@ -706,8 +720,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var m in classSymbol.GetMembers().OfType<IMethodSymbol>())
-                if (m is { MethodKind: MethodKind.Ordinary, ReturnsVoid: false, Parameters.Length: 1 } &&
-                    !(m.IsPartialDefinition && m.PartialImplementationPart is null))
+                if (m is { MethodKind: MethodKind.Ordinary, ReturnsVoid: false, Parameters.Length: 1 } && IsWrittenByHand(m))
                 {
                     counts.TryGetValue(m.Name, out var prev);
                     counts[m.Name] = prev + 1;
@@ -786,13 +799,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     registration and would get none, with no indication why. The shape is checked here and refused with
         ///     DWARF082 rather than dropped.
         /// </remarks>
-        private static List<HandWrittenProvide> CollectHandWrittenProvides(
-            INamedTypeSymbol classSymbol,
-            List<DiagnosticInfo>? diagnostics = null)
+        private static List<HandWrittenProvide> CollectHandWrittenProvides(OwnMethods own, List<DiagnosticInfo> diagnostics)
         {
             var result = new List<HandWrittenProvide>();
 
-            foreach (var member in classSymbol.GetMembers())
+            foreach (var member in own.Declaring.GetMembers())
             {
                 if (member is not IMethodSymbol method)
                 {
@@ -811,18 +822,22 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (!shapeOk)
                 {
-                    diagnostics?.Add(new DiagnosticInfo(
+                    diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.ProvidesMapInvalidShape,
                         LocationInfo.FromFirst(method.Locations),
                         method.Name));
                     continue;
                 }
 
-                result.Add(new HandWrittenProvide(
-                    method.Name,
-                    TypeNames.Identity(method.Parameters[0].Type),
-                    TypeNames.Identity(method.ReturnType),
-                    method.IsStatic));
+                if (own.CanCall(method, diagnostics))
+                {
+                    result.Add(new HandWrittenProvide(
+                        method.Name,
+                        TypeNames.Identity(method.Parameters[0].Type),
+                        TypeNames.Identity(method.ReturnType),
+                        method.IsStatic,
+                        own.Through));
+                }
             }
 
             return result;

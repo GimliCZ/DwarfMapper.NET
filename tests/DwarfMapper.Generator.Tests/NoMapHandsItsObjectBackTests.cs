@@ -290,6 +290,12 @@ namespace DwarfMapper.Generator.Tests
                 "Small, Small"
             },
             {
+                "beside a partial method implemented by hand",
+                "public partial SizeDto One(Size s); public partial SizeDto Two(Size s); private static partial SizeDto Always(Size s); private static partial SizeDto Always(Size s) => SizeDto.Small;",
+                "m.One(Size.Large), m.Two(Size.Large)",
+                "Small, Small"
+            },
+            {
                 "beside a dispatch",
                 "public partial string One(Dog s); [MapDerivedType(typeof(Dog), typeof(string))] public partial string Two(Animal s);",
                 "m.One(dog), m.Two(dog)",
@@ -390,6 +396,17 @@ namespace DwarfMapper.Generator.Tests
                     Default,
                     "[MapDerivedType<Dog, DogDto>] [MapDerivedType<Cat, PetDto>] public partial PetDto One(Animal s); " + map,
                     $"Show(({call})[0]), Show(({call})[1])"));
+        }
+
+        // A map to an array is another's element map like any other: it passes a null by, where the operator would be given it.
+        [Fact]
+        public void The_elements_of_a_list_still_go_to_the_map_of_an_array_declared_for_them()
+        {
+            Assert.Equal("True, 3",
+                Mapped("",
+                    Default,
+                    "public partial int[] Row(Dog s); public partial List<int[]?> Map(List<Dog?> s);",
+                    "m.Map(new List<Dog?> { null, dog })[0] is null, m.Map(new List<Dog?> { null, dog })[1]![0]"));
         }
 
         // It does not matter that the dispatch would take the list too: what it gives is no list.

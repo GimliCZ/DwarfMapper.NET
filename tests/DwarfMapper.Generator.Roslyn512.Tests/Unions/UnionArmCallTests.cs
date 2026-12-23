@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
@@ -47,6 +49,29 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
                 }
             }
             """;
+
+        /// <summary>The mapper of a type that hosts its map is another class, and calls the type's own map of a case through the type.</summary>
+        [Theory]
+        [InlineData("public static", "seven 7")]
+        [InlineData("public", "DWARF122")]
+        public void The_map_of_a_case_may_be_a_method_of_a_type_that_hosts_its_map(string modifiers, string expected)
+        {
+            var run = Roslyn512Harness.Run($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Leaf { public int X { get; set; } }
+                public union Tree(Leaf, int);
+                public union TreeDto(string, int);
+                public class Src { public Tree Of { get; set; } = new Leaf { X = 7 }; public Tree As { get; set; } = 7; }
+                [GenerateMap<Src, Dst>]
+                public class Dst { public TreeDto Of { get; set; } public TreeDto As { get; set; } {{modifiers}} string Word(Leaf l) => l.X == 7 ? "seven" : "?"; }
+                public static class Probe { public static string Run() { var d = new DstMapper().Map(new Src()); return d.Of.Value + " " + d.As.Value; } }
+                """);
+            var refused = run.GeneratorDiagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error && d.Id != "DWARF078");
+
+            Assert.Equal(expected, refused?.Id ?? Roslyn512Harness.Invoke(run, "Demo.Probe", "Run"));
+        }
 
         [Theory]
         [InlineData("a member", Overloads, "Tree", "inner", "next.Next.Value")]

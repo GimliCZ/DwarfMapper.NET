@@ -424,10 +424,12 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>A method with a body converts a value as it likes. There are no mapped members to compare.</summary>
-        [Fact]
-        public void A_method_written_by_hand_is_no_map_of_the_pair()
+        [Theory]
+        [InlineData("private static AliasDto Make(AliasCommand c)")]
+        [InlineData("private static partial AliasDto Make(AliasCommand c); private static partial AliasDto Make(AliasCommand c)")]
+        public void A_method_written_by_hand_is_no_map_of_the_pair(string method)
         {
-            var source = Mapper(Plain, Cleaned + " public partial Dto Map(Command c); private static AliasDto Make(AliasCommand c) => new AliasDto { Text = c.Raw, Alias = c.Alias };");
+            var source = Mapper(Plain, Cleaned + " public partial Dto Map(Command c); " + method + " => new AliasDto { Text = c.Raw, Alias = c.Alias };");
 
             var refusal = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == "DWARF084").GetMessage(CultureInfo.InvariantCulture);
 

@@ -15,12 +15,12 @@ namespace DwarfMapper.Generator.Pipeline
     internal static partial class MapperExtractor
     {
         /// <summary>A hook method, by what it takes.</summary>
-        /// <param name="Name">The method's name.</param>
+        /// <param name="Method">The method.</param>
         /// <param name="Source">The type its source parameter declares, or <see langword="null" /> when it takes the target alone.</param>
         /// <param name="Target">The type its target parameter declares, or <see langword="null" /> for a <c>[BeforeMap]</c> method.</param>
         /// <param name="TargetRefKind">How it takes the target.</param>
         /// <param name="Index">Its place among the mapper's hooks of its kind (<see cref="HookCall.Declaration" />).</param>
-        private sealed record HookDeclaration(string Name, ITypeSymbol? Source, ITypeSymbol? Target, RefKind TargetRefKind, int Index)
+        private sealed record HookDeclaration(IMethodSymbol Method, ITypeSymbol? Source, ITypeSymbol? Target, RefKind TargetRefKind, int Index)
         {
             /// <summary>
             ///     The rule the attributes document: a hook belongs to every map whose types convert to its parameters. Whether
@@ -57,7 +57,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // checking void-ness first produced three different wrong answers for one mistake: DWARF018 on the
                 // create map, silence on the span map, and `Update(s, d);` emitted inside `Update` on the update
                 // map. See the descriptor's remarks, and surface-matrix finding D16.
-                if (m.IsPartialDefinition && m.PartialImplementationPart is null)
+                if (!IsWrittenByHand(m))
                 {
                     // Once per attribute written, not once per method: the two are separate mistakes with
                     // separate remedies, and a method can carry both.
@@ -100,7 +100,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                     else
                     {
-                        before.Add(new HookDeclaration(m.Name, m.Parameters[0].Type, null, RefKind.None, before.Count));
+                        before.Add(new HookDeclaration(m, m.Parameters[0].Type, null, RefKind.None, before.Count));
                     }
                 }
 
@@ -108,11 +108,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     if (m.Parameters.Length == 1)
                     {
-                        after.Add(new HookDeclaration(m.Name, null, m.Parameters[0].Type, m.Parameters[0].RefKind, after.Count));
+                        after.Add(new HookDeclaration(m, null, m.Parameters[0].Type, m.Parameters[0].RefKind, after.Count));
                     }
                     else if (m.Parameters.Length == 2)
                     {
-                        after.Add(new HookDeclaration(m.Name, m.Parameters[0].Type, m.Parameters[1].Type, m.Parameters[1].RefKind, after.Count));
+                        after.Add(new HookDeclaration(m, m.Parameters[0].Type, m.Parameters[1].Type, m.Parameters[1].RefKind, after.Count));
                     }
                     else
                     {
@@ -145,7 +145,7 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var hook in decls.AfterHookDefs.Where(h => h.AppliesTo(compilation, source, target)))
                 if (WhyItCannotRun(hook, target, location) is not { } refusal)
                 {
-                    after.Add(CallOf(decls, hook, source, target));
+                    after.Add(CallOf(decls, hook, source, target, diagnostics));
                 }
                 else if (!diagnostics.Contains(refusal))
                 {
@@ -153,7 +153,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(refusal);
                 }
 
-            var before = decls.BeforeHookDefs.Where(h => h.AppliesTo(compilation, source, target)).Select(h => CallOf(decls, h, source, target));
+            var before = decls.BeforeHookDefs.Where(h => h.AppliesTo(compilation, source, target)).Select(h => CallOf(decls, h, source, target, diagnostics));
             return (EquatableArray.From(before), EquatableArray.From(after));
         }
 
@@ -161,9 +161,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The call that reaches <paramref name="hook" /> from a map of <paramref name="source" /> to
         ///     <paramref name="target" />, and no other method of its name.
         /// </summary>
-        private static HookCall CallOf(MapperDeclarations decls, HookDeclaration hook, ITypeSymbol source, ITypeSymbol target)
+        private static HookCall CallOf(MapperDeclarations decls, HookDeclaration hook, ITypeSymbol source, ITypeSymbol target, List<DiagnosticInfo> diagnostics)
         {
-            return new HookCall(hook.Name,
+            return new HookCall(decls.Own.Call(hook.Method, diagnostics),
                 hook.Source is not null,
                 hook.Target is not null,
                 hook.TargetRefKind == RefKind.Ref,
@@ -173,7 +173,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             string? CastTo(ITypeSymbol? declared, ITypeSymbol argument)
             {
-                return declared is not null && !SymbolEqualityComparer.Default.Equals(declared, argument) && SharesItsName(decls, hook.Name)
+                return declared is not null && !SymbolEqualityComparer.Default.Equals(declared, argument) && SharesItsName(decls, hook.Method.Name)
                     ? TypeNames.Emitted(declared)
                     : null;
             }
@@ -269,7 +269,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ? null
                     : new DiagnosticInfo(DiagnosticDescriptors.AfterMapRefTargetTypeMismatch,
                         location,
-                        hook.Name,
+                        hook.Method.Name,
                         ScopedToMethod: true,
                         MessageArg2: $"the hook declares 'ref {(hook.Target is null ? "" : TypeNames.Identity(hook.Target))}', this pair's destination is '{TypeNames.Identity(target)}'");
             }
@@ -279,7 +279,7 @@ namespace DwarfMapper.Generator.Pipeline
             return target.IsValueType && hook.TargetRefKind == RefKind.None && !target.IsReadOnly && !IsUnionType(target)
                 ? new DiagnosticInfo(DiagnosticDescriptors.AfterMapValueTargetByValue,
                     location,
-                    hook.Name,
+                    hook.Method.Name,
                     ScopedToMethod: true,
                     MessageArg2: target.ToDisplayString())
                 : null;

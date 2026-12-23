@@ -63,7 +63,7 @@ namespace DwarfMapper.Generator.Pipeline
             var mapper = (INamedTypeSymbol)ctx.TargetSymbol;
             var sites = new List<ProjectionSite>();
             foreach (var member in mapper.GetMembers())
-                if (member is IMethodSymbol { IsPartialDefinition: true, Parameters.Length: 1 } method &&
+                if (member is IMethodSymbol { IsPartialDefinition: true, PartialImplementationPart: null, Parameters.Length: 1 } method &&
                     IsQueryable(method.ReturnType) && IsQueryable(method.Parameters[0].Type))
                 {
                     sites.Add(new ProjectionSite(mapper.Name, method.Name, LocationInfo.FromFirst(method.Locations)));

@@ -370,7 +370,7 @@ namespace DwarfMapper.Generator.Tests
             const string source = """
                 using DwarfMapper;
                 namespace Demo;
-                public class Src { public int Secret { get; set; } public int Open { get; set; } }
+                public class Src { public int Secret { get; set; } = 1; public int Open { get; set; } = 7; }
                 [GenerateMap<Src, Dst>]
                 public class Dst
                 {
@@ -378,14 +378,14 @@ namespace DwarfMapper.Generator.Tests
                     public string Open { get; set; } = "";
                     public static string Mask(int i) => "***";
                 }
+                public static class Probe { public static string Run() { var d = new DstMapper().Map(new Src()); return d.Secret + " " + d.Open; } }
                 """;
-            var generated = GeneratorTestHarness.Run(source).GeneratedSource;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.True(assembly is not null, string.Join("; ", diagnostics.Concat(errors).Select(d => d.ToString())));
 
-            Assert.Contains("Mask(src.Secret)", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("Mask(src.Open)", generated, StringComparison.Ordinal);
+            Assert.Equal("*** 7", assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
 
-        /// <summary>A record holding the pair a factory constructs was refused as ambiguous, the factory being one of the two (M-13).</summary>
         /// <summary>The attribute on a stream map reaches no element (DWARF090), so nothing says which overload it means. It names them all.</summary>
         [Fact]
         public void A_Use_that_reaches_no_member_dedicates_its_method_all_the_same()

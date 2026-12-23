@@ -81,6 +81,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         private Func<ITypeSymbol, ITypeSymbol, bool> _objectMapSetsNothing = static (_, _) => false;
 
+        private Func<string, ITypeSymbol?, List<DiagnosticInfo>, string>? _call;
+
         // Unwired, no block copy is vouched for: the element loop is the map the copy stands in for, so declining
         // costs a fast path and never a value.
         private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
@@ -227,6 +229,34 @@ namespace DwarfMapper.Generator.Pipeline
         public bool ObjectMapSetsNothing(ITypeSymbol src, ITypeSymbol tgt)
         {
             return _objectMapSetsNothing(src, tgt);
+        }
+
+        /// <summary>
+        ///     Installs how the generated code calls a method of the type that declares the maps, for a type that hosts them:
+        ///     its mapper is another class. Travels on the registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetCallRule(Func<string, ITypeSymbol?, List<DiagnosticInfo>, string> rule)
+        {
+            _call = rule;
+        }
+
+        /// <summary>
+        ///     Whether the maps are methods of another class than the type that declares them. True once
+        ///     <see cref="SetCallRule" /> has installed a rule.
+        /// </summary>
+        public bool CallsAnotherType => _call is not null;
+
+        /// <summary>
+        ///     The text that calls the method <paramref name="name" /> of the type that declares the maps, by which everything
+        ///     it is chosen for knows it: its name, until <see cref="SetCallRule" /> installs a rule. A method that cannot be
+        ///     called is reported to <paramref name="diagnostics" />.
+        /// </summary>
+        /// <param name="name">The method's name.</param>
+        /// <param name="parameter">What its one parameter is, or <see langword="null" /> for a method that takes nothing.</param>
+        /// <param name="diagnostics">The sink of the resolution that chose it.</param>
+        public string CallTo(string name, ITypeSymbol? parameter, List<DiagnosticInfo> diagnostics)
+        {
+            return _call is null ? name : _call(name, parameter, diagnostics);
         }
 
         /// <summary>

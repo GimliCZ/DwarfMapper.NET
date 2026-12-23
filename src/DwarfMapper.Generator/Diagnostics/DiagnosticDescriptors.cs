@@ -2393,5 +2393,21 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Error,
             true,
             helpLinkUri: HelpBase + "dwarf121");
+
+        /// <summary>
+        ///     <c>DWARF122</c> (Error) — a type that hosts its maps (<c>[GenerateMap]</c> on a class that is no mapper) has a
+        ///     method that takes part in them and that the mapper generated beside it cannot call: an instance method, or one
+        ///     that is not accessible to another class. Refused rather than passed over: the value would be converted by
+        ///     another rule while its author takes it for converted by theirs. Args: {0} = the whole message, built by
+        ///     <c>MapperExtractor.OwnMethods</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor HostMethodOutOfReach = new(
+            "DWARF122",
+            "A method of a type that hosts its maps cannot be called by the mapper generated for it",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Error,
+            true,
+            helpLinkUri: HelpBase + "dwarf122");
     }
 }

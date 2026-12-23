@@ -189,7 +189,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return decls.GenPairs.Exists(pair => Same(pair.Src, source) && Same(pair.Tgt, target)) ||
                    decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Any(method =>
-                       method.IsPartialDefinition &&
+                       decls.Own.IsMap(method) &&
                        method.Parameters.Length > 0 &&
                        Same(method.Parameters[0].Type, source) &&
                        Same(UpdatedTarget(method) ?? method.ReturnType, target));

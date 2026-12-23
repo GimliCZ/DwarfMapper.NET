@@ -2947,6 +2947,38 @@ public partial class ReadingMapper
 }
 ```
 
+## dwarf122
+**A method of a type that hosts its maps cannot be called by the mapper generated for it** · Error
+
+A plain class with `[GenerateMap<S, T>]` hosts its maps, and they are generated into a class of their own,
+`<Host>Mapper`. The host's methods take part in them as a mapper's own methods do: a converter named with `Use` or found
+by its types, a `When` guard, a `[MapValue]` provider, a `[MapConstructor]` factory, a `[BeforeMap]` or `[AfterMap]`
+hook, a `[ProvidesMap]` method. The generated class is another class and has no instance of the host, so it can call a
+method that is `static` and at least `internal`, and no other.
+
+A method that a map needs and cannot call is refused, and never passed over: another rule would convert the value while
+the code reads as if the method did. A method that no map needs may be anything. A host that no other file can name - a
+`file` class, or a class nested privately in another - can lend none of its methods.
+
+Before 1.2.0-rc.1 no such method could be used. The call was written with the method's bare name, and the generated file
+did not compile (`CS0103`).
+
+**Fix:** make the method `static` and at least `internal`. If it is not meant for the map and only fits its types, move
+it to another type. Or declare the map on a `[DwarfMapper]` class, which calls every method of its own.
+
+<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
+```csharp
+public sealed class Person { public long Phone { get; set; } }
+
+[GenerateMap<Person, PersonDto>]
+public sealed class PersonDto
+{
+    public string Phone { get; set; } = "";
+
+    private static string Format(long phone) => "+" + phone;   // DWARF122 - `internal static` is enough
+}
+```
+
 ## Runtime exceptions
 
 The diagnostics above are **compile-time**. A generated mapper is **strict at runtime for conversions**: rather

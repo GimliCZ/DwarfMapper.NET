@@ -1007,14 +1007,15 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // ANY generated helper, collection and dictionary converters included - IsSynthesized deliberately
                 // leaves those two out (it drives the '!'), and a helper's name means nothing to the reader.
+                var method = Identifiers.MethodOf(converter);
                 reason = GeneratedNames.IsAnySynthesized(converter)
                     ? "its value goes through a generated conversion, which handles a null value itself - a DWARF070 " +
                       "that remains is about a null INSIDE it (an element or a value), which a statement about the " +
                       "member does not reach"
                     : m.ConverterParamIsNonNullableRef
-                        ? $"its value goes through '{converter}', whose parameter is what refuses the null - the DWARF070 " +
-                          $"that remains is about that parameter: declare it nullable if '{converter}' can take a null"
-                        : $"its value goes through '{converter}', which decides what a null becomes";
+                        ? $"its value goes through '{method}', whose parameter is what refuses the null - the DWARF070 " +
+                          $"that remains is about that parameter: declare it nullable if '{method}' can take a null"
+                        : $"its value goes through '{method}', which decides what a null becomes";
             }
             else if (m.ShareEmptyFallback is not null)
             {

@@ -316,7 +316,8 @@ namespace DwarfMapper.Generator.Pipeline
                              .ThenBy(p => p.TargetTypeFullName, StringComparer.Ordinal))
                 {
                     var key = provide.SourceTypeFullName + " " + provide.TargetTypeFullName;
-                    var provider = mapperFullName + "." + provide.EmitMethodName;
+                    var declaring = provide.Host ?? mapperFullName;
+                    var provider = declaring + "." + provide.EmitMethodName;
                     if (generatedCreateOwners.TryGetValue(key, out var generatedOwner))
                     {
                         shadowed.Add(ShadowedProvide(provider, provide.SourceTypeFullName, provide.TargetTypeFullName,
@@ -340,7 +341,7 @@ namespace DwarfMapper.Generator.Pipeline
                     string invoker;
                     if (provide.IsStatic)
                     {
-                        invoker = mapperFullName;
+                        invoker = declaring;
                     }
                     else
                     {
