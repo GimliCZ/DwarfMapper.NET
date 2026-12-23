@@ -1198,6 +1198,9 @@ something to compare. This fires when there is nothing to compare against:
 | the named pair is not declared on this mapper | add `[GenerateMap<TSource, TTarget>]` (or a partial method), or fix the type arguments |
 | no base pair is declared | declare the base pair on the same mapper, or drop the attribute |
 | two base pairs sit at the same depth | declare the one you mean and remove the other |
+| the base pair only hands its objects on (`[MapDerivedType]`), with no arm for its own types | declare a pair of base types that maps members, or drop the attribute |
+| the named pair itself does only that | put the attribute on the pairs its arms lead to |
+| the base pair has two maps of one kind, and neither bears the name of the map that restates it | give the map and the one it restates one name |
 
 **Fix:** whichever row above applies — the message names the case.
 
@@ -1215,7 +1218,7 @@ check compares against is worse than refusing.
 **Restated base configuration has drifted** · Warning
 
 A pair declared with `[RestatesBase]` no longer maps a member the way its base pair does — either it maps it
-**differently**, or it does not map it **at all**.
+**differently**, or it does not map it **at all**, or it maps one that the base pair **ignores**.
 
 <!-- fence-exempt: the drift is the difference between two DECLARATIONS; a runnable sample would bury it -->
 ```csharp
@@ -1251,6 +1254,16 @@ pair-scoped attributes, `[MapDerivedType]` and the policy layer.
 
 The **resolved mappings**, not the attribute text. That is what catches a restatement which is present but no
 longer does the same thing — the case a "mirrors base" comment convention cannot see.
+
+Every member the base pair settles is compared, whoever sets it: a value the map assigns and one a constructor takes
+are the same mapping when the value is the same. A parameter goes by the name of the member it sets, in the message and
+in `Overrides`, and a dotted target by its whole name (`Address.City`). A `[MapIgnore]` counts as well: the base pair
+leaves that member alone, and a derived pair that maps it has to say that it means to.
+
+Where a pair has several maps, each map of the derived pair is compared with the one of its own kind: an update-into
+with an update-into, then the one that takes the same mapping parameters, then the one of the same name. What builds the
+object is not compared (a constructor, a factory), and neither are hooks, which run for every pair their types fit.
+Projections, span maps and stream maps are left out: they map a sequence, and the pair is one of objects.
 
 Auto-matched members are compared too and agree trivially. A member the derived target **redeclares with a
 different type** (`new`) is exempt: two different members wearing one name, whose mappings are supposed to

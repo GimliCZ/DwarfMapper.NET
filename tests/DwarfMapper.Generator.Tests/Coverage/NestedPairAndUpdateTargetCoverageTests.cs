@@ -12,6 +12,7 @@ using Xunit;
 //     one whose factory does not take the source type leaves the nested side without a factory (DWARF059 on the
 //     declared pair);
 //   - DrainNestedMappingQueue's ctor-argument resolution failing for the nested pair (DWARF024);
+//   - UpdatedTarget: an update-into that returns its target, beside the void form every other test uses;
 //   - update-into's init-only scan walking an interface target (no base type) and a base class carrying both an
 //     init-only and a get-only property (DWARF007 for each).
 namespace DwarfMapper.Generator.Tests.Coverage
@@ -98,6 +99,37 @@ namespace DwarfMapper.Generator.Tests.Coverage
 
             var message = Assert.Single(GeneratorAssert.Reports(src, "DWARF024")).GetMessage(CultureInfo.InvariantCulture);
             Assert.Contains("'missing'", message, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     A method that returns the type of its second parameter fills the object it is given, as one that returns nothing
+        ///     does. Taken for a map with a mapping parameter, it would make another object and leave this one alone.
+        /// </summary>
+        [Fact]
+        public void An_update_that_returns_its_target_fills_the_one_it_is_given()
+        {
+            const string src = """
+                               using DwarfMapper;
+                               namespace Demo;
+                               public class Src { public int A { get; set; } }
+                               public class Dst { public int A { get; set; } public int Kept { get; set; } }
+                               [DwarfMapper]
+                               public partial class M { [MapIgnore("Kept")] public partial Dst Update(Src s, Dst d); }
+                               public static class Probe
+                               {
+                                   public static string Run()
+                                   {
+                                       var given = new Dst { Kept = 7 };
+                                       var returned = new M().Update(new Src { A = 1 }, given);
+                                       return ReferenceEquals(returned, given) + " " + given.A + " " + given.Kept;
+                                   }
+                               }
+                               """;
+
+            var (_, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(src);
+
+            Assert.Empty(errors);
+            Assert.Equal("True 1 7", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
 
         [Fact]

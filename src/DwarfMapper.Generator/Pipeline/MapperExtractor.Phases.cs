@@ -1850,8 +1850,9 @@ namespace DwarfMapper.Generator.Pipeline
             members.AddRange(fgInjectedMembers);
 
             // ── Source-member coverage (RequiredMapping = Both) ───────────────────────────
-            ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType, members,
-                ctorArgs, fgInjectedMembers.Count > 0, extraParamSig, methodLocation, methodDiagStart);
+            ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType,
+                new SettledMembers(members, ctorArgs, ctorDirectives.Ignored),
+                fgInjectedMembers.Count > 0, extraParamSig, methodLocation, methodDiagStart);
         }
 
         // ── Async streaming map: IAsyncEnumerable<D> Map(IAsyncEnumerable<S> src) ──
@@ -2260,6 +2261,19 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
+        /// <summary>
+        ///     The target an update-into map fills - its second parameter, which it returns, or else nothing - or
+        ///     <see langword="null" /> when <paramref name="method" /> is none.
+        /// </summary>
+        private static INamedTypeSymbol? UpdatedTarget(IMethodSymbol method)
+        {
+            return method.Parameters.Length == 2 &&
+                   method.Parameters[1].Type is INamedTypeSymbol { IsReferenceType: true } target &&
+                   (method.ReturnsVoid || SymbolEqualityComparer.Default.Equals(method.ReturnType, target))
+                ? target
+                : null;
+        }
+
         // ── Update-into-existing: void/T Map(S src, T dest) ─────────────────────
         // Maps onto an EXISTING reference-type target instance (no construction; identity kept).
         // Return is void OR the destination type. v1 is None-semantics (no Preserve/SetNull on the
@@ -2281,7 +2295,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             bool withheld;
 
-            if (method.Parameters.Length == 2 && method.Parameters[1].Type is INamedTypeSymbol updTgt && method.Parameters[1].Type.IsReferenceType && (method.ReturnsVoid || SymbolEqualityComparer.Default.Equals(method.ReturnType, method.Parameters[1].Type)))
+            if (UpdatedTarget(method) is { } updTgt)
             {
                 var updSrc = method.Parameters[0].Type;
                 var comp = ctx.SemanticModel.Compilation;
@@ -2515,7 +2529,8 @@ namespace DwarfMapper.Generator.Pipeline
                     // string written into both would trade the parameter's CS8611 for a CS8819 on the return.
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     UpdateTargetTypeSignature: TypeNames.Declared(updTgt),
-                    ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                    ReturnIsNullableRef: DeclaresNullableRefReturn(method),
+                    IgnoredMembers: EquatableArray.From(updIgnores.OrderBy(name => name, StringComparer.Ordinal))));
                 return true;
             }
 
@@ -2937,8 +2952,7 @@ namespace DwarfMapper.Generator.Pipeline
             MapperAccumulators acc,
             ITypeSymbol sourceType,
             INamedTypeSymbol targetType,
-            List<MemberMap> members,
-            IReadOnlyList<MemberMap> ctorArgs,
+            SettledMembers members,
             bool hasFlattenGraph,
             List<string> extraParamSig,
             LocationInfo? methodLocation,
@@ -2949,8 +2963,8 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 EmitSourceCoverage(
                     sourceType,
-                    members,
-                    ctorArgs,
+                    members.ByMap,
+                    members.ByConstructor,
                     decls.ClassIgnoreSources,
                     ReadIgnoreSources(method),
                     policy,
@@ -2978,12 +2992,12 @@ namespace DwarfMapper.Generator.Pipeline
                 TypeNames.Identity(sourceType),
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
-                EquatableArray.From(members),
+                EquatableArray.From(members.ByMap),
                 applicableBefore,
                 applicableAfter,
                 false,
                 "",
-                EquatableArray.From(ctorArgs),
+                EquatableArray.From(members.ByConstructor),
                 HasFlattenGraph: hasFlattenGraph,
                 ExtraParameters: EquatableArray.From(extraParamSig.ToArray()),
                 ParameterIsPublicType: IsEffectivelyPublic(sourceType),
@@ -2998,7 +3012,8 @@ namespace DwarfMapper.Generator.Pipeline
                 Withheld: withheld,
                 ParameterTypeSignature: TypeNames.Declared(sourceType),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
-                ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                ReturnIsNullableRef: DeclaresNullableRefReturn(method),
+                IgnoredMembers: EquatableArray.From(members.Ignored)));
             acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
         }
 
@@ -3351,7 +3366,8 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnIsPublicType: IsEffectivelyPublic(genTgt),
                     FactoryMethod: genFactory,
                     FactoryParamTypeFqn: genFactoryParamType,
-                    Withheld: withheld));
+                    Withheld: withheld,
+                    IgnoredMembers: EquatableArray.From(genDirectives.Ignored)));
                 acc.PublicMethodLocs[acc.Methods.Count - 1] = genLoc;
             }
 
@@ -3727,7 +3743,8 @@ namespace DwarfMapper.Generator.Pipeline
                 FactoryMethod: nestedFactory,
                 FactoryParamTypeFqn: nestedFactoryParamType,
                 ParameterTypeSignature: TypeNames.Emitted(nestedSrc),
-                ReturnTypeSignature: TypeNames.Emitted(nestedTgt));
+                ReturnTypeSignature: TypeNames.Emitted(nestedTgt),
+                IgnoredMembers: EquatableArray.From(nestedDirectives.Ignored));
         }
     }
 }

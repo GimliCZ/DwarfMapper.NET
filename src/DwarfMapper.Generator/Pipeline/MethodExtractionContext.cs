@@ -93,5 +93,14 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<string> LiveClassIgnores,
             List<(ITypeSymbol Src, ITypeSymbol Tgt, LocationInfo? Loc, List<string> IgnoreSources)> ElementPairsOwedCoverage,
             Dictionary<ITypeSymbol, HashSet<string>> IgnorableNamesMemo);
+
+        /// <summary>What became of the members of a map's target, once each of them is settled.</summary>
+        /// <param name="ByMap">What the map sets itself.</param>
+        /// <param name="ByConstructor">What the constructor is given, by the names of its parameters.</param>
+        /// <param name="Ignored">The members a <c>[MapIgnore]</c> leaves out.</param>
+        private sealed record SettledMembers(
+            List<MemberMap> ByMap,
+            IReadOnlyList<MemberMap> ByConstructor,
+            IReadOnlyList<string> Ignored);
     }
 }

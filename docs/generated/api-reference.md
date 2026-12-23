@@ -461,7 +461,7 @@ Declares that the (TSource → TTarget) pair restates the configuration of the p
 
 | Member | Type | Default | Summary |
 |---|---|---|---|
-| `Overrides` | `String[]` | — | Destination member names this pair deliberately configures differently from the base. |
+| `Overrides` | `String[]` | — | Destination member names this pair deliberately configures differently from the base: of a member that a constructor sets, the member's name and not the parameter's. |
 
 ### attribute `ReverseMapAttribute`
 

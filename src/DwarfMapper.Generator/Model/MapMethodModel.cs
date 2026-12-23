@@ -192,7 +192,7 @@ namespace DwarfMapper.Generator.Model
     ///         It is a SEPARATE field rather than an annotation on <see cref="ParameterTypeFullName" /> because
     ///         that string is not only a signature: it is the operand of <c>typeof(…)</c> in the ambient
     ///         registration, the target of <c>new …()</c> and of a cast, the key the pair is deduplicated and
-    ///         resolved by (<c>ResolveByFqn</c>), and text inside diagnostic messages. Annotating it in place was
+    ///         looked up by (<c>MapperExtractor.MapsOf</c>), and text inside diagnostic messages. Annotating it in place was
     ///         measured, not assumed: it turns <c>CS8611</c> into <c>CS8639</c> ("the typeof operator cannot be
     ///         used on a nullable reference type") in the same generated file, and on the return side into
     ///         <c>CS8628</c> ("cannot use a nullable reference type in object creation"). Round 29 task 2.7.
@@ -272,6 +272,10 @@ namespace DwarfMapper.Generator.Model
     ///     Whether what this map makes stays out of the identity map of a <c>Preserve</c> mapper: a map of a struct that members
     ///     name with <c>Use</c> (see <c>MapperExtractor.KeepMapsNamedByUseApart</c>).
     /// </param>
+    /// <param name="IgnoredMembers">
+    ///     The names a <c>[MapIgnore]</c> leaves out of this map, in ordinal order. Nothing is emitted for them: a pair that
+    ///     restates this one has to leave them out as well (see <c>MapperExtractor.CheckRestatedBases</c>).
+    /// </param>
     public sealed record MapMethodModel(
         string MethodName,
         string Accessibility,
@@ -322,7 +326,8 @@ namespace DwarfMapper.Generator.Model
         bool SpanMapWidens = false,
         bool ChecksStack = false,
         UnionEmptyArm UnionEmpty = UnionEmptyArm.NotUnion,
-        bool IsUnshared = false) : IEquatable<MapMethodModel>
+        bool IsUnshared = false,
+        EquatableArray<string> IgnoredMembers = default) : IEquatable<MapMethodModel>
     {
         /// <summary><see cref="MethodName" /> as it must be written into emitted C#.</summary>
         /// <remarks>

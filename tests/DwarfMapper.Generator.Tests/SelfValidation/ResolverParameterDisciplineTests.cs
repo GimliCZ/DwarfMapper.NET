@@ -145,7 +145,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",
             "MapperExtractor.Projection.cs::ResolveProjectionMembers = 13",
             "CollectionConverter.cs::EmitBody = 14",
-            "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 13",
+            "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 12",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",
             "MapperExtractor.Projection.cs::ResolveProjectionNestedObjectExpr = 7",
             "CollectionConverter.cs::Synthesize = 11",
@@ -186,7 +186,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Phases.cs::TryHandleSpanMap = 7",
             "MapperExtractor.Phases.cs::TryHandleUpdateIntoMap = 7",
             "MapperExtractor.Projection.cs::ChooseProjectionConstructor = 7",
-            "MapperExtractor.RestatesBase.cs::ReportDrift = 7",
             "MapperExtractor.cs::ReportUnconsumed = 7",
             "MemberFacts.cs::TryResolvePath = 7"
         };

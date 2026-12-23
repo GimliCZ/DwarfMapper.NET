@@ -594,10 +594,11 @@ namespace DwarfMapper.Generator.Pipeline
             // DWARF084/085: [RestatesBase] pairs, checked against the base pair they name. Runs here because it
             // needs the RESOLVED mappings — the point is to catch a restatement that is present but no longer does
             // the same thing, which no count of attributes could see.
-            CheckRestatedBases(classSymbol,
-                methods,
-                LocationInfo.From(classSyntax.Identifier.GetLocation()),
-                diagnostics);
+            CheckRestatedBases(ctx.SemanticModel.Compilation,
+                decls,
+                policy,
+                acc,
+                LocationInfo.From(classSyntax.Identifier.GetLocation()));
 
             // A mapper nested inside another type (e.g. inside the service that owns it) must have its generated
             // half re-declared inside that same containing type. Skipped for the co-located ([GenerateMap]) form,
@@ -909,7 +910,7 @@ namespace DwarfMapper.Generator.Pipeline
             List<string> retired)
         {
             return new ConstructorDirectives(explicitMaps,
-                ignores.Where(memberNames.Contains).ToList(),
+                ignores.Where(memberNames.Contains).OrderBy(name => name, StringComparer.Ordinal).ToList(),
                 ExtrasByTarget(extras),
                 formats,
                 retired.Where(memberNames.Contains).ToList());

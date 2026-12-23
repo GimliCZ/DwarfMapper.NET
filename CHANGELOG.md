@@ -198,6 +198,12 @@ section must stay under 125,000 characters.
   left to its default, a member the `[MapConstructor]` factory sets, one put together from dotted targets, a `[MapProperty]`
   with `Use`, `When`, `NullSubstitute` or `StringFormat` beside it, or two of the three directives for one member. Fix:
   remove the directive where you want the copy the member had.
+- **`[RestatesBase]` compares every member the base pair settles, and so reports drift it passed over (`DWARF085`,
+  Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
+  `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived
+  pair's `Map` and `Update` the first alone was checked. A base pair that only dispatches, a `[MapDerivedType]` map over
+  abstract types, has no member to compare; the attribute did nothing there, and is now refused with `DWARF084`. Fix:
+  restate what the message names, or list the member in `Overrides` when the difference is meant.
 
 ### New diagnostics
 
@@ -354,6 +360,11 @@ section must stay under 125,000 characters.
   mapping calls, so the generated file did not parse.
 - **A `KeepDefault = true` with no guard is reported (`DWARF116`) beside a shared or densely filled member too.** It is
   accepted for a default that nothing leaves in place, and was passed over where the value is not converted.
+- **`[RestatesBase]` no longer refuses pairs that are declared, or reports members that agree.** An `Update` beside a
+  `Map` made the base pair ambiguous with itself, and a map with a mapping parameter or only an `Update` was "not
+  declared". Either was `DWARF084`, an error, so the mapper got no code at all. A member that one target assigns and the
+  other takes through its constructor was `DWARF085` ("does not map"), although both maps gave it the same value. And a
+  pair whose own map is refused is no longer called undeclared beside the error that says why.
 - **A projection compiles where the object of a member has a member named with a keyword.** `@class` was written as `class`
   in the initializer of such an object, and the generated file did not parse.
 - **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the
