@@ -189,7 +189,7 @@ namespace DwarfMapper.Generator.Pipeline
             // endpoint whose consumption this walk cannot see — in which case the class-site verdict stands down
             // rather than guess (a false "names nothing" would break a working suppression, B19's exact genre).
             var liveClassIgnores = new HashSet<string>(IgnoreNameComparer);
-            var ignorableNamesMemo = new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default);
+            var ignorableMembersMemo = new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default);
             var classIgnoreLivenessBlinded = false;
 
             // ReadIgnores above accepts the one-argument [MapIgnore("Member")] and drops everything else. What it
@@ -404,7 +404,7 @@ namespace DwarfMapper.Generator.Pipeline
                                                          !AfterHookFills(decls, genComp, s, t));
 
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
-                publicMethodLocs, liveClassIgnores, sourceCoverageOwed, ignorableNamesMemo);
+                publicMethodLocs, liveClassIgnores, sourceCoverageOwed, ignorableMembersMemo);
 
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
@@ -574,8 +574,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // DWARF095, pair-scoped: the type argument matched a pair, so DWARF056 stays quiet, but the name
                 // matches no member of that type — consumed, yet excluding nothing. Judged against the type alone
                 // (not an endpoint walk), so no liveness blinding applies.
-                else if (!IgnorableMemberNames(pi.Target, ctx.SemanticModel.Compilation, allowNonPublic, ignorableNamesMemo)
-                             .Contains(pi.Member))
+                else if (!IgnorableMembers(pi.Target, ctx.SemanticModel.Compilation, allowNonPublic, ignorableMembersMemo)
+                             .ContainsKey(pi.Member))
                 {
                     var target = pi.Target.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
@@ -771,12 +771,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Returns the set of member names (case-insensitive) that are <c>required</c> AND satisfied via
-        ///     a constructor parameter, but whose constructor does NOT carry
-        ///     <c>[SetsRequiredMembers]</c>. These members must also be emitted in the object initializer to
-        ///     avoid CS9035.
-        /// </summary>
-        /// <summary>
         ///     Whether the chosen constructor carries <c>[SetsRequiredMembers]</c>, which makes C# treat every
         ///     <c>required</c> member as already satisfied.
         /// </summary>
@@ -846,10 +840,15 @@ namespace DwarfMapper.Generator.Pipeline
             return result;
         }
 
+        /// <summary>
+        ///     Of the names that the parameters of <paramref name="ctor" /> go by (<see cref="ConstructorDirectives.NamesOf" />), those
+        ///     of one that sets a <c>required</c> member: C# wants that member in the object initializer as well (CS9035), unless the
+        ///     constructor says <c>[SetsRequiredMembers]</c>.
+        /// </summary>
         private static HashSet<string> ComputeRequiredMustInitialize(
             IMethodSymbol ctor,
             INamedTypeSymbol targetType,
-            HashSet<string> consumedParams)
+            ConstructorDirectives directives)
         {
             // If the chosen ctor is annotated [SetsRequiredMembers], C# considers all required members
             // satisfied — no double-set needed.
@@ -858,63 +857,49 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (ctorHasSetsRequired)
             {
-                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                return [];
             }
 
-            // Collect required member names from the target type hierarchy.
-            var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // The parameters that set a required member, from the target type hierarchy.
+            var required = new HashSet<string>(StringComparer.Ordinal);
             foreach (var current in MemberFacts.TypeAndBasesBelowObject(targetType))
                 foreach (var member in current.GetMembers())
-                    switch (member)
+                    if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true } && directives.ParameterNamed(ctor, member.Name) is { } parameter)
                     {
-                        case IPropertySymbol p when p.IsRequired:
-                            required.Add(p.Name);
-                            break;
-
-                        case IFieldSymbol f when f.IsRequired:
-                            required.Add(f.Name);
-                            break;
+                        required.Add(parameter.Name);
                     }
 
-            // The intersection: consumed params that are also required members.
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in consumedParams)
-                if (required.Contains(name))
-                {
-                    result.Add(name);
-                }
-
-            return result;
+            return new HashSet<string>(directives.NamesOf(ctor).Where(name => directives.ParameterNamed(ctor, name) is { } parameter && required.Contains(parameter.Name)), StringComparer.Ordinal);
         }
 
         /// <summary>
-        ///     The destination-member names an unscoped <c>[MapIgnore]</c> can legitimately name on a target:
+        ///     The destination members an unscoped <c>[MapIgnore]</c> can legitimately name on a target, by name:
         ///     WRITABLE members (excluded from mapping) plus READ-ONLY members (an ignore there suppresses the
         ///     silent-loss warning — see the read-only guard in <c>ResolveMembers</c>). Derived from the same two
         ///     member walks resolution consults, with the set's own comparer, so the question asked is "could real
         ///     resolution have read this name?" rather than a re-guess of what resolution does.
         /// </summary>
-        private static HashSet<string> IgnorableMemberNames(
+        private static Dictionary<string, ISymbol> IgnorableMembers(
             ITypeSymbol target,
             Compilation compilation,
             bool allowNonPublic,
-            Dictionary<ITypeSymbol, HashSet<string>> memo)
+            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> memo)
         {
             if (memo.TryGetValue(target, out var cached))
             {
                 return cached;
             }
 
-            var names = new HashSet<string>(IgnoreNameComparer);
-            foreach (var m in WritableMembers(target, compilation, allowNonPublic)) names.Add(m.Name);
-            foreach (var m in ReadOnlyMembers(target, compilation, allowNonPublic)) names.Add(m.Name);
-            memo[target] = names;
-            return names;
+            var members = new Dictionary<string, ISymbol>(IgnoreNameComparer);
+            foreach (var m in MemberFacts.Writable(target, compilation, allowNonPublic)) members[m.Name] = m.Symbol;
+            foreach (var m in MemberFacts.ReadOnly(target, compilation, allowNonPublic)) members[m.Name] = m.Symbol;
+            memo[target] = members;
+            return members;
         }
 
         /// <summary>
         ///     The directives of a map as its target's constructor reads them. Of the ignores, those that name one of
-        ///     <paramref name="memberNames" /> (<see cref="IgnorableMemberNames" />): any other excludes nothing, and is reported
+        ///     <paramref name="members" /> (<see cref="IgnorableMembers" />): any other excludes nothing, and is reported
         ///     for it (<c>DWARF095</c>). A copy, because <c>[FlattenGraph]</c> later adds the members it fills to
         ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever. Of the
         ///     <paramref name="retired" /> members (<see cref="RetiredMembers" />) as well: a private field can bear a parameter's name.
@@ -922,16 +907,17 @@ namespace DwarfMapper.Generator.Pipeline
         private static ConstructorDirectives DirectivesForTheConstructor(
             IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
             HashSet<string> ignores,
-            HashSet<string> memberNames,
+            Dictionary<string, ISymbol> members,
             IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras,
             IReadOnlyDictionary<string, string>? formats,
             List<string> retired)
         {
-            return new ConstructorDirectives(explicitMaps,
-                ignores.Where(memberNames.Contains).OrderBy(name => name, StringComparer.Ordinal).ToList(),
+            return new ConstructorDirectives(members,
+                explicitMaps,
+                ignores.Where(members.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToList(),
                 ExtrasByTarget(extras),
                 formats,
-                retired.Where(memberNames.Contains).ToList());
+                retired.Where(members.ContainsKey).ToList());
         }
 
         /// <summary>
@@ -965,11 +951,11 @@ namespace DwarfMapper.Generator.Pipeline
             bool allowNonPublic,
             LocationInfo? methodLocation,
             List<DiagnosticInfo> diagnostics,
-            Dictionary<ITypeSymbol, HashSet<string>> memo)
+            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> memo)
         {
-            var names = IgnorableMemberNames(targetType, compilation, allowNonPublic, memo);
+            var members = IgnorableMembers(targetType, compilation, allowNonPublic, memo);
             foreach (var n in classIgnores)
-                if (names.Contains(n))
+                if (members.ContainsKey(n))
                 {
                     liveClassIgnores.Add(n);
                 }
@@ -980,7 +966,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             foreach (var n in ReadIgnores(method))
-                if (!names.Contains(n))
+                if (!members.ContainsKey(n))
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
                         methodLocation,

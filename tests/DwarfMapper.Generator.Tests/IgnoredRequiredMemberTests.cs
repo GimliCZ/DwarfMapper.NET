@@ -46,6 +46,29 @@ namespace DwarfMapper.Generator.Tests
             Assert.NotEmpty(GeneratorAssert.Reports(src, Id));
         }
 
+        /// <summary>A field can be <c>required</c> as well as a property.</summary>
+        [Theory]
+        [InlineData("Doc Map(Src s)")]
+        [InlineData("System.Linq.IQueryable<Doc> Project(System.Linq.IQueryable<Src> s)")]
+        public void Reports_when_a_required_field_is_ignored(string map)
+        {
+            var src = $$"""
+                        using DwarfMapper;
+                        namespace Demo;
+                        public class Src { public string Name { get; set; } = ""; }
+                        public class Doc { public required string Id; public string Name { get; set; } = ""; }
+
+                        [DwarfMapper]
+                        public partial class M
+                        {
+                            [MapIgnore(nameof(Doc.Id))]
+                            public partial {{map}};
+                        }
+                        """;
+
+            Assert.Single(GeneratorAssert.Reports(src, Id));
+        }
+
         [Fact]
         public void The_message_names_the_member_and_offers_MapValue()
         {

@@ -73,7 +73,7 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Flatten.cs::ResolveUnflattenTarget"] = 15,
             ["MapperExtractor.Flatten.cs::TryResolveSourcePath"] = 7,
             ["MapperExtractor.Hetero.Arms.cs::ResolveDerivedTypeArms"] = 7,
-            ["MapperExtractor.Members.cs::ResolveConstructorArguments"] = 12,
+            ["MapperExtractor.Members.cs::ResolveConstructorArguments"] = 11,
             ["MapperExtractor.Members.cs::ResolveMembers"] = 25,
             ["MapperExtractor.Members.cs::ValidateMapValueTarget"] = 8,
             ["MapperExtractor.Phases.cs::ExtractGenerateMapPairs"] = 8,

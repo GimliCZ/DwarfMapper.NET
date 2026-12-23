@@ -340,7 +340,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // UNLESS the member is `required` and the ctor lacks [SetsRequiredMembers] — in that case
                 // the member must also appear in the object initializer to satisfy CS9035.
                 var setWhileBuilding = IsAssignedByConstructorOnly(req.ConsumedCtorParams, req.RequiredMustInitialize, tgtName);
-                if (setWhileBuilding && req.FactoryExcludedMembers is null)
+                if (setWhileBuilding && !req.BuiltByFactory)
                 {
                     // The argument was resolved with the directive (ResolveConstructorArguments). What is left to judge is a default
                     // accepted where nothing leaves one in place.
@@ -361,9 +361,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Round 37 (M-24): a factory has given the member its value, so the directive is not followed. Louder than the hint for
-                // a source member of the same name, because somebody wrote this one down. The set matches in any case; a directive
-                // has to name the member as it is written, or it names nothing and falls through to DWARF008.
-                if (setWhileBuilding && req.FactoryExcludedMembers.Contains(tgtName, StringComparer.Ordinal))
+                // a source member of the same name, because somebody wrote this one down.
+                if (setWhileBuilding)
                 {
                     acc.Diagnostics.Add(FactoryOwns(tgtName, "the value its [MapProperty] asks for", DiagnosticSeverity.Warning, req.Location));
                     continue;
@@ -583,8 +582,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Only reported when a source member actually WOULD have supplied a value — a member nothing
                     // maps to loses nothing, and warning about it would be noise on every record type.
                     // Nor one a [MapProperty] names: that directive has been answered for already.
-                    if (req.FactoryExcludedMembers is not null &&
-                        req.FactoryExcludedMembers.Contains(target.Name, StringComparer.Ordinal) &&
+                    if (req.BuiltByFactory &&
                         !req.Ignores.Contains(target.Name) &&
                         !acc.HandledTargets.Contains(target.Name) &&
                         lookups.SourceGroups.ContainsKey(SourceGroupKey(lookups, target.Name)))

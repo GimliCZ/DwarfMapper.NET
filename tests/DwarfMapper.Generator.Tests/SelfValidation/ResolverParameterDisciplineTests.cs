@@ -140,7 +140,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Members.cs::ResolveMembers = 25",
             "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
-            "MapperExtractor.Members.cs::ResolveConstructorArguments = 12",
+            "MapperExtractor.Members.cs::ResolveConstructorArguments = 11",
             "DictionaryConverter.cs::Synthesize = 12",
             "DictionaryConverter.cs::SynthesizeInPlace = 12",
             "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",

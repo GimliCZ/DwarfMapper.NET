@@ -66,6 +66,8 @@ namespace DwarfMapper.Generator.Tests
                                                                "public class AliasDto : Dto { public AliasDto(string Text, string alias) : base(Text) { Alias = alias; } public string Alias { get; } }",
             ["constructor over a field, constructor"] = "public class Dto { private readonly string text; public Dto(string text) { this.text = text; } public string Text => text; } " +
                                                         "public class AliasDto : Dto { public AliasDto(string text, string alias) : base(text) { Alias = alias; } public string Alias { get; } }",
+            ["assigned, constructor beside a field"] = "public class Dto { public string Text { get; set; } = \"\"; } " +
+                                                       "public class AliasDto : Dto { public readonly string text; public AliasDto(string text, string alias) { this.text = text; Text = text; Alias = alias; } public string Alias { get; } }",
             ["record, record"] = "public record Dto(string Text); public record AliasDto(string Text, string Alias) : Dto(Text);",
             ["required, constructor and initializer"] = "public class Dto { public required string Text { get; set; } } " +
                                                         "public class AliasDto : Dto { public AliasDto(string text, string alias) { Text = text; Alias = alias; } public string Alias { get; } }"

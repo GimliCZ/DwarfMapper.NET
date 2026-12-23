@@ -1656,7 +1656,7 @@ namespace DwarfMapper.Generator.Pipeline
                 policy.AllowNonPublic,
                 methodLocation,
                 acc.Diagnostics,
-                acc.IgnorableNamesMemo);
+                acc.IgnorableMembersMemo);
 
             // Every ignore of the pair, for the same reason: a parameter whose member is ignored has no source.
             var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
@@ -1676,13 +1676,12 @@ namespace DwarfMapper.Generator.Pipeline
             var reinterpretMembers = ReadReinterpretMembers(method);
             var shareMembers = ReadShareMembers(method);
             var denseEnumMembers = ReadDenseEnumKeys(method);
-            var memberNames = IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo);
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
-                memberNames,
+                IgnorableMembers(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                 mapPropExtras,
                 stringFormats,
-                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers, memberNames);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers);
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1771,8 +1770,8 @@ namespace DwarfMapper.Generator.Pipeline
             if (objInitOnly)
             {
                 ctorArgs = Array.Empty<MemberMap>();
-                consumedParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                requiredMustInitialize = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                consumedParams = [];
+                requiredMustInitialize = [];
             }
             else
             {
@@ -1786,16 +1785,16 @@ namespace DwarfMapper.Generator.Pipeline
                         decls.MapperMethods,
                         acc.Synthesized,
                         acc.NestedRegistry,
-                        out ctorArgs,
-                        out consumedParams))
+                        out ctorArgs))
                     // At least one parameter was unmappable → DWARF024 already reported; skip emit.
                 {
                     return;
                 }
 
+                consumedParams = ctorDirectives.NamesOf(ctor);
                 // Compute which consumed-param members are `required` and whose ctor lacks [SetsRequiredMembers].
                 // Those must still be emitted in the object initializer to satisfy the C# `required` rule.
-                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, consumedParams);
+                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, ctorDirectives);
             }
 
             var members = ResolveMembers(
@@ -1892,7 +1891,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 ReportDirectivesNotReadHere(method,
                     asSrcElem,
                     asDstElem,
@@ -2044,7 +2043,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
 
                 // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
                 // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
@@ -2307,7 +2306,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 var updExplicit = ReadExplicitMaps(method);
                 var updMapValues = ReadMapValues(method);
                 var updMapPropExtras = ReadMapPropertyExtras(method);
@@ -2711,7 +2710,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 if (ReportElementWiseDirectiveGaps(method,
                         decls.ClassSymbol,
                         spanSrcElem,
@@ -3044,7 +3043,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     genLoc,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
 
                 // Member-level [MapProperty("SourceMember")] / [MapIgnore] written on the co-located host itself.
                 // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
@@ -3219,11 +3218,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // from genRequiredInit because the selected ctor is scoped to the pattern below and DWARF079 asks
                 // a different question of it — see CtorSetsRequiredMembers.
                 var genCtorSetsRequired = false;
-                HashSet<string>? genFactoryExcluded = null;
                 var genValues = MatchPairValues(decls.PairValues, genTgt);
                 var genDirectives = DirectivesForTheConstructor(genExplicit,
                     genIgnores,
-                    IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                    IgnorableMembers(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                     genExtras,
                     genFormats,
                     RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(genTgt, genComp, policy.AllowNonPublic), genExplicit, genValues));
@@ -3234,10 +3232,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
                     genConsumed = CollectFactoryExcludedMembers(genTgtNamed);
-                    genRequiredInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    // Kept separately from genConsumed so DWARF080 can tell "the ctor assigns it" (no loss) from
-                    // "the factory owns it and the source value is dropped" (silent loss).
-                    genFactoryExcluded = genConsumed;
+                    genRequiredInit = [];
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                              genTgtNamed,
@@ -3254,8 +3249,8 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    genRequiredInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    genConsumed = [];
+                    genRequiredInit = [];
                 }
                 else
                 {
@@ -3269,13 +3264,13 @@ namespace DwarfMapper.Generator.Pipeline
                             decls.MapperMethods,
                             acc.Synthesized,
                             acc.NestedRegistry,
-                            out genCtorArgs,
-                            out genConsumed))
+                            out genCtorArgs))
                     {
                         continue;
                     }
 
-                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genConsumed);
+                    genConsumed = genDirectives.NamesOf(genCtor);
+                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genDirectives);
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                 }
 
@@ -3315,7 +3310,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // directive and does not thread this drops the format in silence — D20 in miniature.
                     stringFormats: genFormats,
                     requiredMembersAlreadySatisfied: genCtorSetsRequired,
-                    factoryExcludedMembers: genFactoryExcluded,
+                    builtByFactory: genFactory is not null,
                     ignoredSourceMembers: ClassIgnoredSources(decls));
 
                 if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
@@ -3783,14 +3778,12 @@ namespace DwarfMapper.Generator.Pipeline
             MemberMap[] nestedCtorArgs;
             HashSet<string> nestedConsumed;
             HashSet<string> nestedRequiredMustInit;
-            HashSet<string>? nestedFactoryExcluded = null;
-            var nestedMemberNames = IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo);
             var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
                 nestedIgnores,
-                nestedMemberNames,
+                IgnorableMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                 nestedExtras,
                 nestedStringFormats,
-                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense, nestedMemberNames);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense);
 
             if (nestedFactory is not null)
             {
@@ -3798,8 +3791,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // and required members are excluded — the factory owns them. Same shape as the declared path.
                 nestedCtorArgs = Array.Empty<MemberMap>();
                 nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
-                nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                nestedFactoryExcluded = nestedConsumed;
+                nestedRequiredMustInit = [];
             }
             else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                          nestedTgt,
@@ -3818,8 +3810,8 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                nestedConsumed = [];
+                nestedRequiredMustInit = [];
             }
             else
             {
@@ -3834,14 +3826,14 @@ namespace DwarfMapper.Generator.Pipeline
                         decls.MapperMethods,
                         acc.Synthesized,
                         acc.NestedRegistry,
-                        out nestedCtorArgs,
-                        out nestedConsumed))
+                        out nestedCtorArgs))
                 {
                     acc.NestedRegistry.ClearCurrentPair();
                     return null;
                 }
 
-                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
+                nestedConsumed = nestedDirectives.NamesOf(nestedCtor);
+                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedDirectives);
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
             }
 
@@ -3894,7 +3886,7 @@ namespace DwarfMapper.Generator.Pipeline
                 mapPropertyExtras: nestedExtras,
                 stringFormats: nestedStringFormats,
                 requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
-                factoryExcludedMembers: nestedFactoryExcluded,
+                builtByFactory: nestedFactory is not null,
                 ignoredSourceMembers: nestedIgnoredSources,
                 shareMembers: nestedShare,
                 denseEnumMembers: nestedDense);

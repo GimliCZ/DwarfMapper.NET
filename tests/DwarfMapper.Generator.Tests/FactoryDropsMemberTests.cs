@@ -130,28 +130,32 @@ namespace DwarfMapper.Generator.Tests
             GeneratorAssert.DoesNotReport(src, Id);
         }
 
-        [Fact]
-        public void Is_silent_without_a_factory_because_direct_construction_assigns_init_members()
+        /// <summary>
+        ///     The contrast that makes the diagnostic actionable, verified rather than asserted in prose: no factory, so the
+        ///     generator constructs directly and Identifier survives - in an object initializer, where <c>init</c> members are
+        ///     assignable, or as the constructor's argument.
+        /// </summary>
+        [Theory]
+        [InlineData("public class Dst { public Guid Identifier { get; init; } public string Name { get; set; } = \"\"; }", "Identifier = ")]
+        [InlineData("public record Dst(Guid Identifier) { public string Name { get; set; } = \"\"; }", "Identifier: ")]
+        public void Is_silent_without_a_factory_because_direct_construction_sets_the_member(string target, string set)
         {
-            // The contrast that makes the diagnostic actionable, verified rather than asserted in prose:
-            // no factory, so the generator constructs directly and fills an object initializer — where `init`
-            // members are assignable and Identifier survives.
-            const string src = """
-                               using System;
-                               using DwarfMapper;
-                               namespace Demo;
-                               public class Src { public Guid Identifier { get; set; } public string Name { get; set; } = ""; }
-                               public class Dst { public Guid Identifier { get; init; } public string Name { get; set; } = ""; }
+            var src = $$"""
+                        using System;
+                        using DwarfMapper;
+                        namespace Demo;
+                        public class Src { public Guid Identifier { get; set; } public string Name { get; set; } = ""; }
+                        {{target}}
 
-                               [DwarfMapper]
-                               [GenerateMap<Src, Dst>]
-                               public partial class M { }
-                               """;
+                        [DwarfMapper]
+                        [GenerateMap<Src, Dst>]
+                        public partial class M { }
+                        """;
 
             var generated = GeneratorAssert.CompilesClean(src);
 
             GeneratorAssert.DoesNotReport(src, Id);
-            Assert.Contains("Identifier = ", generated, StringComparison.Ordinal);
+            Assert.Contains(set, generated, StringComparison.Ordinal);
         }
 
         [Fact]

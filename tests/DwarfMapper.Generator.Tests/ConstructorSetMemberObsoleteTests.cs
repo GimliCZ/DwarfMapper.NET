@@ -167,18 +167,21 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("own", Run(answered));
         }
 
-        /// <summary>A field nobody outside can name is no member of the map, whatever a parameter is called.</summary>
+        /// <summary>A field nobody outside can name is no member of the map, whatever a parameter is called. Nor is a static property.</summary>
         [Theory]
         [InlineData("declared")]
         [InlineData("generated")]
         [InlineData("nested")]
         [InlineData("projection")]
         [InlineData("nested projection")]
-        public void An_obsolete_field_behind_a_member_retires_nothing(string form)
+        public void What_is_no_member_of_the_map_retires_nothing(string form)
         {
-            const string field = "public class Dst { [System.Obsolete] private readonly string text; public Dst(int id, string text) { Id = id; this.text = text; } public int Id { get; } public string Text => text; }";
-            var source = Source(form, field, "").Replace("[DwarfMapper]", "[DwarfMapper(IgnoreObsoleteMembers = true)]", StringComparison.Ordinal);
-            Assert.Equal("text", Run(source));
+            foreach (var behind in new[] { "private readonly string text;", "public static string text { get; set; } = \"static\";" })
+            {
+                var target = "public class Dst { [System.Obsolete] " + behind + " public Dst(int id, string text) { Id = id; Text = text; } public int Id { get; } public string Text { get; } }";
+                var source = Source(form, target, "").Replace("[DwarfMapper]", "[DwarfMapper(IgnoreObsoleteMembers = true)]", StringComparison.Ordinal);
+                Assert.Equal("text", Run(source));
+            }
         }
 
         /// <summary>What <c>Text</c> of the target is, with what a map leaves in it: the source's <c>text</c>, or the target's own where it is retired.</summary>

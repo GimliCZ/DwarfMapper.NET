@@ -155,11 +155,11 @@ namespace DwarfMapper.Generator.Pipeline
         private static string? WhyNothingIsCopied(MemberRequest req, MemberLookups lookups, MemberAccumulators acc, string name)
         {
             var writable = lookups.WritableByName.ContainsKey(name);
-            // That set matches in any case, for the parameters; a directive has to name the member as it is written.
+            // That set has the parameters' own names as well; a directive has to give the member's.
             if (IsAssignedByConstructorOnly(req.ConsumedCtorParams, req.RequiredMustInitialize, name) &&
                 (writable || ReadOnlyMembers(req.TargetType, req.Compilation, req.Options.AllowNonPublic).Any(m => StringComparer.Ordinal.Equals(m.Name, name))))
             {
-                return req.FactoryExcludedMembers is null
+                return !req.BuiltByFactory
                     ? null
                     : $"is set by the [MapConstructor] factory that builds '{req.TargetType.ToDisplayString()}', so nothing of the source is copied into it — remove the directive, or make " +
                       "the member one the factory leaves to the map: with an ordinary setter, and not required";

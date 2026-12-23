@@ -89,16 +89,16 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 return new ComparedPair(target,
-                    IgnorableMemberNames(target, compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                    IgnorableMembers(target, compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                     said);
             }
         }
 
         /// <summary>One of the two pairs of a comparison.</summary>
         /// <param name="Target">What its maps make or fill.</param>
-        /// <param name="MemberNames">The members of it that a directive can name.</param>
+        /// <param name="Members">The members of it that a directive can name.</param>
         /// <param name="Maps">Its maps that map members: none when each of them was refused.</param>
-        private sealed record ComparedPair(ITypeSymbol Target, HashSet<string> MemberNames, List<MapMethodModel> Maps);
+        private sealed record ComparedPair(ITypeSymbol Target, Dictionary<string, ISymbol> Members, List<MapMethodModel> Maps);
 
         /// <summary>
         ///     Of the maps of a base pair the one that <paramref name="map" /> restates, since each of them has directives of its
@@ -229,8 +229,8 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var (map, ofTheBase) in restated)
             {
-                var values = ValuesByMember(map, derived.MemberNames).ToDictionary(given => given.Member, given => given.Value, StringComparer.Ordinal);
-                foreach (var (member, value) in ValuesByMember(ofTheBase, basePair.MemberNames))
+                var values = ValuesByMember(map, derived.Members).ToDictionary(given => given.Member, given => given.Value, StringComparer.Ordinal);
+                foreach (var (member, value) in ValuesByMember(ofTheBase, basePair.Members))
                     if (!values.TryGetValue(member, out var own))
                     {
                         // Mapped in the base, unmapped here. Usually an [MapIgnore] the base does not have — the
@@ -310,7 +310,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     ending of a helper that the map has for itself, the cast that tells an overload from a closer one: the member is
         ///     mapped as the other one's is.
         /// </remarks>
-        private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, HashSet<string> memberNames)
+        private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, Dictionary<string, ISymbol> members)
         {
             return map.ConstructorArguments.Select(argument => (Member: SetBy(argument.TargetName), Value: argument))
                 .Concat(map.Members.Select(member => (Member: member.TargetName, Value: member)))
@@ -326,9 +326,14 @@ namespace DwarfMapper.Generator.Pipeline
                 SourceReachesSourceType = false
             };
 
-            string SetBy(string parameter) => memberNames.Contains(parameter)
-                ? parameter
-                : memberNames.FirstOrDefault(name => StringComparer.OrdinalIgnoreCase.Equals(name, parameter)) ?? parameter;
+            // As the map itself has it (ConstructorDirectives.ParameterNamed): the member spelled like the parameter comes first, but
+            // no field comes before a property.
+            string SetBy(string parameter) => members
+                .Where(member => StringComparer.OrdinalIgnoreCase.Equals(member.Key, parameter))
+                .OrderByDescending(member => member.Value is IPropertySymbol)
+                .ThenByDescending(member => StringComparer.Ordinal.Equals(member.Key, parameter))
+                .Select(member => member.Key)
+                .FirstOrDefault() ?? parameter;
         }
 
         private static string Join(List<string> names)

@@ -84,7 +84,7 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol Type)>? ExtraParams,
             Dictionary<string, string>? StringFormats,
             bool RequiredMembersAlreadySatisfied,
-            IReadOnlyCollection<string>? FactoryExcludedMembers,
+            bool BuiltByFactory,
             // Source members disowned by [MapIgnoreSource]; read only by the DWARF064 shadow rule. Empty, never null.
             HashSet<string> IgnoredSourceMembers,
             HashSet<(string Name, string ParameterType)> ReservedConverters)

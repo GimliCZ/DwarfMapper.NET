@@ -134,8 +134,19 @@ section must stay under 125,000 characters.
   to its member without regard to case, but a directive reached the parameter only under the parameter's own name. For a
   class with `Dst(string text)` and a get-only `Text`, `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]` was dropped,
   its `Use` with it, and `Text` got the source member of its own name. Nothing reported it. The parameter now takes the
-  directive under either name; two directives for one parameter are `DWARF011`. A positional record, whose parameter and
-  member are spelled alike, was not affected. Fix: if a mapper relied on the dropped directive, remove it.
+  directive under either name; two directives for one parameter are `DWARF011`, and one in a third spelling, which was
+  dropped as well, is `DWARF008`. A positional record, whose parameter and member are spelled alike, was not affected.
+  Fix: if a mapper relied on the dropped directive, remove it.
+- **Beside a member that is spelled as the constructor's parameter, one that differs in case alone is mapped by itself.** For
+  a class with `Dst(string text)`, a property `text` and a settable `Text`, both counted as set by the parameter: a
+  directive for `Text` was dropped by `.Map`, and without one `Text` stayed at its default, with nothing reported. It is
+  assigned now, and a map that has nothing for it is `DWARF001`. Fix: map the member, or name it in a `[MapIgnore]`.
+- **What a directive says of a member holds for the parameter that `NameConvention.Flexible` finds for it.** A query follows
+  the convention to a constructor's parameter: `first_name` sets `FirstName`. A `[MapIgnore]` for `FirstName` was dropped
+  there and is `DWARF079` or `DWARF028` now, as for a parameter `firstName`. A `[MapProperty]` for it, which was `DWARF008`
+  for a get-only member and applied after the constructor for a settable one, gives the parameter its value. A `required`
+  member is set in the initializer as well, where the generated file did not compile. Fix: give the parameter a source, or
+  mark a constructor without it `[DwarfMapperConstructor]`.
 - **A method a member names with `Use` is for the members that name it, wherever a value is converted.** A method named
   with `Use`, or as a `[MapConstructor]` factory, is not taken for another member whose types it fits. Constructor
   parameters matched by name, dotted targets and the leaves of a `[FlattenGraph]` node took it all the same, and every
@@ -310,6 +321,9 @@ section must stay under 125,000 characters.
   a map into the interface was refused for it (`DWARF007`), and one out of it had to read it (`DWARF039`).
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
+- **A settable member is mapped behind a `[MapConstructor]` factory whatever a field is called.** For a class with a
+  `private readonly` field or a constant `items` and a property `Items`, the source's `Items` was left out, with nothing
+  reported: a field that only the constructor can set was taken for the property of that name in another case.
 - **A projection initializes a `required` member that a constructor parameter sets.** C# wants such a member in the
   object initializer too, unless the constructor says `[SetsRequiredMembers]`. `.Map` wrote it there and `.Project` did
   not, so the generated file did not compile (`CS9035`), for the projected type and for one nested in it.
