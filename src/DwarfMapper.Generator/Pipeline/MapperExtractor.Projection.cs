@@ -369,19 +369,18 @@ namespace DwarfMapper.Generator.Pipeline
             var compilation = settings.Compilation;
             var enumPolicy = settings.EnumPolicy;
             var options = settings.Options;
-            var retired = RetiredMembers(options.IgnoreObsolete, targetType, explicitMaps, mapValues);
             // Without the directives' other parts, which this endpoint refuses before it comes to an argument (DWARF028).
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
                 IgnorableMemberNames(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
                 null,
                 null,
-                retired);
+                RetiredMembers(options.IgnoreObsolete, MemberFacts.Named(targetType, compilation, ProjectionPublicOnly), explicitMaps, mapValues));
 
             // IgnoreObsoleteMembers, target side: fold obsolete destination members into the ignore set,
             // exactly as ResolveMembers does, so every downstream check honours it through one addition.
             ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-            ignores.UnionWith(retired);
+            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, NamedOrHidden(targetType, compilation, ProjectionPublicOnly), explicitMaps, mapValues));
 
             // Targets the runtime COULD have deferred under SkipNullSourceMembers (settable, not init-only, not
             // required). Mirrors ResolveMembers' rule so the projection diagnostic fires on exactly the members the
@@ -389,7 +388,7 @@ namespace DwarfMapper.Generator.Pipeline
             var deferrableTargets = new HashSet<string>(StringComparer.Ordinal);
             if (options.SkipNullSourceMembers)
             {
-                foreach (var t in TypeAndBasesBelowObject(targetType))
+                foreach (var t in MemberFacts.TypeAndBasesBelowObject(targetType))
                     foreach (var tm in t.GetMembers())
                         if (tm is IPropertySymbol p && p.SetMethod is { IsInitOnly: false } && !p.IsRequired)
                         {
@@ -1686,13 +1685,13 @@ namespace DwarfMapper.Generator.Pipeline
             // not a shortcut — a satisfiability score computed against the outer method's renames would be
             // scoring this constructor against maps that can never reach it. What the options say holds here as well:
             // a retired member is left out, and nothing at this level can name one to map it all the same.
-            var retired = RetiredMembers(req.IgnoreObsolete, tgtType, [], []);
+            var retired = RetiredMembers(req.IgnoreObsolete, NamedOrHidden(tgtType, req.Compilation, ProjectionPublicOnly), [], []);
             var directives = DirectivesForTheConstructor([],
                 [],
                 IgnorableMemberNames(tgtType, req.Compilation, ProjectionPublicOnly, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
                 null,
                 null,
-                retired);
+                RetiredMembers(req.IgnoreObsolete, MemberFacts.Named(tgtType, req.Compilation, ProjectionPublicOnly), [], []));
             var (ctorDecided, usesNestedCtorProjection, bestCtor) = ChooseProjectionConstructor(
                 tgtType,
                 srcType,

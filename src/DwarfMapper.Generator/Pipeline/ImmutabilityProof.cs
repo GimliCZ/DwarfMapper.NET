@@ -376,7 +376,7 @@ namespace DwarfMapper.Generator.Pipeline
             reason = "";
             var worst = ImmutabilityVerdict.Proven;
 
-            foreach (var type in MapperExtractor.TypeAndBasesBelowObject(named))
+            foreach (var type in MemberFacts.TypeAndBasesBelowObject(named))
             foreach (var member in type.GetMembers())
             {
                 if (member.IsStatic)

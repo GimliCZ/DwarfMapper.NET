@@ -304,6 +304,10 @@ section must stay under 125,000 characters.
   beside one that is as close (`CS0121`), nor in a mapper whose `[GenerateMap]` pairs, all called `Map`, take a type and
   one derived from it. A map that shares its name with the method that converts for it, `partial string Map(int n)` beside
   `string Map(long n)`, compiled and called itself, so every value ended in an `InsufficientExecutionStackException`.
+- **`IgnoreObsoleteMembers` asks the member that a name means.** A member declared `new` was left out for an `[Obsolete]` one
+  that it hides, and a public one for a private `[Obsolete]` one of its name further down, so its value was not mapped and
+  nothing reported it. An `[Obsolete]` member that an interface inherits from another is left out now like one of its own:
+  a map into the interface was refused for it (`DWARF007`), and one out of it had to read it (`DWARF039`).
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
 - **A projection initializes a `required` member that a constructor parameter sets.** C# wants such a member in the

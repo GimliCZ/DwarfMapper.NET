@@ -1682,7 +1682,7 @@ namespace DwarfMapper.Generator.Pipeline
                 memberNames,
                 mapPropExtras,
                 stringFormats,
-                RetiredMembers(policy.IgnoreObsolete, targetType, explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers, memberNames);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers, memberNames);
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -3226,7 +3226,7 @@ namespace DwarfMapper.Generator.Pipeline
                     IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo),
                     genExtras,
                     genFormats,
-                    RetiredMembers(policy.IgnoreObsolete, genTgt, genExplicit, genValues));
+                    RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(genTgt, genComp, policy.AllowNonPublic), genExplicit, genValues));
 
                 if (genFactory is not null)
                 {
@@ -3790,7 +3790,7 @@ namespace DwarfMapper.Generator.Pipeline
                 nestedMemberNames,
                 nestedExtras,
                 nestedStringFormats,
-                RetiredMembers(policy.IgnoreObsolete, nestedTgt, nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense, nestedMemberNames);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense, nestedMemberNames);
 
             if (nestedFactory is not null)
             {

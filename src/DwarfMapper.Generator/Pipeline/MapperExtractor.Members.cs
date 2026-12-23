@@ -76,7 +76,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool IsRequiredMember(INamedTypeSymbol targetType, string memberName)
         {
-            foreach (var current in TypeAndBasesBelowObject(targetType))
+            foreach (var current in MemberFacts.TypeAndBasesBelowObject(targetType))
                 foreach (var member in current.GetMembers())
                 {
                     if (!StringComparer.OrdinalIgnoreCase.Equals(member.Name, memberName))
@@ -166,7 +166,7 @@ namespace DwarfMapper.Generator.Pipeline
             // targeted (by [MapProperty]/[MapValue]) is left OUT of the ignore set, so the developer can opt a
             // specific one back in without tripping the ignore-vs-explicit conflict (DWARF012).
             ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, targetType, explicitMaps, mapValues));
+            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, NamedOrHidden(targetType, compilation, options.AllowNonPublic), explicitMaps, mapValues));
 
             var extrasByTarget = ExtrasByTarget(mapPropertyExtras);
 

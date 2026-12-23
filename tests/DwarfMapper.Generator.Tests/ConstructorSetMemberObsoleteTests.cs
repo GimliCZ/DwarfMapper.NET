@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -178,6 +179,129 @@ namespace DwarfMapper.Generator.Tests
             const string field = "public class Dst { [System.Obsolete] private readonly string text; public Dst(int id, string text) { Id = id; this.text = text; } public int Id { get; } public string Text => text; }";
             var source = Source(form, field, "").Replace("[DwarfMapper]", "[DwarfMapper(IgnoreObsoleteMembers = true)]", StringComparison.Ordinal);
             Assert.Equal("text", Run(source));
+        }
+
+        /// <summary>What <c>Text</c> of the target is, with what a map leaves in it: the source's <c>text</c>, or the target's own where it is retired.</summary>
+        private static readonly Dictionary<string, (string Target, string Expected)> Inherited = new(StringComparer.Ordinal)
+        {
+            // A name means its most derived member, so what the new one hides has no say.
+            ["new, set by a constructor"] = (
+                "public class Old { [System.Obsolete] public object Text { get; set; } = \"old\"; } public class Dst : Old { public Dst(int id, string text) { Id = id; Text = text; } public int Id { get; } public new string Text { get; } }", "text"),
+            ["new, set by an optional parameter"] = (
+                "public class Old { [System.Obsolete] public object Text { get; set; } = \"old\"; } public class Dst : Old { public Dst(int id, string text = \"default\") { Id = id; Text = text; } public int Id { get; } public new string Text { get; } }", "text"),
+            ["new"] = (
+                "public class Old { [System.Obsolete] public string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } public new string Text { get; set; } = \"own\"; }", "text"),
+            ["obsolete and new"] = (
+                "public class Old { public string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } [System.Obsolete] public new string Text { get; set; } = \"own\"; }", "own"),
+            // An override is the member it overrides. C# calls it obsolete as well (CS0612), and asks for the attribute on it (CS0672).
+            ["an override"] = (
+                "public class Old { [System.Obsolete] public virtual string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } public override string Text { get; set; } = \"own\"; }", "own"),
+            ["an override of an override"] = (
+                "public class Old { [System.Obsolete] public virtual string Text { get; set; } = \"old\"; } public class Mid : Old { public override string Text { get; set; } = \"mid\"; } public class Dst : Mid { public int Id { get; set; } public override string Text { get; set; } = \"own\"; }", "own"),
+            ["an obsolete override"] = (
+                "public class Old { public virtual string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } [System.Obsolete] public override string Text { get; set; } = \"own\"; }", "own"),
+            // What is out of reach stands for nothing: the generated file means the base's member as well.
+            ["private and new"] = (
+                "public class Old { public string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } [System.Obsolete] private new string Text { get; set; } = \"own\"; }", "text"),
+            ["private and new, over an obsolete one"] = (
+                "public class Old { [System.Obsolete] public string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } private new string Text { get; set; } = \"own\"; }", "old"),
+            // Only the hidden one can be assigned, and the name does not mean it.
+            ["new and get-only"] = (
+                "public class Old { [System.Obsolete] public string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } public new string Text { get; } = \"own\"; }", "own"),
+            ["obsolete, new and get-only"] = (
+                "public class Old { public string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } [System.Obsolete] public new string Text { get; } = \"own\"; }", "own"),
+            ["a new field"] = (
+                "public class Old { [System.Obsolete] public string Text = \"old\"; } public class Dst : Old { public int Id { get; set; } public new string Text = \"own\"; }", "text"),
+            // A parameter sets a member of the object, whatever the type keeps under a name that differs in case alone.
+            ["beside a constant"] = (
+                "public class Dst { [System.Obsolete] public const string TEXT = \"constant\"; public Dst(int id, string text = \"default\") { Id = id; Text = text; } public int Id { get; } public string Text { get; } }", "text"),
+            ["beside a static property"] = (
+                "public class Dst { [System.Obsolete] public static string TEXT => \"static\"; public Dst(int id, string text = \"default\") { Id = id; Text = text; } public int Id { get; } public string Text { get; } }", "text")
+        };
+
+        public static TheoryData<string, string> InheritedShapes()
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var form in Created.Concat(Projected))
+                foreach (var shape in Inherited.Keys)
+                    data.Add(form, shape);
+            return data;
+        }
+
+        /// <summary>
+        ///     Whether a member is retired is a question about that member. It was asked of every one of its name, down to the private
+        ///     ones, so the value of a record's parameter or of a <c>new</c> member was left out for one that the map never meant.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(InheritedShapes))]
+        public void A_name_means_its_most_derived_member(string form, string shape)
+        {
+            var (target, expected) = Inherited[shape];
+            Assert.Equal(expected, Run(Source(form, target, "").Replace("[DwarfMapper]", "[DwarfMapper(IgnoreObsoleteMembers = true)]", StringComparison.Ordinal)
+                .Replace("[DwarfMapper(Ref", "[DwarfMapper(IgnoreObsoleteMembers = true, Ref", StringComparison.Ordinal)));
+        }
+
+        /// <summary>A member that is not public is one of the map's where the mapper asks for those, and unknown to it elsewhere. A projection never asks.</summary>
+        [Theory]
+        [InlineData("public class Dst { public int Id { get; set; } [System.Obsolete] internal string Text { get; set; } = \"own\"; }", "own", "own")]
+        [InlineData("public class Dst { public Dst(int id, string text = \"default\") { Id = id; Text = text; } public int Id { get; } [System.Obsolete] internal string Text { get; } }", "text", "default")]
+        public void An_internal_member_is_retired_where_the_mapper_sees_it(string target, string unseen, string seen)
+        {
+            foreach (var form in Created.Concat(Projected))
+            {
+                string Taken(string options) => Run(Source(form, target, "").Replace("[DwarfMapper]", "[DwarfMapper(IgnoreObsoleteMembers = true" + options + ")]", StringComparison.Ordinal)
+                    .Replace("[DwarfMapper(Ref", "[DwarfMapper(IgnoreObsoleteMembers = true" + options + ", Ref", StringComparison.Ordinal));
+                Assert.Equal((form, unseen), (form, Taken("")));
+                Assert.Equal((form, Projected.Contains(form) ? unseen : seen), (form, Taken(", AllowNonPublic = true")));
+            }
+        }
+
+        /// <summary>The settable one that a get-only member hides is left alone where it is internal as well.</summary>
+        [Fact]
+        public void An_internal_member_that_is_hidden_is_left_alone()
+        {
+            const string target = "public class Old { [System.Obsolete] internal string Text { get; set; } = \"old\"; } public class Dst : Old { public int Id { get; set; } public new string Text { get; } = \"own\"; }";
+            foreach (var form in Created)
+                Assert.Equal((form, "own"), (form, Run(Source(form, target, "").Replace("[DwarfMapper]", "[DwarfMapper(IgnoreObsoleteMembers = true, AllowNonPublic = true)]", StringComparison.Ordinal)
+                    .Replace("[DwarfMapper(Ref", "[DwarfMapper(IgnoreObsoleteMembers = true, AllowNonPublic = true, Ref", StringComparison.Ordinal))));
+        }
+
+        /// <summary>The same of a source, whose retired members need not be read.</summary>
+        [Theory]
+        [InlineData("public class Old { [System.Obsolete] public int B { get; set; } } public class Src : Old { public int A { get; set; } }", 0)]
+        [InlineData("public class Old { [System.Obsolete] public int B { get; set; } } public class Src : Old { public int A { get; set; } public new int B { get; set; } }", 1)]
+        [InlineData("public interface IOld { [System.Obsolete] int B { get; } } public interface Src : IOld { int A { get; } }", 0)]
+        [InlineData("public interface IOld { [System.Obsolete] int B { get; } } public interface Src : IOld { int A { get; } new int B { get; } }", 1)]
+        [InlineData("public class Src { public int A { get; set; } [System.Obsolete] internal int B { get; set; } }", 0)]
+        [InlineData("public class Src { public int A { get; set; } internal int B { get; set; } }", 1)]
+        public void A_source_member_is_retired_as_the_one_its_name_means(string source, int unread)
+        {
+            foreach (var map in new[] { "Dst Map(Src s)", "IQueryable<Dst> Project(IQueryable<Src> s)" })
+            {
+                Assert.Equal((map, unread), (map, Reports($$"""
+                    using System.Linq; using DwarfMapper;
+                    namespace Demo;
+                    {{source}}
+                    public class Dst { public int A { get; set; } }
+                    [DwarfMapper(IgnoreObsoleteMembers = true, AllowNonPublic = true, RequiredMapping = RequiredMappingStrategy.Both)] public partial class M { public partial {{map}}; }
+                    """, "DWARF039").Length));
+            }
+        }
+
+        /// <summary>An interface inherits from interfaces, and what it inherits is retired like its own.</summary>
+        [Fact]
+        public void A_member_an_interface_inherits_is_retired_too()
+        {
+            Assert.Equal("own 1", Run("""
+                using DwarfMapper;
+                namespace Demo;
+                public interface IOld { [System.Obsolete] string Text { get; set; } }
+                public interface IDst : IOld { int Id { get; set; } }
+                public class Dst : IDst { public int Id { get; set; } public string Text { get; set; } = "own"; }
+                public class Src { public int Id { get; set; } = 1; public string Text { get; set; } = "text"; }
+                [DwarfMapper(IgnoreObsoleteMembers = true)] public partial class M { public partial void Map(Src s, IDst d); }
+                public static class Probe { public static string Run() { var d = new Dst(); new M().Map(new Src(), d); return d.Text + " " + d.Id; } }
+                """));
         }
 
         /// <summary>What is written down is what is answered: the directive, not the option that would have done the same.</summary>

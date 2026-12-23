@@ -863,7 +863,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Collect required member names from the target type hierarchy.
             var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var current in TypeAndBasesBelowObject(targetType))
+            foreach (var current in MemberFacts.TypeAndBasesBelowObject(targetType))
                 foreach (var member in current.GetMembers())
                     switch (member)
                     {
@@ -2049,7 +2049,7 @@ namespace DwarfMapper.Generator.Pipeline
             // retiring it, not required to keep reading it — so it does not surface DWARF039.
             if (policy.IgnoreObsolete)
             {
-                foreach (var s in ObsoleteMemberNames(sourceType))
+                foreach (var s in ObsoleteMemberNames(sourceType, compilation, policy.AllowNonPublic))
                     ignoreSources.Add(s);
             }
 
@@ -2084,7 +2084,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ignoreSources.Add(s);
             if (policy.IgnoreObsolete)
             {
-                foreach (var s in ObsoleteMemberNames(sourceType))
+                foreach (var s in ObsoleteMemberNames(sourceType, compilation, policy.AllowNonPublic))
                     ignoreSources.Add(s);
             }
 
