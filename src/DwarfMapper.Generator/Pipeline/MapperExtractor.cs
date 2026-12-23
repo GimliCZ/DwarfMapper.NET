@@ -364,13 +364,11 @@ namespace DwarfMapper.Generator.Pipeline
             // NestedMappingRegistry: local to this Extract call (contains ISymbol — never stored in model).
             var nestedRegistry = new NestedMappingRegistry();
 
-            // Span and async-stream methods do not resolve members themselves — they map the ELEMENT pair through
-            // an auto-synthesized mapper, and synthesized mappers do not run the source-coverage gate. So
-            // RequiredMapping = Both reported unconsumed source members at every other endpoint and silently
-            // nothing at these two. Record the element pairs here and run coverage when the synthesis loop has
-            // actually resolved them, which reuses the real resolution instead of duplicating the matching rules.
-            var elementPairsOwedCoverage =
-                new List<(string? Converter, LocationInfo? Loc, List<string> IgnoreSources)>();
+            // A map of a collection, and one that dispatches, resolves no member itself: its elements and arms go to
+            // helpers, and a helper does not answer for its source. So RequiredMapping = Both said nothing at these. They are
+            // noted here and judged once the helpers are built, by the real resolution instead of a copy of its rules.
+            var sourceCoverageOwed =
+                new List<(List<string> Converters, LocationInfo? Loc, List<string> IgnoreSources)>();
 
             // The three bundles the per-method loop threads. Built ONCE, here, so every value is decided at
             // a single site — the property that made required parameters the right answer to ISSUE-044, kept
@@ -405,7 +403,7 @@ namespace DwarfMapper.Generator.Pipeline
                                                          !AfterHookFills(decls, genComp, s, t));
 
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
-                publicMethodLocs, liveClassIgnores, elementPairsOwedCoverage, ignorableNamesMemo);
+                publicMethodLocs, liveClassIgnores, sourceCoverageOwed, ignorableNamesMemo);
 
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
@@ -2107,7 +2105,8 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.UnconsumedSourceMember,
                         location,
-                        name));
+                        name,
+                        MessageArg2: sourceType.ToDisplayString()));
                 }
         }
 

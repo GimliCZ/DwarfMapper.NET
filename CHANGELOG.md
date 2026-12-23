@@ -160,6 +160,13 @@ section must stay under 125,000 characters.
   to have the directives everywhere, write them for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`,
   `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them, declare a mapping method for the
   pair that has none.
+- **`RequiredMapping = Both` asks every map the mapper declares.** A `[GenerateMap]` pair, a map of a collection or a
+  dictionary, a `[MapDerivedType]` method and the map of a union never reported a source member that nothing reads
+  (`DWARF039`), nor did a span or stream map whose elements are collections. A pair answers for itself now, a map of a
+  collection for its elements, a dispatch for its arms and a union map for its cases, unless the mapper declares a map for
+  those, which answers there. The report names the type the member belongs to. It is still a hint, so this concerns a
+  mapper that has raised `DWARF039` to an error. Fix: map the member, or accept it with `[MapIgnoreSource("…")]` on the
+  method or the mapper.
 - **`[MapIgnore]` holds for a member that a constructor sets.** The constructor was given the source's value for the
   member all the same, in every form an ignore is written in (on the method, on the mapper, `[MapIgnore<TTarget>]`,
   `MapConfig`, on the member itself), and nothing reported that the ignore did nothing. That is every member of a
@@ -347,10 +354,15 @@ section must stay under 125,000 characters.
   an `IEnumerable<Node>` where the walk takes the dictionary. Into a `List<NodeDto>` it already worked.
 - **`DWARF081` no longer compares maps of two different pairs.** One mapper reaching `Holder<string>` and another
   reaching `Holder<string?>` were reported as one pair mapped two ways.
-- **`RequiredMapping.Source` and `Both` check every span and async-stream method.** Two methods over the same element
-  types share the element's map, and only the first was checked for source members nothing reads: a `[MapIgnoreSource]`
-  on that one hid the member for the other. Nullable struct elements (`ReadOnlySpan<Src?>`) were not checked at all.
-  Both now report `DWARF039`.
+- **`RequiredMapping = Both` checks every span and async-stream method.** Two methods over the same element types share
+  the element's map, and only the first was checked for source members nothing reads: a `[MapIgnoreSource]` on that one
+  hid the member for the other. Nullable struct elements (`ReadOnlySpan<Src?>`) were not checked at all. Both now report
+  `DWARF039`.
+- **`DWARF039` no longer names a member that a constructor reads.** In a span map, a stream map and a projection, an
+  element that is built through its constructor, as every positional record is, was reported as leaving unread the
+  members its parameters take.
+- **A `[MapDerivedType]` method with a mapping parameter after the source is refused by name (`DWARF003`).** It was left
+  to the compiler (`CS0759` and `CS8795` in the generated file), as the map of a collection was before.
 - **The `[MapTo]` registry reports a nested pair it cannot map once.** Every further member that needed the pair repeated
   the same report at the same place.
 - **A conversion operator of a generic type no longer warns in the generated file.** A `Wrapper<string>` and a

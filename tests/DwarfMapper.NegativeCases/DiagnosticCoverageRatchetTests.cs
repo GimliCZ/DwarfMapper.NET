@@ -37,13 +37,12 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (58 entries: the 78 ids
-        ///     of 2026-08-12 minus the twenty retired by gained cases and deletions since — the latest being
-        ///     DWARF032, which gained two when round 37 gave it a second shape and took back an offer its message could
-        ///     not keep). Shrink-only: lower it in the same commit as the entry it loses, and never raise it — a raise
-        ///     would be the hatch this pin exists to close.
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (56 entries: the 78 ids
+        ///     of 2026-08-12 minus the twenty-two retired by gained cases and deletions since — the latest being
+        ///     DWARF003 and DWARF039, which round 37 made two silent routes report). Shrink-only: lower it in the same
+        ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 58;
+        private const int PredatesThisProjectPin = 56;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -70,7 +69,7 @@ namespace DwarfMapper.NegativeCases
         /// </summary>
         private static readonly string[] PredatesThisProject =
         [
-            "DWARF002", "DWARF003", "DWARF005", "DWARF008",
+            "DWARF002", "DWARF005", "DWARF008",
             "DWARF009", "DWARF010", "DWARF011", "DWARF012",
             "DWARF013", "DWARF015", "DWARF016", "DWARF017",
             "DWARF018", "DWARF020", "DWARF021",
@@ -82,7 +81,7 @@ namespace DwarfMapper.NegativeCases
             // DWARF038 removed 2026-08-16: [DwarfMapper(ImplicitConversions = false)] has no observable effect
             // OTHER than escalating this suggestion to a refusal, so the option's own proof obligation is this
             // case. The ratchet tightening, again as intended.
-            "DWARF036", "DWARF037", "DWARF039",
+            "DWARF036", "DWARF037",
             "DWARF040", "DWARF041", "DWARF042", "DWARF043",
             "DWARF044", "DWARF045", "DWARF046", "DWARF047",
             "DWARF048", "DWARF051",

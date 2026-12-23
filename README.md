@@ -488,7 +488,8 @@ public partial class CustomerMapper
 - **Source-member coverage (opt-in).** By default the completeness gate is destination-side only (every target must be
   mapped). Set `[DwarfMapper(RequiredMapping = RequiredMappingStrategy.Both)]` to also require every **source** member
   to be read by some destination — a source consumed by nothing (incl. via a constructor argument or a `[Flatten]` root)
-  surfaces the **`DWARF039`** suggestion (Info), so a forgotten/mis-wired field is never silent. Suppress one with
+  surfaces the **`DWARF039`** suggestion (Info), so a forgotten/mis-wired field is never silent. Each map you declare
+  answers for its own source; one of a collection answers for its elements, a dispatch for its arms. Suppress one with
   `[MapIgnoreSource("Member")]` (class- or method-level, the source-side mirror of `[MapIgnore]`); make it strict with
   `dotnet_diagnostic.DWARF039.severity = error` in a `.globalconfig` (`is_global = true`).
 
@@ -643,7 +644,8 @@ case-insensitively) and emitted directly: `Tenant = tenant`. Precedence is `[Map
 parameter > by-name source member. An extra parameter that matches no destination is the `DWARF047` suggestion. Extra
 parameters are **not** propagated into nested mappings (the nested mapper keeps its single-source signature) — pass
 values explicitly where needed. The method's own directives do hold for an object of the same types inside the one it
-maps, unless another method of the mapper maps those types.
+maps, unless another method of the mapper maps those types. A map of a collection, a `[MapDerivedType]` method and the
+map of a union take none (`DWARF003`).
 
 **Hooks.** `[BeforeMap]` (`void Hook(TSource)`) and `[AfterMap]` (`void Hook(TTarget)` or `void Hook(TSource, TTarget)`)
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination

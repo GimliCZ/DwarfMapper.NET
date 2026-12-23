@@ -55,6 +55,35 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(errors);
         }
 
+        /// <summary>
+        ///     An arm is given the source and nothing else. The second parameter used to be left out of the implementing half,
+        ///     so the compiler said CS0759 and CS8795 and the mapper nothing.
+        /// </summary>
+        [Fact]
+        public void A_further_parameter_on_a_dispatch_is_refused_by_name()
+        {
+            const string src = """
+                               using DwarfMapper;
+                               namespace Demo;
+                               public abstract class Animal { public string Name { get; set; } = ""; }
+                               public class Dog : Animal { }
+                               public class AnimalDto { public string Name { get; set; } = ""; }
+                               public class DogDto : AnimalDto { }
+                               [DwarfMapper]
+                               public partial class M
+                               {
+                                   [MapDerivedType<Dog, DogDto>]
+                                   public partial AnimalDto Map(Animal a, int more);
+                               }
+                               """;
+            var (diagnostics, generated) = GeneratorTestHarness.Run(src);
+
+            var refusal = Assert.Single(diagnostics, d => d.Id == "DWARF003");
+            Assert.Equal("Map", src[refusal.Location.SourceSpan.Start..refusal.Location.SourceSpan.End]);
+            Assert.DoesNotContain("partial global::Demo.AnimalDto Map(", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain(GeneratorTestHarness.RunAndGetCompilationErrors(src), e => e.Id == "CS0759");
+        }
+
         [Fact]
         public void MapDerivedType_src_not_assignable_to_base_reports_DWARF035()
         {

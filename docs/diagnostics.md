@@ -149,6 +149,9 @@ A mapping method isn't a `partial` instance method with exactly one parameter an
 **Fix:** match a supported shape — `partial TTarget Map(TSource s)`, `partial void Update(S s, T d)`,
 `partial IQueryable<T> Project(IQueryable<S> q)`, span, or async-streaming.
 
+A mapping parameter after the source is for a method that builds one object. A method that maps a collection, a
+`[MapDerivedType]` method and the map of a union hand the source on to other maps, which take nothing else.
+
 ## dwarf005
 **No implicit conversion between mapped members** · Error
 
@@ -432,6 +435,12 @@ the warning, don't fail the build), or `dotnet_diagnostic.DWARF038.severity = no
 
 Emitted only under `RequiredMapping = Both`: a source member is consumed by nothing. **Fix:** map it, or mark
 it `[MapIgnoreSource("{member}")]`. Escalate to `error` in a `.globalconfig` to make source-coverage strict.
+
+Every map the mapper declares answers for its source, by a method or by a `[GenerateMap]`. A map of a collection, a
+dictionary, a span, a stream or a union, and a `[MapDerivedType]` method, reads no member itself: it answers for what the
+maps of its elements, keys, values, cases or arms leave unread, and a `[MapIgnoreSource]` on it holds for them. If the
+mapper declares a map for such a pair, the report is at that map and is not repeated. An object inside another one is
+asked about only if the mapper declares a map for its pair.
 
 ## dwarf040
 **Constant [MapValue] is not assignable to the destination** · Error

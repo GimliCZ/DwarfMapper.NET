@@ -313,7 +313,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     each explicit map, so a modifier an expression tree cannot express is refused rather than dropped.
         /// </param>
         /// <param name="consumedSources">
-        ///     Optional set the source names actually read are added to, so the caller can run source-side
+        ///     The set the source names actually read are added to, so the caller can run source-side
         ///     completeness over the projection under <c>RequiredMappingStrategy.Both</c>. A dotted path marks its
         ///     ROOT consumed, matching the runtime resolver.
         /// </param>
@@ -355,7 +355,7 @@ namespace DwarfMapper.Generator.Pipeline
             // [DwarfMapper(ImplicitConversions = false)] a lossy-but-C#-implicit conversion (long -> double) was
             // an Error at .Map and produced no diagnostic at all at .Project — the strict TRUST setting silently
             // off at one endpoint. The one call site passes the mapper's real setting.
-            HashSet<string>? consumedSources,
+            HashSet<string> consumedSources,
             IReadOnlyList<string> flattenRoots,
             IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)>
                 mapValues,
@@ -514,12 +514,9 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 handled.Add(tgtName);
-                if (consumedSources is not null)
-                {
-                    // A dotted source path (a flattened leaf) marks its ROOT consumed, matching AddConsumed.
-                    var dot = srcName.IndexOf('.');
-                    consumedSources.Add(dot < 0 ? srcName : srcName.Substring(0, dot));
-                }
+                // A dotted source path (a flattened leaf) marks its ROOT consumed, matching AddConsumed.
+                var dot = srcName.IndexOf('.');
+                consumedSources.Add(dot < 0 ? srcName : srcName.Substring(0, dot));
 
                 // A constructor parameter is a legitimate target, under its own name or the name of the member it sets: a
                 // positional record's parameter also surfaces as an init property, but a ctor-only type's parameter
@@ -727,7 +724,15 @@ namespace DwarfMapper.Generator.Pipeline
                 // loop below cannot assign it a second time.
                 result.Insert(0, new ProjectionMemberMap("", ctorExpr));
                 foreach (var p in projectionCtor.Parameters)
+                {
                     handled.Add(p.Name);
+                    // What an argument reads is read. One that a [MapProperty] names was recorded with it.
+                    if (!ctorArgTargets.Contains(p.Name))
+                    {
+                        TryBindProjectionCtorParam(p.Name, sources, location, diagnostics, out var read);
+                        consumedSources.Add(read.Name);
+                    }
+                }
 
                 foreach (var m in writableMembers)
                     if (ConstructorFeedsMember(projectionCtor, m.Name, comparer) && !requiredMustInitialize.Contains(m.Name))
@@ -796,7 +801,7 @@ namespace DwarfMapper.Generator.Pipeline
                         // The root counts as READ, matching the dotted-[MapProperty] rule above: a flattened
                         // member is the root's data arriving under another name, so source-coverage must not
                         // then report the root as consumed by nothing.
-                        consumedSources?.Add(fm.Root);
+                        consumedSources.Add(fm.Root);
                         var flatExpr = ResolveProjectionExpr(
                             fm.LeafType,
                             target.Type,
@@ -851,7 +856,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                consumedSources?.Add(src.Name);
+                consumedSources.Add(src.Name);
                 var srcAccessExpr = paramExpr + "." + Identifiers.Escape(src.Name);
                 // C4: pass comparer so nested objects respect CaseInsensitive setting.
                 var inlineExpr = ResolveProjectionExpr(

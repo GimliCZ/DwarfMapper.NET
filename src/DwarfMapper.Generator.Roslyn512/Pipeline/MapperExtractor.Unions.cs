@@ -86,9 +86,8 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            if (method.Parameters.Length > 1)
+            if (RefusesFurtherParameters(method, methodLocation, acc.Diagnostics))
             {
-                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapMethod, methodLocation, method.Name));
                 return true;
             }
 
@@ -96,6 +95,7 @@ namespace DwarfMapper.Generator.Pipeline
             var pair = new UnionPair(src, tgt, "'" + method.Name + "'", methodLocation);
             var explicitArms = ReadDerivedTypeAttributes(method).Select(p => ((ITypeSymbol)p.Src, (ITypeSymbol)p.Tgt)).ToList();
             var arms = ResolveUnionArms(settings, pair, explicitArms, decls, acc);
+            OweSourceCoverage(arms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
             var empty = UnionEmptyArmFor(pair, DeclaresNullableRefReturn(method), acc.Diagnostics);
             var (before, after) = HooksFor(compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
             var withheld = TryScopeCompletenessRefusalToItsMethod(acc.Diagnostics, endpoint.DiagnosticsStart, method.Name, methodLocation);

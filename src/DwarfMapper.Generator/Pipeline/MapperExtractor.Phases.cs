@@ -1304,6 +1304,12 @@ namespace DwarfMapper.Generator.Pipeline
             var rawDerivedPairs = ReadDerivedTypeAttributes(method);
             if (rawDerivedPairs.Count > 0 && !isHeteroFlattenGraph)
             {
+                // An arm is given the source alone, so a further parameter has nowhere to go, as for a collection below.
+                if (RefusesFurtherParameters(method, methodLocation, acc.Diagnostics))
+                {
+                    return;
+                }
+
                 var resolvedArms =
                     new List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, string ConverterMethod, bool NeedsCtx)>();
                 // Keyed by the arm's source type, which is unique per method (seenSrcTypes below): the overload each
@@ -1384,6 +1390,8 @@ namespace DwarfMapper.Generator.Pipeline
                     resolvedArms.Add((derivedSrc, derivedTgt, armConverter, armNeedsCtx));
                     armParamTypes[srcFqn] = armParamType;
                 }
+
+                OweSourceCoverage(resolvedArms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 // Sort arms most-derived-first.
                 var sortedArms = SortArmsMostDerivedFirst(resolvedArms, ctx.SemanticModel.Compilation);
@@ -1498,11 +1506,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // The route emits `return helper(param);` — there is nowhere for an extra parameter to go, so a
                 // second parameter is refused here rather than dropped from the implementing half (which emitted
                 // CS0759 + CS8795 into the consumer's .g.cs for `partial List<D> Map(List<S> s, int x)`).
-                if (method.Parameters.Length > 1)
+                if (RefusesFurtherParameters(method, methodLocation, acc.Diagnostics))
                 {
-                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapMethod,
-                        methodLocation,
-                        method.Name));
                     return;
                 }
 
@@ -1543,6 +1548,8 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     return;
                 }
+
+                OweSourceCoverage([tlConverter], ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 var tlMember = new MemberMap(
                     "",
@@ -1931,10 +1938,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return true; // element pair not mappable → diagnostic already added
                 }
 
-                if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
-                {
-                    acc.ElementPairsOwedCoverage.Add((asConv, methodLocation, ReadIgnoreSources(method).ToList()));
-                }
+                OweSourceCoverage([asConv], ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 // Round 29 T2.8, mirroring the span map's own computation (T0.2b) one endpoint over: a
                 // nullable-annotated REFERENCE element (IAsyncEnumerable<C?>) reaching a synthesized object
@@ -2762,10 +2766,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
-                {
-                    acc.ElementPairsOwedCoverage.Add((spanConv, methodLocation, ReadIgnoreSources(method).ToList()));
-                }
+                OweSourceCoverage([spanConv], ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 // Zero-alloc span map, blit fast path (round 29, T0.2): the proof is the decision, independent
                 // of what the resolver above picked for spanConv (typically a synthesized __DwarfMap_Obj_*
@@ -3132,6 +3133,8 @@ namespace DwarfMapper.Generator.Pipeline
                         continue; // element/shape diagnostic already reported by the recursive call
                     }
 
+                    OweSourceCoverage([gConv], [], genLoc, policy, acc);
+
                     var gMember = new MemberMap(
                         "",
                         "", // sentinel: emit helper(param), not helper(param.Member)
@@ -3324,6 +3327,12 @@ namespace DwarfMapper.Generator.Pipeline
                     factoryExcludedMembers: genFactoryExcluded,
                     ignoredSourceMembers: ClassIgnoredSources(decls));
 
+                if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
+                {
+                    // A pair has no method a [MapIgnoreSource] could stand on; the class's holds for it.
+                    EmitSourceCoverage(genSrc, genMembers, genCtorArgs, decls.ClassIgnoreSources, [], policy, genComp, genLoc, acc.Diagnostics);
+                }
+
                 var (genBefore, genAfter) = HooksFor(genComp, decls, genSrc, genTgt, genLoc, acc.Diagnostics);
 
                 // I17 STOPS HERE, and the boundary is a measurement rather than a preference. Withholding a
@@ -3508,11 +3517,13 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // The pairs built so far, without the annotations of their type arguments.
             var built = new HashSet<(string Src, string Tgt)>();
+            var pairs = new Dictionary<string, (ITypeSymbol Src, INamedTypeSymbol Tgt)>(StringComparer.Ordinal);
             while (acc.NestedRegistry.HasPending)
             {
                 ct.ThrowIfCancellationRequested();
 
                 var pending = acc.NestedRegistry.Dequeue();
+                pairs.Add(pending.Name, (pending.Src, pending.Tgt));
                 var reported = acc.Diagnostics.Count;
 
                 // Round 35 T23: two different C# 15 unions are a case dispatch, which only the Roslyn 5.12 build builds
@@ -3529,6 +3540,114 @@ namespace DwarfMapper.Generator.Pipeline
                     DiagnosticInfo.DropRepeats(acc.Diagnostics, reported);
                 }
             }
+
+            ReportSourceCoverageOwed(ctx.SemanticModel.Compilation, decls, policy, acc, pendingNestedModels, pairs);
+        }
+
+        /// <summary>
+        ///     <c>RequiredMapping = Both</c>: notes that the map being worked out answers for what the maps behind
+        ///     <paramref name="converters" /> leave unread of their source, but for <paramref name="ignoreSources" />, at
+        ///     <paramref name="location" /> (<see cref="ReportSourceCoverageOwed" />).
+        /// </summary>
+        /// <param name="converters">What its elements or arms are converted by; a null for those that need nothing.</param>
+        /// <param name="ignoreSources">The members its own <c>[MapIgnoreSource]</c>s name.</param>
+        /// <param name="location">Where to report.</param>
+        /// <param name="policy">The mapper's options.</param>
+        /// <param name="acc">What the mapper has gathered so far.</param>
+        private static void OweSourceCoverage(
+            IEnumerable<string?> converters,
+            IEnumerable<string> ignoreSources,
+            LocationInfo? location,
+            MapperPolicy policy,
+            MapperAccumulators acc)
+        {
+            if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
+            {
+                acc.SourceCoverageOwed.Add((converters.OfType<string>().ToList(), location, ignoreSources.ToList()));
+            }
+        }
+
+        /// <summary>
+        ///     <c>RequiredMapping = Both</c>: a map that hands its elements or arms to other maps answers for what those leave
+        ///     unread of their source (DWARF039), at any depth of collections and unions.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         Not where the pair has a map of its own, declared or generated: the helper maps as that one does, so what it
+        ///         leaves unread was reported there, or accepted. A dispatch is no such map for the arm of its own pair: it
+        ///         reads no member itself.
+        ///     </para>
+        ///     <para>
+        ///         Nor for an object that a member holds: it is asked about where a map is declared for it. Each map that owes
+        ///         an answer gives its own: another one accepting a member unread says nothing about this one.
+        ///     </para>
+        /// </remarks>
+        private static void ReportSourceCoverageOwed(
+            Compilation compilation,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            MapperAccumulators acc,
+            List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> helpers,
+            Dictionary<string, (ITypeSymbol Src, INamedTypeSymbol Tgt)> pairs)
+        {
+            foreach (var owed in acc.SourceCoverageOwed)
+            {
+                var met = new HashSet<string>(StringComparer.Ordinal);
+                var open = new Queue<string>(owed.Converters);
+                while (open.Count > 0)
+                {
+                    var name = open.Dequeue();
+                    if (!met.Add(name))
+                    {
+                        continue;
+                    }
+
+                    foreach (var edge in acc.NestedRegistry.HelperElementEdges.Where(e => string.Equals(e.HelperName, name, StringComparison.Ordinal)))
+                        open.Enqueue(edge.ElemMethod);
+
+                    foreach (var (helper, _, _) in helpers.Where(h => string.Equals(h.MethodName, name, StringComparison.Ordinal)))
+                    {
+                        var (src, tgt) = pairs[name];
+                        if (IsGeneratedPair(decls, src, tgt) ||
+                            (DeclaredPartialFor(decls, src, tgt) is { } map && DispatchArms(decls.ClassSymbol, map.Name, src).Count == 0))
+                        {
+                            continue;
+                        }
+
+                        if (helper.DerivedTypeArms.Count > 0)
+                        {
+                            foreach (var arm in helper.DerivedTypeArms)
+                                open.Enqueue(arm.ConverterMethod);
+                            continue;
+                        }
+
+                        EmitSourceCoverage(src,
+                            helper.Members,
+                            helper.ConstructorArguments,
+                            decls.ClassIgnoreSources,
+                            owed.IgnoreSources,
+                            policy,
+                            compilation,
+                            owed.Loc,
+                            acc.Diagnostics);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Refuses a mapping parameter after the source (DWARF003) on a map that hands its source on to other maps whole:
+        ///     dropped, it would leave the partial method without the implementation the compiler asks for.
+        /// </summary>
+        private static bool RefusesFurtherParameters(IMethodSymbol method, LocationInfo? location, List<DiagnosticInfo> diagnostics)
+        {
+            if (method.Parameters.Length == 1)
+            {
+                return false;
+            }
+
+            diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapMethod, location, method.Name));
+            return true;
         }
 
         /// <summary>
@@ -3788,28 +3907,6 @@ namespace DwarfMapper.Generator.Pipeline
                 ignoredSourceMembers: nestedIgnoredSources,
                 shareMembers: nestedShare,
                 denseEnumMembers: nestedDense);
-
-            // Only the pairs registered above — a genuinely NESTED member pair is deliberately left alone,
-            // because source coverage has never applied at depth and turning it on for every acc.Synthesized pair
-            // would be a broad behavioural change rather than closing this gap.
-            //
-            // Every method that owes coverage of the pair is judged on its own: another one accepting a source member
-            // unread ([MapIgnoreSource]) says nothing about this one. It answers for the map its elements go through, which
-            // is one per spelling of the pair, and not for one that another map has for itself.
-            foreach (var owed in acc.ElementPairsOwedCoverage)
-                if (string.Equals(owed.Converter, nestedName, StringComparison.Ordinal))
-                {
-                    EmitSourceCoverage(
-                        nestedSrc,
-                        nestedMembers,
-                        null,
-                        decls.ClassIgnoreSources,
-                        owed.IgnoreSources,
-                        policy,
-                        ctx.SemanticModel.Compilation,
-                        owed.Loc,
-                        acc.Diagnostics);
-                }
 
             acc.NestedRegistry.ClearCurrentPair();
 

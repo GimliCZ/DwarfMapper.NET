@@ -355,7 +355,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor UnconsumedSourceMember = new(
             "DWARF039",
             "Source member is read by no destination member",
-            "Source member '{0}' is read by no destination member; map it, or annotate the mapper/method with [MapIgnoreSource(\"{0}\")]",
+            "Source member '{0}' of '{1}' is read by no destination member; map it, or annotate the mapper/method with [MapIgnoreSource(\"{0}\")]",
             Category,
             DiagnosticSeverity.Info,
             true,
