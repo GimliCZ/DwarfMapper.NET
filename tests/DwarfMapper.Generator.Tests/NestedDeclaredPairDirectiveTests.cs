@@ -112,6 +112,88 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("Kept = s.Kept", helper, StringComparison.Ordinal);
         }
 
+        // A [GenerateMap] declares its pair as a method does: what the class leaves out of that pair's own map is left out
+        // wherever the pair is mapped. Without reference handling the nested uses call that map; in the other modes a helper of
+        // their own maps them, and an array of structs may be copied as a block (round 37, M-38).
+        [Theory]
+        [InlineData("[DwarfMapper]", "class")]
+        [InlineData("[DwarfMapper]", "struct")]
+        [InlineData(SetNull, "class")]
+        [InlineData(SetNull, "struct")]
+        [InlineData(Preserve, "class")]
+        [InlineData(Preserve, "struct")]
+        public void A_class_level_ignore_holds_for_a_generated_pair_wherever_it_is_mapped(string mode, string kind)
+        {
+            var source = $$"""
+                using System.Collections.Generic;
+                using DwarfMapper;
+                namespace Demo;
+                public {{kind}} Item { public int Kept; public int Dropped; }
+                public {{kind}} ItemDto { public int Kept; public int Dropped; }
+                public class Root { public Item Child = Probe.Make(); public List<Item> Kids = [Probe.Make()]; public Item[] Row = [Probe.Make()]; public Dictionary<string, Item> Named = new() { ["k"] = Probe.Make() }; }
+                public class RootDto { public ItemDto Child = new(); public List<ItemDto> Kids = []; public ItemDto[] Row = []; public Dictionary<string, ItemDto> Named = new(); }
+                {{mode}}
+                [GenerateMap<Item, ItemDto>]
+                [GenerateMap<Root, RootDto>]
+                [MapIgnore("Dropped")]
+                public partial class M { }
+                public static class Probe
+                {
+                    public static Item Make() => new() { Kept = 1, Dropped = 2 };
+                    private static string Of(ItemDto d) => d.Kept + " " + d.Dropped;
+                    public static string Run()
+                    {
+                        var d = new M().Map(new Root());
+                        return $"alone {Of(new M().Map(Make()))}, member {Of(d.Child)}, list {Of(d.Kids[0])}, array {Of(d.Row[0])}, value {Of(d.Named["k"])}";
+                    }
+                }
+                """;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.Empty(errors);
+            Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+
+            Assert.Equal("alone 1 0, member 1 0, list 1 0, array 1 0, value 1 0", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
+        // The ignore is about the pairs the class declares. A nested pair that shares its source with one of them and its
+        // target with another is neither, and takes [MapIgnore<OtherDto>] for the same.
+        [Theory]
+        [InlineData("[DwarfMapper]", "", "1 2")]
+        [InlineData(SetNull, "", "1 2")]
+        [InlineData(Preserve, "", "1 2")]
+        [InlineData("[DwarfMapper]", "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0")]
+        [InlineData(SetNull, "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0")]
+        [InlineData(Preserve, "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0")]
+        public void A_class_level_ignore_is_not_for_a_nested_pair_that_nothing_declares(string mode, string pairScoped, string expected)
+        {
+            var source = $$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class Item { public int Kept = 1; public int Dropped = 2; }
+                public class ItemDto { public int Kept; public int Dropped; }
+                public class Other { public int Kept; public int Dropped; }
+                public class OtherDto { public int Kept; public int Dropped; }
+                public class Root { public Item Child = new(); }
+                public class RootDto { public OtherDto Child = new(); }
+                {{mode}}
+                [GenerateMap<Item, ItemDto>]
+                [GenerateMap<Other, OtherDto>]
+                [GenerateMap<Root, RootDto>]
+                [MapIgnore("Dropped")]
+                {{pairScoped}}
+                public partial class M { }
+                public static class Probe
+                {
+                    public static string Run() { var d = new M().Map(new Root()).Child; return d.Kept + " " + d.Dropped; }
+                }
+                """;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.Empty(errors);
+            Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+
+            Assert.Equal(expected, assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
         [Fact]
         public void A_rename_a_value_a_guard_and_a_format_on_the_method_reach_the_nested_helper()
         {
@@ -235,6 +317,7 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData(SetNull, "[MapIgnore(\"Dropped\")] ", false)]
         [InlineData(SetNull, "", true)]
+        [InlineData(SetNull + " [MapIgnore(\"Dropped\")]", "", false)]
         [InlineData("[DwarfMapper]", "", false)] // resolves to the declared method itself: the loop, as always
         public void An_array_of_structs_is_block_copied_only_past_a_bare_partial(string mode, string directive, bool blockCopied)
         {

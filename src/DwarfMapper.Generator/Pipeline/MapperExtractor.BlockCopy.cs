@@ -87,13 +87,15 @@ namespace DwarfMapper.Generator.Pipeline
                 ignored.UnionWith(ObsoleteMemberNames(t));
             }
 
-            if (DeclaredPartialFor(decls, s, t) is { } declared)
+            var declared = DeclaredPartialFor(decls, s, t);
+            if (declared is not null || IsGeneratedPair(decls, s, t))
             {
                 ignored.UnionWith(decls.ClassIgnores);
-                if (CollectReverseRenames(decls.ClassSymbol, declared, s, t, [], new List<DiagnosticInfo>(), null).Count > 0)
-                {
-                    return false;
-                }
+            }
+
+            if (declared is not null && CollectReverseRenames(decls.ClassSymbol, declared, s, t, [], new List<DiagnosticInfo>(), null).Count > 0)
+            {
+                return false;
             }
 
             // The implicit constructor zero-fills and runs nothing. Any other parameterless one runs a body; one with

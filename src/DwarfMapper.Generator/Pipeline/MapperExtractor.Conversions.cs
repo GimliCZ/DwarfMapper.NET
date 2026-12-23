@@ -560,8 +560,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool HasDeclaredFactory(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
         {
-            return decls.GenPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, src) && SymbolEqualityComparer.Default.Equals(gp.Tgt, tgt)) &&
-                   AnyPairConstructor(decls.PairConstructors, src, tgt);
+            return IsGeneratedPair(decls, src, tgt) && AnyPairConstructor(decls.PairConstructors, src, tgt);
         }
 
         /// <summary>

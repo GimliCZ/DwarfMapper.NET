@@ -3390,6 +3390,12 @@ namespace DwarfMapper.Generator.Pipeline
                                              !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
         }
 
+        /// <summary>Whether a <c>[GenerateMap]</c> declares exactly this pair.</summary>
+        private static bool IsGeneratedPair(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return decls.GenPairs.Exists(pair => SymbolEqualityComparer.Default.Equals(pair.Src, src) && SymbolEqualityComparer.Default.Equals(pair.Tgt, tgt));
+        }
+
         // ── Drain the NestedMappingRegistry queue ────────────────────────────────
         // User-declared partial methods are already registered in mapperMethods (autoCandidates).
         // We process synthesized pairs AFTER declared methods so user methods always win.
@@ -3407,7 +3413,6 @@ namespace DwarfMapper.Generator.Pipeline
             MapperDeclarations decls,
             MapperPolicy policy,
             MapperAccumulators acc,
-            List<(ITypeSymbol Src, ITypeSymbol Tgt)> genPairs,
             List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels,
             CancellationToken ct)
         {
@@ -3423,7 +3428,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Round 35 T23: two different C# 15 unions are a case dispatch, which only the Roslyn 5.12 build builds
                 // (UnionSupport.cs). Before the pair is read as an object to construct.
                 if (!TryBuildUnionHelper(pending, ctx, decls, policy, acc, pendingNestedModels) &&
-                    BuildNestedObjectMap(pending, ctx, decls, policy, acc, genPairs) is { } model)
+                    BuildNestedObjectMap(pending, ctx, decls, policy, acc) is { } model)
                 {
                     pendingNestedModels.Add((model, pending.Name, pending.Origin));
                 }
@@ -3445,8 +3450,7 @@ namespace DwarfMapper.Generator.Pipeline
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
-            MapperAccumulators acc,
-            List<(ITypeSymbol Src, ITypeSymbol Tgt)> genPairs)
+            MapperAccumulators acc)
         {
             var (nestedSrc, nestedTgt, nestedName, pairAutoNest, nestedOrigin) = pending;
 
@@ -3462,8 +3466,17 @@ namespace DwarfMapper.Generator.Pipeline
             // method cannot take the shared context; PrefersSynthesizedObjectMap), so the method's own
             // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
             // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
-            // pair-scoped ones fill the gaps, class-level ignores apply as they do to the method.
+            // pair-scoped ones fill the gaps.
             var declaredPartial = DeclaredPartialFor(decls, nestedSrc, nestedTgt);
+            var isGeneratedPair = IsGeneratedPair(decls, nestedSrc, nestedTgt);
+
+            // An unscoped class-level ignore is about every pair the class declares, by a method or by a [GenerateMap], and
+            // applies here as it does to that pair's own map.
+            if (declaredPartial is not null || isGeneratedPair)
+            {
+                nestedIgnores.UnionWith(decls.ClassIgnores);
+            }
+
             Dictionary<string, string>? nestedStringFormats = null;
             var nestedFlattenRoots = new List<string>();
             var nestedReinterpret = new List<string>();
@@ -3495,8 +3508,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 nestedExtras = methodExtras;
 
-                foreach (var name in decls.ClassIgnores) nestedIgnores.Add(name);
-                foreach (var name in ReadIgnores(declaredPartial)) nestedIgnores.Add(name);
+                nestedIgnores.UnionWith(ReadIgnores(declaredPartial));
 
                 var methodValues = ReadMapValues(declaredPartial);
                 var valueTargets = new HashSet<string>(methodValues.Select(v => v.Target), StringComparer.Ordinal);
@@ -3541,7 +3553,7 @@ namespace DwarfMapper.Generator.Pipeline
             // that diagnostic untrue.
             string? nestedFactory = null;
             string? nestedFactoryParamType = null;
-            if (genPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(gp.Tgt, nestedTgt)))
+            if (isGeneratedPair)
             {
                 foreach (var pc in decls.PairConstructors)
                 {
@@ -3637,7 +3649,7 @@ namespace DwarfMapper.Generator.Pipeline
             var nestedMembers = ResolveMembers(
                 nestedSrc,
                 nestedTgt,
-                nestedIgnores, // pair-scoped [MapIgnore<T>] (empty when none declared)
+                nestedIgnores,
                 new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                     CaseInsensitive: policy.CaseInsensitive,
                     AutoNest: pairAutoNest,

@@ -169,7 +169,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Flatten.cs::FlatLeafNeedsBang = 8",
             "MapperExtractor.Flatten.cs::ResolveFlattenInfos = 8",
             "MapperExtractor.Phases.cs::DetectDeclaredMethodsOnRecursionCycle = 7",
-            "MapperExtractor.Phases.cs::DrainNestedMappingQueue = 7",
             "MapperExtractor.Phases.cs::ExtractGenerateMapPairs = 8",
             "MapperExtractor.Phases.cs::ReportCyclicConstructorParameters = 7",
             "MapperExtractor.Share.cs::TryPlanShare = 8",

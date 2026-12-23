@@ -416,7 +416,7 @@ namespace DwarfMapper.Generator.Pipeline
             ExtractGenerateMapPairs(ctx, decls, policy, acc, genPairs, genComp, genLoc, hostDirectives);
             // ── Drain the NestedMappingRegistry queue ────────────────────────────────
             var pendingNestedModels = new List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)>();
-            DrainNestedMappingQueue(ctx, decls, policy, acc, genPairs, pendingNestedModels, ct);
+            DrainNestedMappingQueue(ctx, decls, policy, acc, pendingNestedModels, ct);
             // ── Recursion-capability analysis ────────────────────────────────────────
             // Now that the full dependency graph is known, compute which pairs are on cycles.
             nestedRegistry.ComputeRecursionCapability();

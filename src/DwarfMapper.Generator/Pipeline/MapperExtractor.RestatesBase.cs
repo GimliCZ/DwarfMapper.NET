@@ -187,7 +187,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool Declares(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
         {
-            return decls.GenPairs.Exists(pair => Same(pair.Src, source) && Same(pair.Tgt, target)) ||
+            return IsGeneratedPair(decls, source, target) ||
                    decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Any(method =>
                        decls.Own.IsMap(method) &&
                        method.Parameters.Length > 0 &&
