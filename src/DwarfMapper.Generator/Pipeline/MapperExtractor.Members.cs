@@ -686,7 +686,7 @@ namespace DwarfMapper.Generator.Pipeline
                             SourceMayBeNullRef(srcType),
                             ConverterParameter: converter.Parameter,
                             LiftTargetFqn: LiftTarget(param.Type),
-                            SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcType, sourceType, compilation, allowNonPublic),
+                            SourceReachesSourceType: LeadsBack(srcType),
                             NullSubstituteLiteral: substitute,
                             // Same raw-assign rule as the member path: a nullable reference bound bare to a
                             // non-nullable parameter is null-forgiven by the emitter and reported as DWARF070
@@ -788,7 +788,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SourceMayBeNullRef(srcMember.Type),
                         ConverterParameter: convParameter,
                         LiftTargetFqn: LiftTarget(param.Type),
-                        SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcMember.Type, sourceType, compilation, allowNonPublic),
+                        SourceReachesSourceType: LeadsBack(srcMember.Type),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, srcMember.Type, param.Type),
                         ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParameter),
                             srcMember.Type,
@@ -844,6 +844,9 @@ namespace DwarfMapper.Generator.Pipeline
             ctorArgs = args.ToArray();
             return allOk;
 
+            // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
+            bool LeadsBack(ITypeSymbol from) => isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(from, sourceType, compilation, allowNonPublic);
+
             // Whether an argument takes no conversion: a directive says how it is copied, or it is shared because it is proven
             // immutable. A refusal ends it as well. The initializer may name the member too (`required`), and would be told the same
             // again.
@@ -861,7 +864,7 @@ namespace DwarfMapper.Generator.Pipeline
                 args.Add(copied with
                 {
                     TargetName = parameter.Name,
-                    SourceReachesSourceType = isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(from, sourceType, compilation, allowNonPublic)
+                    SourceReachesSourceType = LeadsBack(from)
                 });
                 return true;
             }

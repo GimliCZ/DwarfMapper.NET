@@ -98,6 +98,15 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(IsRefused(diagnostics, given, Routes[route].Refusal), route + ": '" + Refusals(diagnostics) + "', gives " + given);
         }
 
+        [Fact]
+        public void A_query_over_the_pair_says_why()
+        {
+            var (diagnostics, _) = Run("a projection of the pair", static text => text, "");
+
+            Assert.Equal("Projection member 'Token' cannot be translated to SQL: destination type 'global::Demo.Token' has no writable members and no usable constructor.",
+                Assert.Single(diagnostics, d => d.Id == "DWARF028").GetMessage(CultureInfo.InvariantCulture));
+        }
+
         /// <summary>An arm nobody can fill is the only one here, so the graph is not walked, and the list it was to fill is reported as unmapped.</summary>
         [Fact]
         public void An_arm_of_a_flattened_graph_that_cannot_be_written_says_why()
@@ -230,19 +239,22 @@ namespace DwarfMapper.Generator.Tests
         ///     neither lets a struct without a writable member through - nor a number or an enum, which have no member at all.
         /// </summary>
         [Theory]
-        [InlineData("Token", "")]
-        [InlineData("Token", "private static Token Conv(Node n) => Token.Of(n.X); ")]
-        [InlineData("Slot", "")]
-        [InlineData("int", "private static int Conv(Node n) => n.X; ")]
-        [InlineData("DayOfWeek", "private static DayOfWeek Conv(Node n) => (DayOfWeek)n.X; ")]
-        [InlineData("string", "private static string Conv(Node n) => n.X.ToString(); ")]
-        [InlineData("object", "")]
-        public void A_flattened_graph_refuses_a_node_it_cannot_fill(string node, string converter)
+        [InlineData("Token", "", "Token")]
+        [InlineData("Token", "private static Token Conv(Node n) => Token.Of(n.X); ", "Token")]
+        [InlineData("Slot", "", "Slot")]
+        [InlineData("int", "private static int Conv(Node n) => n.X; ", "Int32")]
+        [InlineData("DayOfWeek", "private static DayOfWeek Conv(Node n) => (DayOfWeek)n.X; ", "DayOfWeek")]
+        [InlineData("string", "private static string Conv(Node n) => n.X.ToString(); ", "String")]
+        [InlineData("object", "", "Object")]
+        public void A_flattened_graph_refuses_a_node_it_cannot_fill(string node, string converter, string name)
         {
             var (diagnostics, given) = Compile(Types + Graph + "public readonly struct Slot { public Slot(int x) { X = x; } public int X { get; } }\npublic class Dst { public List<" + node + "> Nodes { get; set; } = new(); }\n" +
                                                Mapper(converter + "[FlattenGraph(nameof(Src.Root), nameof(Dst.Nodes))] public partial Dst Map(Src s);"), "new M().Map(new Src()).Nodes[0].ToString()!");
 
             Assert.True(IsRefused(diagnostics, given, "DWARF034"), node + ": '" + Refusals(diagnostics) + "', gives " + given);
+            Assert.Equal("[FlattenGraph] node DTO type '" + name + "' has no writable member, so every node would come out as its default: the walk fills a node member by member and " +
+                         "calls neither a constructor nor a mapping method for it. Use a class or struct with settable or init members",
+                Assert.Single(diagnostics, d => d.Id == "DWARF034").GetMessage(CultureInfo.InvariantCulture));
         }
 
         /// <summary>What decides is whether anything of the struct can be set, not how it is declared.</summary>

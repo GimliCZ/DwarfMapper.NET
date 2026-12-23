@@ -46,6 +46,28 @@ namespace DwarfMapper.Generator.Tests
                                     public class Dst { public int Id { get; set; } public string Name { get; set; } }
                                     """;
 
+        /// <summary>A leaf that is pulled up reads the member it hangs from, so that one is no source member nobody reads.</summary>
+        [Fact]
+        public void A_query_that_flattens_a_member_has_read_it()
+        {
+            const string source = """
+                                  using System.Linq;
+                                  using DwarfMapper;
+                                  namespace Demo;
+                                  public class Address { public string City { get; set; } = ""; }
+                                  public class Src { public Address Home { get; set; } = new(); public int Unread { get; set; } }
+                                  public class Dst { public string City { get; set; } = ""; }
+                                  [DwarfMapper(RequiredMapping = RequiredMappingStrategy.Both)]
+                                  public partial class M
+                                  {
+                                      [Flatten("Home")]
+                                      public partial IQueryable<Dst> Project(IQueryable<Src> q);
+                                  }
+                                  """;
+            var report = Assert.Single(GeneratorAssert.Reports(source, "DWARF039", NullableContextOptions.Enable));
+            Assert.Contains("'Unread'", report.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
         // ── Projection now resolves the directive ────────────────────────────────
 
         [Fact]

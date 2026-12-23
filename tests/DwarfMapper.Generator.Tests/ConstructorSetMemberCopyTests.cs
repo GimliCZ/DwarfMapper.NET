@@ -167,6 +167,21 @@ namespace DwarfMapper.Generator.Tests
                 OnlyReport(Source(Target("optional", "Slots", "Absent"), "[MapDenseEnumKeys(nameof(Dst.Absent))]", "d.Id"), "DWARF105"), StringComparison.Ordinal);
         }
 
+        /// <summary>A directive gives the member's name. One that gives the parameter's is refused for that, and for nothing else.</summary>
+        [Theory]
+        [InlineData("MapShare", "DWARF104", "IReadOnlyList<string>", "Names", "names")]
+        [InlineData("MapShare", "DWARF104", "IReadOnlyList<string>", "Absent", "absent")]
+        [InlineData("Reinterpret", "DWARF022", "uint[]", "Items", "items")]
+        [InlineData("Reinterpret", "DWARF022", "uint[]", "Absent", "absent")]
+        [InlineData("MapDenseEnumKeys", "DWARF105", "Slots", "Absent", "absent")]
+        public void A_copy_directive_that_names_the_parameter_is_refused(string directive, string id, string type, string member, string parameter)
+        {
+            ArgumentNullException.ThrowIfNull(member);
+            var target = Target("get-only", type, member).Replace(type + " " + parameter + ")", type + "? " + parameter + " = null)", StringComparison.Ordinal)
+                                                         .Replace(member + " = " + parameter + ";", member + " = " + parameter + "!;", StringComparison.Ordinal);
+            Assert.Contains("[" + directive + "] member '" + parameter + "' does not name a ", OnlyReport(Source(target, "[" + directive + "(\"" + parameter + "\")]", "d.Id"), id), StringComparison.Ordinal);
+        }
+
         /// <summary>Nothing copies an object that is one type on both sides, so its share is in force whoever sets the member.</summary>
         [Theory]
         [InlineData("properties")]

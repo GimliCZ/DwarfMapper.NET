@@ -254,8 +254,8 @@ namespace DwarfMapper.Generator.Tests
             // Must not error.
             Assert.DoesNotContain(diag, d => d.Severity == DiagnosticSeverity.Error);
             GeneratorAssert.EmitsCompilableCode(src);
-            // The generated code should contain "HasValue" for the null-preserving ternary.
-            Assert.Contains("HasValue", generated, StringComparison.Ordinal);
+            // The two arms of the ternary, a Status and a null, have no type in common: the cast gives them one.
+            Assert.Contains("X = __s.X.HasValue ? (global::Demo.Status?)(global::Demo.Status)__s.X.Value : null", generated, StringComparison.Ordinal);
         }
 
         [Fact]

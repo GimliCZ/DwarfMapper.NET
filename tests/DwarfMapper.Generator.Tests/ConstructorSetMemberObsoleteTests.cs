@@ -146,8 +146,9 @@ namespace DwarfMapper.Generator.Tests
             foreach (var form in Projected)
             {
                 var report = Assert.Single(Reports(Retired(form, shape, ""), "DWARF028"));
-                Assert.Contains("IgnoreObsoleteMembers", report.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-                Assert.DoesNotContain("[MapIgnore]", report.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                Assert.Contains("cannot be translated to SQL: IgnoreObsoleteMembers would leave the constructor's parameter '", report.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                Assert.Contains("' to its default, and an expression tree cannot leave an argument out (CS0854); map this type at runtime, or mark a constructor without the parameter " +
+                                "[DwarfMapperConstructor]", report.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             }
         }
 
