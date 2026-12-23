@@ -98,5 +98,25 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("private static global::Demo.Box<string?> __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
             Assert.Contains("private static global::Demo.Base<string?> __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
         }
+
+        /// <summary>What the operator returns is no <c>long</c> under any spelling, so the shim is typed by the destination and widens it.</summary>
+        [Fact]
+        public void A_number_the_operator_returns_is_widened_to_the_destinations()
+        {
+            const string source = """
+                                  #nullable enable
+                                  using DwarfMapper;
+                                  namespace Demo;
+                                  public readonly struct Num(int value) { private readonly int _value = value; public static implicit operator int(Num n) => n._value; }
+                                  public class Src { public Num A { get; set; } = new(7); }
+                                  public class Dst { public long A { get; set; } }
+                                  [DwarfMapper] public partial class M { public partial Dst Map(Src s); }
+                                  public static class Probe { public static object Run() => new M().Map(new Src()).A; }
+                                  """;
+
+            var generated = GeneratorAssert.CompilesClean(source);
+            Assert.Contains("private static long __DwarfMap_UserConv_Num_To_Int64_", generated, StringComparison.Ordinal);
+            Assert.Equal(7L, GeneratorTestHarness.RunAndEmit(source).Assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
     }
 }

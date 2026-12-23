@@ -181,6 +181,17 @@ namespace DwarfMapper.Generator.Tests
                 "new SrcV(7, -5)",
                 "d.X + \",\" + d.Y",
                 "7,0"),
+            // The initializer runs with the constructor; the value it leaves is overwritten either way, so here too it is counted.
+            ["a field with an initializer beside a record's positional properties"] = new(
+                """
+                public record struct SrcV(int X) { public int Y = 0; }
+                public record struct DstV(int X) { public static int Made; public int Y = ++Made; }
+                """,
+                "[DwarfMapper]",
+                "",
+                "new SrcV(1) { Y = 7 }",
+                "d.X + \",\" + d.Y + \",\" + System.Threading.Interlocked.Exchange(ref DstV.Made, 0)",
+                "1,7,1"),
             // The declaration has no body; the implementation, which the map runs, has one.
             ["a partial property whose implementation has a body"] = new(
                 """

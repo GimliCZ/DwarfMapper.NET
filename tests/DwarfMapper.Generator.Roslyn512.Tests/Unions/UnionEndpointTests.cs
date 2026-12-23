@@ -588,6 +588,31 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Contains(Messages(run, "DWARF035"), m => m.Contains("is not a case type of the union 'Demo.Pet'", StringComparison.Ordinal));
         }
 
+        /// <summary>An arm may make a type that derives from one of the destination's cases: the union holds the object as that case.</summary>
+        [Fact]
+        public void An_arm_can_make_a_type_that_derives_from_a_case_of_the_destination()
+        {
+            var run = Roslyn512Harness.CompilesClean(Pets + ShowPetDto + """
+                public record class PuppyDto(string Name) : DogDto(Name);
+                [DwarfMapper] public partial class M
+                {
+                    [MapDerivedType<Cat, CatDto>]
+                    [MapDerivedType<Dog, PuppyDto>]
+                    public partial PetDto Map(Pet p);
+                }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var m = new M();
+                        return Show.Of(m.Map(new Pet(new Cat("tom"))).Value) + "|" + Show.Of(m.Map(new Pet(new Dog("rex"))).Value);
+                    }
+                }
+                """);
+
+            Assert.Equal("CatDto { Name = tom }|PuppyDto { Name = rex }", Run(run));
+        }
+
         [Fact]
         public void An_explicit_arm_whose_target_does_not_convert_to_the_target_union_is_DWARF035()
         {
