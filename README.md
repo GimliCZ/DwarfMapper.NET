@@ -519,10 +519,11 @@ public partial class OrderMapper
   abstract/interface source type under auto-nesting is `DWARF033` — declare an explicit method or `[MapDerivedType]`
   instead.
 - **Custom conversions** use `[MapProperty(src, tgt, Use = nameof(Method))]`, where `Method` takes the source member
-  type and returns the destination type. Of overloads, the one C# calls for the source member is meant. A method named
+  type and returns the destination type. Of overloads, the one closest to the source member's type is meant. A method named
   this way is for the members that name it: it converts nothing else, and the directives of a mapping method named this
-  way apply to no other member. They hold for the object it maps and for those of the same types inside it. A method that
-  no `Use` names is found by its types.
+  way apply to no other member. They hold for the object it maps and for those of the same types inside it; what another
+  mapping method of the mapper takes over on the way is mapped by that one, with all that is in it. A method that no
+  `Use` names is found by its types.
 - **Null substitution & conditions**: `[MapProperty(src, tgt, NullSubstitute = "(none)")]` emits `src ?? "(none)"` for a
   nullable source (members and constructor arguments without a converter; the value is type-checked → `DWARF049`).
   `[MapProperty(src, tgt, When = nameof(Predicate))]` guards the assignment — `if (Predicate(s)) dst.X = …;` — where
@@ -648,8 +649,8 @@ case-insensitively) and emitted directly: `Tenant = tenant`. Precedence is `[Map
 parameter > by-name source member. An extra parameter that matches no destination is the `DWARF047` suggestion. Extra
 parameters are **not** propagated into nested mappings (the nested mapper keeps its single-source signature) — pass
 values explicitly where needed. The method's own directives do hold for an object of the same types inside the one it
-maps, unless another method of the mapper maps those types. A map of a collection, a `[MapDerivedType]` method and the
-map of a union take none (`DWARF003`).
+maps, unless another method of the mapper maps those types or takes over an object on the way there. A map of a
+collection, a `[MapDerivedType]` method and the map of a union take none (`DWARF003`).
 
 **Hooks.** `[BeforeMap]` (`void Hook(TSource)`) and `[AfterMap]` (`void Hook(TTarget)` or `void Hook(TSource, TTarget)`)
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination
@@ -692,7 +693,9 @@ public partial class Mapper
 Every **mandatory** constructor parameter must be satisfied — if DwarfMapper cannot find a matching source member for a
 non-optional, non-`params` parameter, it emits `DWARF024 ConstructorParameterUnmapped` (a build error). Optional
 parameters and `params` arrays with no matching source are omitted and take their declared default. Positional record
-members that are satisfied by a constructor parameter are not double-assigned in the object initializer.
+members that are satisfied by a constructor parameter are not double-assigned in the object initializer. A parameter
+satisfies the member that is spelled as it is or, where the type has none, the one that differs from it in case alone:
+`text` satisfies `Text`. Beside a property `text` of its own, `Text` is a member like any other and has to be mapped.
 
 **Constructor selection policy** (deterministic, in order):
 

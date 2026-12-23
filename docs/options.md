@@ -34,7 +34,7 @@ The policy options layer (`CaseInsensitive`, `NameConvention`, `EnumStrategy`, `
 | `RequiredMapping` | `RequiredMappingStrategy` | `Target` | `Target`: every destination member must be mapped. `Both`: also require every source member to be read (`DWARF039`), by each map the mapper declares and by the maps of its elements or arms. |
 | `GenerateExtensions` | `bool` | `true` | Emit `source.ToTarget()` convenience extension methods (namespace `DwarfMapper.Extensions`). `false` suppresses them for this mapper. |
 | `AutoMatchMembers` | `bool` | `true` | `false` = explicit-only (trust-boundary guard): nothing is wired by name, every member needs `[MapProperty]`/`[MapValue]` or `[MapIgnore]`, and a would-be auto-match raises `DWARF072`. Stops an untrusted same-named field (e.g. `IsAdmin`) over-posting onto a protected member. |
-| `IgnoreObsoleteMembers` | `bool` | `false` | Drop `[Obsolete]` members from mapping: an obsolete destination is neither required nor auto-populated, an obsolete source needn't be consumed (no `DWARF039`). An explicit `[MapProperty]`/`[MapValue]` still opts a specific one back in. A constructor parameter that sets one is left to its default; a member C# cannot leave out, a `required` one or one whose parameter has no default, is `DWARF079`. |
+| `IgnoreObsoleteMembers` | `bool` | `false` | Drop `[Obsolete]` members from mapping: an obsolete destination is neither required nor auto-populated, an obsolete source needn't be consumed (no `DWARF039`). An explicit `[MapProperty]`/`[MapValue]` still opts a specific one back in. A constructor parameter that sets one is left to its default; a member C# cannot leave out, a `required` one or one whose parameter has no default, is `DWARF079`. A member declared `new` is judged by itself and not by the one it hides, an `override` with the one it overrides. |
 | `RegisterCollectionShapes` | `bool` | `true` | Also register each declared object map into the ambient registry under the common **collection shapes**, so `IDwarfMapper.Map<ICollection<TTarget>>(listOfSources)` resolves without declaring a separate collection pair. Emitted at compile time — no reflection, no runtime synthesis. Six rows per pair, all keyed on `IEnumerable<TSource>`, so a `List`, an array, a `HashSet` and a lazy LINQ iterator are served by one entry. `false` keeps the table minimal for a mapper never reached through the facade over a collection. |
 | `EnumStringSource` | `EnumStringSource` | `Attribute` | Which text an enum member maps to and from when the other side is a `string`. `Attribute` (default): `[EnumMember(Value="…")]`, else `[Description("…")]`, else the identifier — so `InProgress` ↔ `"in_progress"` with no converter. `Identifier`: always the C# member name, exactly as `Enum.ToString()`/`Enum.Parse` use it. **The one-line answer to `DWARF083`**: `[Description]` is overwhelmingly a *display* annotation, and under the default it silently becomes the *persistence* format — a store full of `"NextDay"` starts receiving `"Next-Day"`. Applies to both directions and to `[assembly: DwarfMapperDefaults]`. Non-`[Flags]` enums only (a `[Flags]` string form is the comma-joined list `Enum.ToString` builds from identifiers, so the two settings agree). |
 <!-- endtable -->
@@ -129,12 +129,20 @@ attribute. Two consequences follow from it, and both are enforced:
 - **A method dedicated by route 1 or 2 is withheld from route 3.** Naming a converter for a member states
   that it belongs to that member; it is not an offer to convert every pair of those types. The reservation is
   **mapper-wide**, not per-method — a sibling method that declares no `Use=` of its own does not get to
-  borrow one. Of overloads, the one C# calls is dedicated; another method of the same name stays on offer.
+  borrow one. Of overloads, the one closest to the member's type is dedicated, as in a call written by hand; another
+  method of the same name stays on offer.
   A **mapping** method dedicated this way still maps by its own directives what it finds of its own types inside the
-  object it is given, and only there. (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such
-  objects in two ways is `DWARF032`.)
+  object it is given, and only there. What another mapping method takes over on the way is mapped by that one, with all
+  that is in it; a directive written for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`) holds there too.
+  (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such objects in two ways, to different
+  values, is `DWARF032`.)
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
+
+**The method that is chosen is the one that is called.** A converter takes the value and nothing more, and gives something
+back. Another method of its name can be closer to the value in C#'s eyes and still be no converter for it: one that is
+dedicated elsewhere, gives something else or nothing, or has a further parameter, even an optional one. So where a name is
+shared, the generated call says which method it means: `Conv((Shape)(s.Outline))`.
 
 **A list, array, set or dictionary goes by its elements.** `List<Dto> MapMany(IEnumerable<Order> all) =>
 all.Select(Map).ToList()` has the signature of a converter and is a convenience for the callers of the mapper. Called for a

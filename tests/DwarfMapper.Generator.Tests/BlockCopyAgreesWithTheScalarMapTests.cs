@@ -41,6 +41,16 @@ namespace DwarfMapper.Generator.Tests
                 "new SrcV { X = 1, Legacy = 7 }",
                 "d.X + \",\" + d.Legacy",
                 "1,0"),
+            ["an obsolete internal member under IgnoreObsoleteMembers"] = new(
+                """
+                public struct SrcV { public int X; [System.Obsolete] internal int Legacy; }
+                public struct DstV { public int X; [System.Obsolete] internal int Legacy; }
+                """,
+                "[DwarfMapper(IgnoreObsoleteMembers = true, AllowNonPublic = true)]",
+                "",
+                "new SrcV { X = 1, Legacy = 7 }",
+                "d.X + \",\" + d.Legacy",
+                "1,0"),
             ["properties whose accessors reach the other field"] = new(
                 """
                 public struct SrcV { private int _a; private int _b; public int X { get => _a; set => _a = value; } public int Y { get => _b; set => _b = value; } }

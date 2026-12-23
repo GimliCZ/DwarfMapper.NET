@@ -84,7 +84,7 @@ namespace DwarfMapper.Generator.Pipeline
             var ignored = new HashSet<string>(IgnoreNameComparer);
             if (policy.IgnoreObsolete)
             {
-                ignored.UnionWith(ObsoleteMemberNames(t));
+                ignored.UnionWith(ObsoleteMemberNames(t, compilation, policy.AllowNonPublic));
             }
 
             var declared = DeclaredPartialFor(decls, s, t);

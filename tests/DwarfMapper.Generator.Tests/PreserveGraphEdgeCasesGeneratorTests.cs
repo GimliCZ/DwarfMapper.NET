@@ -198,6 +198,24 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("1,2 True", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
 
+        /// <summary>A sequence that can say how many it has costs one array and no list to grow and copy; that is all there is to see of it.</summary>
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("ReferenceHandling = ReferenceHandlingStrategy.Preserve", "ctx.SetReferenceAs<long[]>(src, __ra); ")]
+        public void B3_A_sequence_that_can_say_how_many_it_has_fills_an_array_of_that_size(string options, string registered)
+        {
+            var source = $$"""
+                           using System.Collections.Generic; using DwarfMapper; namespace Demo;
+                           public class Src { public IEnumerable<int> Nums { get; set; } = new List<int>(); }
+                           public class Dst { public long[] Nums { get; set; } = []; }
+                           [DwarfMapper({{options}})]
+                           public partial class M { public partial Dst Map(Src s); }
+                           """;
+            var generated = string.Join(" ", GeneratorAssert.CompilesClean(source).Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+            Assert.Contains("if (global::System.Linq.Enumerable.TryGetNonEnumeratedCount(src, out var __n)) { var __ra = new long[__n]; var __ai = 0; " +
+                            "foreach (var __item in src) { __ra[__ai++] = __item; } " + registered + "return __ra; }", generated, StringComparison.Ordinal);
+        }
+
         /// <summary>
         ///     Two parents sharing an IEnumerable&lt;int&gt; source → one target int[] (Assert.Same).
         ///     This verifies that the registration-before-fill fix works at generator level (compiles).

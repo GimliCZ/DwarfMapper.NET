@@ -435,7 +435,8 @@ namespace DwarfMapper.Generator.Tests
 
         private static ConstructorDirectives Renames(string source, string target)
         {
-            return new ConstructorDirectives([(source, target, null, false)],
+            return new ConstructorDirectives(new Dictionary<string, ISymbol>(),
+                [(source, target, null, false)],
                 [],
                 new Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>(),
                 null,

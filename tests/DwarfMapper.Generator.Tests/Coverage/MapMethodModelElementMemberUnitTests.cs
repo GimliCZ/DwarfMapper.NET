@@ -42,7 +42,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var none = Model().ElementMember;
 
             Assert.Null(none.ConverterMethod);
-            Assert.Null(none.EmitConverterMethod);
+            Assert.Null(none.Converter);
             Assert.Equal(NullHandling.None, none.NullHandling);
             Assert.False(none.ConverterNeedsDepthCtx);
             Assert.False(none.SourceIsNullableRef);

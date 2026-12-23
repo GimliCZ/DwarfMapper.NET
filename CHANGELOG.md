@@ -134,8 +134,19 @@ section must stay under 125,000 characters.
   to its member without regard to case, but a directive reached the parameter only under the parameter's own name. For a
   class with `Dst(string text)` and a get-only `Text`, `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]` was dropped,
   its `Use` with it, and `Text` got the source member of its own name. Nothing reported it. The parameter now takes the
-  directive under either name; two directives for one parameter are `DWARF011`. A positional record, whose parameter and
-  member are spelled alike, was not affected. Fix: if a mapper relied on the dropped directive, remove it.
+  directive under either name; two directives for one parameter are `DWARF011`, and one in a third spelling, which was
+  dropped as well, is `DWARF008`. A positional record, whose parameter and member are spelled alike, was not affected.
+  Fix: if a mapper relied on the dropped directive, remove it.
+- **Beside a member that is spelled as the constructor's parameter, one that differs in case alone is mapped by itself.** For
+  a class with `Dst(string text)`, a property `text` and a settable `Text`, both counted as set by the parameter: a
+  directive for `Text` was dropped by `.Map`, and without one `Text` stayed at its default, with nothing reported. It is
+  assigned now, and a map that has nothing for it is `DWARF001`. Fix: map the member, or name it in a `[MapIgnore]`.
+- **What a directive says of a member holds for the parameter that `NameConvention.Flexible` finds for it.** A query follows
+  the convention to a constructor's parameter: `first_name` sets `FirstName`. A `[MapIgnore]` for `FirstName` was dropped
+  there and is `DWARF079` or `DWARF028` now, as for a parameter `firstName`. A `[MapProperty]` for it, which was `DWARF008`
+  for a get-only member and applied after the constructor for a settable one, gives the parameter its value. A `required`
+  member is set in the initializer as well, where the generated file did not compile. Fix: give the parameter a source, or
+  mark a constructor without it `[DwarfMapperConstructor]`.
 - **A method a member names with `Use` is for the members that name it, wherever a value is converted.** A method named
   with `Use`, or as a `[MapConstructor]` factory, is not taken for another member whose types it fits. Constructor
   parameters matched by name, dotted targets and the leaves of a `[FlattenGraph]` node took it all the same, and every
@@ -151,15 +162,21 @@ section must stay under 125,000 characters.
   object was mapped member by member, or it was `DWARF005`. Such a method is found by its types again, like every other
   method of the mapper, and beside a map of the same types it is `DWARF013`. Fix: move a method that should not convert
   anything by itself to another class.
+- **The method that is chosen for a value is the one that is called.** A converter that the mapper found by its types, or
+  that a `Use` names, was called by its name alone, and C# can find another method of that name closer to the value. Beside
+  `int Conv(Shape s)`, a member of a derived type got what `int Conv(Circle c, int digits = 2)` made of it, or a `params` or
+  a generic method, and nothing reported it. None of these is a converter for the member, and none is called any more. Fix:
+  where the other method is the one you want, give it the member's type as its only parameter and name it with `Use`.
 - **What a mapping method says about its pair holds for the objects of the pair inside the one it maps.** A method that
   takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for no user inside:
   a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of two
   `[MapDerivedType]` methods for one pair, the second took the directives of the first for the arm of its own type. Both
-  follow their own now, as a method that takes the source alone does. Under `ReferenceHandling = Preserve` one object has
-  one counterpart, so a mapper in which one call would map objects of the pair in two ways is refused (`DWARF032`). Fix:
-  to have the directives everywhere, write them for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`,
-  `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them, declare a mapping method for the
-  pair that has none.
+  follow their own now, as a method that takes the source alone does. What another mapping method of the mapper takes over
+  on the way is mapped by that one, as before, with all that is in it. Under `ReferenceHandling = Preserve` one object has
+  one counterpart, so a mapper in which one call would map objects of the pair in two ways, to different values, is refused
+  (`DWARF032`). Fix: to have the directives everywhere, write them for the pair on the mapper class
+  (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them,
+  declare a mapping method for the pair that has none.
 - **`RequiredMapping = Both` asks every map the mapper declares.** A `[GenerateMap]` pair, a map of a collection or a
   dictionary, a `[MapDerivedType]` method and the map of a union never reported a source member that nothing reads
   (`DWARF039`), nor did a span or stream map whose elements are collections. A pair answers for itself now, a map of a
@@ -221,8 +238,8 @@ section must stay under 125,000 characters.
   left to its default, a member the `[MapConstructor]` factory sets, one put together from dotted targets, a `[MapProperty]`
   with `Use`, `When`, `NullSubstitute` or `StringFormat` beside it, or two of the three directives for one member. Fix:
   remove the directive where you want the copy the member had.
-- **`[RestatesBase]` compares every member the base pair settles, and so reports drift it passed over (`DWARF085`,
-  Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
+- **`[RestatesBase]` compares what a constructor sets and what the base pair ignores too, and so reports drift it passed
+  over (`DWARF085`, Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
   `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived
   pair's `Map` and `Update` the first alone was checked. A base pair that only dispatches, a `[MapDerivedType]` map over
   abstract types, has no member to compare; the attribute did nothing there, and is now refused with `DWARF084`. Fix:
@@ -315,8 +332,20 @@ section must stay under 125,000 characters.
 - **A `Use` is checked against the overload C# calls.** The first overload declared that takes the member and gives what
   the destination holds was accepted, while the call in the generated file goes to the closest one. Where that one gives
   something else, the generated file did not compile (`CS0029`); it is `DWARF014` now.
+- **A converter runs although another method of its name fits the value more closely.** The call was written by the name
+  alone. Beside a closer method that gives something else, or nothing, the generated file did not compile (`CS0029`), nor
+  beside one that is as close (`CS0121`), nor in a mapper whose `[GenerateMap]` pairs, all called `Map`, take a type and
+  one derived from it. A map that shares its name with the method that converts for it, `partial string Map(int n)` beside
+  `string Map(long n)`, compiled and called itself, so every value ended in an `InsufficientExecutionStackException`.
+- **`IgnoreObsoleteMembers` asks the member that a name means.** A member declared `new` was left out for an `[Obsolete]` one
+  that it hides, and a public one for a private `[Obsolete]` one of its name further down, so its value was not mapped and
+  nothing reported it. An `[Obsolete]` member that an interface inherits from another is left out now like one of its own:
+  a map into the interface was refused for it (`DWARF007`), and one out of it had to read it (`DWARF039`).
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
+- **A settable member is mapped behind a `[MapConstructor]` factory whatever a field is called.** For a class with a
+  `private readonly` field or a constant `items` and a property `Items`, the source's `Items` was left out, with nothing
+  reported: a field that only the constructor can set was taken for the property of that name in another case.
 - **A projection initializes a `required` member that a constructor parameter sets.** C# wants such a member in the
   object initializer too, unless the constructor says `[SetsRequiredMembers]`. `.Map` wrote it there and `.Project` did
   not, so the generated file did not compile (`CS9035`), for the projected type and for one nested in it.

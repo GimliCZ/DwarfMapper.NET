@@ -369,7 +369,9 @@ namespace DwarfMapper.Generator.Tests
         {
             var (diagnostics, _) = GeneratorTestHarness.Run(Source("projection", Shape(shape), Ignore("projection")));
             var reported = Assert.Single(diagnostics, d => d.Id == "DWARF028");
-            Assert.Contains("Text", reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+            Assert.Equal("Projection member 'Text' cannot be translated to SQL: [MapIgnore] would leave the constructor's parameter 'Text' to its default, and an expression tree cannot leave an " +
+                         "argument out (CS0854); map this type at runtime, or mark a constructor without the parameter [DwarfMapperConstructor].",
+                reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), ignoreCase: true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "DWARF024" or "DWARF079");
         }
 

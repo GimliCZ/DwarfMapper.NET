@@ -70,27 +70,17 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Whether <paramref name="memberName" /> is declared <c>required</c> anywhere in the target's
-        ///     hierarchy. Matched ordinal-ignore-case to line up with the rest of the required-member handling,
-        ///     which uses that comparer throughout.
+        ///     Whether the member <paramref name="memberName" /> is declared <c>required</c> anywhere in the target's
+        ///     hierarchy.
         /// </summary>
         private static bool IsRequiredMember(INamedTypeSymbol targetType, string memberName)
         {
-            foreach (var current in TypeAndBasesBelowObject(targetType))
-                foreach (var member in current.GetMembers())
-                {
-                    if (!StringComparer.OrdinalIgnoreCase.Equals(member.Name, memberName))
+            foreach (var current in MemberFacts.TypeAndBasesBelowObject(targetType))
+                foreach (var member in current.GetMembers(memberName))
+                    if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
                     {
-                        continue;
+                        return true;
                     }
-
-                    switch (member)
-                    {
-                        case IPropertySymbol { IsRequired: true }:
-                        case IFieldSymbol { IsRequired: true }:
-                            return true;
-                    }
-                }
 
             return false;
         }
@@ -138,12 +128,11 @@ namespace DwarfMapper.Generator.Pipeline
             // Named for the fact rather than for the constructor, because the update-into case has no constructor
             // and reading it as "the ctor sets them" would be nonsense at that call site.
             bool requiredMembersAlreadySatisfied = false,
-            // Destination members a [MapConstructor] FACTORY owns, and which the generator therefore does not
-            // assign. Distinct from consumedCtorParams, which those members also appear in: a constructor
-            // PARAMETER carries a mapped source value, whereas a factory-excluded member carries whatever the
-            // factory chose and drops the source value silently. Only the second is a data-loss hazard, so only
-            // the second raises DWARF080. Null when no factory is in force.
-            IReadOnlyCollection<string>? factoryExcludedMembers = null,
+            // Whether a [MapConstructor] FACTORY builds the target. The members in consumedCtorParams are then those
+            // the factory owns, which the generator does not assign. A constructor PARAMETER carries a mapped source
+            // value, whereas such a member carries whatever the factory chose and drops the source value silently.
+            // Only the second is a data-loss hazard, so only the second raises DWARF080.
+            bool builtByFactory = false,
             // Destination members the caller asked to SHARE with [MapShare], read by TryPlanShare. Optional, and
             // an absent list means "the caller forced nothing" rather than "no share at all": the AUTOMATIC share
             // is a property of the TYPES and needs no directive, exactly as the blit needs no [Reinterpret].
@@ -166,7 +155,7 @@ namespace DwarfMapper.Generator.Pipeline
             // targeted (by [MapProperty]/[MapValue]) is left OUT of the ignore set, so the developer can opt a
             // specific one back in without tripping the ignore-vs-explicit conflict (DWARF012).
             ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, targetType, explicitMaps, mapValues));
+            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, NamedOrHidden(targetType, compilation, options.AllowNonPublic), explicitMaps, mapValues));
 
             var extrasByTarget = ExtrasByTarget(mapPropertyExtras);
 
@@ -239,7 +228,7 @@ namespace DwarfMapper.Generator.Pipeline
                 extraParams,
                 stringFormats,
                 requiredMembersAlreadySatisfied,
-                factoryExcludedMembers,
+                builtByFactory,
                 ignoredSourceMembers,
                 settings.ReservedConverters);
             var lookups = new MemberLookups(comparer,
@@ -279,7 +268,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // Satisfied via ctor param → not a silent loss.
                 var setWhileBuilding = consumedCtorParams is not null && consumedCtorParams.Contains(readOnly.Name);
-                if (setWhileBuilding && factoryExcludedMembers is null)
+                if (setWhileBuilding && !builtByFactory)
                 {
                     continue;
                 }
@@ -544,8 +533,7 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             Dictionary<string, SynthesizedMethod> synthesized,
             NestedMappingRegistry nestedRegistry,
-            out MemberMap[] ctorArgs,
-            out HashSet<string> consumedParams)
+            out MemberMap[] ctorArgs)
         {
             // The settings' values under the names this body has always used (round 31 T08).
             var compilation = settings.Compilation;
@@ -566,7 +554,7 @@ namespace DwarfMapper.Generator.Pipeline
             var explicitForParams = new Dictionary<string, (string Source, string Target, string? Use, bool AllowNull)>(StringComparer.Ordinal);
             foreach (var map in directives.Maps)
             {
-                if (ConstructorSelector.ParameterNamed(ctor, map.Target) is not { } named)
+                if (directives.ParameterNamed(ctor, map.Target) is not { } named)
                 {
                     continue;
                 }
@@ -586,9 +574,6 @@ namespace DwarfMapper.Generator.Pipeline
                 .ToDictionary(g => g.Key, g => g.ToList(), comparer);
 
             var args = new List<MemberMap>();
-            // Case-insensitive set for deduplication (positional record param names can differ in case).
-            var consumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            consumedParams = consumed;
             var allOk = true;
             var copies = new CopyRequest(directives.Reinterpreted, directives.Shared, directives.Dense, settings, allMethods, autoCandidates, nestedRegistry, location, synthesized, diagnostics);
 
@@ -683,10 +668,11 @@ namespace DwarfMapper.Generator.Pipeline
                             out var eConv,
                             out var eNull,
                             out var eNeedsCtx,
-                            out var eConvParamType,
+                            out var eConvParameter,
                             nestedRegistry))
                     {
-                        if (!TryApplyModifiers(value, ref eConv, out var substitute, synthesized, compilation, diagnostics))
+                        var converter = (Method: eConv, Parameter: eConvParameter);
+                        if (!TryApplyModifiers(value, ref converter, out var substitute, synthesized, compilation, diagnostics))
                         {
                             allOk = false;
                             continue;
@@ -694,21 +680,21 @@ namespace DwarfMapper.Generator.Pipeline
 
                         args.Add(new MemberMap(param.Name,
                             explicitInfo.Source,
-                            eConv,
+                            converter.Method,
                             eNull,
                             eNeedsCtx,
                             SourceMayBeNullRef(srcType),
-                            ConverterParamTypeFqn: eConvParamType,
+                            ConverterParameter: converter.Parameter,
                             LiftTargetFqn: LiftTarget(param.Type),
-                            SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcType, sourceType, compilation, allowNonPublic),
+                            SourceReachesSourceType: LeadsBack(srcType),
                             NullSubstituteLiteral: substitute,
                             // Same raw-assign rule as the member path: a nullable reference bound bare to a
                             // non-nullable parameter is null-forgiven by the emitter and reported as DWARF070
                             // below. It used to be set on members only, so `Alias = s.Alias!` and
                             // `alias: s.Alias` (CS8604, unsuppressible in a .g.cs) came out of ONE method.
                             // A substitute has answered the null, there as here.
-                            NullRefIntoNonNullable: substitute is null && IsDirectNullRefAssign(eConv, eNull, srcType, param.Type),
-                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((eConv, eConvParamType),
+                            NullRefIntoNonNullable: substitute is null && IsDirectNullRefAssign(converter.Method, eNull, srcType, param.Type),
+                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(converter,
                                 srcType,
                                 param.Type,
                                 autoCandidates,
@@ -719,14 +705,13 @@ namespace DwarfMapper.Generator.Pipeline
                             // Round 29 T2.9: the converter's RETURN annotation, on the constructor-argument
                             // path too — `new Dst(inner: ToDto(s.Inner))` is CS8604 when ToDto returns
                             // ChildDto? and the parameter is ChildDto.
-                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((eConv, eConvParamType),
+                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(converter,
                                 param.Type,
                                 autoCandidates,
                                 allMethods,
                                 param.Name,
                                 location,
                                 diagnostics)));
-                        consumedParams.Add(param.Name);
                     }
                     else
                     {
@@ -746,11 +731,10 @@ namespace DwarfMapper.Generator.Pipeline
                     // MANDATORY unmatched parameter breaks completeness (DWARF024).
                     if (param.HasExplicitDefaultValue || param.IsParams)
                     {
-                        // Account for it (positional record params also surface as init/get properties;
-                        // marking consumed excludes the matching property from the object-initializer AND
-                        // from completeness diagnostics) but do NOT add it to args — the emitted call omits
-                        // it so C# supplies the declared default / empty params array.
-                        consumedParams.Add(param.Name);
+                        // Do NOT add it to args — the emitted call omits it so C# supplies the declared default /
+                        // empty params array. It sets its member all the same (positional record params also surface
+                        // as init/get properties), which stays out of the object-initializer AND of the completeness
+                        // diagnostics (ConstructorDirectives.NamesOf).
                         if (directives.CopiedMember(param) is { } uncopied)
                         {
                             copies.RefuseAll(uncopied, $"is left to the default of the constructor's parameter '{param.Name}', because no source member matches it, so there is nothing to copy — remove the directive");
@@ -793,7 +777,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var conv,
                         out var nullH,
                         out var needsCtx,
-                        out var convParamType,
+                        out var convParameter,
                         nestedRegistry))
                 {
                     args.Add(new MemberMap(param.Name,
@@ -802,11 +786,11 @@ namespace DwarfMapper.Generator.Pipeline
                         nullH,
                         needsCtx,
                         SourceMayBeNullRef(srcMember.Type),
-                        ConverterParamTypeFqn: convParamType,
+                        ConverterParameter: convParameter,
                         LiftTargetFqn: LiftTarget(param.Type),
-                        SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcMember.Type, sourceType, compilation, allowNonPublic),
+                        SourceReachesSourceType: LeadsBack(srcMember.Type),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, srcMember.Type, param.Type),
-                        ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParamType),
+                        ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParameter),
                             srcMember.Type,
                             param.Type,
                             autoCandidates,
@@ -814,14 +798,13 @@ namespace DwarfMapper.Generator.Pipeline
                             srcMember.Name,
                             location,
                             diagnostics),
-                        ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((conv, convParamType),
+                        ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((conv, convParameter),
                             param.Type,
                             autoCandidates,
                             allMethods,
                             param.Name,
                             location,
                             diagnostics)));
-                    consumedParams.Add(param.Name);
                 }
                 else
                 {
@@ -861,6 +844,9 @@ namespace DwarfMapper.Generator.Pipeline
             ctorArgs = args.ToArray();
             return allOk;
 
+            // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
+            bool LeadsBack(ITypeSymbol from) => isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(from, sourceType, compilation, allowNonPublic);
+
             // Whether an argument takes no conversion: a directive says how it is copied, or it is shared because it is proven
             // immutable. A refusal ends it as well. The initializer may name the member too (`required`), and would be told the same
             // again.
@@ -878,9 +864,8 @@ namespace DwarfMapper.Generator.Pipeline
                 args.Add(copied with
                 {
                     TargetName = parameter.Name,
-                    SourceReachesSourceType = isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(from, sourceType, compilation, allowNonPublic)
+                    SourceReachesSourceType = LeadsBack(from)
                 });
-                consumed.Add(parameter.Name);
                 return true;
             }
         }
@@ -1054,7 +1039,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </returns>
         private static bool TryApplyModifiers(
             DirectedValue value,
-            ref string? converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             out string? substitute,
             Dictionary<string, SynthesizedMethod> synthesized,
             Compilation compilation,
@@ -1074,8 +1059,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // B17: the helpers the resolution made for this value are taken back, because the format has replaced them and
                     // nothing would call them. Only what it ADDED: a helper an earlier member needed stays, and a later member
                     // that needs one of these makes it again.
-                    converter = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
-                    foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(converter), StringComparer.Ordinal).ToList())
+                    var format = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
+                    converter = (format, null);
+                    foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(format), StringComparer.Ordinal).ToList())
                         synthesized.Remove(orphan);
                 }
             }
@@ -1083,7 +1069,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (value.Extras.HasNullSub)
             {
                 string? refusal = null;
-                if (converter is not null)
+                if (converter.Method is not null)
                 {
                     refusal = " is not supported together with a converter (Use=)";
                 }

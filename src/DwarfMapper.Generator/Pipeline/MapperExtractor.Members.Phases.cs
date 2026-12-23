@@ -342,7 +342,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // UNLESS the member is `required` and the ctor lacks [SetsRequiredMembers] — in that case
                 // the member must also appear in the object initializer to satisfy CS9035.
                 var setWhileBuilding = IsAssignedByConstructorOnly(req.ConsumedCtorParams, req.RequiredMustInitialize, tgtName);
-                if (setWhileBuilding && req.FactoryExcludedMembers is null)
+                if (setWhileBuilding && !req.BuiltByFactory)
                 {
                     // The argument was resolved with the directive (ResolveConstructorArguments). What is left to judge is a default
                     // accepted where nothing leaves one in place.
@@ -363,9 +363,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Round 37 (M-24): a factory has given the member its value, so the directive is not followed. Louder than the hint for
-                // a source member of the same name, because somebody wrote this one down. The set matches in any case; a directive
-                // has to name the member as it is written, or it names nothing and falls through to DWARF008.
-                if (setWhileBuilding && req.FactoryExcludedMembers.Contains(tgtName, StringComparer.Ordinal))
+                // a source member of the same name, because somebody wrote this one down.
+                if (setWhileBuilding)
                 {
                     acc.Diagnostics.Add(FactoryOwns(tgtName, "the value its [MapProperty] asks for", DiagnosticSeverity.Warning, req.Location));
                     continue;
@@ -446,12 +445,13 @@ namespace DwarfMapper.Generator.Pipeline
                         out var conv,
                         out var nullH,
                         out var convNeedsCtx,
-                        out var convParamType,
+                        out var convParameter,
                         req.NestedRegistry))
                 {
+                    var converter = (Method: conv, Parameter: convParameter);
                     // StringFormat and NullSubstitute. One that does not fit is reported there and the member is added all the same: no
                     // map is generated, and a member left out would be reported a second time.
-                    TryApplyModifiers(value, ref conv, out var nullSubLit, acc.Synthesized, req.Compilation, acc.Diagnostics);
+                    TryApplyModifiers(value, ref converter, out var nullSubLit, acc.Synthesized, req.Compilation, acc.Diagnostics);
 
                     // When: a guarded assignment, and the default it may leave in place.
                     string? whenPred = null;
@@ -507,24 +507,24 @@ namespace DwarfMapper.Generator.Pipeline
 
                     acc.Result.Add(new MemberMap(tgtName,
                         srcName,
-                        conv,
+                        converter.Method,
                         nullH,
                         convNeedsCtx,
                         SourceMayBeNullRef(srcMatch),
-                        ConverterParamTypeFqn: convParamType,
+                        ConverterParameter: converter.Parameter,
                         LiftTargetFqn: LiftTarget(tgtType),
                         NullSubstituteLiteral: nullSubLit,
                         WhenPredicate: whenPred,
                         // NullSubstitute already coalesces the null away (`src.X ?? literal`), so the assignment
                         // is provably non-null and needs neither the '!' nor DWARF070.
-                        NullRefIntoNonNullable: nullSubLit is null && IsDirectNullRefAssign(conv, nullH, srcMatch, tgtType),
+                        NullRefIntoNonNullable: nullSubLit is null && IsDirectNullRefAssign(converter.Method, nullH, srcMatch, tgtType),
                         // Same nested nullable→non-nullable forgiveness as the auto-match path; skipped when
                         // NullSubstitute already handled the null.
                         // Round 29 T2.9, on every converter-bearing member site: the converter's own RETURN
                         // annotation. Skipped when NullSubstitute already coalesced the null away, for the same
                         // reason the argument half is.
                         ConverterReturnIsNullableRef: nullSubLit is null &&
-                                                      ForgiveConverterNullableReturn((conv, convParamType),
+                                                      ForgiveConverterNullableReturn(converter,
                                                           tgtType,
                                                           req.AutoCandidates,
                                                           req.AllMethods,
@@ -532,7 +532,7 @@ namespace DwarfMapper.Generator.Pipeline
                                                           req.Location,
                                                           acc.Diagnostics),
                         ConverterParamIsNonNullableRef: nullSubLit is null &&
-                                                        ForgiveNestedNullableArg((conv, convParamType),
+                                                        ForgiveNestedNullableArg(converter,
                                                             srcMatch,
                                                             tgtType,
                                                             req.AutoCandidates,
@@ -584,8 +584,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Only reported when a source member actually WOULD have supplied a value — a member nothing
                     // maps to loses nothing, and warning about it would be noise on every record type.
                     // Nor one a [MapProperty] names: that directive has been answered for already.
-                    if (req.FactoryExcludedMembers is not null &&
-                        req.FactoryExcludedMembers.Contains(target.Name, StringComparer.Ordinal) &&
+                    if (req.BuiltByFactory &&
                         !req.Ignores.Contains(target.Name) &&
                         !acc.HandledTargets.Contains(target.Name) &&
                         lookups.SourceGroups.ContainsKey(SourceGroupKey(lookups, target.Name)))
@@ -672,7 +671,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 out var epConv,
                                 out var epNull,
                                 out var epNeedsCtx,
-                                out var epConvParamType,
+                                out var epConvParameter,
                                 req.NestedRegistry) &&
                             !epNeedsCtx)
                         {
@@ -681,17 +680,17 @@ namespace DwarfMapper.Generator.Pipeline
                                 ConverterMethod = epConv,
                                 NullHandling = epNull,
                                 SourceIsNullableRef = SourceMayBeNullRef(ep.Type),
-                                ConverterParamTypeFqn = epConvParamType,
+                                ConverterParameter = epConvParameter,
                                 LiftTargetFqn = LiftTarget(target.Type),
                                 NullRefIntoNonNullable = IsDirectNullRefAssign(epConv, epNull, ep.Type, target.Type),
-                                ConverterReturnIsNullableRef = ForgiveConverterNullableReturn((epConv, epConvParamType),
+                                ConverterReturnIsNullableRef = ForgiveConverterNullableReturn((epConv, epConvParameter),
                                     target.Type,
                                     req.AutoCandidates,
                                     req.AllMethods,
                                     target.Name,
                                     req.Location,
                                     acc.Diagnostics),
-                                ConverterParamIsNonNullableRef = ForgiveNestedNullableArg((epConv, epConvParamType),
+                                ConverterParamIsNonNullableRef = ForgiveNestedNullableArg((epConv, epConvParameter),
                                     ep.Type,
                                     target.Type,
                                     req.AutoCandidates,
@@ -750,7 +749,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 out var fconv,
                                 out var fnull,
                                 out var fneedsCtx,
-                                out var fconvParamType,
+                                out var fconvParameter,
                                 req.NestedRegistry))
                         {
                             acc.Result.Add(new MemberMap(target.Name,
@@ -759,18 +758,18 @@ namespace DwarfMapper.Generator.Pipeline
                                 fnull,
                                 fneedsCtx,
                                 SourceMayBeNullRef(fm.LeafType),
-                                ConverterParamTypeFqn: fconvParamType,
+                                ConverterParameter: fconvParameter,
                                 LiftTargetFqn: LiftTarget(target.Type),
                                 NullRefIntoNonNullable:
                                 IsDirectNullRefAssign(fconv, fnull, fm.LeafType, target.Type),
-                                ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((fconv, fconvParamType),
+                                ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((fconv, fconvParameter),
                                     target.Type,
                                     req.AutoCandidates,
                                     req.AllMethods,
                                     target.Name,
                                     req.Location,
                                     acc.Diagnostics),
-                                ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((fconv, fconvParamType),
+                                ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((fconv, fconvParameter),
                                     fm.LeafType,
                                     target.Type,
                                     req.AutoCandidates,
@@ -837,7 +836,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var conv,
                         out var nullH,
                         out var needsCtx,
-                        out var convParamType,
+                        out var convParameter,
                         req.NestedRegistry))
                 {
                     // A nullable-reference source passed into a user-declared converter/map whose parameter is
@@ -855,11 +854,11 @@ namespace DwarfMapper.Generator.Pipeline
                         nullH,
                         needsCtx,
                         SourceMayBeNullRef(source.Type),
-                        ConverterParamTypeFqn: convParamType,
+                        ConverterParameter: convParameter,
                         LiftTargetFqn: LiftTarget(target.Type),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, source.Type, target.Type),
                         ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(
-                            (conv, convParamType),
+                            (conv, convParameter),
                             target.Type,
                             req.AutoCandidates,
                             req.AllMethods,
@@ -867,7 +866,7 @@ namespace DwarfMapper.Generator.Pipeline
                             req.Location,
                             acc.Diagnostics),
                         ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(
-                            (conv, convParamType),
+                            (conv, convParameter),
                             source.Type,
                             target.Type,
                             req.AutoCandidates,

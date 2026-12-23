@@ -164,7 +164,7 @@ namespace DwarfMapper.Generator.Model
     /// </param>
     /// <param name="FactoryParamTypeFqn">
     ///     The type the factory called takes: with the name it says which overload that is, as
-    ///     <see cref="MemberMap.ConverterParamTypeFqn" /> does for a converter.
+    ///     <see cref="ConverterParameter.TypeFqn" /> does for a converter.
     /// </param>
     /// <param name="Withheld">
     ///     When <c>true</c>, this method was RESOLVED but must not be EMITTED: its own completeness gate
@@ -393,6 +393,13 @@ namespace DwarfMapper.Generator.Model
         public MemberMap ElementMember => Members.Count > 0 ? Members[0] : NoElementMember;
 
         private static readonly MemberMap NoElementMember = new("", "");
+
+        /// <summary>
+        ///     What a map of a whole collection, dictionary or value returns
+        ///     (<see cref="IsTopLevelCollectionConversion" />): the call of the one converter it has. <see langword="null" />
+        ///     for every other map.
+        /// </summary>
+        public ConverterCall? WholeValue => IsTopLevelCollectionConversion ? ElementMember.Converter : null;
 
         /// <summary>The return-slot twin of <see cref="EmitParameterTypeSignature" />.</summary>
         public string EmitReturnTypeSignature => ReturnTypeSignature ?? ReturnTypeFullName;

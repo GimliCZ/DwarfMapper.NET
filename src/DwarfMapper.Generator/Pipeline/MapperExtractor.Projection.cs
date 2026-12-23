@@ -369,19 +369,26 @@ namespace DwarfMapper.Generator.Pipeline
             var compilation = settings.Compilation;
             var enumPolicy = settings.EnumPolicy;
             var options = settings.Options;
-            var retired = RetiredMembers(options.IgnoreObsolete, targetType, explicitMaps, mapValues);
+            // NameConvention.Flexible (1) must reach the projection path too, or the SAME mapper resolves members
+            // one way through .Map and another through .Project — the divergence the ambiguity fix below exists to
+            // prevent. Expressed as a comparer so it rides the existing propagation into nested/ctor resolvers.
+            var comparer = options.NameConvention == 1
+                ? FlexibleNameComparer.Instance
+                : options.CaseInsensitive
+                    ? StringComparer.OrdinalIgnoreCase
+                    : StringComparer.Ordinal;
             // Without the directives' other parts, which this endpoint refuses before it comes to an argument (DWARF028).
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
-                IgnorableMemberNames(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
+                IgnorableMembers(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)),
                 null,
                 null,
-                retired);
+                RetiredMembers(options.IgnoreObsolete, MemberFacts.Named(targetType, compilation, ProjectionPublicOnly), explicitMaps, mapValues)) with { Convention = comparer };
 
             // IgnoreObsoleteMembers, target side: fold obsolete destination members into the ignore set,
             // exactly as ResolveMembers does, so every downstream check honours it through one addition.
             ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-            ignores.UnionWith(retired);
+            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, NamedOrHidden(targetType, compilation, ProjectionPublicOnly), explicitMaps, mapValues));
 
             // Targets the runtime COULD have deferred under SkipNullSourceMembers (settable, not init-only, not
             // required). Mirrors ResolveMembers' rule so the projection diagnostic fires on exactly the members the
@@ -389,7 +396,7 @@ namespace DwarfMapper.Generator.Pipeline
             var deferrableTargets = new HashSet<string>(StringComparer.Ordinal);
             if (options.SkipNullSourceMembers)
             {
-                foreach (var t in TypeAndBasesBelowObject(targetType))
+                foreach (var t in MemberFacts.TypeAndBasesBelowObject(targetType))
                     foreach (var tm in t.GetMembers())
                         if (tm is IPropertySymbol p && p.SetMethod is { IsInitOnly: false } && !p.IsRequired)
                         {
@@ -419,14 +426,6 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            // NameConvention.Flexible (1) must reach the projection path too, or the SAME mapper resolves members
-            // one way through .Map and another through .Project — the divergence the ambiguity fix below exists to
-            // prevent. Expressed as a comparer so it rides the existing propagation into nested/ctor resolvers.
-            var comparer = options.NameConvention == 1
-                ? FlexibleNameComparer.Instance
-                : options.CaseInsensitive
-                    ? StringComparer.OrdinalIgnoreCase
-                    : StringComparer.Ordinal;
             var sources = BuildProjectionSourceLookup(sourceType, comparer, compilation, location, diagnostics);
 
             // Round 31 T08: the read-only facts every recursive projection resolver below takes, built once here.
@@ -490,7 +489,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (projectionCtor is not null)
             {
                 ctorParams.UnionWith(projectionCtor.Parameters.Select(p => p.Name));
-                requiredMustInitialize = RequiredBesideItsParameter(projectionCtor, targetType);
+                requiredMustInitialize = ComputeRequiredMustInitialize(projectionCtor, targetType, ctorDirectives);
                 setsRequiredMembers = CtorSetsRequiredMembers(projectionCtor);
             }
 
@@ -521,7 +520,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // A constructor parameter is a legitimate target, under its own name or the name of the member it sets: a
                 // positional record's parameter also surfaces as an init property, but a ctor-only type's parameter
                 // surfaces as nothing writable at all — and used to be refused as an unknown target for that reason.
-                var ctorParam = projectionCtor is null ? null : ConstructorSelector.ParameterNamed(projectionCtor, tgtName);
+                var ctorParam = projectionCtor is null ? null : ctorDirectives.ParameterNamed(projectionCtor, tgtName);
                 if (ctorParam is not null && !ctorArgTargets.Add(ctorParam.Name))
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DuplicateMapProperty, location, tgtName));
@@ -734,11 +733,9 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                 }
 
-                foreach (var m in writableMembers)
-                    if (ConstructorFeedsMember(projectionCtor, m.Name, comparer) && !requiredMustInitialize.Contains(m.Name))
-                    {
-                        handled.Add(m.Name);
-                    }
+                // A record's positional parameter also surfaces as an init PROPERTY, which has to be recognised as already fed or
+                // it gets assigned beside the argument.
+                handled.UnionWith(ctorDirectives.NamesOf(projectionCtor).Except(requiredMustInitialize, StringComparer.Ordinal));
             }
 
             foreach (var target in writableMembers)
@@ -1428,39 +1425,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Whether <paramref name="ctor" /> already feeds the target member <paramref name="memberName" />,
-        ///     so the projection must not assign it a second time beside the constructor call.
-        ///     <para>
-        ///         A record's positional parameter also surfaces as an init PROPERTY, so the property has to be
-        ///         recognised as already-fed or <c>Start</c> gets assigned beside <c>start</c> the argument.
-        ///         Matched under the configured comparer OR case-insensitively, which is precisely the pair of
-        ///         rules the parameter itself binds under — the class model does the same thing with a
-        ///         case-insensitive <c>consumedParams</c>, and the two sets have to agree or one of them assigns
-        ///         twice.
-        ///     </para>
-        ///     <para>
-        ///         One predicate rather than two, because there were two and they disagreed: the NESTED site
-        ///         matched under the configured comparer alone, so an ordinal-comparer mapping onto
-        ///         <c>new LeafDto(x, y)</c> emitted <c>{ X = …, Y = … }</c> after it and assigned both members
-        ///         twice. That went unseen only while the nested constructor path was unreachable for a target
-        ///         with writable members; honouring <c>[DwarfMapperConstructor]</c> there reaches it.
-        ///     </para>
-        /// </summary>
-        private static bool ConstructorFeedsMember(IMethodSymbol ctor, string memberName, StringComparer comparer)
-        {
-            return ctor.Parameters.Any(p => comparer.Equals(p.Name, memberName) || StringComparer.OrdinalIgnoreCase.Equals(p.Name, memberName));
-        }
-
-        /// <summary>
-        ///     The members C# wants in the initializer although a parameter of <paramref name="ctor" /> sets them: the
-        ///     <c>required</c> ones, unless the constructor says <c>[SetsRequiredMembers]</c> (CS9035).
-        /// </summary>
-        private static HashSet<string> RequiredBesideItsParameter(IMethodSymbol ctor, INamedTypeSymbol targetType)
-        {
-            return ComputeRequiredMustInitialize(ctor, targetType, new HashSet<string>(ctor.Parameters.Select(p => p.Name), StringComparer.Ordinal));
-        }
-
-        /// <summary>
         ///     How a projected target is BUILT: by member initializer, or by a constructor call — and if so
         ///     which constructor. The ONE answer, for the top-level projection and for every nested one.
         ///     <para>
@@ -1691,13 +1655,13 @@ namespace DwarfMapper.Generator.Pipeline
             // not a shortcut — a satisfiability score computed against the outer method's renames would be
             // scoring this constructor against maps that can never reach it. What the options say holds here as well:
             // a retired member is left out, and nothing at this level can name one to map it all the same.
-            var retired = RetiredMembers(req.IgnoreObsolete, tgtType, [], []);
+            var retired = RetiredMembers(req.IgnoreObsolete, NamedOrHidden(tgtType, req.Compilation, ProjectionPublicOnly), [], []);
             var directives = DirectivesForTheConstructor([],
                 [],
-                IgnorableMemberNames(tgtType, req.Compilation, ProjectionPublicOnly, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
+                IgnorableMembers(tgtType, req.Compilation, ProjectionPublicOnly, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)),
                 null,
                 null,
-                retired);
+                RetiredMembers(req.IgnoreObsolete, MemberFacts.Named(tgtType, req.Compilation, ProjectionPublicOnly), [], [])) with { Convention = req.Comparer };
             var (ctorDecided, usesNestedCtorProjection, bestCtor) = ChooseProjectionConstructor(
                 tgtType,
                 srcType,
@@ -1806,9 +1770,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // R18-32, nested half: a member the constructor did not take used to be dropped here in silence,
                 // exactly as at the top level — `new InnerDto(__s.Inner.Start)` with InnerDto.Extra never
                 // assigned, while .Map assigned it. It becomes an object initializer on the constructor call.
-                var requiredMustInitialize = RequiredBesideItsParameter(bestCtor, tgtType);
-                var leftover = MemberParts(writableTargetMembers
-                    .Where(m => !ConstructorFeedsMember(bestCtor, m.Name, req.Comparer) || requiredMustInitialize.Contains(m.Name)));
+                var fed = directives.NamesOf(bestCtor);
+                fed.ExceptWith(ComputeRequiredMustInitialize(bestCtor, tgtType, directives));
+                var leftover = MemberParts(writableTargetMembers.Where(m => !fed.Contains(m.Name)));
                 if (leftover is null)
                 {
                     return null;

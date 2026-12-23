@@ -159,7 +159,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var onCycle = (isSelfMap && ctorArg.SourceReachesSourceType) ||
                                   (ctorArg.ConverterMethod is not null &&
-                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParamTypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
+                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParameter?.TypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
                     if (onCycle && reported.Add((m.ReturnTypeFullName, ctorArg.TargetName.ToUpperInvariant())))
                     {
                         diagnostics.Add(new DiagnosticInfo(
@@ -509,7 +509,7 @@ namespace DwarfMapper.Generator.Pipeline
             MemberMap Threaded(MemberMap member)
             {
                 if (member.ConverterMethod is null || member.ConverterNeedsDepthCtx ||
-                    CallWithTheContext(member.ConverterMethod, member.ConverterParamTypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
+                    CallWithTheContext(member.ConverterMethod, member.ConverterParameter?.TypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
                 {
                     return member;
                 }
@@ -525,7 +525,7 @@ namespace DwarfMapper.Generator.Pipeline
             DerivedTypeArm ThreadedArm(DerivedTypeArm arm)
             {
                 if (arm.ConverterNeedsDepthCtx ||
-                    CallWithTheContext(arm.ConverterMethod, arm.ConverterParamTypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
+                    CallWithTheContext(arm.ConverterMethod, arm.ConverterParameter?.TypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
                 {
                     return arm;
                 }
@@ -648,12 +648,12 @@ namespace DwarfMapper.Generator.Pipeline
 
                 foreach (var member in m.Members.Concat(m.ConstructorArguments))
                 {
-                    AddCall(edges, member.ConverterMethod, member.ConverterParamTypeFqn);
+                    AddCall(edges, member.ConverterMethod, member.ConverterParameter?.TypeFqn);
                 }
 
                 foreach (var arm in m.DerivedTypeArms)
                 {
-                    AddCall(edges, arm.ConverterMethod, arm.ConverterParamTypeFqn);
+                    AddCall(edges, arm.ConverterMethod, arm.ConverterParameter?.TypeFqn);
                 }
             }
 
@@ -1308,8 +1308,8 @@ namespace DwarfMapper.Generator.Pipeline
                 var resolvedArms =
                     new List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, string ConverterMethod, bool NeedsCtx)>();
                 // Keyed by the arm's source type, which is unique per method (seenSrcTypes below): the overload each
-                // arm adopted, for the recursion-cycle phase's edge (see MemberMap.ConverterParamTypeFqn).
-                var armParamTypes = new Dictionary<string, string?>(StringComparer.Ordinal);
+                // arm adopted, for the recursion-cycle phase's edge (see ConverterParameter).
+                var armParameters = new Dictionary<string, ConverterParameter?>(StringComparer.Ordinal);
                 var seenSrcTypes = new HashSet<string>(StringComparer.Ordinal);
 
                 foreach (var (derivedSrc, derivedTgt, _) in rawDerivedPairs)
@@ -1369,7 +1369,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var armConverter,
                         out _,
                         out var armNeedsCtx,
-                        out var armParamType,
+                        out var armParameter,
                         acc.NestedRegistry,
                         allowInterfaceSrc: true);
 
@@ -1383,7 +1383,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     resolvedArms.Add((derivedSrc, derivedTgt, armConverter, armNeedsCtx));
-                    armParamTypes[srcFqn] = armParamType;
+                    armParameters[srcFqn] = armParameter;
                 }
 
                 OweSourceCoverage(resolvedArms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
@@ -1418,7 +1418,7 @@ namespace DwarfMapper.Generator.Pipeline
                         TypeNames.Identity(a.Src),
                         a.ConverterMethod,
                         a.NeedsCtx,
-                        armParamTypes[TypeNames.Identity(a.Src)],
+                        armParameters[TypeNames.Identity(a.Src)],
                         SourceHasIdentity: a.Src.IsReferenceType && a.Src.SpecialType != SpecialType.System_String))
                     .ToArray();
 
@@ -1521,7 +1521,7 @@ namespace DwarfMapper.Generator.Pipeline
                     out var tlConverter,
                     out var tlNull,
                     out var tlNeedsCtx,
-                    out _,
+                    out var tlParameter,
                     acc.NestedRegistry);
 
                 // A pair this route cannot emit as `return helper(value);` - a null to handle first, or no helper because
@@ -1546,7 +1546,8 @@ namespace DwarfMapper.Generator.Pipeline
                     "",
                     "", // sentinel: emit helper(param) not helper(param.Member)
                     tlConverter,
-                    ConverterNeedsDepthCtx: tlNeedsCtx);
+                    ConverterNeedsDepthCtx: tlNeedsCtx,
+                    ConverterParameter: tlParameter);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -1655,7 +1656,7 @@ namespace DwarfMapper.Generator.Pipeline
                 policy.AllowNonPublic,
                 methodLocation,
                 acc.Diagnostics,
-                acc.IgnorableNamesMemo);
+                acc.IgnorableMembersMemo);
 
             // Every ignore of the pair, for the same reason: a parameter whose member is ignored has no source.
             var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
@@ -1675,13 +1676,12 @@ namespace DwarfMapper.Generator.Pipeline
             var reinterpretMembers = ReadReinterpretMembers(method);
             var shareMembers = ReadShareMembers(method);
             var denseEnumMembers = ReadDenseEnumKeys(method);
-            var memberNames = IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo);
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
-                memberNames,
+                IgnorableMembers(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                 mapPropExtras,
                 stringFormats,
-                RetiredMembers(policy.IgnoreObsolete, targetType, explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers, memberNames);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers);
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1770,8 +1770,8 @@ namespace DwarfMapper.Generator.Pipeline
             if (objInitOnly)
             {
                 ctorArgs = Array.Empty<MemberMap>();
-                consumedParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                requiredMustInitialize = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                consumedParams = [];
+                requiredMustInitialize = [];
             }
             else
             {
@@ -1785,16 +1785,16 @@ namespace DwarfMapper.Generator.Pipeline
                         decls.MapperMethods,
                         acc.Synthesized,
                         acc.NestedRegistry,
-                        out ctorArgs,
-                        out consumedParams))
+                        out ctorArgs))
                     // At least one parameter was unmappable → DWARF024 already reported; skip emit.
                 {
                     return;
                 }
 
+                consumedParams = ctorDirectives.NamesOf(ctor);
                 // Compute which consumed-param members are `required` and whose ctor lacks [SetsRequiredMembers].
                 // Those must still be emitted in the object initializer to satisfy the C# `required` rule.
-                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, consumedParams);
+                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, ctorDirectives);
             }
 
             var members = ResolveMembers(
@@ -1891,7 +1891,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 ReportDirectivesNotReadHere(method,
                     asSrcElem,
                     asDstElem,
@@ -1923,7 +1923,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var asConv,
                         out var asNull,
                         out var asNeedsCtx,
-                        out var asParamType,
+                        out var asParameter,
                         acc.NestedRegistry))
                 {
                     return true; // element pair not mappable → diagnostic already added
@@ -1945,12 +1945,12 @@ namespace DwarfMapper.Generator.Pipeline
                     asNull,
                     asNeedsCtx,
                     SourceIsNullableRef: asSrcElemIsNullableRef,
-                    ConverterParamTypeFqn: asParamType,
+                    ConverterParameter: asParameter,
                     // Round 29 T2.9: the '!' above is only reached for a SYNTHESIZED element helper. A map
                     // method the USER declared has an equally non-nullable parameter and was left un-forgiven —
                     // CS8604 per element in the consumer's .g.cs. Same coupled call the member and collection
                     // paths make, so the forgiveness and DWARF070 cannot diverge between the two.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParamType),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParameter),
                         asSrcElem,
                         asDstElem,
                         decls.MapperMethods,
@@ -1959,7 +1959,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParamType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParameter),
                         asDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -2043,7 +2043,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
 
                 // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
                 // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
@@ -2306,7 +2306,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 var updExplicit = ReadExplicitMaps(method);
                 var updMapValues = ReadMapValues(method);
                 var updMapPropExtras = ReadMapPropertyExtras(method);
@@ -2710,7 +2710,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 if (ReportElementWiseDirectiveGaps(method,
                         decls.ClassSymbol,
                         spanSrcElem,
@@ -2735,7 +2735,7 @@ namespace DwarfMapper.Generator.Pipeline
                 string? spanConv = null;
                 var spanNull = NullHandling.None;
                 var spanNeedsCtx = false;
-                string? spanParamType = null;
+                ConverterParameter? spanParameter = null;
                 if (!spanCopiesInlineArrays &&
                     !TryResolveConversion(PolicySettings(policy, decls, spanComp, spanAutoNest).ForElementEndpoint(),
                         spanSrcElem,
@@ -2750,7 +2750,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out spanConv,
                         out spanNull,
                         out spanNeedsCtx,
-                        out spanParamType,
+                        out spanParameter,
                         acc.NestedRegistry))
                     // Element pair not mappable → diagnostic (e.g. DWARF005) already added.
                 {
@@ -2836,12 +2836,12 @@ namespace DwarfMapper.Generator.Pipeline
                     spanNull,
                     spanNeedsCtx,
                     SourceIsNullableRef: spanSrcElemIsNullableRef,
-                    ConverterParamTypeFqn: spanParamType,
+                    ConverterParameter: spanParameter,
                     // Round 29 T2.9, exactly as the async-stream endpoint one screen up: IsSynthesized is blind
                     // to a user-declared element map, so ReadOnlySpan<Child?> -> Span<ChildDto> through a
                     // declared ToDto emitted a bare, un-forgiven call. Forgiven and reported through the one
                     // coupled decision every other edge uses.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParamType),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParameter),
                         spanSrcElem,
                         spanDstElem,
                         decls.MapperMethods,
@@ -2850,7 +2850,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParamType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParameter),
                         spanDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -3043,7 +3043,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     genLoc,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
 
                 // Member-level [MapProperty("SourceMember")] / [MapIgnore] written on the co-located host itself.
                 // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
@@ -3105,7 +3105,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var gConv,
                         out var gNull,
                         out var gNeedsCtx,
-                        out _,
+                        out var gParameter,
                         acc.NestedRegistry);
 
                     // The same refusal the declared method gets: a scalar pair that needs null handling, or no
@@ -3128,7 +3128,8 @@ namespace DwarfMapper.Generator.Pipeline
                         "",
                         "", // sentinel: emit helper(param), not helper(param.Member)
                         gConv,
-                        ConverterNeedsDepthCtx: gNeedsCtx);
+                        ConverterNeedsDepthCtx: gNeedsCtx,
+                        ConverterParameter: gParameter);
 
                     // I17 STOPS HERE, and the boundary is a measurement rather than a preference. Withholding a
                     // method is only safe while its DECLARATION survives: a partial method is declared by the
@@ -3217,14 +3218,13 @@ namespace DwarfMapper.Generator.Pipeline
                 // from genRequiredInit because the selected ctor is scoped to the pattern below and DWARF079 asks
                 // a different question of it — see CtorSetsRequiredMembers.
                 var genCtorSetsRequired = false;
-                HashSet<string>? genFactoryExcluded = null;
                 var genValues = MatchPairValues(decls.PairValues, genTgt);
                 var genDirectives = DirectivesForTheConstructor(genExplicit,
                     genIgnores,
-                    IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                    IgnorableMembers(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                     genExtras,
                     genFormats,
-                    RetiredMembers(policy.IgnoreObsolete, genTgt, genExplicit, genValues));
+                    RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(genTgt, genComp, policy.AllowNonPublic), genExplicit, genValues));
 
                 if (genFactory is not null)
                 {
@@ -3232,10 +3232,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
                     genConsumed = CollectFactoryExcludedMembers(genTgtNamed);
-                    genRequiredInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    // Kept separately from genConsumed so DWARF080 can tell "the ctor assigns it" (no loss) from
-                    // "the factory owns it and the source value is dropped" (silent loss).
-                    genFactoryExcluded = genConsumed;
+                    genRequiredInit = [];
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                              genTgtNamed,
@@ -3252,8 +3249,8 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    genRequiredInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    genConsumed = [];
+                    genRequiredInit = [];
                 }
                 else
                 {
@@ -3267,13 +3264,13 @@ namespace DwarfMapper.Generator.Pipeline
                             decls.MapperMethods,
                             acc.Synthesized,
                             acc.NestedRegistry,
-                            out genCtorArgs,
-                            out genConsumed))
+                            out genCtorArgs))
                     {
                         continue;
                     }
 
-                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genConsumed);
+                    genConsumed = genDirectives.NamesOf(genCtor);
+                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genDirectives);
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                 }
 
@@ -3313,7 +3310,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // directive and does not thread this drops the format in silence — D20 in miniature.
                     stringFormats: genFormats,
                     requiredMembersAlreadySatisfied: genCtorSetsRequired,
-                    factoryExcludedMembers: genFactoryExcluded,
+                    builtByFactory: genFactory is not null,
                     ignoredSourceMembers: ClassIgnoredSources(decls));
 
                 if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
@@ -3427,23 +3424,27 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     <c>ReferenceHandling = Preserve</c>: refuses a map with helpers of its own (<see cref="HasHelpersOfItsOwn" />)
-        ///     where one call can lead to an object of its pair inside it and to one outside.
+        ///     where one call can lead to an object of its pair inside it and to one outside, and the two would be mapped otherwise.
         /// </summary>
         /// <remarks>
         ///     One call keeps one object for each it has met, by the object and the type it became, and hands it out wherever it
         ///     is met again: a list of the pair, or an object that holds one, too. Mapped in two ways, it would be the one that
         ///     was reached first, for both. Asked of the call graph, so two maps of a pair that no call leads to both of stay.
+        ///     And asked of the helpers, not of the attributes: many of those make no difference to an object
+        ///     (<c>[MapIgnoreSource]</c>), and a mapper was refused for them (round 37, E-22).
         /// </remarks>
         private static void RefuseTwoWaysToMapOneObject(
             MapperDeclarations decls,
             NestedMappingRegistry nestedRegistry,
+            List<MapMethodModel> methods,
             Dictionary<string, HashSet<string>> allCallGraph,
             List<DiagnosticInfo> diagnostics)
         {
             foreach (var method in decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => HasHelpersOfItsOwn(decls, m)))
             {
                 var (its, others) = nestedRegistry.HelpersOf(method);
-                if (its is null || !others.Exists(other => allCallGraph.Keys.Any(map => CanReach(allCallGraph, map, its) && CanReach(allCallGraph, map, other))))
+                if (its is null || !others.Exists(other => MapOtherwise(Helper(its), Helper(other)) &&
+                                                           allCallGraph.Keys.Any(map => CanReach(allCallGraph, map, its) && CanReach(allCallGraph, map, other))))
                 {
                     continue;
                 }
@@ -3459,6 +3460,20 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             static string Written(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+
+            MapMethodModel? Helper(string name) => methods.Find(map => StringComparer.Ordinal.Equals(map.MethodName, name));
+        }
+
+        /// <summary>
+        ///     Whether two helpers of one pair give an object other values. Each calls helpers of its own for what is inside, and those
+        ///     differ in nothing else: a map speaks of its own pair alone, whatever it leads to. One that was refused has no model;
+        ///     that is reported, and nobody can tell what it would have done.
+        /// </summary>
+        private static bool MapOtherwise(MapMethodModel? one, MapMethodModel? other)
+        {
+            return one is not null && other is not null &&
+                   !(one.ConstructorArguments.Select(ByWhatItMakes).SequenceEqual(other.ConstructorArguments.Select(ByWhatItMakes)) &&
+                     new HashSet<MemberMap>(one.Members.Select(ByWhatItMakes)).SetEquals(other.Members.Select(ByWhatItMakes)));
         }
 
         /// <summary>Whether a <c>[GenerateMap]</c> declares exactly this pair.</summary>
@@ -3781,14 +3796,12 @@ namespace DwarfMapper.Generator.Pipeline
             MemberMap[] nestedCtorArgs;
             HashSet<string> nestedConsumed;
             HashSet<string> nestedRequiredMustInit;
-            HashSet<string>? nestedFactoryExcluded = null;
-            var nestedMemberNames = IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo);
             var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
                 nestedIgnores,
-                nestedMemberNames,
+                IgnorableMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                 nestedExtras,
                 nestedStringFormats,
-                RetiredMembers(policy.IgnoreObsolete, nestedTgt, nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense, nestedMemberNames);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense);
 
             if (nestedFactory is not null)
             {
@@ -3796,8 +3809,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // and required members are excluded — the factory owns them. Same shape as the declared path.
                 nestedCtorArgs = Array.Empty<MemberMap>();
                 nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
-                nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                nestedFactoryExcluded = nestedConsumed;
+                nestedRequiredMustInit = [];
             }
             else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                          nestedTgt,
@@ -3816,8 +3828,8 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                nestedConsumed = [];
+                nestedRequiredMustInit = [];
             }
             else
             {
@@ -3832,14 +3844,14 @@ namespace DwarfMapper.Generator.Pipeline
                         decls.MapperMethods,
                         acc.Synthesized,
                         acc.NestedRegistry,
-                        out nestedCtorArgs,
-                        out nestedConsumed))
+                        out nestedCtorArgs))
                 {
                     acc.NestedRegistry.ClearCurrentPair();
                     return null;
                 }
 
-                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
+                nestedConsumed = nestedDirectives.NamesOf(nestedCtor);
+                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedDirectives);
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
             }
 
@@ -3892,7 +3904,7 @@ namespace DwarfMapper.Generator.Pipeline
                 mapPropertyExtras: nestedExtras,
                 stringFormats: nestedStringFormats,
                 requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
-                factoryExcludedMembers: nestedFactoryExcluded,
+                builtByFactory: nestedFactory is not null,
                 ignoredSourceMembers: nestedIgnoredSources,
                 shareMembers: nestedShare,
                 denseEnumMembers: nestedDense);

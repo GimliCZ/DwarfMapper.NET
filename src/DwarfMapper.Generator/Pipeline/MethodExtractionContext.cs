@@ -96,7 +96,7 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<int, LocationInfo?> PublicMethodLocs,
             HashSet<string> LiveClassIgnores,
             List<(List<string> Converters, LocationInfo? Loc, List<string> IgnoreSources)> SourceCoverageOwed,
-            Dictionary<ITypeSymbol, HashSet<string>> IgnorableNamesMemo);
+            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> IgnorableMembersMemo);
 
         /// <summary>What became of the members of a map's target, once each of them is settled.</summary>
         /// <param name="ByMap">What the map sets itself.</param>

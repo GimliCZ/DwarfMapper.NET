@@ -270,6 +270,11 @@ namespace DwarfMapper.Generator.Tests
             "Convert it yourself - a method of the mapper that takes the one type and returns the other is used wherever " +
             "the pair appears, and [MapProperty(Use = nameof(...))] names one for a single member - or keep one inline " +
             "array type on both sides of a member, which is copied as-is")]
+        [InlineData("[GenerateMap] of the pair",
+            "'[GenerateMap<Demo.SrcBuf, Demo.DstBuf>]' maps 'Demo.SrcBuf' to 'Demo.DstBuf', and 'Demo.SrcBuf' is an [InlineArray(4)]" + Body +
+            "Convert it yourself - a method of the mapper that takes the one type and returns the other is used wherever " +
+            "the pair appears, and [MapProperty(Use = nameof(...))] names one for a single member - or keep one inline " +
+            "array type on both sides of a member, which is copied as-is")]
         [InlineData("a plain struct into an inline array",
             "'V' maps 'Demo.Plain' to 'Demo.DstPub', and 'Demo.DstPub' is an [InlineArray(4)]" + Body +
             "Convert it yourself - a method of the mapper that takes the one type and returns the other is used wherever " +

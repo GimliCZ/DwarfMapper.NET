@@ -93,21 +93,15 @@ namespace DwarfMapper.Generator.Pipeline
             sb.Append(indent).Append("        ").Append(dst).Append("[__i] = ")
                 .Append(CollectionConverter.ElementExpr(
                     needsLocal ? "__item" : src + "[__i]",
-                    elem.EmitConverterMethod,
+                    elem.Converter,
                     elemNh,
                     method.SpanTargetElementFullName,
-                    elem.ConverterNeedsDepthCtx,
                     elem.SourceIsNullableRef,
                     ", __dwarf_ctx, 0",
                     // Round 29 T0.2b review fix round 1: __i is always in scope in this inline loop (unlike
                     // several CollectionConverter target shapes, which is why this argument is opt-in), so a
                     // ThrowIfNull element here can always name which index was null.
-                    "__i",
-                    // Round 29 T2.9: the user-declared-converter half of the forgiveness decision, resolved at
-                    // the span endpoint's own resolution site (MapperExtractor.Phases) and carried here on the
-                    // element MemberMap, exactly as SourceIsNullableRef is.
-                    elem.ConverterParamIsNonNullableRef,
-                    elem.ConverterReturnIsNullableRef))
+                    "__i"))
                 .AppendLine(";");
 
             if (needsLocal)

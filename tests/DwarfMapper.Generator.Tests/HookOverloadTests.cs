@@ -47,6 +47,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a static and an instance method", "[AfterMap] private static void H(Animal s, AnimalDto d) => Log.Add(\"animal\"); private void H(Dog s, DogDto d) => Log.Add(\"NOT-A-HOOK\");", "animal ")]
         [InlineData("a generic method", "[AfterMap] private void H(AnimalDto d) => Log.Add(\"animal\"); private void H<T>(T d) => Log.Add(\"NOT-A-HOOK\");", "animal ")]
         [InlineData("a keyword for a name", "[AfterMap] private void @class(Animal s, AnimalDto d) => Log.Add(\"animal\"); private void @class(Dog s, DogDto d) => Log.Add(\"NOT-A-HOOK\");", "animal ")]
+        [InlineData("a dynamic source", "[BeforeMap] private void H(dynamic s) => Log.Add(\"dynamic\"); [BeforeMap] private void H(Dog s) => Log.Add(\"dog\");", "dynamic dog ")]
+        [InlineData("a dynamic target", "[AfterMap] private void H(Animal s, dynamic d) => Log.Add(\"dynamic\"); private void H(Dog s, DogDto d) => Log.Add(\"NOT-A-HOOK\");", "dynamic ")]
         public void The_hook_that_was_declared_runs(string because, string hooks, string expected)
         {
             Assert.Equal(because + ": " + expected, because + ": " + Run("", "public partial DogDto Map(Dog s);", hooks, "m.Map(dog)"));

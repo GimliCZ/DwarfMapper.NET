@@ -130,6 +130,7 @@ namespace DwarfMapper
         ///     <para>
         ///         A constructor parameter that sets an obsolete member is left to its default. A member C# has no way to
         ///         leave out is reported (<c>DWARF079</c>): one that is <c>required</c>, or whose parameter has no default.
+        ///         One declared <c>new</c> is judged by itself and not by the one it hides, an override with the one it overrides.
         ///     </para>
         /// </summary>
         public bool IgnoreObsoleteMembers { get; set; }

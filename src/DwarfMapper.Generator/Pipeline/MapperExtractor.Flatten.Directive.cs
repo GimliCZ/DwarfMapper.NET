@@ -373,7 +373,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var leafConv,
                         out var leafNull,
                         out _,
-                        out var leafParamType,
+                        out var leafParameter,
                         req.NestedRegistry);
 
                     // SF-LEAFDIAG, both outcomes: an unmappable leaf's errors, and a RESOLVED leaf's diagnostics too - a
@@ -392,7 +392,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    req.NestedRegistry.RecordFlattenLeafCall(flatNodeHelperName, leaf.Name, leafConv, leafParamType);
+                    req.NestedRegistry.RecordFlattenLeafCall(flatNodeHelperName, leaf.Name, leafConv, leafParameter?.TypeFqn);
 
                     // Safe: emit the leaf member.  Merge any non-complex throw-away entries
                     // (numeric, enum, parsable helpers that are never force-marked 3-param).
@@ -402,14 +402,15 @@ namespace DwarfMapper.Generator.Pipeline
                             acc.Synthesized[kv.Key] = kv.Value;
                         }
 
+                    var needsBang = FlatLeafNeedsBang((leafConv, leafParameter), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                    var resultNeedsBang = FlatLeafResultNeedsBang((leafConv, leafParameter), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
                     sb.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
                     AppendFlatNodeMemberExpr(sb,
                         leaf.Name,
-                        leafConv,
+                        ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
                         leafNull,
                         LiftTarget(dtoMemberType),
-                        FlatLeafNeedsBang((leafConv, leafParamType), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics),
-                    FlatLeafResultNeedsBang((leafConv, leafParamType), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics));
+                        needsBang);
                     sb.AppendLine(",");
                 }
 
