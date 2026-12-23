@@ -78,7 +78,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Members.cs::ResolveConstructorArguments"] = 12,
             ["MapperExtractor.Members.cs::ResolveMembers"] = 25,
             ["MapperExtractor.Members.cs::ValidateMapValueTarget"] = 8,
-            ["MapperExtractor.Phases.cs::DetectDeclaredMethodsOnRecursionCycle"] = 7,
             ["MapperExtractor.Phases.cs::ExtractGenerateMapPairs"] = 8,
             ["MapperExtractor.Phases.cs::ProcessDeclaredMethod"] = 7,
             ["MapperExtractor.Phases.cs::ReportCyclicConstructorParameters"] = 7,

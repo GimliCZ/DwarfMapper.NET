@@ -82,5 +82,21 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("B = s.B is null ? null! : __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
             Assert.Equal("a|b", assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
+
+        /// <summary>A destination that was written without a word about null takes what the operator returns as the operator spells it.</summary>
+        [Fact]
+        public void A_destination_outside_the_nullable_context_takes_the_operators_spelling()
+        {
+            var source = Types.Replace("READ", "Value", StringComparison.Ordinal) +
+                         "public class Src { public Origin A { get; set; } = new() { Value = \"a\" }; public Origin B { get; set; } = new() { Value = \"b\" }; }\n" +
+                         "#nullable disable\npublic class Dst { public Box<string> A { get; set; } = new(); public Base<string> B { get; set; } = new(); }\n";
+
+            var warnings = GeneratorTestHarness.GeneratedCodeWarnings(source);
+            Assert.True(warnings.IsEmpty,
+                "Warnings in generated code:\n  " + string.Join("\n  ", warnings.Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture))));
+            var generated = GeneratorTestHarness.Run(source).GeneratedSource;
+            Assert.Contains("private static global::Demo.Box<string?> __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
+            Assert.Contains("private static global::Demo.Base<string?> __DwarfMap_UserConv_", generated, StringComparison.Ordinal);
+        }
     }
 }

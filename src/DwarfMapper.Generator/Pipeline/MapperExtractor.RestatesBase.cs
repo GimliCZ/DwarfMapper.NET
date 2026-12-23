@@ -90,7 +90,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 return new ComparedPair(target,
                     IgnorableMemberNames(target, compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
-                    said.Count > 0 ? said : mapping);
+                    said);
             }
         }
 

@@ -69,8 +69,7 @@ namespace DwarfMapper.Generator.Tests
 
             // Naming CS9035 is what connects this diagnostic to the compiler error the consumer would otherwise
             // see alone, and [MapValue] is the remedy three separate migrations each had to discover unaided.
-            Assert.Contains("CS9035", message, StringComparison.Ordinal);
-            Assert.Contains("[MapValue", message, StringComparison.Ordinal);
+            Assert.Contains("(CS9035). Supply a placeholder with [MapValue(\"Id\", …)], map it, or drop `required` from the member", message, StringComparison.Ordinal);
         }
 
         [Fact]

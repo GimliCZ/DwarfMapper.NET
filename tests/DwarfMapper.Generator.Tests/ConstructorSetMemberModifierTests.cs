@@ -199,6 +199,11 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Equal(Places(form), reports.Length);
                 Assert.All(reports, d => Assert.Contains("'Text'", Text(d), StringComparison.Ordinal));
                 Assert.All(reports, d => Assert.Contains(because, Text(d), StringComparison.Ordinal));
+                Assert.All(reports, d => Assert.EndsWith(
+                    ", so it is set while the object is built, and a guard can only leave out what is assigned afterwards. Remove the guard, or make the member one with an " +
+                    "ordinary setter that is not required and that no constructor sets",
+                    Text(d),
+                    StringComparison.Ordinal));
                 Assert.Empty(Reports(source, "DWARF066"));
             }
         }
@@ -286,6 +291,9 @@ namespace DwarfMapper.Generator.Tests
         {
             var reported = Assert.Single(Reports(Made(directive), "DWARF080"), d => Text(d).Contains("'" + member + "'", StringComparison.Ordinal));
             Assert.Equal(DiagnosticSeverity.Warning, reported.Severity);
+            Assert.Contains("so the [MapConstructor] factory owns it and the value its [MapProperty] asks for is discarded", Text(reported), StringComparison.Ordinal);
+            // And nothing is written over what the factory made.
+            Assert.Equal(member == "Plain" ? "plain" : "made", Run(Made(directive, member)));
         }
 
         /// <summary>A read-only member as well: whatever sets it, it is not this map.</summary>
@@ -298,6 +306,7 @@ namespace DwarfMapper.Generator.Tests
                 .Replace("public class Src { ", "public class Src { public string Plain { get; set; } = \"\"; ", StringComparison.Ordinal);
             var reports = Reports(source, "DWARF080");
             Assert.All(reports, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
+            Assert.All(reports, d => Assert.Contains("so the [MapConstructor] factory owns it and the matching source value is discarded", Text(d), StringComparison.Ordinal));
             Assert.Single(reports, d => Text(d).Contains("'Text'", StringComparison.Ordinal));
             Assert.Single(reports, d => Text(d).Contains("'Plain'", StringComparison.Ordinal));
             Assert.Equal(2, reports.Length);

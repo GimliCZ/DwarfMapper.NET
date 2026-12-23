@@ -566,7 +566,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     until the extraction made the dependency visible — which is the point of cutting the method up, and
         ///     the reason the compiler caught it rather than a reviewer having to.
         /// </remarks>
-        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
         {
 
             // Count declared methods per name to detect overloads - on top of the hand-written methods the count arrives
@@ -633,7 +633,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per call, and a
             // companion nothing calls).
-            RequireCompanions(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, nodesOnCycle.Contains);
+            RequireCompanions(methods, declaredNameCount, selfRecursivePublicMethods, nodesOnCycle.Contains);
 
             // Everything a map calls: the converters of its members and arguments and, for a dispatch, those of its ARMS. The
             // arms were once left out, first of every dispatch and then of the one synthesized for a union: `Map(Node)` → the
@@ -672,7 +672,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     Records that the declared maps whose key <paramref name="needed" /> accepts are called through a depth companion.
         /// </summary>
-        private static void RequireCompanions(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Func<string, bool> needed)
+        private static void RequireCompanions(List<MapMethodModel> methods, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Func<string, bool> needed)
         {
             foreach (var m in methods)
             {
@@ -688,8 +688,6 @@ namespace DwarfMapper.Generator.Pipeline
                 if (needed(key))
                 {
                     selfRecursivePublicMethods.Add(key);
-                    // The companion's name too, so call sites in synthesized methods can reference it.
-                    recursionCapableNames.Add(GeneratedNames.Depth + m.MethodName);
                 }
             }
         }
@@ -729,7 +727,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     source, or that calls such a map. So the question goes over the call graph, from the maps that keep an identity
         ///     back to everything that leads to them. A map of an enum, or of a struct that holds values, is called as it was.
         /// </remarks>
-        private static void ShareTheIdentityMapWithDeclaredMaps(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        private static void ShareTheIdentityMapWithDeclaredMaps(List<MapMethodModel> methods, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
         {
             for (var i = 0; i < methods.Count; i++)
             {
@@ -751,7 +749,7 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var caller in callers[pending.Dequeue()].Where(takers.Add))
                     pending.Enqueue(caller);
 
-            RequireCompanions(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, key => takers.Contains(key) && callers.Contains(key));
+            RequireCompanions(methods, declaredNameCount, selfRecursivePublicMethods, key => takers.Contains(key) && callers.Contains(key));
 
             // An object map keeps the identity of its source, a map of a struct that of the collections it holds, and a
             // dispatch that of the arms that lead to no map.

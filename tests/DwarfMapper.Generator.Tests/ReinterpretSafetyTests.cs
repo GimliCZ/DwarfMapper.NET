@@ -128,7 +128,10 @@ namespace DwarfMapper.Generator.Tests
             var (diagnostics, _) = GeneratorTestHarness.Run(s);
 
             var d022 = Assert.Single(diagnostics.Where(d => d.Id == "DWARF022"));
-            Assert.Contains("Payload", d022.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Equal(
+                "[Reinterpret] member 'Payload' must map an array to an array of an unmanaged (blittable) element type that is laid out the same — for example int[] → uint[]. " +
+                "Arrays of reference types, or of structs that contain references, can't be reinterpreted.",
+                d022.GetMessage(CultureInfo.InvariantCulture));
         }
     }
 }

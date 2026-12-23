@@ -21,7 +21,23 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void An_auto_nest_chain_deeper_than_the_registry_cap_reports_DWARF031()
         {
-            const int depth = 600;
+            var message = Assert.Single(GeneratorAssert.Reports(Chain(600), "DWARF031")).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("512", message, StringComparison.Ordinal);
+        }
+
+        /// <summary>The cap is what there may be: as many pairs are mapped, and the first one beyond them is named.</summary>
+        [Fact]
+        public void As_many_pairs_as_the_cap_allows_are_mapped()
+        {
+            GeneratorAssert.DoesNotReport(Chain(512), "DWARF031");
+
+            var message = Assert.Single(GeneratorAssert.Reports(Chain(513), "DWARF031")).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("'global::Demo.S513 → global::Demo.D513'", message, StringComparison.Ordinal);
+        }
+
+        /// <summary>A declared pair that leads through <paramref name="depth" /> others, each a member of the one before.</summary>
+        private static string Chain(int depth)
+        {
             var sb = new StringBuilder("using DwarfMapper;\nnamespace Demo;\n");
             for (var i = 0; i < depth; i++)
             {
@@ -32,9 +48,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             sb.Append("public class S").Append(depth).Append(" { public int V { get; set; } }\n");
             sb.Append("public class D").Append(depth).Append(" { public int V { get; set; } }\n");
             sb.Append("[DwarfMapper(AutoNest = true)]\npublic partial class M { public partial D0 Map(S0 s); }\n");
-
-            var message = Assert.Single(GeneratorAssert.Reports(sb.ToString(), "DWARF031")).GetMessage(CultureInfo.InvariantCulture);
-            Assert.Contains("512", message, StringComparison.Ordinal);
+            return sb.ToString();
         }
 
         [Fact]

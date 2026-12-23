@@ -136,6 +136,33 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     A helper that hands a null back declares that it does, or its own <c>return null</c> is a warning in the generated file
+        ///     (CS8603): the plain one, and the one written again for the context that its values came to need.
+        /// </summary>
+        [Theory]
+        [InlineData("Dictionary<string, int>", "Dictionary<string, long>")]
+        [InlineData("ImmutableDictionary<string, int>", "ImmutableDictionary<string, long>")]
+        [InlineData("Dictionary<string, Node>", "Dictionary<string, NodeDto>")]
+        [InlineData("ImmutableDictionary<string, Node>", "ImmutableDictionary<string, NodeDto>")]
+        public void A_helper_that_hands_a_null_back_declares_it(string source, string destination)
+        {
+            var src = $$"""
+                        #nullable enable
+                        using DwarfMapper;
+                        using System.Collections.Generic;
+                        using System.Collections.Immutable;
+                        namespace Demo;
+                        public class Node { public int Id { get; set; } public {{source}}? Named { get; set; } }
+                        public class NodeDto { public int Id { get; set; } public {{destination}}? Named { get; set; } }
+                        [DwarfMapper(NullCollections = NullCollectionStrategy.AsNull)]
+                        public partial class M { public partial NodeDto Map(Node n); }
+                        """;
+
+            Assert.Contains("if (src is null) return null;", GeneratorAssert.EmitsCompilableCode(src), StringComparison.Ordinal);
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(src));
+        }
+
+        /// <summary>
         ///     A source that is only an <c>IEnumerable&lt;KeyValuePair&lt;,&gt;&gt;</c> has no <c>Count</c> to pre-size the
         ///     destination with, and the re-synthesized helper must build the dictionary without one.
         /// </summary>

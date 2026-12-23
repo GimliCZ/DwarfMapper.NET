@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -168,6 +170,34 @@ namespace DwarfMapper.Generator.Tests
                 $"SetReference (pos {setRefIdx}) must come AFTER ToArray() (pos {toArrayIdx})");
         }
 
+        /// <summary>Whether the count of a sequence is known when it is mapped or not, what is made of it is one array for everyone who holds it.</summary>
+        [Theory]
+        [InlineData("new List<int> { 1, 2 }")]
+        [InlineData("Enumerable.Range(0, 3).Where(n => n > 0)")]
+        public void B3_Two_members_that_hold_one_sequence_get_one_array(string items)
+        {
+            var source = $$"""
+                           #nullable disable
+                           using System.Collections.Generic; using System.Linq; using DwarfMapper; namespace Demo;
+                           public class Src { public IEnumerable<int> One { get; set; } public IEnumerable<int> Two { get; set; } }
+                           public class Dst { public int[] One { get; set; } public int[] Two { get; set; } }
+                           [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                           public partial class M { public partial Dst Map(Src s); }
+                           public static class Probe
+                           {
+                               public static string Run()
+                               {
+                                   IEnumerable<int> items = {{items}};
+                                   var d = new M().Map(new Src { One = items, Two = items });
+                                   return $"{string.Join(",", d.One)} {ReferenceEquals(d.One, d.Two)}";
+                               }
+                           }
+                           """;
+            var (_, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.Empty(errors);
+            Assert.Equal("1,2 True", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
         /// <summary>
         ///     Two parents sharing an IEnumerable&lt;int&gt; source → one target int[] (Assert.Same).
         ///     This verifies that the registration-before-fill fix works at generator level (compiles).
@@ -213,11 +243,7 @@ namespace DwarfMapper.Generator.Tests
                                    private static InnerDto MyConvert(Inner i) => new InnerDto { V = i.V };
                                }
                                """;
-            var (diags, _) = GeneratorTestHarness.Run(src);
-            Assert.Contains(diags,
-                d =>
-                    d.Severity == DiagnosticSeverity.Error &&
-                    d.Id == "DWARF032");
+            AssertRefusedForItsIdentity(GeneratorTestHarness.Run(src).Diagnostics);
         }
 
         /// <summary>
@@ -272,6 +298,18 @@ namespace DwarfMapper.Generator.Tests
             GeneratorAssert.EmitsCompilableCode(src);
         }
 
+        /// <summary>One refusal, which says what would be lost and how the member keeps it.</summary>
+        private static void AssertRefusedForItsIdentity(IEnumerable<Diagnostic> diagnostics)
+        {
+            var refusal = Assert.Single(diagnostics, d => d.Id == "DWARF032");
+            Assert.Equal(DiagnosticSeverity.Error, refusal.Severity);
+            Assert.Equal(
+                "Member 'Child' is produced by a [MapProperty(Use = ...)] converter, so under ReferenceHandling=Preserve the mapper can't track its identity: " +
+                "the result won't be shared with other references to the same object, and a cycle passing through it won't be reconnected. " +
+                "Map it without naming a converter to keep identity.",
+                refusal.GetMessage(CultureInfo.InvariantCulture));
+        }
+
         /// <summary>
         ///     DWARF032 must also fire when Use= is on a constructor parameter of reference type under Preserve.
         /// </summary>
@@ -293,11 +331,7 @@ namespace DwarfMapper.Generator.Tests
                                    private static InnerDto MyConvert(Inner i) => new InnerDto { V = i.V };
                                }
                                """;
-            var (diags, _) = GeneratorTestHarness.Run(src);
-            Assert.Contains(diags,
-                d =>
-                    d.Severity == DiagnosticSeverity.Error &&
-                    d.Id == "DWARF032");
+            AssertRefusedForItsIdentity(GeneratorTestHarness.Run(src).Diagnostics);
         }
     }
 }

@@ -254,6 +254,17 @@ namespace DwarfMapper.Generator.Tests.Golden
                 {
                     // The ending of a helper that one map has for itself.
                     "HelpersOfOneMap", "_inside"
+                },
+                {
+                    // Into the update's own destination, under the name its author gave it.
+                    "UpdateAndFactoryHooks", "        Finish(s, d);"
+                },
+                {
+                    // After the object was entered, inside the `try` that leaves it again.
+                    "SetNullHooks", "            Check(n);"
+                },
+                {
+                    "HeteroFlattenGraphIntoArray", "    private global::Demo.FsNodeDto[] __DwarfMap_FlattenGraphArr_"
                 }
             };
         }

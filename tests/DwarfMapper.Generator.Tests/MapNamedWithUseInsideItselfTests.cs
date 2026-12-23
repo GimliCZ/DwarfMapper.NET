@@ -199,10 +199,11 @@ namespace DwarfMapper.Generator.Tests
         {
             var source = Source("struct", Preserve, first + second);
             var refusal = Assert.Single(GeneratorTestHarness.Run(source, NullableContextOptions.Disable).Diagnostics, d => d.Id == "DWARF032");
-            var text = refusal.GetMessage(CultureInfo.InvariantCulture);
-            Assert.Contains("'Short'", text, StringComparison.Ordinal);
-            Assert.Contains("[MapIgnore<UserDto>(", text, StringComparison.Ordinal);
-            Assert.Contains("declare another method that maps 'User' to 'UserDto'", text, StringComparison.Ordinal);
+            Assert.Equal(
+                "What 'Short' says about 'User' holds for every 'User' inside the one it maps, and the rest of the mapper maps them otherwise. Under ReferenceHandling=Preserve one call keeps one " +
+                "result for each object, so an object that is reached in both ways would get the result of whichever comes first. Write the directives for the pair, on the mapper class " +
+                "([MapIgnore<UserDto>(...)], [MapProperty<User, UserDto>(...)]), or declare another method that maps 'User' to 'UserDto': those inside are mapped by it then.",
+                refusal.GetMessage(CultureInfo.InvariantCulture));
             Assert.Equal("Short", source[refusal.Location.SourceSpan.Start..refusal.Location.SourceSpan.End]);
         }
 
@@ -324,11 +325,17 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("public partial UserDto Short(User u, int more); public partial TicketDto Open(Ticket t);", false)]
         [InlineData("[MapIgnore(\"Dropped\")] public partial UserDto Short(User u, UserDto into); public partial TicketDto Open(Ticket t);", false)]
         [InlineData("[MapIgnoreSource(\"Dropped\")] public partial void Short(ReadOnlySpan<User> from, Span<UserDto> to); public partial TicketDto Open(Ticket t);", false)]
+        // An attribute of somebody else says nothing about the pair, whatever the name of its namespace begins with.
+        [InlineData("[DwarfMapperNotes.Note] public partial UserDto Short(User u);" + Open, false)]
         [InlineData("[MapIgnore(\"Dropped\")] public partial UserDto Short(User u, int more); public partial TicketDto Open(Ticket t);", true)]
         [InlineData(Short + Open, true)]
         public void Only_a_map_that_is_not_the_pairs_and_has_directives_has_helpers_of_its_own(string maps, bool ofItsOwn)
         {
-            var (_, generated) = GeneratorTestHarness.Run(Source("class", Default, maps), NullableContextOptions.Disable);
+            // The other library's attribute needs a namespace beside this one, which one that spans the file does not allow.
+            var source = Source("class", Default, maps)
+                .Replace("namespace Demo;", "namespace DwarfMapperNotes { public class NoteAttribute : Attribute { } } namespace Demo {", StringComparison.Ordinal) + "}";
+            var (_, generated) = GeneratorTestHarness.Run(source, NullableContextOptions.Disable);
+            Assert.Contains(" Short(", generated, StringComparison.Ordinal);
             Assert.Equal(ofItsOwn, generated.Contains("_inside", StringComparison.Ordinal));
         }
 

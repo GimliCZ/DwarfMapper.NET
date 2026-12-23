@@ -662,6 +662,20 @@ namespace DwarfMapper.Generator.Tests
                 hint);
         }
 
+        /// <summary>Of several that would convert the element, the report names the one declared first: any of them would do, and every build has to say the same.</summary>
+        [Theory]
+        [InlineData("public static DstV First(SrcV s) => default; public static DstV Second(SrcV s) => default;")]
+        [InlineData("[MapIgnore(\"Y\")] public partial DstV First(SrcV s); [MapIgnore(\"Y\")] public partial DstV Second(SrcV s);")]
+        [InlineData("[MapIgnore(\"Y\")] public partial DstV First(SrcV s); public static DstV Second(SrcV s) => default;")]
+        public void Reinterpret_names_the_first_of_the_methods_it_passes_over(string methods)
+        {
+            var src = GateSource("", methods).Replace("public partial B Map(A a);", "[Reinterpret(\"V\")] public partial B Map(A a);", StringComparison.Ordinal);
+
+            Assert.Contains("takes precedence over the declared conversion method 'First', so the block copy",
+                Assert.Single(GeneratorAssert.Reports(src, "DWARF106")).GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+                StringComparison.Ordinal);
+        }
+
         [Fact]
         public void Reinterpret_reports_the_bypass_for_a_user_defined_operator_too()
         {

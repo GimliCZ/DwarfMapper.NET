@@ -262,16 +262,16 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static DiagnosticInfo? WhyItCannotRun(HookDeclaration hook, ITypeSymbol target, LocationInfo? location)
         {
-            if (hook.TargetRefKind == RefKind.Ref)
+            if (hook is { TargetRefKind: RefKind.Ref, Target: { } declared })
             {
                 // C# has no ref covariance: a DerivedDto converts to BaseDto, `ref DerivedDto` does not bind to `ref BaseDto`.
-                return SymbolEqualityComparer.Default.Equals(target, hook.Target)
+                return SymbolEqualityComparer.Default.Equals(target, declared)
                     ? null
                     : new DiagnosticInfo(DiagnosticDescriptors.AfterMapRefTargetTypeMismatch,
                         location,
                         hook.Method.Name,
                         ScopedToMethod: true,
-                        MessageArg2: $"the hook declares 'ref {(hook.Target is null ? "" : TypeNames.Identity(hook.Target))}', this pair's destination is '{TypeNames.Identity(target)}'");
+                        MessageArg2: $"the hook declares 'ref {TypeNames.Identity(declared)}', this pair's destination is '{TypeNames.Identity(target)}'");
             }
 
             // By value the hook gets a copy of a struct. Nothing is lost where the copy cannot be changed: an `in`

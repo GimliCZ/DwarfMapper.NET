@@ -305,6 +305,11 @@ namespace DwarfMapper.Generator.Tests
             var message = reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
             Assert.Contains("'Text'", message, System.StringComparison.Ordinal);
             Assert.Contains(shape == "positional" ? "parameter 'Text'" : "parameter 'text'", message, System.StringComparison.Ordinal);
+            Assert.EndsWith(
+                ". Give the parameter a default, map it from another source member with [MapProperty], or mark a constructor without it [DwarfMapperConstructor]; an ignore meant for another map " +
+                "belongs on the method of that map, or in [MapIgnore<TTarget>(\"Text\")]",
+                message,
+                System.StringComparison.Ordinal);
             Assert.True(reported.Properties.TryGetValue("Member", out var member));
             Assert.Equal("Text", member);
             Assert.DoesNotContain(diagnostics, d => d.Id is "DWARF001" or "DWARF024" or "DWARF095");

@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests
@@ -80,6 +81,40 @@ namespace DwarfMapper.Generator.Tests
             Assert.NotEmpty(GeneratorAssert.Reports(src, "DWARF013"));
         }
 
+        private const string MapOne = " public partial PartDto MapOne(Part p);";
+        private const string MapTwo = " public partial PartDto MapTwo(Part p);";
+        private const string MapThree = " public partial PartDto MapThree(Part p);";
+        private const string HandOne = " private static PartDto HandOne(Part p) => new();";
+        private const string HandTwo = " private static PartDto HandTwo(Part p) => new();";
+        private const string HandThree = " private static PartDto HandThree(Part p) => new();";
+
+        /// <summary>
+        ///     Two or more of them, declared or written by hand, are as many too many. And the refusal is the whole answer: the
+        ///     member is not mapped, so nothing is said about the null it might be given.
+        /// </summary>
+        [Theory]
+        [InlineData(HandOne + HandTwo)]
+        [InlineData(HandOne + HandTwo + HandThree)]
+        [InlineData(MapOne + MapTwo)]
+        [InlineData(MapOne + MapTwo + MapThree)]
+        [InlineData(MapOne + HandOne)]
+        [InlineData(MapOne + HandOne + HandTwo)]
+        public void However_many_methods_match_the_pair_is_refused_once(string methods)
+        {
+            var source = """
+                         #nullable enable
+                         using DwarfMapper;
+                         namespace Demo;
+                         public class Part { public string V { get; set; } = ""; }
+                         public class PartDto { public string V { get; set; } = ""; }
+                         public class Src { public Part? Item { get; set; } }
+                         public class Dst { public PartDto Item { get; set; } = new(); }
+                         [DwarfMapper] public partial class M { public partial Dst Map(Src s);
+                         """ + methods + " }";
+
+            Assert.Equal(["DWARF013", "DWARF078"], GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Severity > DiagnosticSeverity.Info).Select(d => d.Id));
+        }
+
         /// <summary>
         ///     The same refusal one arm earlier. A layout-identical struct array would block-copy, so the blit gate
         ///     asks whether the element pair belongs to a user conversion before taking it — and two candidates are
@@ -110,6 +145,28 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Contains(diagnostics, d => d.Id == "DWARF013");
             Assert.DoesNotContain("__DwarfMapBlit", generated, StringComparison.Ordinal);
+        }
+
+        /// <summary>A method without a parameter maps nothing, so what is written on it dedicates no method to anything.</summary>
+        [Fact]
+        public void A_Use_on_a_method_that_takes_nothing_withholds_no_method()
+        {
+            const string src = """
+                               using DwarfMapper;
+                               namespace Demo;
+                               public class Src { public int Id { get; set; } }
+                               public class Dst { public string Id { get; set; } = ""; }
+
+                               [DwarfMapper]
+                               public partial class M
+                               {
+                                   public partial Dst Map(Src s);
+                                   [MapProperty("Id", "Id", Use = nameof(Mask))] public static string Now() => "now";
+                                   private static string Mask(int id) => "#" + id;
+                               }
+                               """;
+
+            Assert.Contains("Id = Mask(s.Id)", GeneratorAssert.EmitsCompilableCode(src), StringComparison.Ordinal);
         }
 
         [Fact]

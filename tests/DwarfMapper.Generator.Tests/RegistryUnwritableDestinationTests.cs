@@ -101,6 +101,9 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("Guid")]
         [InlineData("Coin")]
         [InlineData("KeyValuePair<int, string>")]
+        // An enum has no member to write, and a type is no map of itself.
+        [InlineData("KindDto")]
+        [InlineData("Src")]
         public void A_target_the_registry_cannot_write_is_not_mappable(string target)
         {
             var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(
@@ -135,10 +138,10 @@ namespace DwarfMapper.Generator.Tests
         {
             // The target's own member, and one a nested type declares.
             const string source = "public int Id { get; set; } public string Note { get; set; } = \"lost\";";
-            var target = GeneratorTestHarness.RunMapTo(
+            var (target, ofTheTarget) = GeneratorTestHarness.RunMapToWithSource(
                 Types + "[MapTo(typeof(Dst))] public class Src { " + source + " } public class Dst { public int Id { get; set; } " + note + " }",
                 NullableContextOptions.Enable);
-            var nested = GeneratorTestHarness.RunMapTo(
+            var (nested, ofTheNested) = GeneratorTestHarness.RunMapToWithSource(
                 Types + "public class Leaf { " + source + " } public class LeafDto { public int Id { get; set; } " + note + " }\n" +
                 "[MapTo(typeof(Dst))] public class Src { public Leaf Item { get; set; } = new(); } public class Dst { public LeafDto Item { get; set; } = new(); }",
                 NullableContextOptions.Enable);
@@ -151,11 +154,18 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Contains(classModel, d => d.Id == "DWARF007");
             Assert.Equal("DWARFR18", Assert.Single(target).Id);
-            Assert.Contains("'Note' on 'Dst'", target[0].GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            Assert.Contains("[MapIgnore]", target[0].GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Equal(
+                "Destination member 'Note' on 'Dst' is read-only; a matching source value cannot be assigned and would be lost (make it settable, or write [MapIgnore] on the source member if " +
+                "that is intentional)",
+                target[0].GetMessage(CultureInfo.InvariantCulture));
             Assert.Equal("DWARFR18", Assert.Single(nested).Id);
-            Assert.Contains("'Note' on 'LeafDto'", nested[0].GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-            Assert.Contains("[DwarfMapper]", nested[0].GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Equal(
+                "Destination member 'Note' on 'LeafDto' is read-only; a matching source value cannot be assigned and would be lost (make it settable, or map the pair with the [DwarfMapper] class " +
+                "model, where [MapIgnore<LeafDto>(\"Note\")] states that losing it is intentional)",
+                nested[0].GetMessage(CultureInfo.InvariantCulture));
+            // Neither is mapped all the same, nor by a call to a map that was not written.
+            Assert.Empty(ofTheTarget);
+            Assert.Empty(ofTheNested);
         }
 
         [Fact]

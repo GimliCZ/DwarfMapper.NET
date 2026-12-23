@@ -79,6 +79,17 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("MapTag(n.Label)", generated, StringComparison.Ordinal);
         }
 
+        // A second map of the same types that walks no graph. A leaf that leads there does not enter the walk again.
+        [Fact]
+        public void A_node_member_that_leads_to_another_map_of_the_flattened_type_is_flattened()
+        {
+            var source = Source(DispatchPairUnderReferenceHandlingTests.None, OwnerLeaf, "[MapIgnore(nameof(GDto.Nodes))] public partial GDto Bare(G g);")
+                .Replace("public partial OuterDto Map(Outer o);",
+                    "[MapProperty(nameof(Outer.Inner), nameof(OuterDto.Inner), Use = nameof(Bare))] public partial OuterDto Map(Outer o);", StringComparison.Ordinal);
+
+            Assert.Contains("Map(n.Owner)", GeneratorAssert.EmitsCompilableCode(source), StringComparison.Ordinal);
+        }
+
         // The direct case: the leaf is the flattened type itself, converted by the flatten method.
         [Fact]
         public void A_node_member_converted_by_the_flatten_method_itself_is_refused()

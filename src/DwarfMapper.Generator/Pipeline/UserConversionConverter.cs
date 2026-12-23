@@ -84,7 +84,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var conversion = ((CSharpCompilation)compilation).ClassifyConversion(src, tgt);
             isExplicit = conversion.IsExplicit;
-            return conversion.Exists && conversion.IsUserDefined ? conversion.MethodSymbol : null;
+            return conversion.IsUserDefined ? conversion.MethodSymbol : null;
         }
 
         private static string Short(ITypeSymbol t)

@@ -449,7 +449,8 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void A_copy_directive_for_a_member_a_factory_sets_is_refused()
         {
-            const string why = "is set by the [MapConstructor] factory that builds 'Demo.Dst'";
+            const string why = "is set by the [MapConstructor] factory that builds 'Demo.Dst', so nothing of the source is copied into it — remove the directive, or make the member one the factory " +
+                               "leaves to the map: with an ordinary setter, and not required";
             static string Made(string source) => Nested(source, "[GenerateMap<Src, Dst>] [MapConstructor<Src, Dst>(\"Make\")] ")
                 .Replace("partial Dst Map(Src s)", "partial Dst Declared(Src s)", StringComparison.Ordinal)
                 .Replace("private static bool Always", "private static Dst Make(Src s) => new Dst(); private static bool Always", StringComparison.Ordinal);

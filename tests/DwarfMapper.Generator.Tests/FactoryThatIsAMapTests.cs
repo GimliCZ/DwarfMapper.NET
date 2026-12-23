@@ -123,7 +123,11 @@ namespace DwarfMapper.Generator.Tests
         {
             var reported = GeneratorTestHarness.Run(Source(types, onClass, methods, options)).Diagnostics.Where(d => d.Id == "DWARF059").ToList();
             Assert.Equal(reports, reported.Count);
-            Assert.All(reported, d => Assert.Contains("leads back to", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            Assert.All(reported, d => Assert.Matches(
+                @"^\[MapConstructor<(.+), (.+)>\(""(\w+)""\)\]: the factory is itself a mapping method, and what it maps leads back to '\1' → '\2'\. Both the factory and the map that calls it map the " +
+                @"members, so every level down would be mapped twice as often as the one above it\. Let the factory only construct the target, or remove the \[MapConstructor\] and the pair's " +
+                @"\[GenerateMap\] and let '\3' map the pair$",
+                d.GetMessage(CultureInfo.InvariantCulture)));
         }
 
         /// <summary>The leaf of a flattened node is converted by a pair whose factory flattens the graph again.</summary>

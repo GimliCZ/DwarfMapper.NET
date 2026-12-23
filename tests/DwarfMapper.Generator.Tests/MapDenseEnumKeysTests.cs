@@ -678,7 +678,7 @@ namespace DwarfMapper.Generator.Tests
             // mutation leg blanked each of the other two without a failure: the opening names the DIRECTIVE
             // and the MEMBER (which of several dense members this is about), the closing carries the remedy.
             Assert.Contains("[MapDenseEnumKeys] member 'Counts' also carries a [MapProperty]", message, StringComparison.Ordinal);
-            Assert.Contains("remove one of them", message, StringComparison.Ordinal);
+            Assert.EndsWith("; the dense fill writes each dictionary value straight into its slot and calls nothing, so the two cannot both apply — remove one of them", message, StringComparison.Ordinal);
         }
 
         // ── Shapes the proof reached only through these fixtures ─────────────────────────────────────────────

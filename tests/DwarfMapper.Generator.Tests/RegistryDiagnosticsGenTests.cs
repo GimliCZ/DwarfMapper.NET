@@ -161,7 +161,9 @@ namespace DwarfMapper.Generator.Tests
                              public class Node { public int V { get; set; } public Node Next { get; set; } }
                              public class NodeDto { public int V { get; set; } public NodeDto Next { get; set; } }
                              """;
-            Assert.Contains(GeneratorTestHarness.RunMapTo(s), d => d.Id == "DWARFR06");
+            Assert.StartsWith("Nested mapping for 'Node' → 'NodeDto' is recursive;",
+                Assert.Single(GeneratorTestHarness.RunMapTo(s), d => d.Id == "DWARFR06").GetMessage(CultureInfo.InvariantCulture),
+                StringComparison.Ordinal);
         }
 
         // DWARFR07 — an implicit but precision-losing conversion. The class model reports DWARF038 for exactly this;

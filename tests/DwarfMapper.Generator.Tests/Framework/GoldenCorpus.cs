@@ -1096,6 +1096,67 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                  public partial UserDto Map(User u, int tenant);
                                              }
                                              """, "DwarfGenerator");
+
+            // Where a hook is called from, for the maps no case above has one in: an update, a map that starts from what a
+            // factory made, and both ends of a map that keeps track of the objects it is in.
+            yield return ("UpdateAndFactoryHooks", """
+                                                   #nullable enable
+                                                   using DwarfMapper;
+                                                   namespace Demo;
+                                                   public class Src { public int X { get; set; } }
+                                                   public class Dst { public int X { get; set; } }
+                                                   public class Made { public int X { get; set; } }
+                                                   [DwarfMapper]
+                                                   [GenerateMap<Src, Made>]
+                                                   [MapConstructor<Src, Made>(nameof(Make))]
+                                                   public partial class M
+                                                   {
+                                                       public partial void Update(Src s, Dst d);
+                                                       private static Made Make(Src s) => new Made();
+                                                       [BeforeMap] private void Check(Src s) { }
+                                                       [AfterMap] private void Finish(Src s, Dst d) { }
+                                                       [AfterMap] private void Complete(Src s, Made d) { }
+                                                   }
+                                                   """, "DwarfGenerator");
+
+            yield return ("SetNullHooks", """
+                                          #nullable enable
+                                          using DwarfMapper;
+                                          namespace Demo;
+                                          public class Node { public int Id { get; set; } public Node? Next { get; set; } }
+                                          public class NodeDto { public int Id { get; set; } public NodeDto? Next { get; set; } }
+                                          [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                          public partial class M
+                                          {
+                                              public partial NodeDto Map(Node n);
+                                              [BeforeMap] private void Check(Node n) { }
+                                              [AfterMap] private void Finish(Node n, NodeDto d) { }
+                                          }
+                                          """, "DwarfGenerator");
+
+            // The graph of HeteroFlattenGraph into an array: the walk fills a list, and a helper of its own makes the array of it.
+            yield return ("HeteroFlattenGraphIntoArray", """
+                                                         using DwarfMapper;
+                                                         using System;
+                                                         using System.Collections.Generic;
+                                                         namespace Demo;
+                                                         public abstract class FsNode { public string Name { get; set; } = ""; }
+                                                         public class Folder : FsNode { public List<FsNode> Children { get; set; } = new(); }
+                                                         public class FileNode : FsNode { public long Size { get; set; } }
+                                                         public abstract class FsNodeDto { public string Name { get; set; } = ""; }
+                                                         public class FolderDto : FsNodeDto { public List<FsNodeDto>? Children { get; set; } }
+                                                         public class FileNodeDto : FsNodeDto { public long Size { get; set; } }
+                                                         public class Tree { public FsNode? Root { get; set; } }
+                                                         public class TreeDto { public FsNodeDto[] Nodes { get; set; } = Array.Empty<FsNodeDto>(); }
+                                                         [DwarfMapper]
+                                                         public partial class M
+                                                         {
+                                                             [FlattenGraph(nameof(Tree.Root), nameof(TreeDto.Nodes))]
+                                                             [MapDerivedType<Folder, FolderDto>]
+                                                             [MapDerivedType<FileNode, FileNodeDto>]
+                                                             public partial TreeDto Map(Tree t);
+                                                         }
+                                                         """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

@@ -481,13 +481,13 @@ namespace DwarfMapper.Generator.Pipeline
             // identity map of their caller. Keyed like the call graph's nodes (DeclKey), one entry per overload.
             var selfRecursivePublicMethods = new HashSet<string>(StringComparer.Ordinal);
 
-            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             // ── Preserve: a declared map that another map calls keeps identity in the caller's map ──
             if (isPreserveMode)
             {
                 RefuseTwoWaysToMapOneObject(decls, nestedRegistry, allCallGraph, diagnostics);
                 KeepMapsNamedByUseApart(methods, mapperReservedConverters);
-                ShareTheIdentityMapWithDeclaredMaps(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+                ShareTheIdentityMapWithDeclaredMaps(methods, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             }
 
             // ── DWARF030: while converter names are still the call graph's own node names ──

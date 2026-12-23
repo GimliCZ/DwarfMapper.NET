@@ -134,6 +134,29 @@ namespace DwarfMapper.Generator.Tests
                          .Contains("not assignable", StringComparison.Ordinal));
         }
 
+        /// <summary>An arm is refused once, for the first thing that is wrong with it: put that right, and the rest may be right too.</summary>
+        [Theory]
+        [InlineData("[MapDerivedType(typeof(Stone), typeof(StoneDto))]", "source type 'global::Demo.Stone' is not assignable to method source type 'global::Demo.Animal'")]
+        [InlineData("[MapDerivedType(typeof(Dog), typeof(DogDto))] [MapDerivedType(typeof(Dog), typeof(StoneDto))]",
+            "target type 'global::Demo.StoneDto' is not assignable to method return type 'global::Demo.AnimalDto'")]
+        public void An_arm_with_two_faults_is_refused_for_the_first(string arms, string fault)
+        {
+            var source = $$"""
+                           using DwarfMapper;
+                           namespace Demo;
+                           public abstract class Animal { public string Name { get; set; } = ""; }
+                           public class Dog : Animal { }
+                           public class Stone { public string Name { get; set; } = ""; }
+                           public class AnimalDto { public string Name { get; set; } = ""; }
+                           public class DogDto : AnimalDto { }
+                           public class StoneDto { public string Name { get; set; } = ""; }
+                           [DwarfMapper]
+                           public partial class M { {{arms}} public partial AnimalDto Map(Animal a); }
+                           """;
+            var refusal = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == "DWARF035");
+            Assert.StartsWith("[MapDerivedType] " + fault, refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
         [Fact]
         public void MapDerivedType_duplicate_src_reports_DWARF035()
         {

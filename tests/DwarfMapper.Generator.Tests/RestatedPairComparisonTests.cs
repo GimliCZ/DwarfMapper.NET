@@ -248,6 +248,8 @@ namespace DwarfMapper.Generator.Tests
                                    "public class AliasDto : Dto { public AliasDto() : base(0) { } public string Alias { get; set; } = \"\"; }";
 
             Assert.Empty(Drifts(Declared(Targets, "", "")));
+            // Whatever makes it: the parameter takes the number, and the member what the mapper's own method writes of it.
+            Assert.Empty(Drifts(Declared(Targets, "", "").Replace(Helpers, Helpers + " private static string Mask(int number) => \"#\" + number;", StringComparison.Ordinal)));
         }
 
         /// <summary>What a mapper-wide option does with a null is a part of the mapping, and a constructor cannot skip one.</summary>
@@ -502,6 +504,23 @@ namespace DwarfMapper.Generator.Tests
             Assert.DoesNotContain(reports, d => d.Id is "DWARF084" or "DWARF085");
         }
 
+        /// <summary>
+        ///     The map written for a member of the same types is not the one its author restated, and has none of its directives: it
+        ///     does not stand in for the refused one.
+        /// </summary>
+        [Fact]
+        public void A_map_written_for_a_member_does_not_stand_in_for_the_refused_one()
+        {
+            const string Targets = "public record Dto(string Text); public record AliasDto(string Text, string Alias) : Dto(Text); " +
+                                   "public class Held { public AliasCommand One { get; set; } = new(); } public class HeldDto { public AliasDto One { get; set; } = null!; }";
+
+            var reports = GeneratorTestHarness.Run(Mapper(Targets,
+                $"{Cleaned} public partial Dto Map(Command c); {Cleaned} [MapIgnore(\"Alias\")] public partial AliasDto Map(AliasCommand c, int number); public partial HeldDto Map(Held h);")).Diagnostics;
+
+            Assert.Single(reports, d => d.Id == "DWARF079");
+            Assert.DoesNotContain(reports, d => d.Id is "DWARF084" or "DWARF085");
+        }
+
         /// <summary>What is wrong with one member says nothing about the others.</summary>
         [Fact]
         public void A_map_that_is_withheld_for_a_member_is_compared_in_the_others()
@@ -589,8 +608,10 @@ namespace DwarfMapper.Generator.Tests
 
             var refusal = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == "DWARF084").GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.StartsWith("[RestatesBase<Demo.Urgent, Demo.AliasDto>] finds no base pair to restate on this mapper.", refusal, StringComparison.Ordinal);
-            Assert.Contains("'Demo.Order -> Demo.Dto' only hands its objects on to other maps and maps no member itself", refusal, StringComparison.Ordinal);
+            Assert.Equal(
+                "[RestatesBase<Demo.Urgent, Demo.AliasDto>] finds no base pair to restate on this mapper. 'Demo.Order -> Demo.Dto' only hands its objects on to other maps and maps no member " +
+                "itself, so there is nothing to compare with. Declare a pair of base types that maps members, or remove the attribute.",
+                refusal);
         }
 
         [Fact]
@@ -603,7 +624,10 @@ namespace DwarfMapper.Generator.Tests
 
             var refusal = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == "DWARF084").GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.StartsWith("[RestatesBase<Demo.Mid, Demo.MidDto>] names a pair that only hands its objects on to other maps and maps no member itself", refusal, StringComparison.Ordinal);
+            Assert.Equal(
+                "[RestatesBase<Demo.Mid, Demo.MidDto>] names a pair that only hands its objects on to other maps and maps no member itself, so there is nothing of it to compare. " +
+                "Put the attribute on the pairs its arms lead to, or remove it.",
+                refusal);
         }
 
         [Fact]

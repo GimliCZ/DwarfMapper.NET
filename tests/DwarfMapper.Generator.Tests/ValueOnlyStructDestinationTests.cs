@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -95,6 +96,33 @@ namespace DwarfMapper.Generator.Tests
             var (diagnostics, given) = Run(route, static text => text, "");
 
             Assert.True(IsRefused(diagnostics, given, Routes[route].Refusal), route + ": '" + Refusals(diagnostics) + "', gives " + given);
+        }
+
+        /// <summary>An arm nobody can fill is the only one here, so the graph is not walked, and the list it was to fill is reported as unmapped.</summary>
+        [Fact]
+        public void An_arm_of_a_flattened_graph_that_cannot_be_written_says_why()
+        {
+            var (diagnostics, _) = Run("an arm of a flattened graph", static text => text, "");
+
+            Assert.Equal("DWARF035 DWARF001", Refusals(diagnostics));
+            Assert.Equal(
+                "[MapDerivedType] target type 'global::Demo.Token' has no writable member, so every node of the flattened graph would come out as its default: the walk fills a node member by " +
+                "member and calls neither a constructor nor a mapping method for it. Use a class or struct with settable or init members.",
+                Assert.Single(diagnostics, d => d.Id == "DWARF035").GetMessage(CultureInfo.InvariantCulture));
+        }
+
+        [Fact]
+        public void A_registry_nobody_set_up_calls_no_object_map_empty()
+        {
+            var compilation = GeneratorTestHarness.BuildCompilation("NothingToSetRule", "namespace Demo; public struct V { public int X; }", NullableContextOptions.Enable);
+            var v = compilation.GetTypeByMetadataName("Demo.V");
+            Assert.NotNull(v);
+            var registry = new NestedMappingRegistry();
+
+            Assert.False(registry.ObjectMapSetsNothing(v, v));
+
+            registry.SetNothingToSetRule((s, t) => SymbolEqualityComparer.Default.Equals(s, t));
+            Assert.True(registry.ObjectMapSetsNothing(v, v));
         }
 
         /// <summary>The source type's own operator answers for the pair. It was not asked: the object map claimed the pair first.</summary>
