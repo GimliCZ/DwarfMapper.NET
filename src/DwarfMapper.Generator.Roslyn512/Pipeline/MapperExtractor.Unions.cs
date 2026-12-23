@@ -39,13 +39,13 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="Pattern">The type the arm's pattern tests: the case type without <c>Nullable&lt;T&gt;</c> or annotation.</param>
         /// <param name="TargetCase">The target case type the arm's value has.</param>
         /// <param name="Converter">The converter to call, or empty for a pass-through arm.</param>
-        /// <param name="ConverterParamTypeFqn">The declared overload the converter was adopted from, or null.</param>
+        /// <param name="ConverterParameter">The parameter of the declared overload the converter was adopted from, or null.</param>
         /// <param name="NeedsCtx">Whether the converter takes the shared context.</param>
         private readonly record struct UnionArmPlan(
             ITypeSymbol Pattern,
             ITypeSymbol TargetCase,
             string Converter,
-            string? ConverterParamTypeFqn,
+            ConverterParameter? ConverterParameter,
             bool NeedsCtx);
 
         /// <summary>
@@ -327,7 +327,7 @@ namespace DwarfMapper.Generator.Pipeline
                     TypeNames.Emitted(p.Pattern),
                     p.Converter,
                     p.NeedsCtx,
-                    p.ConverterParamTypeFqn,
+                    p.ConverterParameter,
                     p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? TypeNames.Emitted(p.TargetCase) : null))
                 .ToArray();
         }
@@ -359,10 +359,10 @@ namespace DwarfMapper.Generator.Pipeline
                 out var converter,
                 out _,
                 out var needsCtx,
-                out var paramType,
+                out var parameter,
                 acc.NestedRegistry,
                 allowInterfaceSrc: true);
-            return resolved ? new UnionArmPlan(pattern, targetCase, converter ?? "", paramType, needsCtx) : null;
+            return resolved ? new UnionArmPlan(pattern, targetCase, converter ?? "", parameter, needsCtx) : null;
         }
 
         /// <summary>

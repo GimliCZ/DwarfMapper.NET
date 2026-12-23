@@ -67,7 +67,7 @@ namespace DwarfMapper.Generator.Pipeline
             out string? converterMethod,
             out NullHandling nullHandling,
             out bool converterNeedsCtx,
-            out string? converterParamTypeFqn,
+            out ConverterParameter? converterParameter,
             NestedMappingRegistry nestedRegistry,
             bool allowInterfaceSrc = false)
         {
@@ -83,12 +83,11 @@ namespace DwarfMapper.Generator.Pipeline
             converterMethod = null;
             nullHandling = NullHandling.None;
             converterNeedsCtx = false;
-            // The parameter type of the DECLARED method a name was adopted from, set only where a declared name
+            // The parameter of the DECLARED method a name was adopted from, set only where a declared name
             // becomes the converter (Use= and auto-adoption, below, and the nullable arms that adopt the inner pair's
-            // converter). An overloaded name is a different method per
-            // parameter type, and the recursion-cycle phase cannot tell which one a bare name meant — see
-            // MemberMap.ConverterParamTypeFqn.
-            converterParamTypeFqn = null;
+            // converter). An overloaded name is a different method per parameter type, and neither the recursion-cycle
+            // phase nor C# can tell which one a bare name meant — see ConverterParameter.
+            converterParameter = null;
 
             // One bundle for the arms below. Five of the six read 19 or 20 of this method's parameters, so
             // passing them individually would give each arm a signature nobody could read. diagnostics and
@@ -114,35 +113,39 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (useMethod is not null)
             {
-                foreach (var m in OverloadsTaking(compilation, allMethods, useMethod, srcType))
-                    // Union conversions count here (round 35 T23): an explicit converter whose parameter is the union
-                    // receives a case-typed member the way a call written by hand would, and so may its result go
-                    // into a union member.
-                    if (HasImplicitOrUnionConversion(compilation, m.ReturnType, tgtType))
+                // Union conversions count here (round 35 T23): an explicit converter whose parameter is the union
+                // receives a case-typed member the way a call written by hand would, and so may its result go
+                // into a union member.
+                var fitting = OverloadsTaking(compilation, allMethods, useMethod, srcType).FindAll(m => HasImplicitOrUnionConversion(compilation, m.ReturnType, tgtType));
+                if (fitting.Count > 0)
+                {
+                    // B4 / DWARF032: Under Preserve mode, a Use= converter pointing to an
+                    // arbitrary user function cannot participate in reference-identity tracking —
+                    // the generator does not own its body and cannot thread DwarfRefContext into it.
+                    // A shared/cyclic reference-type object routed through this method will be
+                    // duplicated rather than de-duplicated, silently producing wrong topology.
+                    // Only fire for REFERENCE-TYPE targets: scalars (int, Guid, enum, string, etc.)
+                    // are never tracked by the identity map and Use= on a scalar is fine.
+                    if (isPreserve && tgtType.IsReferenceType)
                     {
-                        // B4 / DWARF032: Under Preserve mode, a Use= converter pointing to an
-                        // arbitrary user function cannot participate in reference-identity tracking —
-                        // the generator does not own its body and cannot thread DwarfRefContext into it.
-                        // A shared/cyclic reference-type object routed through this method will be
-                        // duplicated rather than de-duplicated, silently producing wrong topology.
-                        // Only fire for REFERENCE-TYPE targets: scalars (int, Guid, enum, string, etc.)
-                        // are never tracked by the identity map and Use= on a scalar is fine.
-                        if (isPreserve && tgtType.IsReferenceType)
-                        {
-                            diagnostics.Add(new DiagnosticInfo(
-                                DiagnosticDescriptors.ReferenceHandlingUseConverter,
-                                location,
-                                $"Member '{targetName}' is produced by a [MapProperty(Use = ...)] converter, so under ReferenceHandling=Preserve the " +
-                                "mapper can't track its identity: the result won't be shared with other references to the same object, and a cycle " +
-                                "passing through it won't be reconnected. Map it without naming a converter to keep identity."));
-                            // Report the diagnostic AND return false so no silent wrong code is emitted.
-                            return false;
-                        }
-
-                        converterMethod = nestedRegistry.CallTo(m.Name, m.ParamType, diagnostics);
-                        converterParamTypeFqn = TypeNames.Identity(m.ParamType);
-                        return true;
+                        diagnostics.Add(new DiagnosticInfo(
+                            DiagnosticDescriptors.ReferenceHandlingUseConverter,
+                            location,
+                            $"Member '{targetName}' is produced by a [MapProperty(Use = ...)] converter, so under ReferenceHandling=Preserve the " +
+                            "mapper can't track its identity: the result won't be shared with other references to the same object, and a cycle " +
+                            "passing through it won't be reconnected. Map it without naming a converter to keep identity."));
+                        // Report the diagnostic AND return false so no silent wrong code is emitted.
+                        return false;
                     }
+
+                    // The overload closest to the value is meant, or where none is closest the only one that makes what the
+                    // member holds. Two that do are not told apart here: C# refuses the call (CS0121).
+                    var named = fitting[0];
+                    converterMethod = nestedRegistry.CallTo(named.Name, named.ParamType, diagnostics);
+                    converterParameter = new ConverterParameter(TypeNames.Identity(named.ParamType),
+                        fitting.Count == 1 && nestedRegistry.SharesItsName(named.Name) ? CastFor(compilation, srcType, named.ParamType) : null);
+                    return true;
+                }
 
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UseMethodInvalid, location, useMethod));
                 return false;
@@ -172,7 +175,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // the pair as it is written, before a Nullable<T> is unwrapped: one that takes the null gets it.
                 if (AdoptUserDeclaredConversion(req, diagnostics.Count, diagnostics, out var maker, out nullHandling, out _) is { } made)
                 {
-                    (converterMethod, converterParamTypeFqn) = maker;
+                    (converterMethod, converterParameter) = maker;
                     return made;
                 }
 
@@ -220,21 +223,21 @@ namespace DwarfMapper.Generator.Pipeline
             // along with it. They used to drop it: a declared struct map reached through a Nullable<T> member then had
             // no exact key when its name was overloaded, the recursion tables never saw the call as a call to that
             // overload, and a cycle through it was never cut, in every mode (DeclaredStructMapBehindANullableMemberTests).
-            (string? Method, string? ParamTypeFqn) inner = default;
+            (string? Method, ConverterParameter? Parameter) inner = default;
             // The two arms for a Nullable<T> source recurse on the unwrapped pair, and a recursion that fails has said why
             // (DWARF005, DWARF013, ...) before its arm falls through. Those reports are about a conversion that was not
             // taken; where they start is kept so the one arm below that can still convert the pair withdraws them.
             var unwrappedAttempts = diagnostics.Count;
             if (HandleNullableCapableTarget(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableTargetResolved))
             {
-                (converterMethod, converterParamTypeFqn) = inner;
+                (converterMethod, converterParameter) = inner;
                 return nullableTargetResolved;
             }
 
             // Inner unresolved or has no converter (implicit, already caught above) — fall through.
             if (HandleNullableValueSource(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableSourceResolved))
             {
-                (converterMethod, converterParamTypeFqn) = inner;
+                (converterMethod, converterParameter) = inner;
                 return nullableSourceResolved;
             }
 
@@ -252,7 +255,7 @@ namespace DwarfMapper.Generator.Pipeline
             // TASKS.md I7 / round 23 N2.
             if (HandleTargetNullableComposition(req, diagnostics, synthesized, ref inner, ref nullHandling, out var targetNullableResolved))
             {
-                (converterMethod, converterParamTypeFqn) = inner;
+                (converterMethod, converterParameter) = inner;
                 return targetNullableResolved;
             }
 
@@ -263,7 +266,7 @@ namespace DwarfMapper.Generator.Pipeline
             // the same question one arm earlier (round 29 T0.2c); see that method's remarks.
             if (AdoptUserDeclaredConversion(req, unwrappedAttempts, diagnostics, out var declared, out nullHandling, out var mapStandsAside) is { } decided)
             {
-                (converterMethod, converterParamTypeFqn) = declared;
+                (converterMethod, converterParameter) = declared;
                 return decided;
             }
             // A map that stands aside (PrefersSynthesizedObjectMap) leaves the pair to the auto-nest arm, which
@@ -368,7 +371,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="req">the conversion request.</param>
         /// <param name="attemptsFrom">where in <paramref name="diagnostics" /> the reports of the attempts it replaces start.</param>
         /// <param name="diagnostics">takes the refusal when more than one fits (DWARF013).</param>
-        /// <param name="converter">the call, and the type of the parameter it was found for.</param>
+        /// <param name="converter">the call, and the parameter of the method it was found for.</param>
         /// <param name="nullHandling">what the call does about a null.</param>
         /// <param name="mapStandsAside">whether a map fits and leaves the pair to the one synthesized for it.</param>
         /// <returns>whether the pair is converted, or <see langword="null" /> when this arm does not decide it.</returns>
@@ -376,7 +379,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             int attemptsFrom,
             List<DiagnosticInfo> diagnostics,
-            out (string? Method, string? ParamTypeFqn) converter,
+            out (string? Method, ConverterParameter? Parameter) converter,
             out NullHandling nullHandling,
             out bool mapStandsAside)
         {
@@ -407,9 +410,39 @@ namespace DwarfMapper.Generator.Pipeline
             // type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the unwrapped pair as
             // well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
             diagnostics.RemoveRange(attemptsFrom, diagnostics.Count - attemptsFrom);
-            converter = (hit.IsMap ? hit.Name : req.NestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics), TypeNames.Identity(hit.ParamType));
+            // It converts the pair whatever else has its name. C# would call the method closest to the value, and that can be one
+            // that is another member's own, one that makes something else or takes something more, or the map the call is in.
+            converter = (hit.IsMap ? hit.Name : req.NestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics),
+                new ConverterParameter(TypeNames.Identity(hit.ParamType), req.NestedRegistry.SharesItsName(hit.Name) ? CastFor(req.Compilation, req.SrcType, hit.ParamType) : null));
             nullHandling = UserConverterNullGuard(req, converter);
             return true;
+        }
+
+        /// <summary>
+        ///     What an argument of type <paramref name="given" /> is cast to so that of all methods of one name C# calls the one
+        ///     whose parameter is <paramref name="parameter" />, or <see langword="null" /> when nothing can be closer to it: it
+        ///     is of the parameter's own type.
+        /// </summary>
+        /// <remarks>
+        ///     The cast says about a null what the parameter does. <c>(T)x</c> of an <c>x</c> that may be null is a warning
+        ///     (CS8600), as handing it to such a parameter is; <c>(T?)x</c> is one for a parameter that takes no null (CS8604), whatever
+        ///     <c>x</c> is; and a parameter without an annotation takes either.
+        /// </remarks>
+        private static string? CastFor(Compilation compilation, ITypeSymbol given, ITypeSymbol parameter)
+        {
+            var type = ResolvedAsWritten(compilation, parameter);
+            return SymbolEqualityComparer.Default.Equals(type, given) ? null
+                : type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated ? TypeNames.AdmittingNull(type)
+                : TypeNames.Emitted(type);
+        }
+
+        /// <summary>
+        ///     <paramref name="type" />, or <c>object</c> for <c>dynamic</c>: the same parameter, but an argument cast to
+        ///     <c>dynamic</c> leaves the choice among the overloads to the run time, which goes by what the value is.
+        /// </summary>
+        private static ITypeSymbol ResolvedAsWritten(Compilation compilation, ITypeSymbol type)
+        {
+            return type.TypeKind == TypeKind.Dynamic ? compilation.ObjectType.WithNullableAnnotation(type.NullableAnnotation) : type;
         }
 
         /// <summary>
@@ -1527,7 +1560,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         private static bool ConverterParamIsNonNullableRef(
-            (string? Name, string? ParamTypeFqn) converter,
+            (string? Name, ConverterParameter? Parameter) converter,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods)
         {
@@ -1549,7 +1582,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     parameter type, and the parameter type is spelled the way resolution records it.
         /// </remarks>
         private static (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)? FindConverter(
-            (string? Name, string? ParamTypeFqn) converter,
+            (string? Name, ConverterParameter? Parameter) converter,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods)
         {
@@ -1562,7 +1595,7 @@ namespace DwarfMapper.Generator.Pipeline
             // By its name alone, which is not the whole call where a type hosts its maps (OwnMethods).
             var own = converter.Name is { } call ? Identifiers.MethodOf(call) : null;
             foreach (var m in allMethods)
-                if (IsConverter(m.Name, m.ParamType, (own, converter.ParamTypeFqn)))
+                if (IsConverter(m.Name, m.ParamType, (own, converter.Parameter)))
                 {
                     return m;
                 }
@@ -1574,10 +1607,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     True when the method <paramref name="name" />(<paramref name="paramType" />) is
         ///     <paramref name="converter" /> - see <see cref="FindConverter" />.
         /// </summary>
-        private static bool IsConverter(string name, ITypeSymbol paramType, (string? Name, string? ParamTypeFqn) converter)
+        private static bool IsConverter(string name, ITypeSymbol paramType, (string? Name, ConverterParameter? Parameter) converter)
         {
+            var adoptedFor = converter.Parameter?.TypeFqn;
             return string.Equals(name, converter.Name, StringComparison.Ordinal) &&
-                   string.Equals(TypeNames.Identity(paramType), converter.ParamTypeFqn, StringComparison.Ordinal);
+                   string.Equals(TypeNames.Identity(paramType), adoptedFor, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -1634,7 +1668,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         further up the chain).
         ///     </para>
         /// </summary>
-        private static NullHandling UserConverterNullGuard(ConversionRequest req, (string? Name, string? ParamTypeFqn) converter)
+        private static NullHandling UserConverterNullGuard(ConversionRequest req, (string? Name, ConverterParameter? Parameter) converter)
         {
             if (!req.SrcType.IsReferenceType || !req.TgtType.IsReferenceType || !ConverterParamIsNonNullableRef(converter, req.AutoCandidates, req.AllMethods))
             {
@@ -1743,7 +1777,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     CALL not, which is CS8601 in the consumer's .g.cs (round 29 task 2.8 concern 1).
         /// </summary>
         internal static bool ConverterReturnIsNullableRef(
-            (string? Name, string? ParamTypeFqn) converter,
+            (string? Name, ConverterParameter? Parameter) converter,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods)
         {
@@ -1772,7 +1806,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         private static bool ForgiveConverterNullableReturn(
-            (string? Name, string? ParamTypeFqn) converter,
+            (string? Name, ConverterParameter? Parameter) converter,
             ITypeSymbol tgtType,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods,
@@ -1802,7 +1836,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         private static bool ForgiveNestedNullableArg(
-            (string? Name, string? ParamTypeFqn) converter,
+            (string? Name, ConverterParameter? Parameter) converter,
             ITypeSymbol srcType,
             ITypeSymbol tgtType,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,

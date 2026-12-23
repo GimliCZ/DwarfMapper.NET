@@ -113,7 +113,6 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.DoesNotContain("DwarfRefContext", run.Generated, StringComparison.Ordinal);
         }
 
-        /// <summary>An object that needs itself to be constructed is refused when the way back is an arm, as when it is a member.</summary>
         /// <summary>A case that is a list goes by its elements, as a list does everywhere, also when it is a method for the whole list that pairs it.</summary>
         [Theory]
         [InlineData("public partial Target Map(Source a);", "new M().Map((Source)new List<int> { 1, 2 })")]
@@ -143,6 +142,34 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
                 run.GeneratorDiagnostics.Where(d => d.Id == "DWARF106").Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
+        /// <summary>The method that is chosen for an arm is the one it calls, whatever else has its name (round 37, C-29).</summary>
+        [Fact]
+        public void An_arm_calls_the_method_that_is_chosen_for_it()
+        {
+            Assert.Equal("-1 7", Run("""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Grown { public int X { get; set; } = 7; }
+                public class Leaf : Grown { }
+                public class LeafDto { public int X { get; set; } }
+                public union Tree(Leaf, int);
+                public union TreeDto(LeafDto, int);
+                public class Held { public Leaf First { get; set; } = new(); }
+                public class Own { public LeafDto First { get; set; } = new(); }
+                [DwarfMapper]
+                public partial class M
+                {
+                    [MapProperty(nameof(Held.First), nameof(Own.First), Use = nameof(Conv))] public partial Own Dedicated(Held h);
+                    [MapDerivedType<Leaf, LeafDto>] public partial TreeDto Map(Tree t);
+                    private static LeafDto Conv(Leaf l) => new() { X = -1 };
+                    private static LeafDto Conv(Grown g) => new() { X = g.X };
+                }
+                public static class Probe { public static string Run() { var m = new M(); return m.Dedicated(new Held()).First.X + " " + ((LeafDto)m.Map((Tree)new Leaf()).Value!).X; } }
+                """));
+        }
+
+        /// <summary>An object that needs itself to be constructed is refused when the way back is an arm, as when it is a member.</summary>
         [Fact]
         public void A_constructor_that_needs_its_own_object_through_an_arm_is_refused()
         {

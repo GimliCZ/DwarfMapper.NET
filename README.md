@@ -519,7 +519,7 @@ public partial class OrderMapper
   abstract/interface source type under auto-nesting is `DWARF033` — declare an explicit method or `[MapDerivedType]`
   instead.
 - **Custom conversions** use `[MapProperty(src, tgt, Use = nameof(Method))]`, where `Method` takes the source member
-  type and returns the destination type. Of overloads, the one C# calls for the source member is meant. A method named
+  type and returns the destination type. Of overloads, the one closest to the source member's type is meant. A method named
   this way is for the members that name it: it converts nothing else, and the directives of a mapping method named this
   way apply to no other member. They hold for the object it maps and for those of the same types inside it. A method that
   no `Use` names is found by its types.

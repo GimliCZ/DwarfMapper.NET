@@ -175,7 +175,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, string? ParamTypeFqn) converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -196,10 +196,10 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConvT,
                         out _,
                         out _,
-                        out var innerParamTypeFqn,
+                        out var innerParameter,
                         req.NestedRegistry))
                 {
-                    converter = (innerConvT, innerParamTypeFqn); // returns U; assigned to U? field via implicit U→U?
+                    converter = (innerConvT, innerParameter); // returns U; assigned to U? field via implicit U→U?
                     // A possibly-null reference source needs the explicit null test; a value-type source
                     // (non-Nullable<>) always yields a value and keeps NullHandling.None. innerConvT is never null
                     // here: the inner call answers true without a converter only through its direct-assignment arm,
@@ -236,7 +236,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, string? ParamTypeFqn) converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -287,14 +287,14 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConv,
                         out _,
                         out _,
-                        out var innerParamTypeFqn,
+                        out var innerParameter,
                         req.NestedRegistry))
                 {
                     nullHandling = req.NullStrategy == NullStrategy.SetDefault
                         ? NullHandling.ValueOrDefault
                         : NullHandling.ThrowIfNull;
                     // May be null (direct assign after unwrap), a synthesized method, or a declared one.
-                    converter = (innerConv, innerParamTypeFqn);
+                    converter = (innerConv, innerParameter);
                     resolved = true;
                     return true;
                 }
@@ -347,7 +347,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, string? ParamTypeFqn) converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -375,11 +375,11 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerNonNull,
                         out _,
                         out _,
-                        out var innerParamTypeFqn,
+                        out var innerParameter,
                         req.NestedRegistry) &&
                     innerNonNull is not null)
                 {
-                    converter = (innerNonNull, innerParamTypeFqn);
+                    converter = (innerNonNull, innerParameter);
                     nullHandling = NullHandling.NullableProject;
                     resolved = true;
                     return true;
@@ -1259,7 +1259,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var elemConv,
                         out var elemNull,
                         out var elemNeedsCtx,
-                        out var elemParamType,
+                        out var elemParameter,
                         req.NestedRegistry))
                 {
                     resolved = false; // element diagnostic already reported by the recursive call
@@ -1355,7 +1355,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // name's key (srcElem, tgtElem, the map whose own the helper is, and the mapper's method lists), so a
                 // reused helper cannot disagree with the one that built it — while the diagnostic is still raised once
                 // per MEMBER that reaches the pair, which is where a consumer needs it.
-                var elemForgivesArg = ForgiveNestedNullableArg((elemConv, elemParamType),
+                var elemForgivesArg = ForgiveNestedNullableArg((elemConv, elemParameter),
                     srcElem,
                     tgtElem,
                     req.AutoCandidates,
@@ -1366,7 +1366,7 @@ namespace DwarfMapper.Generator.Pipeline
                     NullSourceKind.CollectionElement);
                 // The RETURN half of the same decision, reported as DWARF107 rather than DWARF070 because the
                 // source can be entirely non-nullable here and DWARF070's opening clause would be a lie.
-                var elemForgivesResult = ForgiveConverterNullableReturn((elemConv, elemParamType),
+                var elemForgivesResult = ForgiveConverterNullableReturn((elemConv, elemParameter),
                     tgtElem,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1375,20 +1375,18 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics,
                     NullSourceKind.CollectionElement);
 
+                var elemCall = ConverterCall.To(elemConv, elemParameter, elemNeedsCtx, elemForgivesArg, elemForgivesResult);
                 converterMethod = CollectionConverter.Synthesize(synthesized,
                     req.SrcType,
                     srcElem,
                     tgtElem,
                     collShape,
-                    elemConv,
+                    elemCall,
                     elemNull,
-                    req.IsPreserve,
-                    elemNeedsCtx,
-                    elemForgivesArg,
-                    elemForgivesResult);
-                if (elemConv is not null)
+                    req.IsPreserve);
+                if (elemCall is not null)
                 {
-                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, elemConv, elemParamType);
+                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, elemCall.Method, elemCall.Parameter?.TypeFqn);
                 }
                 // Thread (ctx, depth) when the collection register-before-fills (Preserve mutable) OR its
                 // element is recursion-capable (Preserve, or None/SetNull self-referential element).
@@ -1405,7 +1403,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // collection helper calling it was never re-synthesized, so it still called it with one argument.
                 // That emitted code which did not compile (CS7036). The equivalent partial-method mapper worked,
                 // because its element resolved to a declared method and so WAS recorded here.
-                if (ReSynthesisCandidate(req, elemConv, elemParamType, elemNeedsCtx) is { } elemCandidate)
+                if (ReSynthesisCandidate(req, elemCall) is { } elemCandidate)
                 {
                     var hName = converterMethod;
                     var capSrc = req.SrcType;
@@ -1413,12 +1411,10 @@ namespace DwarfMapper.Generator.Pipeline
                     var capTgt = tgtElem;
                     var capShape = collShape;
                     var capNull = elemNull;
-                    var capForgive = elemForgivesArg;
-                    var capForgiveResult = elemForgivesResult;
                     req.NestedRegistry.RecordCtxUpgradeCandidate(hName,
                         new[]
                         {
-                            (elemCandidate, elemParamType)
+                            (elemCandidate.Method, elemCandidate.Parameter?.TypeFqn)
                         },
                         // The one element is what the upgrade was for, so its call takes the context.
                         resolve =>
@@ -1428,10 +1424,8 @@ namespace DwarfMapper.Generator.Pipeline
                                 capElem,
                                 capTgt,
                                 capShape,
-                                resolve(elemCandidate, elemParamType).Call,
-                                capNull,
-                                capForgive,
-                                capForgiveResult));
+                                Upgraded(elemCandidate, resolve),
+                                capNull));
                 }
 
                 resolved = true;
@@ -1443,20 +1437,29 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="converter" />, adopted for <paramref name="parameterTypeFqn" />, is one of the
+        ///     <paramref name="call" /> once the recursion phases have settled what it goes to and whether that takes the context.
+        /// </summary>
+        private static ConverterCall Upgraded(ConverterCall call, Func<string, string?, (string Call, bool TakesContext)> resolve)
+        {
+            var (method, takesContext) = resolve(call.Method, call.Parameter?.TypeFqn);
+            return call with { Method = method, TakesContext = takesContext };
+        }
+
+        /// <summary>
+        ///     True when what <paramref name="call" /> calls is one of the
         ///     class's declared partial mapping methods (an auto-candidate), as opposed to a synthesized helper or a
         ///     hand-written converter. Such a method takes no context, so a collection or dictionary helper that calls it
         ///     is a candidate for re-synthesis once the method turns out to be on a recursion cycle - whatever the mode,
         ///     and whether or not the pair is one the generator would auto-nest. By name AND parameter type: a
         ///     hand-written converter may share the declared map's name (see FindConverter).
         /// </summary>
-        private static bool IsDeclaredMapperMethod(ConversionRequest req, string converter, string? parameterTypeFqn)
+        private static bool IsDeclaredMapperMethod(ConversionRequest req, ConverterCall call)
         {
-            return req.AutoCandidates.Any(ac => IsConverter(ac.Name, ac.ParamType, (converter, parameterTypeFqn)));
+            return req.AutoCandidates.Any(ac => IsConverter(ac.Name, ac.ParamType, (call.Method, call.Parameter)));
         }
 
         /// <summary>
-        ///     The converter a collection or dictionary helper calls for an element, key or value, when the helper has to
+        ///     The call a collection or dictionary helper makes for an element, key or value, when the helper has to
         ///     be recorded for re-synthesis (NestedMappingRegistry.RecordCtxUpgradeCandidate); otherwise
         ///     <see langword="null" />. One rule for every side a helper calls. A candidate is a converter that does not
         ///     take the context yet but may take it once the recursion phases have run, which is exactly a converter the
@@ -1489,10 +1492,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///         fills - would come back without the context.
         ///     </para>
         /// </summary>
-        private static string? ReSynthesisCandidate(ConversionRequest req, string? converter, string? parameterTypeFqn, bool takesContext)
+        private static ConverterCall? ReSynthesisCandidate(ConversionRequest req, ConverterCall? call)
         {
-            return converter is not null && !takesContext && (GeneratedNames.IsComplexHelper(converter) || IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
-                ? converter
+            return call is { TakesContext: false } && (GeneratedNames.IsComplexHelper(call.Method) || IsDeclaredMapperMethod(req, call))
+                ? call
                 : null;
         }
 
@@ -1544,7 +1547,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var keyConv,
                         out var keyNull,
                         out var keyNeedsCtx,
-                        out var keyParamType,
+                        out var keyParameter,
                         req.NestedRegistry))
                 {
                     resolved = false;
@@ -1564,7 +1567,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var valConv,
                         out var valNull,
                         out var valNeedsCtx,
-                        out var valParamType,
+                        out var valParameter,
                         req.NestedRegistry))
                 {
                     resolved = false;
@@ -1612,7 +1615,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // the same blind IsSynthesized proxy. Only the value is asked — a nullable-annotated dictionary
                 // KEY is a separate (and currently unforgiven) shape, recorded in the task report rather than
                 // fixed blind here.
-                var valForgivesArg = ForgiveNestedNullableArg((valConv, valParamType),
+                var valForgivesArg = ForgiveNestedNullableArg((valConv, valParameter),
                     srcVal,
                     tgtVal,
                     req.AutoCandidates,
@@ -1621,7 +1624,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.Location,
                     diagnostics,
                     NullSourceKind.DictionaryValue);
-                var valForgivesResult = ForgiveConverterNullableReturn((valConv, valParamType),
+                var valForgivesResult = ForgiveConverterNullableReturn((valConv, valParameter),
                     tgtVal,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1632,7 +1635,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // The KEY edge, asked exactly as the value edge is. It was silent on both halves until round
                 // 29 T2.9's audit found it: a dictionary key is an element edge like any other.
-                var keyForgivesArg = ForgiveNestedNullableArg((keyConv, keyParamType),
+                var keyForgivesArg = ForgiveNestedNullableArg((keyConv, keyParameter),
                     srcKey,
                     tgtKey,
                     req.AutoCandidates,
@@ -1641,7 +1644,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.Location,
                     diagnostics,
                     NullSourceKind.CollectionElement);
-                var keyForgivesResult = ForgiveConverterNullableReturn((keyConv, keyParamType),
+                var keyForgivesResult = ForgiveConverterNullableReturn((keyConv, keyParameter),
                     tgtKey,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1650,33 +1653,25 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics,
                     NullSourceKind.CollectionElement);
 
+                // Each side with the overload IT resolved: a key and a value can both be `Map` and still be two different
+                // methods, only one of them on a cycle.
+                var keyCall = ConverterCall.To(keyConv, keyParameter, keyNeedsCtx, keyForgivesArg, keyForgivesResult);
+                var valCall = ConverterCall.To(valConv, valParameter, valNeedsCtx, valForgivesArg, valForgivesResult);
                 converterMethod = DictionaryConverter.Synthesize(synthesized,
                     req.SrcType,
                     tgtKey,
                     tgtVal,
                     dictHasCount,
                     dictTargetKind,
-                    keyConv,
+                    keyCall,
                     keyNull,
-                    valConv,
+                    valCall,
                     valNull,
                     dictEffectiveNullAsNull,
-                    req.IsPreserve,
-                    keyNeedsCtx,
-                    valNeedsCtx,
-                    valForgivesArg,
-                    valForgivesResult,
-                    keyForgivesArg,
-                    keyForgivesResult);
-                if (keyConv is not null)
-                {
-                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, keyConv, keyParamType);
-                }
+                    req.IsPreserve);
+                foreach (var call in new[] { keyCall, valCall }.OfType<ConverterCall>())
+                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, call.Method, call.Parameter?.TypeFqn);
 
-                if (valConv is not null)
-                {
-                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, valConv, valParamType);
-                }
                 // The dict helper threads (ctx, depth) when it register-before-fills (Preserve mutable) OR a
                 // key/value converter is recursion-capable (Preserve, or None/SetNull self-referential value).
                 var isMutableDict = dictTargetKind != DictionaryConverter.DictTargetKind.ImmutableDictionary && dictTargetKind != DictionaryConverter.DictTargetKind.IImmutableDictionary;
@@ -1686,28 +1681,13 @@ namespace DwarfMapper.Generator.Pipeline
                 // (ReSynthesisCandidate, as for a collection element above). Record a re-synthesis closure so the
                 // propagation fixed point can upgrade this dict helper as soon as one of them does.
                 {
-                    // The key's or the value's converter when it is such a candidate, else null, so the name travels
-                    // with the verdict.
-                    var keyCandidate = ReSynthesisCandidate(req, keyConv, keyParamType, keyNeedsCtx);
-                    var valCandidate = ReSynthesisCandidate(req, valConv, valParamType, valNeedsCtx);
-                    if (keyCandidate is not null || valCandidate is not null)
+                    // The key's or the value's call when it is such a candidate, else null.
+                    var keyCandidate = ReSynthesisCandidate(req, keyCall);
+                    var valCandidate = ReSynthesisCandidate(req, valCall);
+                    var elems = new[] { keyCandidate, valCandidate }.OfType<ConverterCall>().Select(call => (call.Method, call.Parameter?.TypeFqn)).ToArray();
+                    if (elems.Length > 0)
                     {
                         var hName = converterMethod;
-                        // Each side with the overload IT resolved: a key and a value can both be `Map` and still be two
-                        // different methods, only one of them on a cycle.
-                        var cKeyParamType = keyParamType;
-                        var cValParamType = valParamType;
-                        var elems = new List<(string Method, string? ParamTypeFqn)>();
-                        if (keyCandidate is not null)
-                        {
-                            elems.Add((keyCandidate, cKeyParamType));
-                        }
-
-                        if (valCandidate is not null)
-                        {
-                            elems.Add((valCandidate, cValParamType));
-                        }
-
                         var cSrc = req.SrcType;
                         var cTk = tgtKey;
                         var cTv = tgtVal;
@@ -1716,24 +1696,13 @@ namespace DwarfMapper.Generator.Pipeline
                         // The side that is not a candidate keeps the call the helper was built with, context and all, which
                         // under Preserve and SetNull a synthesized key takes. (It used to lose the context, and a re-synthesis
                         // for the OTHER side then wrote the call without it into the helper.)
-                        var cKeyConv = keyConv;
-                        var cKeyNeedsCtx = keyNeedsCtx;
                         var cKeyNull = keyNull;
-                        var cValConv = valConv;
-                        var cValNeedsCtx = valNeedsCtx;
                         var cValNull = valNull;
                         var cNullAsNull = dictEffectiveNullAsNull;
-                        var cValForgive = valForgivesArg;
-                        var cValForgiveResult = valForgivesResult;
-                        var cKeyForgive = keyForgivesArg;
-                        var cKeyForgiveResult = keyForgivesResult;
                         req.NestedRegistry.RecordCtxUpgradeCandidate(hName,
-                            elems.ToArray(),
+                            elems,
+                            // A candidate that does not take the context resolves to its own name and no context.
                             resolve =>
-                            {
-                                // A candidate that does not take the context resolves to its own name and no context.
-                                var (nk, nkCtx) = keyCandidate is null ? (cKeyConv, cKeyNeedsCtx) : resolve(keyCandidate, cKeyParamType);
-                                var (nv, nvCtx) = valCandidate is null ? (cValConv, cValNeedsCtx) : resolve(valCandidate, cValParamType);
                                 DictionaryConverter.SynthesizeInPlace(synthesized,
                                     hName,
                                     cSrc,
@@ -1741,18 +1710,11 @@ namespace DwarfMapper.Generator.Pipeline
                                     cTv,
                                     cHas,
                                     cKind,
-                                    nk,
+                                    keyCandidate is null ? keyCall : Upgraded(keyCandidate, resolve),
                                     cKeyNull,
-                                    nkCtx,
-                                    nv,
+                                    valCandidate is null ? valCall : Upgraded(valCandidate, resolve),
                                     cValNull,
-                                    nvCtx,
-                                    cNullAsNull,
-                                    cValForgive,
-                                    cValForgiveResult,
-                                    cKeyForgive,
-                                    cKeyForgiveResult);
-                            });
+                                    cNullAsNull));
                     }
                 }
 

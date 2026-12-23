@@ -413,20 +413,10 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // ── Fix 1: Top-level collection/dictionary-returning method ───────────────────
-            // When IsTopLevelCollectionConversion=true, Members[0] is a sentinel with
-            // SourceName="" and ConverterMethod = the synthesized collection/dict helper.
             // Emit: return helper(param);  [or with ctx,0 if the helper needs depth ctx]
-            if (method.IsTopLevelCollectionConversion && method.Members.Count == 1)
+            if (method.WholeValue is { } whole)
             {
-                var tlm = method.Members[0];
-                var p = method.EmitParameterName;
-                sb.Append(indent).Append("    return ").Append(tlm.EmitConverterMethod!).Append('(').Append(p);
-                if (tlm.ConverterNeedsDepthCtx)
-                {
-                    sb.Append(", ").Append(ctxVarName).Append(", 0");
-                }
-
-                sb.AppendLine(");");
+                sb.Append(indent).Append("    return ").Append(whole.EmitFor(method.EmitParameterName, ", " + ctxVarName + ", 0")).AppendLine(";");
                 sb.Append(indent).AppendLine("}");
                 return;
             }
@@ -1038,18 +1028,11 @@ namespace DwarfMapper.Generator.Pipeline
             sb.Append(indent).Append("        yield return ")
                 .Append(CollectionConverter.ElementExpr(
                     "__item",
-                    elem.EmitConverterMethod,
+                    elem.Converter,
                     elem.NullHandling,
                     method.AsyncStreamTargetElementFullName,
-                    elem.ConverterNeedsDepthCtx,
                     elem.SourceIsNullableRef,
-                    ", __dwarf_ctx, 0",
-                    // No index expression (an `await foreach` has no counter); the trailing argument is round 29
-                    // T2.9's user-declared-converter forgiveness, resolved at this endpoint's own resolution site
-                    // and carried on the element MemberMap beside SourceIsNullableRef.
-                    null,
-                    elem.ConverterParamIsNonNullableRef,
-                    elem.ConverterReturnIsNullableRef));
+                    ", __dwarf_ctx, 0"));
 
             sb.AppendLine(";");
             sb.Append(indent).AppendLine("}");
@@ -1543,13 +1526,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
-            sb.Append(arm.EmitConverterMethod).Append("(__s");
-            if (arm.ConverterNeedsDepthCtx)
-            {
-                sb.Append(", ").Append(ctxVarName).Append(", ").Append(depthPassFwd);
-            }
-
-            sb.Append(')');
+            sb.Append(arm.Converter.EmitFor("__s", ", " + ctxVarName + ", " + depthPassFwd));
         }
 
         /// <summary>
@@ -1771,6 +1748,9 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
+            // A recursion-capable converter takes (value, ctx, depth), whatever is done about a null.
+            var context = ", " + ctxVarName + ", " + depthArg;
+
             // NullableProject / NullableProjectRef: the source may be null and the destination can hold null.
             // Emit the null-preserving ternary rather than unwrapping — the lift, not the throw:
             //   value source     src.X.HasValue ? (U?)Conv(src.X.Value) : null
@@ -1781,24 +1761,20 @@ namespace DwarfMapper.Generator.Pipeline
             // forbids the null — `null!` instead of `null`, because the plain form is CS8601 inside the .g.cs.
             if (member.NullHandling is NullHandling.NullableProject or NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving)
             {
-                if (member.ConverterMethod is null)
+                if (member.Converter is not { } lifted)
                 {
                     // Defensive fallback: T?→U? where T→U is implicit (direct assignment).
                     sb.Append(srcAccess);
                     return;
                 }
 
-                // A recursion-capable converter takes (value, ctx, depth) — the ternary must thread them too,
-                // exactly as the non-lifting converter paths below do.
-                var extraArgs = member.ConverterNeedsDepthCtx ? ", " + ctxVarName + ", " + depthArg : "";
                 // Round 29 T2.9: the CALL's own result. The lift above forgives the null ARM when the
                 // destination's annotation forbids null; a converter DECLARED to return a nullable reference
                 // makes the other arm just as unassignable, and that half was missing — CS8601 on
                 // `Inner = s.Inner is null ? null! : ToDto(s.Inner)` for `partial ChildDto? ToDto(Child c)`.
-                // Never set unless DWARF107 was reported for the same edge (ForgiveConverterNullableReturn).
-                var resultBang = member.ConverterReturnIsNullableRef ? "!" : "";
+                // The call forgives it itself, and never without DWARF107 (ForgiveConverterNullableReturn).
                 var referenceLift = member.NullHandling is NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving;
-                var call = member.EmitConverterMethod + "(" + srcAccess + (referenceLift ? "" : ".Value") + extraArgs + ")" + resultBang;
+                var call = lifted.EmitFor(srcAccess + (referenceLift ? "" : ".Value"), context);
                 var cast = member.LiftTargetFqn is { } liftTarget ? "(" + liftTarget + ")" : "";
                 if (sourceProvenNonNull)
                 {
@@ -1842,68 +1818,35 @@ namespace DwarfMapper.Generator.Pipeline
                     break;
             }
 
-            // Wrap the inner access with the converter if present.
-            if (member.ConverterMethod is not null)
+            // Wrap the inner access with the converter if present: Conv(src.X), Conv(src.X!), Conv(src.X ?? throw ...) or
+            // Conv(src.X.GetValueOrDefault()).
+            if (member.Converter is { } converter)
             {
-                // Round 29 T2.9: see the lift above — a user-declared converter's NULLABLE RETURN needs the
-                // result null-forgiven wherever the destination's annotation forbids null, on every arm that
-                // writes the call, not only on the lift. Reported as DWARF107 by the same decision that sets it.
-                var callBang = member.ConverterReturnIsNullableRef ? "!" : "";
-                if (member.NullHandling != NullHandling.None)
-                {
-                    // Both converter and null-handling: Conv(src.X ?? throw ...) or Conv(src.X.GetValueOrDefault())
-                    if (member.ConverterNeedsDepthCtx)
-                    {
-                        sb.Append(member.EmitConverterMethod).Append('(').Append(innerAccess)
-                            .Append(", ").Append(ctxVarName).Append(", ").Append(depthArg).Append(')').Append(callBang);
-                    }
-                    else
-                    {
-                        sb.Append(member.EmitConverterMethod).Append('(').Append(innerAccess).Append(')').Append(callBang);
-                    }
-                }
-                else
-                {
-                    // Converter only path: Conv(src.X) or Conv(src.X!) depending on nullability.
-                    // The '!' null-forgiving operator is needed ONLY when BOTH hold:
-                    //   (a) the source member is a possibly-null reference (nullable-annotated or
-                    //       oblivious) — SourceIsNullableRef, set precisely at MemberMap construction via
-                    //       SourceMayBeNullRef; value types (enums, numerics, Nullable<T>) and
-                    //       non-nullable references are false and so never get a spurious '!', and
-                    //   (b) the converter's parameter is NON-nullable. The synthesized scalar/nested
-                    //       converters (__DwarfMap_Num_/_StrParse_/_EnumName_/_Obj_ …) take a non-null
-                    //       parameter (and null-guard internally, so '!' is safe), whereas the
-                    //       collection/dictionary helpers (__DwarfMapColl/__DwarfMapDict/__DwarfBlit/
-                    //       __DwarfWiden) take a NULLABLE parameter and handle null→empty themselves, so
-                    //       they never need '!'. The `__DwarfMap_` prefix (with the trailing underscore)
-                    //       distinguishes the former from the latter.
-                    // Recursion-capable converters always receive the source through a null-guarded
-                    // helper, hence the ConverterNeedsDepthCtx clause forces '!' regardless.
-                    // IsSynthesized is a proxy for "converter parameter is non-nullable" — true for synthesized
-                    // object mappers, but blind to USER-declared nested maps, whose parameter is equally
-                    // non-nullable. ConverterParamIsNonNullableRef carries that fact for the user-declared case
-                    // (resolved from the user's own method signatures), so both get the '!' and CS8604 cannot
-                    // survive. A null-tolerant user converter sets neither and is correctly left un-forgiven.
-                    // Under the null-skip guard none of it applies: flow analysis already knows the source is not
-                    // null there, so the '!' would only be noise in a file the reader cannot edit.
-                    var needsBang = !sourceProvenNonNull &&
-                                    (member.ConverterNeedsDepthCtx || (member.SourceIsNullableRef && (GeneratedNames.IsSynthesized(member.ConverterMethod) || member.ConverterParamIsNonNullableRef)));
-                    if (member.ConverterNeedsDepthCtx)
-                    {
-                        // needsBang is true here unless the guard proved the source non-null (ConverterNeedsDepthCtx is
-                        // its own operand), so outside the guard the recursion-capable call always forgives its source.
-                        sb.Append(member.EmitConverterMethod).Append('(')
-                            .Append(srcAccess)
-                            .Append(needsBang ? "!, " : ", ")
-                            .Append(ctxVarName).Append(", ").Append(depthArg).Append(')').Append(callBang);
-                    }
-                    else
-                    {
-                        sb.Append(member.EmitConverterMethod).Append('(')
-                            .Append(srcAccess)
-                            .Append(needsBang ? "!)" : ")").Append(callBang);
-                    }
-                }
+                // The '!' null-forgiving operator is needed ONLY where no null handling has answered the null and BOTH hold:
+                //   (a) the source member is a possibly-null reference (nullable-annotated or
+                //       oblivious) — SourceIsNullableRef, set precisely at MemberMap construction via
+                //       SourceMayBeNullRef; value types (enums, numerics, Nullable<T>) and
+                //       non-nullable references are false and so never get a spurious '!', and
+                //   (b) the converter's parameter is NON-nullable. The synthesized scalar/nested
+                //       converters (__DwarfMap_Num_/_StrParse_/_EnumName_/_Obj_ …) take a non-null
+                //       parameter (and null-guard internally, so '!' is safe), whereas the
+                //       collection/dictionary helpers (__DwarfMapColl/__DwarfMapDict/__DwarfBlit/
+                //       __DwarfWiden) take a NULLABLE parameter and handle null→empty themselves, so
+                //       they never need '!'. The `__DwarfMap_` prefix (with the trailing underscore)
+                //       distinguishes the former from the latter.
+                // Recursion-capable converters always receive the source through a null-guarded
+                // helper, hence the TakesContext clause forces '!' regardless.
+                // IsSynthesized is a proxy for "converter parameter is non-nullable" — true for synthesized
+                // object mappers, but blind to USER-declared nested maps, whose parameter is equally
+                // non-nullable. ForgivesArgument carries that fact for the user-declared case
+                // (resolved from the user's own method signatures), so both get the '!' and CS8604 cannot
+                // survive. A null-tolerant user converter sets neither and is correctly left un-forgiven.
+                // Under the null-skip guard none of it applies: flow analysis already knows the source is not
+                // null there, so the '!' would only be noise in a file the reader cannot edit.
+                var needsBang = member.NullHandling == NullHandling.None &&
+                                !sourceProvenNonNull &&
+                                (converter.TakesContext || (member.SourceIsNullableRef && (GeneratedNames.IsSynthesized(converter.Method) || converter.ForgivesArgument)));
+                sb.Append(converter.EmitFor(innerAccess + (needsBang ? "!" : ""), context));
             }
             else
             {

@@ -129,12 +129,18 @@ attribute. Two consequences follow from it, and both are enforced:
 - **A method dedicated by route 1 or 2 is withheld from route 3.** Naming a converter for a member states
   that it belongs to that member; it is not an offer to convert every pair of those types. The reservation is
   **mapper-wide**, not per-method — a sibling method that declares no `Use=` of its own does not get to
-  borrow one. Of overloads, the one C# calls is dedicated; another method of the same name stays on offer.
+  borrow one. Of overloads, the one closest to the member's type is dedicated, as in a call written by hand; another
+  method of the same name stays on offer.
   A **mapping** method dedicated this way still maps by its own directives what it finds of its own types inside the
   object it is given, and only there. (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such
   objects in two ways is `DWARF032`.)
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
+
+**The method that is chosen is the one that is called.** A converter takes the value and nothing more, and gives something
+back. Another method of its name can be closer to the value in C#'s eyes and still be no converter for it: one that is
+dedicated elsewhere, gives something else or nothing, or has a further parameter, even an optional one. So where a name is
+shared, the generated call says which method it means: `Conv((Shape)(s.Outline))`.
 
 **A list, array, set or dictionary goes by its elements.** `List<Dto> MapMany(IEnumerable<Order> all) =>
 all.Select(Map).ToList()` has the signature of a converter and is a convenience for the callers of the mapper. Called for a

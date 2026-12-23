@@ -159,7 +159,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var onCycle = (isSelfMap && ctorArg.SourceReachesSourceType) ||
                                   (ctorArg.ConverterMethod is not null &&
-                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParamTypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
+                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParameter?.TypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
                     if (onCycle && reported.Add((m.ReturnTypeFullName, ctorArg.TargetName.ToUpperInvariant())))
                     {
                         diagnostics.Add(new DiagnosticInfo(
@@ -509,7 +509,7 @@ namespace DwarfMapper.Generator.Pipeline
             MemberMap Threaded(MemberMap member)
             {
                 if (member.ConverterMethod is null || member.ConverterNeedsDepthCtx ||
-                    CallWithTheContext(member.ConverterMethod, member.ConverterParamTypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
+                    CallWithTheContext(member.ConverterMethod, member.ConverterParameter?.TypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
                 {
                     return member;
                 }
@@ -525,7 +525,7 @@ namespace DwarfMapper.Generator.Pipeline
             DerivedTypeArm ThreadedArm(DerivedTypeArm arm)
             {
                 if (arm.ConverterNeedsDepthCtx ||
-                    CallWithTheContext(arm.ConverterMethod, arm.ConverterParamTypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
+                    CallWithTheContext(arm.ConverterMethod, arm.ConverterParameter?.TypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
                 {
                     return arm;
                 }
@@ -648,12 +648,12 @@ namespace DwarfMapper.Generator.Pipeline
 
                 foreach (var member in m.Members.Concat(m.ConstructorArguments))
                 {
-                    AddCall(edges, member.ConverterMethod, member.ConverterParamTypeFqn);
+                    AddCall(edges, member.ConverterMethod, member.ConverterParameter?.TypeFqn);
                 }
 
                 foreach (var arm in m.DerivedTypeArms)
                 {
-                    AddCall(edges, arm.ConverterMethod, arm.ConverterParamTypeFqn);
+                    AddCall(edges, arm.ConverterMethod, arm.ConverterParameter?.TypeFqn);
                 }
             }
 
@@ -1308,8 +1308,8 @@ namespace DwarfMapper.Generator.Pipeline
                 var resolvedArms =
                     new List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, string ConverterMethod, bool NeedsCtx)>();
                 // Keyed by the arm's source type, which is unique per method (seenSrcTypes below): the overload each
-                // arm adopted, for the recursion-cycle phase's edge (see MemberMap.ConverterParamTypeFqn).
-                var armParamTypes = new Dictionary<string, string?>(StringComparer.Ordinal);
+                // arm adopted, for the recursion-cycle phase's edge (see ConverterParameter).
+                var armParameters = new Dictionary<string, ConverterParameter?>(StringComparer.Ordinal);
                 var seenSrcTypes = new HashSet<string>(StringComparer.Ordinal);
 
                 foreach (var (derivedSrc, derivedTgt, _) in rawDerivedPairs)
@@ -1369,7 +1369,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var armConverter,
                         out _,
                         out var armNeedsCtx,
-                        out var armParamType,
+                        out var armParameter,
                         acc.NestedRegistry,
                         allowInterfaceSrc: true);
 
@@ -1383,7 +1383,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     resolvedArms.Add((derivedSrc, derivedTgt, armConverter, armNeedsCtx));
-                    armParamTypes[srcFqn] = armParamType;
+                    armParameters[srcFqn] = armParameter;
                 }
 
                 OweSourceCoverage(resolvedArms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
@@ -1418,7 +1418,7 @@ namespace DwarfMapper.Generator.Pipeline
                         TypeNames.Identity(a.Src),
                         a.ConverterMethod,
                         a.NeedsCtx,
-                        armParamTypes[TypeNames.Identity(a.Src)],
+                        armParameters[TypeNames.Identity(a.Src)],
                         SourceHasIdentity: a.Src.IsReferenceType && a.Src.SpecialType != SpecialType.System_String))
                     .ToArray();
 
@@ -1521,7 +1521,7 @@ namespace DwarfMapper.Generator.Pipeline
                     out var tlConverter,
                     out var tlNull,
                     out var tlNeedsCtx,
-                    out _,
+                    out var tlParameter,
                     acc.NestedRegistry);
 
                 // A pair this route cannot emit as `return helper(value);` - a null to handle first, or no helper because
@@ -1546,7 +1546,8 @@ namespace DwarfMapper.Generator.Pipeline
                     "",
                     "", // sentinel: emit helper(param) not helper(param.Member)
                     tlConverter,
-                    ConverterNeedsDepthCtx: tlNeedsCtx);
+                    ConverterNeedsDepthCtx: tlNeedsCtx,
+                    ConverterParameter: tlParameter);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -1923,7 +1924,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var asConv,
                         out var asNull,
                         out var asNeedsCtx,
-                        out var asParamType,
+                        out var asParameter,
                         acc.NestedRegistry))
                 {
                     return true; // element pair not mappable → diagnostic already added
@@ -1945,12 +1946,12 @@ namespace DwarfMapper.Generator.Pipeline
                     asNull,
                     asNeedsCtx,
                     SourceIsNullableRef: asSrcElemIsNullableRef,
-                    ConverterParamTypeFqn: asParamType,
+                    ConverterParameter: asParameter,
                     // Round 29 T2.9: the '!' above is only reached for a SYNTHESIZED element helper. A map
                     // method the USER declared has an equally non-nullable parameter and was left un-forgiven —
                     // CS8604 per element in the consumer's .g.cs. Same coupled call the member and collection
                     // paths make, so the forgiveness and DWARF070 cannot diverge between the two.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParamType),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParameter),
                         asSrcElem,
                         asDstElem,
                         decls.MapperMethods,
@@ -1959,7 +1960,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParamType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParameter),
                         asDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -2735,7 +2736,7 @@ namespace DwarfMapper.Generator.Pipeline
                 string? spanConv = null;
                 var spanNull = NullHandling.None;
                 var spanNeedsCtx = false;
-                string? spanParamType = null;
+                ConverterParameter? spanParameter = null;
                 if (!spanCopiesInlineArrays &&
                     !TryResolveConversion(PolicySettings(policy, decls, spanComp, spanAutoNest).ForElementEndpoint(),
                         spanSrcElem,
@@ -2750,7 +2751,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out spanConv,
                         out spanNull,
                         out spanNeedsCtx,
-                        out spanParamType,
+                        out spanParameter,
                         acc.NestedRegistry))
                     // Element pair not mappable → diagnostic (e.g. DWARF005) already added.
                 {
@@ -2836,12 +2837,12 @@ namespace DwarfMapper.Generator.Pipeline
                     spanNull,
                     spanNeedsCtx,
                     SourceIsNullableRef: spanSrcElemIsNullableRef,
-                    ConverterParamTypeFqn: spanParamType,
+                    ConverterParameter: spanParameter,
                     // Round 29 T2.9, exactly as the async-stream endpoint one screen up: IsSynthesized is blind
                     // to a user-declared element map, so ReadOnlySpan<Child?> -> Span<ChildDto> through a
                     // declared ToDto emitted a bare, un-forgiven call. Forgiven and reported through the one
                     // coupled decision every other edge uses.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParamType),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParameter),
                         spanSrcElem,
                         spanDstElem,
                         decls.MapperMethods,
@@ -2850,7 +2851,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParamType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParameter),
                         spanDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -3105,7 +3106,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var gConv,
                         out var gNull,
                         out var gNeedsCtx,
-                        out _,
+                        out var gParameter,
                         acc.NestedRegistry);
 
                     // The same refusal the declared method gets: a scalar pair that needs null handling, or no
@@ -3128,7 +3129,8 @@ namespace DwarfMapper.Generator.Pipeline
                         "",
                         "", // sentinel: emit helper(param), not helper(param.Member)
                         gConv,
-                        ConverterNeedsDepthCtx: gNeedsCtx);
+                        ConverterNeedsDepthCtx: gNeedsCtx,
+                        ConverterParameter: gParameter);
 
                     // I17 STOPS HERE, and the boundary is a measurement rather than a preference. Withholding a
                     // method is only safe while its DECLARATION survives: a partial method is declared by the

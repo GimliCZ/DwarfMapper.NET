@@ -174,14 +174,14 @@ namespace DwarfMapper.Generator.Pipeline
             string? CastTo(ITypeSymbol? declared, ITypeSymbol argument)
             {
                 return declared is not null && !SymbolEqualityComparer.Default.Equals(declared, argument) && SharesItsName(decls, hook.Method.Name)
-                    ? TypeNames.Emitted(declared)
+                    ? TypeNames.Emitted(ResolvedAsWritten(decls.Own.Compilation, declared))
                     : null;
             }
         }
 
         /// <summary>
-        ///     Whether a call of <paramref name="name" /> could reach another method than the hook of that name: one the
-        ///     mapper declares or inherits, or the <c>Map</c> a <c>[GenerateMap]</c> pair adds, which no symbol shows. An
+        ///     Whether a call of <paramref name="name" /> could reach another method than the hook or the converter of that name:
+        ///     one the mapper declares or inherits, or the <c>Map</c> a <c>[GenerateMap]</c> pair adds, which no symbol shows. An
         ///     override counts with the method it overrides - C# resolves the call in that one's class, among its overloads.
         /// </summary>
         private static bool SharesItsName(MapperDeclarations decls, string name)
@@ -251,7 +251,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, DerivedTypeArm arm)
         {
             return maps.FirstOrDefault(map => string.Equals(map.MethodName, arm.ConverterMethod, StringComparison.Ordinal) &&
-                                              (arm.ConverterParamTypeFqn is null || string.Equals(map.ParameterTypeFullName, arm.ConverterParamTypeFqn, StringComparison.Ordinal)) &&
+                                              (arm.ConverterParameter is null || string.Equals(map.ParameterTypeFullName, arm.ConverterParameter.TypeFqn, StringComparison.Ordinal)) &&
                                               TakesItsSourceAlone(map));
         }
 

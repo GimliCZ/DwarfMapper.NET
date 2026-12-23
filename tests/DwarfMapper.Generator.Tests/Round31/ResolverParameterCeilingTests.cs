@@ -50,14 +50,13 @@ namespace DwarfMapper.Generator.Tests.Round31
         /// </summary>
         private static readonly Dictionary<string, int> LegacyAllowance = new(StringComparer.Ordinal)
         {
-["CollectionConverter.cs::ElementExpr"] = 10,
+["CollectionConverter.cs::ElementExpr"] = 7,
             ["CollectionConverter.cs::EmitBody"] = 14,
-            ["CollectionConverter.cs::Synthesize"] = 11,
-            ["CollectionConverter.cs::SynthesizeInPlace"] = 10,
+            ["CollectionConverter.cs::Synthesize"] = 8,
+            ["CollectionConverter.cs::SynthesizeInPlace"] = 8,
             ["ConstructorSelector.cs::Select"] = 8,
-            ["DictionaryConverter.cs::Expr"] = 8,
-            ["DictionaryConverter.cs::Synthesize"] = 18,
-            ["DictionaryConverter.cs::SynthesizeInPlace"] = 18,
+            ["DictionaryConverter.cs::Synthesize"] = 12,
+            ["DictionaryConverter.cs::SynthesizeInPlace"] = 12,
             ["DictionaryConverter.cs::TryResolve"] = 8,
             ["EnumConverter.cs::TryCreate"] = 7,
             ["MapperExtractor.Conversions.cs::ForgiveConverterNullableReturn"] = 8,
@@ -66,7 +65,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.DenseEnum.cs::TryPlanDense"] = 8,
             ["MapperExtractor.Diagnostics.cs::EmitImplicitConversionDiag"] = 8,
             ["MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph"] = 7,
-            ["MapperExtractor.Flatten.cs::AppendFlatNodeMemberExpr"] = 7,
             ["MapperExtractor.Flatten.cs::ApplyCollectionKeyUpserts"] = 8,
             ["MapperExtractor.Flatten.cs::CollectReverseRenames"] = 7,
             ["MapperExtractor.Flatten.cs::FlatLeafNeedsBang"] = 8,

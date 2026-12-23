@@ -212,7 +212,7 @@ one that no member names is left for the rest.
 ## dwarf014
 **Conversion method not found** · Error
 
-The `Use =` method doesn't exist or has an incompatible signature. Of overloads, the one C# calls for the source member
+The `Use =` method doesn't exist or has an incompatible signature. Of overloads, the one closest to the source member's type
 is checked. **Fix:** it must take the source member type and return the destination member type.
 
 ## dwarf015

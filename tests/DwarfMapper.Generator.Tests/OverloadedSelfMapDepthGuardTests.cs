@@ -12,7 +12,7 @@ using Xunit;
 // (Map(Node) → Map(Node) through `Next`), so no cycle was found, no depth companion was synthesized, and the emitted
 // `Next = Map(n.Next)` recursed without a bound: a StackOverflow on a cyclic graph instead of the
 // DwarfMappingDepthException the uniquely named `Map(Node)` + `Convert(Other)` has always thrown. Resolution now
-// records which overload it adopted (MemberMap.ConverterParamTypeFqn) and the edge points at that one.
+// records which overload it adopted (ConverterParameter.TypeFqn) and the edge points at that one.
 namespace DwarfMapper.Generator.Tests
 {
     public class OverloadedSelfMapDepthGuardTests

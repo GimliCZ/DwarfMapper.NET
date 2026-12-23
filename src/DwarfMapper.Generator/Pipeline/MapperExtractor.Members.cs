@@ -683,10 +683,11 @@ namespace DwarfMapper.Generator.Pipeline
                             out var eConv,
                             out var eNull,
                             out var eNeedsCtx,
-                            out var eConvParamType,
+                            out var eConvParameter,
                             nestedRegistry))
                     {
-                        if (!TryApplyModifiers(value, ref eConv, out var substitute, synthesized, compilation, diagnostics))
+                        var converter = (Method: eConv, Parameter: eConvParameter);
+                        if (!TryApplyModifiers(value, ref converter, out var substitute, synthesized, compilation, diagnostics))
                         {
                             allOk = false;
                             continue;
@@ -694,11 +695,11 @@ namespace DwarfMapper.Generator.Pipeline
 
                         args.Add(new MemberMap(param.Name,
                             explicitInfo.Source,
-                            eConv,
+                            converter.Method,
                             eNull,
                             eNeedsCtx,
                             SourceMayBeNullRef(srcType),
-                            ConverterParamTypeFqn: eConvParamType,
+                            ConverterParameter: converter.Parameter,
                             LiftTargetFqn: LiftTarget(param.Type),
                             SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcType, sourceType, compilation, allowNonPublic),
                             NullSubstituteLiteral: substitute,
@@ -707,8 +708,8 @@ namespace DwarfMapper.Generator.Pipeline
                             // below. It used to be set on members only, so `Alias = s.Alias!` and
                             // `alias: s.Alias` (CS8604, unsuppressible in a .g.cs) came out of ONE method.
                             // A substitute has answered the null, there as here.
-                            NullRefIntoNonNullable: substitute is null && IsDirectNullRefAssign(eConv, eNull, srcType, param.Type),
-                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((eConv, eConvParamType),
+                            NullRefIntoNonNullable: substitute is null && IsDirectNullRefAssign(converter.Method, eNull, srcType, param.Type),
+                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(converter,
                                 srcType,
                                 param.Type,
                                 autoCandidates,
@@ -719,7 +720,7 @@ namespace DwarfMapper.Generator.Pipeline
                             // Round 29 T2.9: the converter's RETURN annotation, on the constructor-argument
                             // path too — `new Dst(inner: ToDto(s.Inner))` is CS8604 when ToDto returns
                             // ChildDto? and the parameter is ChildDto.
-                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((eConv, eConvParamType),
+                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(converter,
                                 param.Type,
                                 autoCandidates,
                                 allMethods,
@@ -793,7 +794,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var conv,
                         out var nullH,
                         out var needsCtx,
-                        out var convParamType,
+                        out var convParameter,
                         nestedRegistry))
                 {
                     args.Add(new MemberMap(param.Name,
@@ -802,11 +803,11 @@ namespace DwarfMapper.Generator.Pipeline
                         nullH,
                         needsCtx,
                         SourceMayBeNullRef(srcMember.Type),
-                        ConverterParamTypeFqn: convParamType,
+                        ConverterParameter: convParameter,
                         LiftTargetFqn: LiftTarget(param.Type),
                         SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcMember.Type, sourceType, compilation, allowNonPublic),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, srcMember.Type, param.Type),
-                        ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParamType),
+                        ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParameter),
                             srcMember.Type,
                             param.Type,
                             autoCandidates,
@@ -814,7 +815,7 @@ namespace DwarfMapper.Generator.Pipeline
                             srcMember.Name,
                             location,
                             diagnostics),
-                        ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((conv, convParamType),
+                        ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((conv, convParameter),
                             param.Type,
                             autoCandidates,
                             allMethods,
@@ -1054,7 +1055,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </returns>
         private static bool TryApplyModifiers(
             DirectedValue value,
-            ref string? converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             out string? substitute,
             Dictionary<string, SynthesizedMethod> synthesized,
             Compilation compilation,
@@ -1074,8 +1075,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // B17: the helpers the resolution made for this value are taken back, because the format has replaced them and
                     // nothing would call them. Only what it ADDED: a helper an earlier member needed stays, and a later member
                     // that needs one of these makes it again.
-                    converter = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
-                    foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(converter), StringComparer.Ordinal).ToList())
+                    var format = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
+                    converter = (format, null);
+                    foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(format), StringComparer.Ordinal).ToList())
                         synthesized.Remove(orphan);
                 }
             }
@@ -1083,7 +1085,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (value.Extras.HasNullSub)
             {
                 string? refusal = null;
-                if (converter is not null)
+                if (converter.Method is not null)
                 {
                     refusal = " is not supported together with a converter (Use=)";
                 }

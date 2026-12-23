@@ -116,18 +116,12 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol tgtVal,
             bool srcHasCount,
             DictTargetKind targetKind,
-            string? keyConverter,
+            ConverterCall? keyConverter,
             NullHandling keyNull,
-            string? valConverter,
+            ConverterCall? valConverter,
             NullHandling valNull,
             bool nullAsNull = false,
-            bool isPreserve = false,
-            bool keyNeedsCtx = false,
-            bool valNeedsCtx = false,
-            bool valConverterParamIsNonNullableRef = false,
-            bool valConverterReturnIsNullableRef = false,
-            bool keyConverterParamIsNonNullableRef = false,
-            bool keyConverterReturnIsNullableRef = false)
+            bool isPreserve = false)
         {
             // Use nullable-aware format for key/value types so the generated dict type args match
             // the actual target type (e.g. Dictionary<string, List<int>?> not Dictionary<string, List<int>>).
@@ -143,11 +137,12 @@ namespace DwarfMapper.Generator.Pipeline
             // converter is recursion-capable — the latter now also fires in None/SetNull mode so a cycle
             // routed through a dictionary value breaks via the element's own guard. register-before-fill
             // stays Preserve-only (effectivePreserve), so None/SetNull never registers.
-            var threadCtx = effectivePreserve || keyNeedsCtx || valNeedsCtx;
+            var entryNeedsCtx = keyConverter is { TakesContext: true } || valConverter is { TakesContext: true };
+            var threadCtx = effectivePreserve || entryNeedsCtx;
             // Tag preserves Preserve names byte-for-byte ("_p"); "_c" is the new ctx-only (no register)
             // variant used by None/SetNull recursive key/value.
-            var preserveTag = isPreserve && (effectivePreserve || keyNeedsCtx || valNeedsCtx) ? "_p"
-                : keyNeedsCtx || valNeedsCtx ? "_c" : "";
+            var preserveTag = isPreserve && threadCtx ? "_p"
+                : entryNeedsCtx ? "_c" : "";
 
             string retTypeFq;
             switch (targetKind)
@@ -165,9 +160,9 @@ namespace DwarfMapper.Generator.Pipeline
             // Keyed on the source's inner annotations too, as the collection helpers are: `Dictionary<string, string?>` and
             // `Dictionary<string, string>` print alike in the plain format but need two bodies and two parameter types
             // (round 37, C-01). And apart from the others when what maps its keys or its values is one declared map's own.
-            var ending = GeneratedNames.EndingOf(valConverter);
+            var ending = GeneratedNames.EndingOf(valConverter?.Method);
             var name = GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + retTypeFq + nullTag + preserveTag) +
-                       (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter));
+                       (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter?.Method));
             if (synth.ContainsKey(name))
             {
                 return name;
@@ -180,8 +175,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
             // declared converter was emitted with neither the argument nor the result forgiven.
-            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, keyNeedsCtx, srcKeyIsNullableRef, keyConverterParamIsNonNullableRef, keyConverterReturnIsNullableRef);
-            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, valNeedsCtx, srcValIsNullableRef, valConverterParamIsNonNullableRef, valConverterReturnIsNullableRef);
+            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
+            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, srcValIsNullableRef);
             var emptyDict = nullAsNull ? "null" : "new " + retTypeFq + "()";
             var ctxParams = threadCtx ? CtxDepthParams : "";
 
@@ -248,17 +243,11 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol tgtVal,
             bool srcHasCount,
             DictTargetKind targetKind,
-            string? keyConverter,
+            ConverterCall? keyConverter,
             NullHandling keyNull,
-            bool keyNeedsCtx,
-            string? valConverter,
+            ConverterCall? valConverter,
             NullHandling valNull,
-            bool valNeedsCtx,
-            bool nullAsNull,
-            bool valConverterParamIsNonNullableRef = false,
-            bool valConverterReturnIsNullableRef = false,
-            bool keyConverterParamIsNonNullableRef = false,
-            bool keyConverterReturnIsNullableRef = false)
+            bool nullAsNull)
         {
             var keyFq = TypeNames.Declared(tgtKey);
             var valFq = TypeNames.Declared(tgtVal);
@@ -274,8 +263,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
             // declared converter was emitted with neither the argument nor the result forgiven.
-            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, keyNeedsCtx, srcKeyIsNullableRef, keyConverterParamIsNonNullableRef, keyConverterReturnIsNullableRef);
-            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, valNeedsCtx, srcValIsNullableRef, valConverterParamIsNonNullableRef, valConverterReturnIsNullableRef);
+            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
+            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, srcValIsNullableRef);
             // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
             var existing = synth[existingName];
             var registerBeforeFill = existing.RegistersBeforeFill;
@@ -376,13 +365,10 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static string Expr(
             string access,
-            string? conv,
+            ConverterCall? conv,
             NullHandling nh,
             string tgtFq,
-            bool needsCtx = false,
-            bool srcIsNullableRef = false,
-            bool converterParamIsNonNullableRef = false,
-            bool converterReturnIsNullableRef = false)
+            bool srcIsNullableRef)
         {
             if (conv is null)
             {
@@ -395,21 +381,16 @@ namespace DwarfMapper.Generator.Pipeline
                 };
             }
 
-            var extra = needsCtx ? ", ctx, depth + 1" : "";
             // Null-forgive a nullable-reference value into a converter whose parameter is non-nullable. Round 29
             // T2.9: the second operand is the fact IsSynthesized alone could not see — a map method the USER
             // declared has an equally non-nullable parameter and was left un-forgiven, which is CS8604 inside the
             // consumer's .g.cs. Resolved at the dictionary arm and handed down. See CollectionConverter.ElementExpr
             // for the full argument; the two builders answer this the same way on purpose.
-            var forgive = srcIsNullableRef && (GeneratedNames.IsSynthesized(conv) || converterParamIsNonNullableRef) ? "!" : "";
-
-            // Round 29 T2.9, the RETURN half — see CollectionConverter.ElementExpr; the two builders answer it
-            // identically on purpose.
-            var resultBang = converterReturnIsNullableRef ? "!" : "";
+            var forgive = srcIsNullableRef && (GeneratedNames.IsSynthesized(conv.Method) || conv.ForgivesArgument) ? "!" : "";
 
             string Call(string arg)
             {
-                return Identifiers.Escape(conv) + "(" + arg + extra + ")" + resultBang;
+                return conv.EmitFor(arg, ", ctx, depth + 1");
             }
 
             return nh switch

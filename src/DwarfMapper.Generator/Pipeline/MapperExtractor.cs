@@ -384,6 +384,7 @@ namespace DwarfMapper.Generator.Pipeline
             // is the single site where every value it reads is decided.
             nestedRegistry.SetPairCustomizationRule((s, t) => DescribeElementPairCustomization(decls, genComp, s, t));
             nestedRegistry.SetDeclaredRouteRule((name, paramType) => IsDeclaredDispatchOrFlattenMethod(classSymbol, name, paramType));
+            nestedRegistry.SetSharedNameRule(name => SharesItsName(decls, name));
             if (separateEmit)
             {
                 nestedRegistry.SetCallRule(own.Call);

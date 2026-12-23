@@ -84,6 +84,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         private Func<string, ITypeSymbol, bool> _keepsDeclaredRoute = static (_, _) => false;
 
+        private Func<string, bool> _sharesItsName = static _ => false;
+
         private Func<ITypeSymbol, ITypeSymbol, bool> _objectMapSetsNothing = static (_, _) => false;
 
         private Func<string, ITypeSymbol?, List<DiagnosticInfo>, string>? _call;
@@ -308,6 +310,24 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Installs the rule that answers "could a call of the method of that name reach another one?". Travels on the
+        ///     registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetSharedNameRule(Func<string, bool> rule)
+        {
+            _sharesItsName = rule;
+        }
+
+        /// <summary>
+        ///     True when <paramref name="name" /> is the name of more methods than one, so that a call by the name alone goes to
+        ///     the one C# finds closest. False until <see cref="SetSharedNameRule" /> installs a rule.
+        /// </summary>
+        public bool SharesItsName(string name)
+        {
+            return _sharesItsName(name);
+        }
+
+        /// <summary>
         ///     True when nested uses of the declared method <paramref name="name" /> taking
         ///     <paramref name="paramType" /> must call it (through its context-taking companion) instead of
         ///     a synthesized object map. False until <see cref="SetDeclaredRouteRule" /> installs a rule.
@@ -500,7 +520,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     Records that collection/dict helper <paramref name="helperName" /> calls <paramref name="elemMethod" />
         ///     for each element; <paramref name="elemParamTypeFqn" /> is the adopted overload's parameter type when the
-        ///     element method is a user-declared one (see <c>MemberMap.ConverterParamTypeFqn</c>).
+        ///     element method is a user-declared one (see <c>ConverterParameter.TypeFqn</c>).
         /// </summary>
         public void RecordHelperElementEdge(string helperName, string elemMethod, string? elemParamTypeFqn)
         {

@@ -651,6 +651,32 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>The messages of every drift. A source that does not compile, or that is refused, would compare nothing.</summary>
+        /// <summary>
+        ///     The same method makes the member in both pairs. Only the derived one's call has to say which overload it means:
+        ///     what the source of that pair holds is closer to the other (C-29).
+        /// </summary>
+        [Fact]
+        public void A_member_the_derived_source_redeclares_is_made_by_the_same_method()
+        {
+            const string Targets = "public class Town : Part { } public class Dto { public int Place { get; set; } } public class AliasDto : Dto { public string Alias { get; set; } = \"\"; }";
+
+            Assert.Empty(Drifts(Declared(Targets, "", "")
+                .Replace("AliasCommand : Command { ", "AliasCommand : Command { public new Town Place { get; set; } = new(); ", StringComparison.Ordinal)
+                .Replace(Helpers, Helpers + " private static int Length(Part p) => p.City.Length; private static string Length(Town t) => t.City;", StringComparison.Ordinal)));
+        }
+
+        /// <summary>One name is two methods here, and each pair's value is made by another one.</summary>
+        [Fact]
+        public void A_name_that_means_another_method_in_the_derived_pair_is_a_difference()
+        {
+            const string Targets = "public class Town : Part { } public class Dto { public int Place { get; set; } } public class AliasDto : Dto { public string Alias { get; set; } = \"\"; }";
+            const string Named = "[MapProperty(\"Place\", \"Place\", Use = nameof(Length))]";
+
+            Assert.Contains("maps Place differently from the base pair", Assert.Single(Drifts(Declared(Targets, Named, Named)
+                .Replace("AliasCommand : Command { ", "AliasCommand : Command { public new Town Place { get; set; } = new(); ", StringComparison.Ordinal)
+                .Replace(Helpers, Helpers + " private static int Length(Part p) => p.City.Length; private static int Length(Town t) => -1;", StringComparison.Ordinal))), StringComparison.Ordinal);
+        }
+
         private static List<string> Drifts(string source)
         {
             var (diagnostics, _, _, errors) = GeneratorTestHarness.RunAndEmit(source);

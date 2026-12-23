@@ -151,6 +151,11 @@ section must stay under 125,000 characters.
   object was mapped member by member, or it was `DWARF005`. Such a method is found by its types again, like every other
   method of the mapper, and beside a map of the same types it is `DWARF013`. Fix: move a method that should not convert
   anything by itself to another class.
+- **The method that is chosen for a value is the one that is called.** A converter that the mapper found by its types, or
+  that a `Use` names, was called by its name alone, and C# can find another method of that name closer to the value. Beside
+  `int Conv(Shape s)`, a member of a derived type got what `int Conv(Circle c, int digits = 2)` made of it, or a `params` or
+  a generic method, and nothing reported it. None of these is a converter for the member, and none is called any more. Fix:
+  where the other method is the one you want, give it the member's type as its only parameter and name it with `Use`.
 - **What a mapping method says about its pair holds for the objects of the pair inside the one it maps.** A method that
   takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for no user inside:
   a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of two
@@ -294,6 +299,11 @@ section must stay under 125,000 characters.
 - **A `Use` is checked against the overload C# calls.** The first overload declared that takes the member and gives what
   the destination holds was accepted, while the call in the generated file goes to the closest one. Where that one gives
   something else, the generated file did not compile (`CS0029`); it is `DWARF014` now.
+- **A converter runs although another method of its name fits the value more closely.** The call was written by the name
+  alone. Beside a closer method that gives something else, or nothing, the generated file did not compile (`CS0029`), nor
+  beside one that is as close (`CS0121`), nor in a mapper whose `[GenerateMap]` pairs, all called `Map`, take a type and
+  one derived from it. A map that shares its name with the method that converts for it, `partial string Map(int n)` beside
+  `string Map(long n)`, compiled and called itself, so every value ended in an `InsufficientExecutionStackException`.
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
 - **A projection initializes a `required` member that a constructor parameter sets.** C# wants such a member in the

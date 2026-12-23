@@ -306,21 +306,25 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <remarks>
         ///     Without what only says WHERE the value goes: that is a matter of the target's shape, and two targets of one
-        ///     hierarchy differ in it without a difference in the mapping. And without the ending of a helper that the map has for
-        ///     itself: the member is mapped as the other one's is.
+        ///     hierarchy differ in it without a difference in the mapping. And without what only says how a call is written - the
+        ///     ending of a helper that the map has for itself, the cast that tells an overload from a closer one: the member is
+        ///     mapped as the other one's is.
         /// </remarks>
         private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, HashSet<string> memberNames)
         {
             return map.ConstructorArguments.Select(argument => (Member: SetBy(argument.TargetName), Value: argument))
                 .Concat(map.Members.Select(member => (Member: member.TargetName, Value: member)))
                 .GroupBy(given => given.Member, StringComparer.Ordinal)
-                .Select(given => (given.Key, given.Last().Value with
-                {
-                    TargetName = given.Key,
-                    ConverterMethod = GeneratedNames.WithoutEnding(given.Last().Value.ConverterMethod),
-                    MustInitialize = false,
-                    SourceReachesSourceType = false
-                }));
+                .Select(given => (given.Key, ByWhatItMakes(given.Key, given.Last().Value)));
+
+            static MemberMap ByWhatItMakes(string member, MemberMap value) => value with
+            {
+                TargetName = member,
+                ConverterMethod = GeneratedNames.WithoutEnding(value.ConverterMethod),
+                ConverterParameter = value.ConverterParameter is { } parameter ? parameter with { ArgumentCast = null } : null,
+                MustInitialize = false,
+                SourceReachesSourceType = false
+            };
 
             string SetBy(string parameter) => memberNames.Contains(parameter)
                 ? parameter
