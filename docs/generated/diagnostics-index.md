@@ -63,7 +63,7 @@ severity a project sees.
 | `DWARF056` | Warning | Pair-scoped attribute matches no mapped pair |
 | `DWARF057` | Error | Generated mapper name collides with an existing type |
 | `DWARF058` | Info | Convenience extension method was not generated (ambiguous) |
-| `DWARF059` | Error | Constructor factory method not found |
+| `DWARF059` | Error | Constructor factory method cannot be used |
 | `DWARF060` | Error | Conflicting map methods from the same source type |
 | `DWARF061` | Error | Required ambient map is not provided |
 | `DWARF062` | Info | Mapper not added to the ambient registry |

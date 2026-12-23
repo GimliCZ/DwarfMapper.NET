@@ -37,14 +37,14 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-09-06 (63 entries: the 78 ids
-        ///     of 2026-08-12 minus the fifteen retired by gained cases and deletions since — the latest being
-        ///     DWARF070, which gained Cases/DWARF070_NullableMappingParameter.cs when round 29 task 2.7 taught it
-        ///     to fire for a mapping PARAMETER as well as a source member). Shrink-only: lower it in the same
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (62 entries: the 78 ids
+        ///     of 2026-08-12 minus the sixteen retired by gained cases and deletions since — the latest being
+        ///     DWARF059, which gained Cases/DWARF059_FactoryLeadsBackToItsPair.cs when round 37 taught it to fire
+        ///     for a factory that is itself a mapping method). Shrink-only: lower it in the same
         ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to
         ///     close.
         /// </summary>
-        private const int PredatesThisProjectPin = 63;
+        private const int PredatesThisProjectPin = 62;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -90,7 +90,7 @@ namespace DwarfMapper.NegativeCases
             "DWARF052", "DWARF053", "DWARF054", "DWARF055",
             // DWARF058 removed 2026-08-12: DWARF081's case declares it, because two mappers from one source type
             // provoke it inherently. The ratchet tightening, exactly as intended.
-            "DWARF056", "DWARF057", "DWARF059",
+            "DWARF056", "DWARF057",
             // DWARF061 removed 2026-08-16: the validation root's whole observable effect is this refusal, so it
             // is where [assembly: DwarfMapperValidationRoot] is proved to do anything at all.
             "DWARF060", "DWARF062", "DWARF063",
