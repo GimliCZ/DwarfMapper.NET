@@ -520,10 +520,11 @@ public partial class OrderMapper
   this way is for the members that name it: it converts nothing else, and the directives of a mapping method named this
   way apply to no other member. A method that no `Use` names is found by its types.
 - **Null substitution & conditions**: `[MapProperty(src, tgt, NullSubstitute = "(none)")]` emits `src ?? "(none)"` for a
-  nullable source (direct members; the value is type-checked → `DWARF049`).
+  nullable source (members and constructor arguments without a converter; the value is type-checked → `DWARF049`).
   `[MapProperty(src, tgt, When = nameof(Predicate))]` guards the assignment — `if (Predicate(s)) dst.X = …;` — where
   `Predicate` is a `bool` method taking the source (the member keeps its default when false; an invalid predicate is
-  `DWARF050`).
+  `DWARF050`, and so is a guard on a member that is set while the object is built: by a constructor, or because it is
+  `init`-only or `required`).
 - **Deep source paths**: the source may be a **dotted path** that reads through the object graph —
   `[MapProperty("Customer.Name", nameof(Dto.CustomerName))]` emits `s.Customer.Name` (member names never contain dots,
   so the path is unambiguous). The leaf type goes through the same conversion rules (`Use=` works too). An unresolvable
@@ -533,7 +534,8 @@ public partial class OrderMapper
   `[MapProperty(nameof(Src.City), "Address.City")]` assigns `City` through an intermediate `Address`, which is
   instantiated once if null (`if (t.Address is null) t.Address = new …();`). Multiple leaves into the same intermediate
   share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
-  direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`.
+  direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`, and so
+  is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
 - An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
   all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
 
@@ -696,7 +698,9 @@ Obsolete constructors and the implicit record copy constructor (`R(R original)`)
 
 **`[MapProperty]` works with constructor parameters.** Use `[MapProperty("SourceMember", "ctorParamName")]` to redirect
 a source member onto a differently-named constructor parameter. A parameter that sets a member of its own name (`text`
-sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]`.
+sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]`. `Use`,
+`NullSubstitute`, `StringFormat` and `AllowNull` apply to the argument as they do to a member. `When` does not: an argument
+is always passed, so a guard on one is `DWARF050`.
 
 **So does `[MapIgnore]`.** An ignored member has no source, so its parameter is left out of the call and takes its
 default, and a constructor that can do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.

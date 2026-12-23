@@ -1642,6 +1642,16 @@ namespace DwarfMapper.Generator.Pipeline
                     explicitMaps.Add(pe);
                 }
 
+            // What those directives say beyond their two names: the constructor's arguments need it as the members do.
+            var mapPropExtras = ReadMapPropertyExtras(method);
+            var stringFormats = ReadStringFormats(method);
+            var methodExtraTargets = new HashSet<string>(mapPropExtras.Select(e => e.Target), StringComparer.Ordinal);
+            foreach (var pe in pairExtras)
+                if (methodExtraTargets.Add(pe.Target))
+                {
+                    mapPropExtras.Add(pe);
+                }
+
             // Before constructor selection, so the liveness marking (and a dead method-site name's report)
             // happens even when selection refuses the target.
             JudgeUnscopedIgnores(decls.ClassIgnores,
@@ -1662,7 +1672,9 @@ namespace DwarfMapper.Generator.Pipeline
             // Choose construction strategy for the target type, now with the full rename set visible.
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
-                IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo));
+                IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                mapPropExtras,
+                stringFormats);
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1698,19 +1710,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            var mapPropExtras = ReadMapPropertyExtras(method);
-            var stringFormats = ReadStringFormats(method);
             var mapValues = ReadMapValues(method);
-
-            // pairExplicit / pairExtras were computed above (before Select) so the constructor selector could see
-            // the pair-scoped renames; pairExtras is merged into the extras set here.
-            var methodExtraTargets = new HashSet<string>(mapPropExtras.Select(e => e.Target), StringComparer.Ordinal);
-            foreach (var pe in pairExtras)
-                if (methodExtraTargets.Add(pe.Target))
-                {
-                    mapPropExtras.Add(pe);
-                }
-
             var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
             foreach (var pv in MatchPairValues(decls.PairValues, targetType))
                 if (methodValueTargets.Add(pv.Target))
@@ -3219,7 +3219,9 @@ namespace DwarfMapper.Generator.Pipeline
                 HashSet<string>? genFactoryExcluded = null;
                 var genDirectives = DirectivesForTheConstructor(genExplicit,
                     genIgnores,
-                    IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo));
+                    IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                    genExtras,
+                    genFormats);
 
                 if (genFactory is not null)
                 {
@@ -3556,7 +3558,9 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<string>? nestedFactoryExcluded = null;
             var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
                 nestedIgnores,
-                IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo));
+                IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                nestedExtras,
+                nestedStringFormats);
 
             if (nestedFactory is not null)
             {

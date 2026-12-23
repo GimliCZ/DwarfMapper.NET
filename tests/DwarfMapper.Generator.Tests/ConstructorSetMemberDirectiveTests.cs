@@ -22,7 +22,7 @@ namespace DwarfMapper.Generator.Tests
         private const string Params = "public class Dst { public Dst(int id, params string[] text) { Id = id; Text = text.Length + \" given\"; } public int Id { get; } public string Text { get; } }";
 
         /// <summary>The shapes of the target, by name.</summary>
-        private static string Shape(string name)
+        internal static string Shape(string name)
         {
             return name switch
             {
@@ -36,12 +36,16 @@ namespace DwarfMapper.Generator.Tests
                 "params" => Params,
                 "required" => Required,
                 "two constructors" => TwoConstructors,
+                // Set by no constructor, but while the target is built all the same.
+                "init" => "public class Dst { public int Id { get; set; } public string Text { get; init; } = \"own\"; }",
+                "required, no constructor" => "public class Dst { public int Id { get; set; } public required string Text { get; set; } }",
+                "record struct" => "public record struct Dst(int Id, string Text);",
                 _ => throw new System.ArgumentOutOfRangeException(nameof(name), name, null)
             };
         }
 
         /// <summary>A mapper of <c>Src</c> to <paramref name="target" /> in one form, with a probe that reads one member of what it makes.</summary>
-        private static string Source(string form, string target, string directives, string member = "Text")
+        internal static string Source(string form, string target, string directives, string member = "Text")
         {
             var scoped = directives.Replace("[MapProperty(", "[MapProperty<Src, Dst>(", System.StringComparison.Ordinal)
                 .Replace("[MapIgnore(", "[MapIgnore<Dst>(", System.StringComparison.Ordinal);
@@ -71,13 +75,13 @@ namespace DwarfMapper.Generator.Tests
                 using DwarfMapper;
                 namespace Demo;
                 public class Deep { public string Text { get; set; } = "deep"; }
-                public class Src { public int Id { get; set; } = 1; public string Text { get; set; } = "text"; public string Other { get; set; } = "other"; public string? Maybe { get; set; } = "maybe"; public int Number { get; set; } = 7; public Deep Inner { get; set; } = new(); }
+                public class Src { public int Id { get; set; } = 1; public string Text { get; set; } = "text"; public string Other { get; set; } = "other"; public string? Maybe { get; set; } = "maybe"; public string? Missing { get; set; } public int? NoNumber { get; set; } public int Number { get; set; } = 7; public Deep Inner { get; set; } = new(); }
                 {{target}}
                 public class OuterSrc { public Src Item { get; set; } = new(); }
                 public class Outer { public Dst Item { get; set; } = default!; }
                 {{(form == "declared, shared" ? "[DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]" : "[DwarfMapper]")}}
                 {{onClass}}
-                public partial class M { {{body}} private static string Hash(int i) => "#" + i; }
+                public partial class M { {{body}} private static string Hash(int i) => "#" + i; private static bool Never(Src s) => false; private static bool Always(Src s) => true; }
                 public static class Probe { public static string Run() { var m = new M(); return {{read}}.{{member}}; } }
                 """;
         }
@@ -463,7 +467,7 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>Compiles the source with the generator, runs <c>Demo.Probe.Run()</c> and returns what it read.</summary>
-        private static string Run(string source)
+        internal static string Run(string source)
         {
             var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
             Assert.True(assembly is not null, "did not emit: " + string.Join("; ", diagnostics.Concat(errors).Select(d => d.ToString())));

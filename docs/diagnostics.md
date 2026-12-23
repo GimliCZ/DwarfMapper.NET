@@ -448,7 +448,9 @@ error until downgraded.
 **Invalid [MapProperty] unflatten target path** · Error
 
 A dotted *target* path is invalid (deeper than one level, or the intermediate has no public parameterless
-constructor). **Fix:** use a single-level target path into a class with a parameterless constructor.
+constructor), or the directive carries a `When`, a `NullSubstitute` or a `StringFormat`, which a dotted target does not take.
+**Fix:** use a single-level target path into a class with a parameterless constructor. In place of a `NullSubstitute` or a
+`StringFormat`, name a converter with `Use`.
 
 ## dwarf046
 **Conflicting [MapProperty] unflatten target** · Error
@@ -470,13 +472,30 @@ one, or pin the mapping with `[MapProperty]` (which stays exact).
 ## dwarf049
 **Invalid [MapProperty(NullSubstitute=)]** · Error
 
-The `NullSubstitute` value isn't valid for the member. **Fix:** supply a value assignable to the destination
-type.
+The `NullSubstitute` value isn't valid for the member: it is not assignable to the destination type, the member's value goes
+through a converter (which decides itself what a null becomes), or the source is a value type such as `int`, which is never
+null. **Fix:** supply a value assignable to the destination type, or remove the substitute.
 
 ## dwarf050
 **Invalid [MapProperty(When=)] predicate** · Error
 
-The `When` predicate is wrong. **Fix:** it must be a `bool` method taking the source.
+The `When` guard cannot be applied, for one of two reasons:
+
+* **The predicate is wrong.** It must be a `bool` method taking the source.
+* **The member is set while the object is built**: a constructor's parameter sets it, as with a positional record, or it is
+  `init`-only or `required`. A guard leaves an assignment out, and here there is none. A constructor's argument is always
+  passed, and an object initializer names its members whatever the source holds.
+
+<!-- fence-exempt: illustrates the shape that TRIGGERS DWARF050; the mapper around it would add nothing -->
+```csharp
+public record PersonDto(int Id, string Note);
+
+[MapProperty(nameof(Person.Note), nameof(PersonDto.Note), When = nameof(IsPublic))]   // DWARF050 on Note
+public partial PersonDto ToDto(Person p);
+```
+
+**Fix:** name a `bool` method that takes the source. For a member set while the object is built, remove the guard, or give
+the member an ordinary setter and no parameter. A converter named with `Use` can decide by the value alone what is written.
 
 ## dwarf051
 **[ReverseMap] cannot auto-invert this configuration** · Warning
@@ -1070,8 +1089,11 @@ The pair names a `[MapConstructor]` factory, and an `init`-only or `required` de
 source member. The factory owns construction, so the generator cannot assign that member afterwards
 (`CS8852` forbids it) — the mapped source value is **discarded** and the member keeps whatever the factory set.
 
-Only reported when a source member would actually have supplied a value. A factory-owned member that nothing
-maps to loses nothing.
+The same goes for a read-only member. The hint is only reported when a source member would actually have supplied a value.
+A factory-owned member that nothing maps to loses nothing.
+
+**A `[MapProperty]` that names such a member is reported as a warning.** The hint is mild because the factory may mean its
+own value. A directive says that somebody meant another one, and it is not followed.
 
 <!-- fence-exempt: illustrates the shape that TRIGGERS DWARF080; a compiling sample would need a whole factory + type pair to make one attribute line legible -->
 ```csharp
@@ -1094,8 +1116,8 @@ maps to loses nothing.
    This is the better default generally — a factory is also invisible to synthesized element mappers, so a
    collection pair over the same types cannot reuse it.
 2. Have the factory take the value as a parameter.
-3. `[MapIgnore("X")]` to state that the factory's value is intended. The point is that the choice be
-   explicit, not that factories be forbidden.
+3. `[MapIgnore("X")]`, in place of any `[MapProperty]` for the member, to state that the factory's value is intended. The
+   point is that the choice be explicit, not that factories be forbidden.
 
 **Why Info and not Warning.** The generator cannot read the factory body, so it cannot tell a factory that
 deliberately supplies its own value from one that forgot — and both are legitimate designs. Escalate with

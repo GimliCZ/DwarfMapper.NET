@@ -878,11 +878,12 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor FactoryDropsMember = new(
             "DWARF080",
             "A [MapConstructor] factory cannot assign this member",
-            "Destination member '{0}' is init-only or required, so the [MapConstructor] factory owns it and the " +
-            "matching source value is discarded — '{0}' will hold whatever the factory set. Bind the " +
+            // {1} says whose value it is: that of a source member, or what a directive for the member asks for.
+            "Destination member '{0}' can only be set while the object is built, so the [MapConstructor] factory owns it " +
+            "and {1} is discarded — '{0}' will hold whatever the factory set. Bind the " +
             "constructor parameters with [MapProperty] instead of naming a factory (init members are assignable " +
             "in the object initializer that produces), have the factory take '{0}' as a parameter, or silence " +
-            "this with [MapIgnore(\"{0}\")] to state that the factory's value is intended.",
+            "this with [MapIgnore(\"{0}\")] in place of any [MapProperty] for it, to state that the factory's value is intended.",
             // Info, not Warning: the generator cannot see inside the factory, so it cannot tell a factory that
             // deliberately supplies its own value from one that forgot. Both shapes are legitimate, and a Warning
             // would break every warnings-as-errors consumer using the first. Escalate with

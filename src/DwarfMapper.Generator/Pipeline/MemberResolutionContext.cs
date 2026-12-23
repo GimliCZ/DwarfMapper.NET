@@ -93,6 +93,26 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     A value a <c>[MapProperty]</c> moves and what the directive says about it, for the one rule a member and a
+        ///     constructor's argument share (<see cref="TryApplyModifiers" />).
+        /// </summary>
+        /// <param name="Target">The name the directive gives the target.</param>
+        /// <param name="SourceType">The type of the source member.</param>
+        /// <param name="TargetType">The type of the member or of the parameter that takes the value.</param>
+        /// <param name="Use">The converter the directive names.</param>
+        /// <param name="Extras">What a null becomes, and the guard.</param>
+        /// <param name="Format">Its <c>StringFormat</c>, with the helpers there were before the conversion was resolved.</param>
+        /// <param name="Location">Where to report.</param>
+        private sealed record DirectedValue(
+            string Target,
+            ITypeSymbol SourceType,
+            ITypeSymbol TargetType,
+            string? Use,
+            (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault) Extras,
+            (string Format, IReadOnlyList<string> HelpersBefore)? Format,
+            LocationInfo? Location);
+
+        /// <summary>
         ///     The name lookups the prologue derives from a <see cref="MemberRequest" /> and every pass then reads.
         ///     Nothing writes to these after construction.
         /// </summary>

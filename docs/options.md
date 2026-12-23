@@ -81,8 +81,8 @@ Put these on the mapping method (or the class, where noted).
 |---|---|
 | `[MapProperty(src, tgt)]` | Rename. `src`/`tgt` may be dotted paths (deep read / single-level unflatten). |
 | `[MapProperty(src, tgt, Use = nameof(M))]` | Custom conversion via a named method (`M(srcType) → tgtType`). |
-| `[MapProperty(src, tgt, NullSubstitute = v)]` | Emit `src ?? v` for a nullable source. |
-| `[MapProperty(src, tgt, When = nameof(P))]` | Guard the assignment with `bool P(S)`. |
+| `[MapProperty(src, tgt, NullSubstitute = v)]` | Emit `src ?? v` for a nullable source, a constructor's argument included. |
+| `[MapProperty(src, tgt, When = nameof(P))]` | Guard the assignment with `bool P(S)`. A member that is set while the object is built (by a constructor, `init`-only, `required`) has no assignment to guard: `DWARF050`. |
 | `[MapProperty(src, tgt, AllowNull = true)]` | State that the destination member may receive a `null` from a nullable source although its type forbids one. The generated assignment does not change and `DWARF070` is not reported for the member. Stated on a member that no null can reach → `DWARF116`. |
 | `[MapProperty(src, tgt, When = nameof(P), KeepDefault = true)]` | State that the member keeping its default when `When` is false is intended, so `DWARF066` is not reported. The generated code does not change. Meaningful only beside `When` on a map that creates its destination; anywhere it accepts nothing → `DWARF116`. |
 | `[MapProperty(src, tgt, StringFormat = "F2")]` | Format an `IFormattable` source into a `string` member: `src.ToString("F2", InvariantCulture)`. Non-string target / non-formattable source / with `Use=` → `DWARF073`. |

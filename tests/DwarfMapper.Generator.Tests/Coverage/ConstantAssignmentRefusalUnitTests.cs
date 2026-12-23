@@ -33,7 +33,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void A_primitive_constant_that_does_not_convert_is_refused_as_a_constant()
         {
-            Assert.Equal("[MapValue] constant of type 'int' is not assignable to 'string'",
+            Assert.Equal("constant of type 'int' is not assignable to 'string'",
                 MapperExtractor.ConstantAssignmentRefusal(Int32, false, String, Compilation));
         }
 
@@ -42,14 +42,14 @@ namespace DwarfMapper.Generator.Tests.Coverage
         {
             var kind = Compilation.GetTypeByMetadataName("Demo.Kind")!;
 
-            Assert.Equal("[MapValue] enum constant of type 'Demo.Kind' is not assignable to 'string'",
+            Assert.Equal("enum constant of type 'Demo.Kind' is not assignable to 'string'",
                 MapperExtractor.ConstantAssignmentRefusal(kind, true, String, Compilation));
         }
 
         [Fact]
         public void A_constant_without_a_type_is_refused()
         {
-            Assert.Equal("[MapValue] constant of type '' is not assignable to 'int'",
+            Assert.Equal("constant of type '' is not assignable to 'int'",
                 MapperExtractor.ConstantAssignmentRefusal(null, false, Int32, Compilation));
         }
     }

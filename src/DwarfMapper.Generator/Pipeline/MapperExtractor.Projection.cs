@@ -364,9 +364,12 @@ namespace DwarfMapper.Generator.Pipeline
             var compilation = settings.Compilation;
             var enumPolicy = settings.EnumPolicy;
             var options = settings.Options;
+            // Without the directives' other parts, which this endpoint refuses before it comes to an argument (DWARF028).
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
-                IgnorableMemberNames(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)));
+                IgnorableMemberNames(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default)),
+                null,
+                null);
 
             // IgnoreObsoleteMembers, target side: fold obsolete destination members into the ignore set,
             // exactly as ResolveMembers does, so every downstream check honours it through one addition. An
@@ -577,9 +580,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (keepDefaultAlone.Contains(tgtName))
                 {
-                    diagnostics.Add(KeepDefaultMatchesNothing(tgtName,
-                        "there is no When guard on it, so nothing leaves it unassigned",
-                        location));
+                    diagnostics.Add(KeepDefaultMatchesNothing(tgtName, NothingLeavesItUnassigned, location));
                 }
 
                 // Resolve the source, supporting a dotted path (e.g. "Colour.Code") for value-object /

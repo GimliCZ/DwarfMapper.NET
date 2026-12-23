@@ -82,7 +82,7 @@ is why you are reading this page, that is the whole answer, and you do not have 
 | `.MapFrom(_=>"const")` (constant) | `[MapValue(nameof(D.X), "const")]` | type-checked → `DWARF040` |
 | `.MapFrom(_=>Compute())` (no-source computed) | `[MapValue(nameof(D.X), Use=nameof(Compute))]` | `Compute` is **parameterless** → `DWARF041` |
 | `.NullSubstitute(v)` | `[MapProperty(src, tgt, NullSubstitute=v)]` | emits `src ?? v`; type-checked → `DWARF049`. **Not combinable with `Use=`** (direct-assignable members only); for substitute+convert use a `Use=` that handles null, or `[MapIgnore]`+`[AfterMap]` |
-| `.Condition(s=>p)` / `.PreCondition(s=>p)` | `[MapProperty(src, tgt, When=nameof(P))]` | `bool P(S)` — **source object only**; member keeps **default** when false (`DWARF066` when that member is non-nullable); an invalid predicate is `DWARF050`. No destination/mapped-value inspection and no pre-/post-resolution timing — move those to `[AfterMap]` |
+| `.Condition(s=>p)` / `.PreCondition(s=>p)` | `[MapProperty(src, tgt, When=nameof(P))]` | `bool P(S)` — **source object only**; not on a member a constructor sets, an `init`-only or a `required` one (`DWARF050`); member keeps **default** when false (`DWARF066` when that member is non-nullable); an invalid predicate is `DWARF050`. No destination/mapped-value inspection and no pre-/post-resolution timing — move those to `[AfterMap]` |
 | `.ForSourceMember(s=>s.X, o=>o.DoNotValidate())` | `[MapIgnoreSource("X")]` | only relevant under `RequiredMapping=Both` |
 | `.ForPath(d=>d.A.B, …)` | `[MapProperty(src, "A.B")]` | single-level unflatten; deeper → `DWARF045` |
 | `.SetMappingOrder(n)` | **non-goal** | deterministic canonical order; use `[AfterMap]` if order mattered |

@@ -15,9 +15,13 @@ namespace DwarfMapper.Generator.Pipeline
     /// </summary>
     /// <param name="Maps">The <c>[MapProperty]</c> directives of the map, those for its other members included.</param>
     /// <param name="Ignored">The members of the target a <c>[MapIgnore]</c> names.</param>
+    /// <param name="Extras">What the directives say about a null and a guard, by the name each gives its target.</param>
+    /// <param name="Formats">Their <c>StringFormat</c>s, by the same name.</param>
     internal sealed record ConstructorDirectives(
         IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> Maps,
-        IReadOnlyList<string> Ignored)
+        IReadOnlyList<string> Ignored,
+        IReadOnlyDictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras,
+        IReadOnlyDictionary<string, string>? Formats)
     {
         /// <summary>
         ///     The ignored member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. Such a

@@ -38,13 +38,13 @@ namespace DwarfMapper.NegativeCases
     {
         /// <summary>
         ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (62 entries: the 78 ids
-        ///     of 2026-08-12 minus the sixteen retired by gained cases and deletions since — the latest being
-        ///     DWARF059, which gained Cases/DWARF059_FactoryLeadsBackToItsPair.cs when round 37 taught it to fire
-        ///     for a factory that is itself a mapping method). Shrink-only: lower it in the same
+        ///     of 2026-08-12 minus the eighteen retired by gained cases and deletions since — the latest being
+        ///     DWARF049 and DWARF050, which gained cases when round 37 taught them to fire for a member that is set
+        ///     while the object is built). Shrink-only: lower it in the same
         ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to
         ///     close.
         /// </summary>
-        private const int PredatesThisProjectPin = 62;
+        private const int PredatesThisProjectPin = 60;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -86,7 +86,7 @@ namespace DwarfMapper.NegativeCases
             "DWARF036", "DWARF037", "DWARF039",
             "DWARF040", "DWARF041", "DWARF042", "DWARF043",
             "DWARF044", "DWARF045", "DWARF046", "DWARF047",
-            "DWARF048", "DWARF049", "DWARF050", "DWARF051",
+            "DWARF048", "DWARF051",
             "DWARF052", "DWARF053", "DWARF054", "DWARF055",
             // DWARF058 removed 2026-08-12: DWARF081's case declares it, because two mappers from one source type
             // provoke it inherently. The ratchet tightening, exactly as intended.

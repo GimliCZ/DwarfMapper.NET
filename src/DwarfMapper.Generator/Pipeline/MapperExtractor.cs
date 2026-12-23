@@ -902,9 +902,24 @@ namespace DwarfMapper.Generator.Pipeline
         private static ConstructorDirectives DirectivesForTheConstructor(
             IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
             HashSet<string> ignores,
-            HashSet<string> memberNames)
+            HashSet<string> memberNames,
+            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras,
+            IReadOnlyDictionary<string, string>? formats)
         {
-            return new ConstructorDirectives(explicitMaps, ignores.Where(memberNames.Contains).ToList());
+            return new ConstructorDirectives(explicitMaps, ignores.Where(memberNames.Contains).ToList(), ExtrasByTarget(extras), formats);
+        }
+
+        /// <summary>
+        ///     What the <c>[MapProperty]</c> directives of a map say beyond their two names, by the name each gives its target. Of
+        ///     several for one target the last is kept; the second is reported whatever it says (<c>DWARF011</c>).
+        /// </summary>
+        private static Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> ExtrasByTarget(
+            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras)
+        {
+            var byTarget = new Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>(StringComparer.Ordinal);
+            foreach (var e in extras ?? [])
+                byTarget[e.Target] = (e.HasNullSub, e.NullSub, e.When, e.NullSubLiteral, e.KeepDefault);
+            return byTarget;
         }
 
         /// <summary>
@@ -1773,9 +1788,19 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            return TryFormatConstant(value, targetType, compilation, out literal, out why);
+            if (TryFormatConstant(value, targetType, compilation, out literal, out why))
+            {
+                return true;
+            }
+
+            why = "[MapValue] " + why;
+            return false;
         }
 
+        /// <summary>
+        ///     The C# literal of an attribute's constant, for a <c>[MapValue]</c> or a <c>NullSubstitute</c>. <paramref name="why" />
+        ///     there is none leaves out which of the two it was: the caller says so.
+        /// </summary>
         private static bool TryFormatConstant(
             TypedConstant tc,
             ITypeSymbol targetType,
@@ -1788,7 +1813,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (!IsRenderableConstant(tc))
             {
                 why =
-                    $"[MapValue] constant for '{targetType.ToDisplayString()}' must be a string, bool, char, numeric, enum, or null";
+                    $"constant for '{targetType.ToDisplayString()}' must be a string, bool, char, numeric, enum, or null";
                 return false;
             }
 
@@ -1799,7 +1824,7 @@ namespace DwarfMapper.Generator.Pipeline
                                    nt.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
                 if (!acceptsNull)
                 {
-                    why = $"[MapValue] cannot assign null to non-nullable type '{targetType.ToDisplayString()}'";
+                    why = $"cannot assign null to non-nullable type '{targetType.ToDisplayString()}'";
                     return false;
                 }
 
@@ -1822,7 +1847,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Why a non-null <c>[MapValue]</c> constant of <paramref name="constantType" /> cannot be assigned to
+        ///     Why a non-null constant of <paramref name="constantType" /> cannot be assigned to
         ///     <paramref name="targetType" />, or <see langword="null" /> when it can.
         /// </summary>
         /// <remarks>
@@ -1838,7 +1863,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return $"[MapValue] {(isEnum ? "enum constant" : "constant")} of type '{constantType?.ToDisplayString()}' is not assignable to '{targetType.ToDisplayString()}'";
+            return $"{(isEnum ? "enum constant" : "constant")} of type '{constantType?.ToDisplayString()}' is not assignable to '{targetType.ToDisplayString()}'";
         }
 
         /// <summary>

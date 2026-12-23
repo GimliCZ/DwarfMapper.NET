@@ -170,6 +170,10 @@ req.StringFormats.TryGetValue(tgtName, out var fmt))`. For a member with no form
 `ok = true`; nothing resets `ok`, and a later iteration can only set it again. Removing the early exit
 changes the iteration count, not the outcome.
 
+*All four retired 2026-12-23:* round 37 replaced these expressions, so none of the mutants exists. The argument for the first
+two had stopped being true in round 32, when `KeepDefault` alone became an entry of `ExtrasByTarget`. See
+`equivalent-mutants.md`, "Rows retired on 2026-12-23".
+
 ### `ResolveAutoMatchedMembers`
 
 **`acc.HandledTargets.Add(target.Name);` in the extra-parameter arm** (line 758, Statement) — *proven.*

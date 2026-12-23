@@ -179,14 +179,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
             }
 
-            var extrasByTarget =
-                new Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>(
-                    StringComparer.Ordinal);
-            if (mapPropertyExtras is not null)
-            {
-                foreach (var e in mapPropertyExtras)
-                    extrasByTarget[e.Target] = (e.HasNullSub, e.NullSub, e.When, e.NullSubLiteral, e.KeepDefault);
-            }
+            var extrasByTarget = ExtrasByTarget(mapPropertyExtras);
 
             var comparer = options.CaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             // NameConvention.Flexible: match on a normalized key (strip '_', lowercase) so PascalCase/camelCase/
@@ -295,7 +288,8 @@ namespace DwarfMapper.Generator.Pipeline
             ResolveAutoMatchedMembers(req, lookups, acc);
 
             // READ-ONLY destinations with a matching source (silent-loss guard).
-            // A read-only member satisfied via a constructor parameter is already mapped — no diagnostic.
+            // A read-only member satisfied via a constructor parameter is already mapped — no diagnostic. One that a factory
+            // has set is not: nothing hands the factory the source's value, so it is lost as an init-only member's is (DWARF080).
             foreach (var readOnly in ReadOnlyMembers(targetType, compilation, options.AllowNonPublic)
                          .OrderBy(m => m.Name, StringComparer.Ordinal))
             {
@@ -305,7 +299,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Satisfied via ctor param → not a silent loss.
-                if (consumedCtorParams is not null && consumedCtorParams.Contains(readOnly.Name))
+                var setWhileBuilding = consumedCtorParams is not null && consumedCtorParams.Contains(readOnly.Name);
+                if (setWhileBuilding && factoryExcludedMembers is null)
                 {
                     continue;
                 }
@@ -316,9 +311,11 @@ namespace DwarfMapper.Generator.Pipeline
                 // no diagnostic (a "never silent" violation). Audit R7.
                 if (sourceGroups.ContainsKey(flexible ? NormalizeName(readOnly.Name) : readOnly.Name))
                 {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
-                        location,
-                        readOnly.Name));
+                    diagnostics.Add(setWhileBuilding
+                        ? FactoryOwns(readOnly.Name, "the matching source value", null, location)
+                        : new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
+                            location,
+                            readOnly.Name));
                 }
             }
 
@@ -735,6 +732,15 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
+                    directives.Extras.TryGetValue(explicitInfo.Target, out var extras);
+                    if (extras.When is { } predicate)
+                    {
+                        diagnostics.Add(GuardWhileBuilding(explicitInfo.Target, predicate, $"the constructor parameter '{param.Name}' sets it", location));
+                        allOk = false;
+                        continue;
+                    }
+
+                    var value = new DirectedValue(explicitInfo.Target, srcType, param.Type, explicitInfo.Use, extras, FormatOf(directives.Formats, explicitInfo.Target, synthesized), location);
                     if (TryResolveConversion(settings,
                             srcType,
                             param.Type,
@@ -751,6 +757,12 @@ namespace DwarfMapper.Generator.Pipeline
                             out var eConvParamType,
                             nestedRegistry))
                     {
+                        if (!TryApplyModifiers(value, ref eConv, out var substitute, synthesized, compilation, diagnostics))
+                        {
+                            allOk = false;
+                            continue;
+                        }
+
                         args.Add(new MemberMap(param.Name,
                             explicitInfo.Source,
                             eConv,
@@ -760,11 +772,13 @@ namespace DwarfMapper.Generator.Pipeline
                             ConverterParamTypeFqn: eConvParamType,
                             LiftTargetFqn: LiftTarget(param.Type),
                             SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcType, sourceType, compilation, allowNonPublic),
+                            NullSubstituteLiteral: substitute,
                             // Same raw-assign rule as the member path: a nullable reference bound bare to a
                             // non-nullable parameter is null-forgiven by the emitter and reported as DWARF070
                             // below. It used to be set on members only, so `Alias = s.Alias!` and
                             // `alias: s.Alias` (CS8604, unsuppressible in a .g.cs) came out of ONE method.
-                            NullRefIntoNonNullable: IsDirectNullRefAssign(eConv, eNull, srcType, param.Type),
+                            // A substitute has answered the null, there as here.
+                            NullRefIntoNonNullable: substitute is null && IsDirectNullRefAssign(eConv, eNull, srcType, param.Type),
                             ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((eConv, eConvParamType),
                                 srcType,
                                 param.Type,
@@ -1026,6 +1040,166 @@ namespace DwarfMapper.Generator.Pipeline
 
             return IntentMatchesNothing(m.TargetName, reason, location);
         }
+
+        /// <summary>
+        ///     The <c>StringFormat</c> the directive for <paramref name="target" /> carries, with the helpers there are before its
+        ///     conversion is resolved, or <see langword="null" /> when it has none.
+        /// </summary>
+        private static (string Format, IReadOnlyList<string> HelpersBefore)? FormatOf(
+            IReadOnlyDictionary<string, string>? formats,
+            string target,
+            Dictionary<string, SynthesizedMethod> synthesized)
+        {
+            return formats is not null && formats.TryGetValue(target, out var format) ? (format, synthesized.Keys.ToList()) : null;
+        }
+
+        /// <summary>
+        ///     Applies what a <c>[MapProperty]</c> says about the value it moves to the conversion found for it: a
+        ///     <c>StringFormat</c> takes the place of <paramref name="converter" />, and a <c>NullSubstitute</c> is the
+        ///     <paramref name="substitute" /> written for a null. One rule for a member that is assigned and for the argument of a
+        ///     constructor (round 37, M-01: the argument dropped both).
+        /// </summary>
+        /// <returns>
+        ///     False when one of them does not fit, which is reported (<c>DWARF073</c>, <c>DWARF049</c>). The converter is left as it
+        ///     was found: no map is generated, and a member without a conversion would be reported a second time.
+        /// </returns>
+        private static bool TryApplyModifiers(
+            DirectedValue value,
+            ref string? converter,
+            out string? substitute,
+            Dictionary<string, SynthesizedMethod> synthesized,
+            Compilation compilation,
+            List<DiagnosticInfo> diagnostics)
+        {
+            var fits = true;
+            substitute = null;
+            if (value.Format is { } formatted)
+            {
+                if (WhyNoFormat(value, formatted.Format) is { } refusal)
+                {
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.StringFormatInvalid, value.Location, refusal));
+                    fits = false;
+                }
+                else
+                {
+                    // B17: the helpers the resolution made for this value are taken back, because the format has replaced them and
+                    // nothing would call them. Only what it ADDED: a helper an earlier member needed stays, and a later member
+                    // that needs one of these makes it again.
+                    converter = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
+                    foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(converter), StringComparer.Ordinal).ToList())
+                        synthesized.Remove(orphan);
+                }
+            }
+
+            if (value.Extras.HasNullSub)
+            {
+                string? refusal = null;
+                if (converter is not null)
+                {
+                    refusal = " is not supported together with a converter (Use=)";
+                }
+                else if (value.SourceType is { IsValueType: true, OriginalDefinition.SpecialType: not SpecialType.System_Nullable_T })
+                {
+                    // `s.Number ?? 5` is CS0019, in a file whose reader cannot change it.
+                    refusal = $" has nothing to replace: '{value.SourceType.ToDisplayString()}' is never null";
+                }
+                else if (value.Extras.NullSubLiteral is not null)
+                {
+                    substitute = value.Extras.NullSubLiteral;
+                }
+                else if (TryFormatConstant(value.Extras.NullSub, value.TargetType, compilation, out var literal, out var why))
+                {
+                    substitute = literal;
+                }
+                else
+                {
+                    refusal = ": " + why;
+                }
+
+                if (refusal is not null)
+                {
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullSubstituteInvalid,
+                        value.Location,
+                        $"[MapProperty(NullSubstitute=)] for '{value.Target}'{refusal}"));
+                    fits = false;
+                }
+            }
+
+            return fits;
+        }
+
+        /// <summary>
+        ///     Why a value cannot be written with <paramref name="format" />, or <see langword="null" /> when it can: it has to be an
+        ///     <see cref="IFormattable" /> that becomes a string, and no <c>Use</c> may own the conversion already.
+        /// </summary>
+        private static string? WhyNoFormat(DirectedValue value, string format)
+        {
+            if (value.TargetType.SpecialType != SpecialType.System_String)
+            {
+                return $"[MapProperty(StringFormat=\"{format}\")] for '{value.Target}' needs a string destination, but it is '{value.TargetType.ToDisplayString()}'";
+            }
+
+            if (value.Use is not null)
+            {
+                return $"[MapProperty(StringFormat=…)] for '{value.Target}' cannot be combined with Use= — the converter already produces the value";
+            }
+
+            return ParsableConverter.SupportsStringFormat(value.SourceType)
+                ? null
+                : $"[MapProperty(StringFormat=…)] for '{value.Target}' needs a source implementing IFormattable; '{value.SourceType.ToDisplayString()}' does not";
+        }
+
+        /// <summary>
+        ///     DWARF050 for a <c>When</c> guard on a member that is set while the object is built, by the way <paramref name="how" />
+        ///     says. A guard leaves an assignment out, and there is none to leave out: C# has no call without one of its arguments
+        ///     and no object initializer without one of its members.
+        /// </summary>
+        private static DiagnosticInfo GuardWhileBuilding(string target, string predicate, string how, LocationInfo? location)
+        {
+            return new DiagnosticInfo(DiagnosticDescriptors.WhenPredicateInvalid,
+                location,
+                $"[MapProperty(When = \"{predicate}\")] for '{target}' cannot be applied: {how}, so it is set while the object is built, and a guard " +
+                "can only leave out what is assigned afterwards. Remove the guard, or make the member one with an ordinary setter " +
+                "that is not required and that no constructor sets");
+        }
+
+        /// <summary>
+        ///     What makes the object initializer the only place to set <paramref name="target" />, in the words of
+        ///     <see cref="GuardWhileBuilding" />, or <see langword="null" /> when it can be assigned afterwards. An update builds
+        ///     nothing, and reports its <c>init</c>-only members itself (<c>DWARF007</c>).
+        /// </summary>
+        private static string? WhyOnlyInitialized(MemberRequest req, string target)
+        {
+            if (req.ConsumedCtorParams is null)
+            {
+                return null;
+            }
+
+            if (MemberFacts.Writable(req.TargetType, req.Compilation, req.Options.AllowNonPublic)
+                .Any(m => StringComparer.Ordinal.Equals(m.Name, target) && m.Symbol is IPropertySymbol { SetMethod.IsInitOnly: true }))
+            {
+                return "it is init-only";
+            }
+
+            return !req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target) ? "it is required" : null;
+        }
+
+        /// <summary>
+        ///     DWARF080 for a member a <c>[MapConstructor]</c> factory has set: <paramref name="unused" /> says whose value does not
+        ///     reach it, a source member's (a hint, because the factory may mean its own) or a directive's (a warning).
+        /// </summary>
+        private static DiagnosticInfo FactoryOwns(string member, string unused, DiagnosticSeverity? severity, LocationInfo? location)
+        {
+            return new DiagnosticInfo(DiagnosticDescriptors.FactoryDropsMember,
+                location,
+                member,
+                severity,
+                MemberName: member,
+                MessageArg2: unused);
+        }
+
+        /// <summary>Why a <c>KeepDefault</c> without a <c>When</c> has nothing to accept.</summary>
+        private const string NothingLeavesItUnassigned = "there is no When guard on it, so nothing leaves it unassigned";
 
         /// <summary>DWARF116's text for a <c>KeepDefault</c> with no unset default to accept.</summary>
         private static DiagnosticInfo KeepDefaultMatchesNothing(string target, string reason, LocationInfo? location)
