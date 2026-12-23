@@ -80,11 +80,18 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("SrcV[]", "DstV[]", "__DwarfBlit_")]
         [InlineData("SrcE[]", "DstE[]", "__DwarfBlit_")]
         [InlineData("int[]", "long[]", "__DwarfWiden_")]
+        [InlineData("List<SrcV>", "List<DstV>", "__DwarfBlitL_")]
+        [InlineData("SrcV[]", "IReadOnlyList<DstV>", "__DwarfBlitL_")]
+        [InlineData("List<SrcE>", "DstE[]", "__DwarfBlitL_")]
+        [InlineData("ImmutableArray<SrcV>?", "List<DstV>", "__DwarfBlitL_")]
+        [InlineData("SrcV[]", "ImmutableArray<DstV>", "__DwarfBlitL_")]
+        [InlineData("List<int>", "ImmutableArray<long>", "__DwarfWidenL_")]
+        [InlineData("ImmutableArray<int>", "long[]", "__DwarfWidenL_")]
         public void With_a_non_nullable_target_AsNull_still_takes_the_fast_path(string srcT, string dstT, string fastHelper)
         {
             // AsNull keeps null only where the target can hold it; a non-nullable member gets an empty array on every
             // path, so the block copy or widen is still exactly the general helper's result.
-            var src = "#nullable enable\nusing DwarfMapper;\nnamespace Demo;\n" + Types + "\n" +
+            var src = "#nullable enable\nusing System.Collections.Generic; using System.Collections.Immutable; using DwarfMapper;\nnamespace Demo;\n" + Types + "\n" +
                       "public class S { public " + srcT + " V { get; set; } = default!; }\n" +
                       "public class D { public " + dstT + " V { get; set; } = default!; }\n" +
                       "[DwarfMapper(" + Options + ")] public partial class M { public partial D Map(S s); }\n";

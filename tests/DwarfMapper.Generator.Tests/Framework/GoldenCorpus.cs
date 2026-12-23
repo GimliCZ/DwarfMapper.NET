@@ -1157,6 +1157,51 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                              public partial TreeDto Map(Tree t);
                                                          }
                                                          """, "DwarfGenerator");
+
+            // A collection that is a struct, with a '?' and without: each helper takes it with one and reads the value in it.
+            yield return ("StructCollections", """
+                                               #nullable enable
+                                               using DwarfMapper;
+                                               using System.Collections;
+                                               using System.Collections.Generic;
+                                               using System.Collections.Immutable;
+                                               namespace Demo;
+                                               public struct Point { public int X { get; set; } }
+                                               public struct Place { public int X { get; set; } }
+                                               public struct Prices : IReadOnlyDictionary<string, int>
+                                               {
+                                                   private readonly Dictionary<string, int> _all;
+                                                   public Prices(Dictionary<string, int> all) { _all = all; }
+                                                   public int Count => _all.Count;
+                                                   public int this[string key] => _all[key];
+                                                   public IEnumerable<string> Keys => _all.Keys;
+                                                   public IEnumerable<int> Values => _all.Values;
+                                                   public bool ContainsKey(string key) => _all.ContainsKey(key);
+                                                   public bool TryGetValue(string key, out int value) => _all.TryGetValue(key, out value);
+                                                   public IEnumerator<KeyValuePair<string, int>> GetEnumerator() => _all.GetEnumerator();
+                                                   IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+                                               }
+                                               public class Src
+                                               {
+                                                   public ImmutableArray<int>? Numbers { get; set; }
+                                                   public ImmutableArray<int>? Wide { get; set; }
+                                                   public ImmutableArray<Point>? Points { get; set; }
+                                                   public ImmutableArray<string>? Names { get; set; }
+                                                   public ImmutableArray<string> Tags { get; set; }
+                                                   public Prices? Prices { get; set; }
+                                               }
+                                               public class Dst
+                                               {
+                                                   public List<int> Numbers { get; set; } = new();
+                                                   public ImmutableArray<long>? Wide { get; set; }
+                                                   public Place[] Points { get; set; } = new Place[0];
+                                                   public string[]? Names { get; set; }
+                                                   public ImmutableHashSet<string> Tags { get; set; } = ImmutableHashSet<string>.Empty;
+                                                   public Dictionary<string, int> Prices { get; set; } = new();
+                                               }
+                                               [DwarfMapper]
+                                               public partial class M { public partial Dst Map(Src s); }
+                                               """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

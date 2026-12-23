@@ -338,7 +338,8 @@ projects as a null-preserving conditional (`s.M == null ? null : new D { … }`,
 record — exactly as `Map` lifts it. Only a target that **cannot** hold the null is refused, and the message says
 so: that link needs a null decision, and `NullStrategy` — the option that makes it — has no expression-tree
 form. A nullable-*annotated* reference target can hold the null; an un-annotated one is a promise that it holds
-none, and keeps the refusal. See [`NullStrategy`](options.md).
+none, and keeps the refusal. See [`NullStrategy`](options.md). A null **collection** is not refused: `NullCollections`
+answers for it as it does in `Map`, also where the collection is a nullable struct (`ImmutableArray<T>?`).
 
 Only the **projection method** is refused, never the whole mapper: the `Map` methods beside it are still
 generated, and the one `CS8795` that follows is signposted by [`DWARF096`](#dwarf096).

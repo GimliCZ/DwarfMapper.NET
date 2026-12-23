@@ -227,6 +227,14 @@ section must stay under 125,000 characters.
   pair's `Map` and `Update` the first alone was checked. A base pair that only dispatches, a `[MapDerivedType]` map over
   abstract types, has no member to compare; the attribute did nothing there, and is now refused with `DWARF084`. Fix:
   restate what the message names, or list the member in `Overrides` when the difference is meant.
+- **A null in a collection that is a nullable struct is answered as any null collection is, by `NullCollections`.**
+  `ImmutableArray<int>?` mapped to an array went by the rule for nullable values. A null threw
+  `InvalidOperationException`, and where the array was written `int[]?` it gave null, whatever `NullCollections` said. It
+  gives an empty array now, as a null `List<int>?` does, and null under `NullCollections = AsNull` where the destination can
+  hold it. `.Project` gave null for a nullable array, list or sequence too, and for an `IEnumerable<T>` that is not
+  nullable; it answers as `.Map` does. A destination written `ImmutableArray<T>?` keeps the null in either mode, as before.
+  Fix: where the null is wanted, set `NullCollections = NullCollectionStrategy.AsNull`; where the exception was relied on,
+  check the source before it is mapped.
 
 ### New diagnostics
 
@@ -248,6 +256,8 @@ section must stay under 125,000 characters.
 - **Generated code:** a member whose type is proven immutable (an `ImmutableList<string>` on both sides) takes the source's
   own object also where it is a constructor's argument, a flattened member or filled by a mapping parameter. There it was
   copied, where every other member is shared without being asked.
+- **Generated code:** under `NullCollections = AsNull`, a list or an immutable array that the destination cannot hold as a
+  null takes the block copy and the vector widening too, as an array did. Behaviour is unchanged.
 - **`DWARF106` (Info) names a method for a whole collection that is not called.** `List<Dto> Convert(List<Order> all)` has
   the signature of a converter, and a method for one value is used by its signature. A collection is mapped element by
   element all the same, which nothing said. The hint names the method and, where a `[MapProperty]` can name a converter, the
@@ -423,6 +433,13 @@ section must stay under 125,000 characters.
 - **Arrays of arrays of arrays compile.** A `long[][][]` made from an `int[][][]`, and an `IEnumerable<long[]>` made from a
   `List<int[]>`, were created with the size in the wrong brackets (`new long[][][n]`): CS0178 and CS1586 inside the generated
   file.
+- **A collection that is a struct maps wherever a list does.** An `ImmutableArray<int>?`, or a nullable struct of your own
+  that is a collection, was refused with `DWARF027` for every destination but an array. A map declared for one into an array
+  whose elements are widened or copied as a block did not compile (`CS1503`), nor, under `NullCollections = AsNull`, did a
+  map of an `ImmutableArray<T>` to an array or a `Stack<T>` (`CS0411`), or of any collection to an `ImmutableArray<T>` that
+  is not nullable (`CS0266`). A struct that is an `IReadOnlyDictionary<TKey, TValue>` did not compile into a
+  `Dictionary<TKey, TValue>` or one of its interfaces (`CS1061`). `.Project` handed such a dictionary on as it is, where it
+  refuses every other (`DWARF028`).
 
 ## [1.1.0-rc.1] - 2026-12-06
 

@@ -12,7 +12,7 @@ namespace DwarfMapper
         /// <summary>
         ///     A null source collection produces an empty target collection (the default).
         ///     The mapper never throws a <see cref="NullReferenceException" /> for
-        ///     a null collection source.
+        ///     a null collection source. A target written <c>ImmutableArray&lt;T&gt;?</c> keeps the null all the same.
         /// </summary>
         AsEmpty = 0,
 

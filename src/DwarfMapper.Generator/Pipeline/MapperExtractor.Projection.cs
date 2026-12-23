@@ -948,7 +948,11 @@ namespace DwarfMapper.Generator.Pipeline
             // EF Core cannot translate HashSet/Dictionary/immutable collection projections even
             // when source==target (same type is directly assignable but NOT SQL-translatable).
             // We must check collection-shaped types BEFORE the HasImplicitConversion fast-path.
-            if (CollectionConverter.TryResolve(srcType,
+            //
+            // A struct is a collection with a '?' too, as it is for .Map: left to the paths below, its null became a null by
+            // the rule for nullable values, or was boxed into an interface that promises there is none (round 37 C-35).
+            var srcCollection = CollectionIn(srcType, tgtType);
+            if (CollectionConverter.TryResolve(srcCollection,
                     tgtType,
                     out var srcElem,
                     out var tgtElem,
@@ -983,8 +987,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // Use fully-qualified Enumerable.Select to avoid needing 'using System.Linq' in generated code.
                 var srcElemFqn = TypeNames.Identity(srcElem);
                 var tgtElemFqn = TypeNames.Identity(tgtElem);
+                var srcItems = IsNullableValue(srcType, out _) ? srcExpr + ".Value" : srcExpr;
                 var selectCall =
-                    $"global::System.Linq.Enumerable.Select<{srcElemFqn}, {tgtElemFqn}>({srcExpr}, {elemParam} => {elemExpr})";
+                    $"global::System.Linq.Enumerable.Select<{srcElemFqn}, {tgtElemFqn}>({srcItems}, {elemParam} => {elemExpr})";
                 var collectionExpr = shape.Target switch
                 {
                     CollectionConverter.TargetKind.Array =>
@@ -995,7 +1000,7 @@ namespace DwarfMapper.Generator.Pipeline
                         $"global::System.Linq.Enumerable.ToList<{tgtElemFqn}>({selectCall})"
                 };
                 // Guard the source collection with a null-conditional ternary ONLY when it may actually be
-                // null (nullable-annotated or nullable-oblivious). A non-nullable source needs no guard —
+                // null (nullable-annotated, nullable-oblivious or a Nullable<T>). A non-nullable source needs no guard —
                 // guarding it would assign null to a non-nullable target (CS8601). EF translates the ternary.
                 if (!ProjectionSourceMayBeNull(srcType))
                 {
@@ -1033,7 +1038,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // ── Pre-check: Dictionary targets (always non-translatable in projection) ──
             // Check before HasImplicitConversion to catch same-type dictionary members.
-            if (DictionaryConverter.TryResolve(srcType,
+            if (DictionaryConverter.TryResolve(srcCollection,
                     tgtType,
                     out _,
                     out _,
@@ -1621,7 +1626,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static bool ProjectionSourceMayBeNull(ITypeSymbol type)
         {
-            return type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated;
+            return type.IsReferenceType ? type.NullableAnnotation != NullableAnnotation.NotAnnotated : IsNullableValue(type, out _);
         }
 
         /// <summary>

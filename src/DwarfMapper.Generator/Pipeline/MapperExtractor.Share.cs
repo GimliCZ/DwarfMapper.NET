@@ -255,7 +255,7 @@ namespace DwarfMapper.Generator.Pipeline
             // [MapShare("Child")] on a same-type MUTABLE class reported "sharing would alias mutable state" —
             // about a member the generator raw-assigns by default, and goes on raw-assigning the moment the
             // attribute is deleted. The refusal was true of nothing: there was no copy to refuse.
-            if (!CollectionConverter.TryResolve(srcType, tgtType, out _, out _, out _, nullAsNull) &&
+            if (!CollectionConverter.TryResolve(srcType, tgtType, out _, out _, out _) &&
                 !DictionaryConverter.TryResolve(srcType, tgtType, out _, out _, out _, out _, out _))
             {
                 return false;

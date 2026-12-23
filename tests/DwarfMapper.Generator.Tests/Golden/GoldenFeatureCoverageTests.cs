@@ -265,6 +265,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                 },
                 {
                     "HeteroFlattenGraphIntoArray", "    private global::Demo.FsNodeDto[] __DwarfMap_FlattenGraphArr_"
+                },
+                {
+                    // The dictionary's helper asked its parameter, a Nullable<T>, for the count.
+                    "StructCollections", "Dictionary<string, int>(src.GetValueOrDefault().Count);"
                 }
             };
         }

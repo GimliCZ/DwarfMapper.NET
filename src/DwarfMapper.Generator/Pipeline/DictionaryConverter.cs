@@ -176,6 +176,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Nullable-aware param type: strips outer nullable, preserves inner nullable type arguments,
             // then adds ? for the outer — avoids CS8620 when source has nullable value/element types.
             var srcParam = TypeNames.AdmittingNull(srcType);
+            var srcCount = srcHasCount ? CollectionConverter.ValueOfSource(srcType.IsValueType) + ".Count" : "";
             var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
@@ -215,7 +216,7 @@ namespace DwarfMapper.Generator.Pipeline
                         w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
                     }
 
-                    w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
+                    w.Line("var __r = new " + dictFq + "(" + srcCount + ");");
                     if (effectivePreserve)
                     {
                         w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");
@@ -270,6 +271,7 @@ namespace DwarfMapper.Generator.Pipeline
                 : "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
 
             var srcParam = TypeNames.AdmittingNull(srcType);
+            var srcCount = srcHasCount ? CollectionConverter.ValueOfSource(srcType.IsValueType) + ".Count" : "";
             var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
@@ -309,7 +311,7 @@ namespace DwarfMapper.Generator.Pipeline
                         w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
                     }
 
-                    w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
+                    w.Line("var __r = new " + dictFq + "(" + srcCount + ");");
                     if (registerBeforeFill)
                     {
                         w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");

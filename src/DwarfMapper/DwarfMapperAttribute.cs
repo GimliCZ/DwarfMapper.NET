@@ -198,7 +198,7 @@ namespace DwarfMapper
         ///     <para>
         ///         <see cref="NullCollectionStrategy.AsEmpty" /> (default): a null source
         ///         produces an empty target; the mapper never throws <see cref="NullReferenceException" />
-        ///         for a null collection.
+        ///         for a null collection. A target written <c>ImmutableArray&lt;T&gt;?</c> keeps the null in either mode.
         ///     </para>
         ///     <para>
         ///         <see cref="NullCollectionStrategy.AsNull" />: a null source propagates as

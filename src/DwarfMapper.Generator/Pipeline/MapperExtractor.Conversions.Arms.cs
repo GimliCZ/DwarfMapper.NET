@@ -1060,13 +1060,13 @@ namespace DwarfMapper.Generator.Pipeline
             out bool resolved)
         {
             resolved = false;
+            req = OfTheCollectionInIt(req);
 
             if (CollectionConverter.TryResolve(req.SrcType,
                     req.TgtType,
                     out var srcElem,
                     out var tgtElem,
-                    out var collShape,
-                    req.NullAsNull))
+                    out var collShape))
             {
                 // ── Layout hygiene on the element types (round 29, T0.3) ────────────────────────────────────
                 // Reported HERE, above every branch below, because the padding is worth the same to the reader
@@ -1102,6 +1102,18 @@ namespace DwarfMapper.Generator.Pipeline
                 var elemPairIsCustomized = NestedRegistryMarksPairCustomized(req.NestedRegistry, srcElem, tgtElem);
                 var elemPairKeepsTheLoop = elemHasUserConversion || elemPairIsCustomized;
 
+                // Whether a null source stays a null, decided once and before anything asks: where the destination can hold
+                // it. A nullable reference is given it under AsNull (A3: a non-nullable one gets an empty collection, or
+                // the assignment is CS8601); an ImmutableArray<T>? is given it in either mode (A2), and an ImmutableArray<T>
+                // in none, for it has no null. This used to be decided here and in TryResolve, which took the option for the
+                // immutable array as well: under AsNull its helper returned a T? into the T (CS0266, round 37 C-07).
+                collShape = collShape with
+                {
+                    NullAsNull = collShape.Target == CollectionConverter.TargetKind.ImmutableArray
+                        ? IsNullableValue(req.TgtType, out _)
+                        : req.NullAsNull && IsNullableReferenceType(req.TgtType)
+                };
+
                 // Every fast path below is a STATIC helper - a block copy or a vector widen with no context parameter -
                 // and under Preserve that is a semantic change, not a speed-up: the general helper registers its target
                 // before filling it, so one source collection reached twice is one target collection (EmitArray's B3
@@ -1110,26 +1122,13 @@ namespace DwarfMapper.Generator.Pipeline
                 // takes. Round 33: the four blit/widen gates had reached Preserve since they were written. [Reinterpret]
                 // is not decided here - it forces its block copy before this method runs, as an explicit instruction -
                 // and what it should do under Preserve is an open owner decision (Issues/round33/ROUND33-TASKS.md).
-                var staticHelperMayStandIn = !req.IsPreserve;
+                //
+                // Nor is one taken where a null is kept: each answers an EMPTY collection for a null source. A destination
+                // that cannot hold the null gets an empty collection on every path, and keeps its block copy. Round 33: the
+                // array gates had never asked (FastPathsUnderNullAsNullTests).
+                var staticHelperMayStandIn = !req.IsPreserve && !collShape.NullAsNull;
 
-                // A3: determine effective null-as-null for the OUTER collection helper based on target nullability.
-                // Reference-type collections: fall back to AsEmpty when target is non-nullable to prevent CS8601.
-                // ImmutableArray<T>?: CollectionConverter.TryResolve already handles Nullable<ImmutableArray<T>>
-                // by unwrapping it and setting req.NullAsNull=true in the shape, so collShape.NullAsNull is already
-                // correct and we just need to preserve it.
-                var collEffectiveNullAsNull = collShape.Target == CollectionConverter.TargetKind.ImmutableArray
-                    // ImmutableArray: shape.NullAsNull is authoritative (set by TryResolve for Nullable<> unwrapping).
-                    ? collShape.NullAsNull
-                    // Reference-type collections: only AsNull when target field is nullable ref type.
-                    : req.NullAsNull && IsNullableReferenceType(req.TgtType);
-
-                // The array → array block copies and widen answer an EMPTY array for a null source; the general helper
-                // answers null wherever the rule above keeps null. So where it does, they give way, as the list shapes
-                // below always have (!collShape.NullAsNull). A non-nullable target gets an empty array on every path,
-                // and keeps its block copy. Round 33: these three gates had never asked (FastPathsUnderNullAsNullTests).
-                var arrayHelperMayStandIn = staticHelperMayStandIn && !collEffectiveNullAsNull;
-
-                if (arrayHelperMayStandIn &&
+                if (staticHelperMayStandIn &&
                     collShape.Target == CollectionConverter.TargetKind.Array &&
                     collShape.SourceIsArray &&
                     !elemPairKeepsTheLoop &&
@@ -1144,7 +1143,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // because the question is not layout — the layouts are trivially identical — but whether the
                 // SCALAR path is a reinterpret. Under ByName it is not: its switch throws on a value matching
                 // no member, and an enum may legally hold any value of its underlying type.
-                if (arrayHelperMayStandIn &&
+                if (staticHelperMayStandIn &&
                     collShape.Target == CollectionConverter.TargetKind.Array &&
                     collShape.SourceIsArray &&
                     !elemPairKeepsTheLoop &&
@@ -1165,7 +1164,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // penalty is tens of nanoseconds, so a runtime branch would cost more clarity than it buys
                 // time. The RFC's `Count >= 32` guard came from a container that this hardware does not
                 // reproduce. See benchmarks/results/2026-08-23-round25-kernels.md.
-                if (!collShape.NullAsNull)
+                if (staticHelperMayStandIn)
                 {
                     var tgtIsArray = collShape.Target == CollectionConverter.TargetKind.Array;
                     var tgtIsListFamily = collShape.Target is CollectionConverter.TargetKind.List
@@ -1190,8 +1189,7 @@ namespace DwarfMapper.Generator.Pipeline
                         : tgtIsImmutableArray ? CollectionConverter.BlitStorage.ImmutableArray
                         : (CollectionConverter.BlitStorage?)null;
 
-                    if (staticHelperMayStandIn &&
-                        elementBlits &&
+                    if (elementBlits &&
                         srcStorage is { } ss &&
                         tgtStorage is { } ts &&
                         !(ss == CollectionConverter.BlitStorage.Array && ts == CollectionConverter.BlitStorage.Array))
@@ -1210,10 +1208,8 @@ namespace DwarfMapper.Generator.Pipeline
                     // SIMD widen below never reached. A widen pair is never also a blit (the sizes differ), so the
                     // order against the check above does not matter. Not gated on elemPairKeepsTheLoop, for the reason
                     // the array widen is not: the resolver assigns an implicit pair directly, ahead of any user method,
-                    // so the element loop would widen implicitly too (pinned by SimdWidenGeneratorTests). Off under
-                    // Preserve with every other static helper (staticHelperMayStandIn, above).
-                    if (staticHelperMayStandIn &&
-                        CollectionConverter.IsWidenPair(srcElem, tgtElem) &&
+                    // so the element loop would widen implicitly too (pinned by SimdWidenGeneratorTests).
+                    if (CollectionConverter.IsWidenPair(srcElem, tgtElem) &&
                         srcStorage is { } ws &&
                         tgtStorage is { } wt &&
                         !(ws == CollectionConverter.BlitStorage.Array && wt == CollectionConverter.BlitStorage.Array))
@@ -1232,7 +1228,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // SIMD widening fast-path: array→array of a lossless primitive widen pair (e.g. int[]→long[],
                 // float[]→double[]) → Vector.Widen. Identical result to the scalar implicit widen; reflection-free.
                 // Comes AFTER blit (same-size pairs blit; widen pairs differ in size so CanReinterpret is false).
-                if (arrayHelperMayStandIn &&
+                if (staticHelperMayStandIn &&
                     collShape.Target == CollectionConverter.TargetKind.Array &&
                     collShape.SourceIsArray &&
                     CollectionConverter.IsWidenPair(srcElem,
@@ -1286,7 +1282,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // produce a spurious hint either: TryExplainNearMiss answers false for a pair that already lines
                 // up by name, which is the only shape a [MapIgnore]/[MapValue]/hook refusal leaves behind. Not under
                 // Preserve either, where no rename would reach a block copy (staticHelperMayStandIn, above).
-                if (arrayHelperMayStandIn &&
+                if (staticHelperMayStandIn &&
                     collShape.Target == CollectionConverter.TargetKind.Array &&
                     collShape.SourceIsArray &&
                     !elemHasUserConversion &&
@@ -1333,15 +1329,6 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     req.NestedRegistry.ForceRecursionCapable(elemConv);
                     elemNeedsCtx = true;
-                }
-
-                // Apply effective req.NullAsNull (A3: may be false even when req.NullAsNull=true if target is non-nullable).
-                if (collEffectiveNullAsNull != req.NullAsNull)
-                {
-                    collShape = new CollectionConverter.Shape(collShape.Target,
-                        collShape.SourceIsArray,
-                        collShape.Count,
-                        collEffectiveNullAsNull);
                 }
 
                 // Round 29 T2.9: the element edge asks the SAME coupled question the member path asks — does a
@@ -1513,6 +1500,7 @@ namespace DwarfMapper.Generator.Pipeline
             out bool resolved)
         {
             resolved = false;
+            req = OfTheCollectionInIt(req);
 
             if (DictionaryConverter.TryResolve(req.SrcType,
                     req.TgtType,

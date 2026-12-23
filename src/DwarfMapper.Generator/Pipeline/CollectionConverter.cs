@@ -55,8 +55,7 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol tgt,
             out ITypeSymbol srcElem,
             out ITypeSymbol tgtElem,
-            out Shape shape,
-            bool nullAsNull = false)
+            out Shape shape)
         {
             srcElem = src;
             tgtElem = tgt;
@@ -68,15 +67,14 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            // A2: Nullable<ImmutableArray<T>> (i.e. ImmutableArray<T>?) is a nullable value-type struct.
-            // Unwrap it and set nullAsNull=true so the helper returns ImmutableArray<T>? (null for null input).
+            // A2: Nullable<ImmutableArray<T>> (i.e. ImmutableArray<T>?) is a nullable value-type struct: what is built is
+            // the array in it. Whether its helper answers a null with a null is the caller's to say (Shape.NullAsNull).
             if (tgt is INamedTypeSymbol tgtNullable && tgtNullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && tgtNullable.TypeArguments.Length == 1)
             {
                 var inner = tgtNullable.TypeArguments[0];
                 if (IsExactNamedType(inner, "ImmutableArray", "System.Collections.Immutable", 1, out _))
-                    // Recurse with the unwrapped target and nullAsNull=true.
                 {
-                    return TryResolve(src, inner, out srcElem, out tgtElem, out shape, true);
+                    return TryResolve(src, inner, out srcElem, out tgtElem, out shape);
                 }
             }
 
@@ -193,7 +191,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            shape = new Shape(targetKind, src is IArrayTypeSymbol, count, nullAsNull, src.IsValueType);
+            shape = new Shape(targetKind, src is IArrayTypeSymbol, count, src.IsValueType);
             return true;
         }
 
@@ -291,7 +289,6 @@ namespace DwarfMapper.Generator.Pipeline
             // CS8604 per element from inside the generated file — in a consumer where a null element is the NORMAL
             // case (an "empty slot"), and where no pragma or .editorconfig can reach a generated tree.
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
-            var srcFq = TypeNames.Identity(srcType);
             // Nullable-aware param type: strips outer nullable annotation then re-adds ?, preserving
             // inner nullable type arguments (e.g. Dictionary<string, List<int>?> → Dictionary<string, List<int>?>?).
             var srcParamType = TypeNames.AdmittingNull(srcType);
@@ -361,7 +358,6 @@ namespace DwarfMapper.Generator.Pipeline
             var w = new CodeWriter(1);
             EmitBody(w,
                 name,
-                srcFq,
                 srcParamType,
                 srcType,
                 srcElem,
@@ -412,7 +408,6 @@ namespace DwarfMapper.Generator.Pipeline
             // CS8604 per element from inside the generated file — in a consumer where a null element is the NORMAL
             // case (an "empty slot"), and where no pragma or .editorconfig can reach a generated tree.
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
-            var srcFq = TypeNames.Identity(srcType);
             var srcParamType = TypeNames.AdmittingNull(srcType);
             // Recursion-capable element → identity fast-path is never applicable; element call threads ctx.
             var item = ElementExpr("__item",
@@ -432,7 +427,6 @@ namespace DwarfMapper.Generator.Pipeline
             var w = new CodeWriter(1);
             EmitBody(w,
                 existingName,
-                srcFq,
                 srcParamType,
                 srcType,
                 srcElem,
@@ -501,7 +495,6 @@ namespace DwarfMapper.Generator.Pipeline
         private static void EmitBody(
             CodeWriter w,
             string name,
-            string srcFq,
             string srcParamType,
             ITypeSymbol srcType,
             ITypeSymbol srcElem,
@@ -551,7 +544,7 @@ namespace DwarfMapper.Generator.Pipeline
                 case TargetKind.ImmutableArray:
                     // ImmutableArray is a value-type struct — cannot be registered.
                     // Thread ctx/depth to element via the fill loop.
-                    EmitImmutableArray(e, srcFq);
+                    EmitImmutableArray(e, shape.SourceExpr);
                     break;
 
                 case TargetKind.ImmutableList:
@@ -870,7 +863,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static void EmitImmutableArray(
             CollectionEmit e,
-            string srcFq)
+            string srcExpr)
         {
             var tgtFq = "global::System.Collections.Immutable.ImmutableArray<" + e.Elem + ">";
             var paramType = e.SrcParamType; // nullable-aware; null guard inside handles it
@@ -881,14 +874,6 @@ namespace DwarfMapper.Generator.Pipeline
                 ? "null"
                 : "global::System.Collections.Immutable.ImmutableArray<" + e.Elem + ">.Empty";
             var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
-
-            // When the source type itself is ImmutableArray<T> (a value-type struct), the nullable
-            // parameter is Nullable<ImmutableArray<T>> which does NOT implement IEnumerable<T>.
-            // We must unwrap it with .GetValueOrDefault() before passing to CreateRange / foreach.
-            var srcIsImmutableArrayStruct = srcFq.StartsWith(
-                "global::System.Collections.Immutable.ImmutableArray<",
-                StringComparison.Ordinal);
-            var srcExpr = srcIsImmutableArrayStruct ? "src.GetValueOrDefault()" : "src";
 
             // Under AsNull, return ImmutableArray<T>? so null source yields null (HasValue=false).
             var retTypeFq = e.NullAsNull ? tgtFq + "?" : tgtFq;
@@ -1096,16 +1081,16 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 BlitStorage.Array => "src.Length",
                 BlitStorage.List => "src.Count",
-                _ => "src.Length",
+                _ => "__a.Length",
             };
 
             var srcSpan = source switch
             {
                 BlitStorage.Array => "new global::System.ReadOnlySpan<" + srcE + ">(src)",
                 BlitStorage.List => "global::System.Runtime.InteropServices.CollectionsMarshal.AsSpan(src)",
-                // ImmutableArray<T>.AsSpan() is public and allocation-free. Guarded by IsDefaultOrEmpty above,
-                // because a `default` ImmutableArray wraps a null array.
-                _ => "src.AsSpan()",
+                // ImmutableArray<T>.AsSpan() is public and allocation-free. Guarded by IsDefaultOrEmpty
+                // (WriteNothingToCopy), because a `default` ImmutableArray wraps a null array.
+                _ => "__a.AsSpan()",
             };
 
             var emptyReturn = target switch
@@ -1116,16 +1101,10 @@ namespace DwarfMapper.Generator.Pipeline
             };
 
             var w = new CodeWriter(1);
-            // The nullable-aware parameter for a reference storage (SynthesizeBlit's reason); an ImmutableArray is a
-            // struct, and `?` would make it a Nullable<T> without IsDefaultOrEmpty.
-            var param = source == BlitStorage.ImmutableArray ? srcFq : TypeNames.AdmittingNull(srcCollType);
-            using (w.Block("private static " + ret + " " + name + "(" + param + " src)"))
+            // The nullable-aware parameter, for SynthesizeBlit's reason.
+            using (w.Block("private static " + ret + " " + name + "(" + TypeNames.AdmittingNull(srcCollType) + " src)"))
             {
-                // An ImmutableArray<T> is a struct: it is never null, but it CAN be `default`, which wraps a
-                // null array and would fault on AsSpan().
-                w.Line(source == BlitStorage.ImmutableArray
-                    ? "if (src.IsDefaultOrEmpty) return " + emptyReturn + ";"
-                    : "if (src is null) return " + emptyReturn + ";");
+                WriteNothingToCopy(w, source, emptyReturn);
 
                 // Before SetCount, deliberately: see the remark above.
                 w.Line("var __n = " + count + ";");
@@ -1158,6 +1137,24 @@ namespace DwarfMapper.Generator.Pipeline
 
             synth[name] = new SynthesizedMethod(name, w.ToString());
             return name;
+        }
+
+        /// <summary>
+        ///     What the two helpers over a <see cref="BlitStorage" /> answer when there is nothing to copy. An
+        ///     <c>ImmutableArray&lt;T&gt;</c> is a struct and arrives as a <c>Nullable&lt;T&gt;</c>, so that a member written with a
+        ///     <c>?</c> and one written without go through one helper. The array in it, which the body reads as <c>__a</c>, is
+        ///     <c>default</c> for a null - and may be so without one, which wraps a null array and would fault on <c>AsSpan()</c>.
+        /// </summary>
+        private static void WriteNothingToCopy(CodeWriter w, BlitStorage source, string emptyReturn)
+        {
+            if (source == BlitStorage.ImmutableArray)
+            {
+                w.Line("var __a = src.GetValueOrDefault();");
+                w.Line("if (__a.IsDefaultOrEmpty) return " + emptyReturn + ";");
+                return;
+            }
+
+            w.Line("if (src is null) return " + emptyReturn + ";");
         }
 
         /// <summary>Which storage a blit reads from or writes to. All three expose a span publicly.</summary>
@@ -1283,7 +1280,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 BlitStorage.Array => "src",
                 BlitStorage.List => "global::System.Runtime.InteropServices.CollectionsMarshal.AsSpan(src)",
-                _ => "src.AsSpan()",
+                _ => "__a.AsSpan()",
             };
 
             var emptyReturn = target switch
@@ -1294,14 +1291,10 @@ namespace DwarfMapper.Generator.Pipeline
             };
 
             var w = new CodeWriter(1);
-            // The nullable-aware parameter for a reference storage, as SynthesizeBlitListShape and for its reason.
-            var param = source == BlitStorage.ImmutableArray ? srcFq : TypeNames.AdmittingNull(srcCollType);
-            using (w.Block("private static " + ret + " " + name + "(" + param + " src)"))
+            // The nullable-aware parameter, for SynthesizeBlit's reason.
+            using (w.Block("private static " + ret + " " + name + "(" + TypeNames.AdmittingNull(srcCollType) + " src)"))
             {
-                // An ImmutableArray<T> is a struct: never null, but `default` wraps a null array and faults on AsSpan().
-                w.Line(source == BlitStorage.ImmutableArray
-                    ? "if (src.IsDefaultOrEmpty) return " + emptyReturn + ";"
-                    : "if (src is null) return " + emptyReturn + ";");
+                WriteNothingToCopy(w, source, emptyReturn);
                 w.Line("global::System.ReadOnlySpan<" + srcE + "> __s = " + srcSpan + ";");
 
                 if (target == BlitStorage.List)
@@ -1772,8 +1765,7 @@ namespace DwarfMapper.Generator.Pipeline
                 TargetKind target,
                 bool sourceIsArray,
                 CountKind count,
-                bool nullAsNull,
-                bool sourceIsValueType = false)
+                bool sourceIsValueType)
             {
                 Target = target;
                 SourceIsArray = sourceIsArray;
@@ -1782,7 +1774,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // take their buffered unknown-count path. Costs one buffer for a rare shape; the alternative emits
                 // `src.Count` on a Nullable<> and does not compile (CS1061).
                 Count = sourceIsValueType ? CountKind.None : count;
-                NullAsNull = nullAsNull;
                 SourceIsValueType = sourceIsValueType;
             }
 
@@ -1806,10 +1797,23 @@ namespace DwarfMapper.Generator.Pipeline
             ///     <c>if (src is null)</c> guard still runs on the nullable itself, so the unwrap is only reached
             ///     when a value is present.
             /// </summary>
-            public string SourceExpr => SourceIsValueType ? "src.GetValueOrDefault()" : "src";
+            public string SourceExpr => ValueOfSource(SourceIsValueType);
 
-            /// <summary>When true, a null source is mapped as null (AsNull strategy).</summary>
-            public bool NullAsNull { get; }
+            /// <summary>
+            ///     When true, the helper answers a null source with a null, and returns a type that can hold it. It depends on
+            ///     how the destination is written and on the mapper's <c>NullCollections</c>, neither of which is a matter of the
+            ///     shape: the arm that asked for the shape sets it.
+            /// </summary>
+            public bool NullAsNull { get; init; }
+        }
+
+        /// <summary>
+        ///     The source <c>src</c> of a helper as something to enumerate and to count: a struct is taken as a
+        ///     <c>Nullable&lt;T&gt;</c>, which is neither. The null is answered before it is asked for.
+        /// </summary>
+        internal static string ValueOfSource(bool sourceIsValueType)
+        {
+            return sourceIsValueType ? "src.GetValueOrDefault()" : "src";
         }
     }
 }

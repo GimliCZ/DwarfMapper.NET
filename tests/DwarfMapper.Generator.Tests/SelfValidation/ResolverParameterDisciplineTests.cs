@@ -71,7 +71,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // non-nullable nestedRegistry after it could no longer carry a default. What remains is the converters
             // and the constructor-argument resolver.
             "CollectionConverter.cs::Synthesize::isPreserve",
-            "CollectionConverter.cs::TryResolve::nullAsNull",
             "DictionaryConverter.cs::Synthesize::isPreserve",
             "DictionaryConverter.cs::Synthesize::nullAsNull",
             "MapperExtractor.Members.cs::ResolveMembers::requiredMembersAlreadySatisfied"
@@ -143,7 +142,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "DictionaryConverter.cs::SynthesizeInPlace = 18",
             "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",
             "MapperExtractor.Projection.cs::ResolveProjectionMembers = 13",
-            "CollectionConverter.cs::EmitBody = 14",
+            "CollectionConverter.cs::EmitBody = 13",
             "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 12",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",
             "MapperExtractor.Projection.cs::ResolveProjectionNestedObjectExpr = 7",
