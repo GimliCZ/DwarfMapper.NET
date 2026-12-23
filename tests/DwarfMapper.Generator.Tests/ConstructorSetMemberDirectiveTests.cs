@@ -137,8 +137,9 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("projection")]
         public void A_required_member_and_its_parameter_convert_apart(string form)
         {
-            const string apart = "public class Dst { public Dst(long number) { Text = \"n\" + number; } public required int Number { get; set; } public string Text { get; } }";
-            Assert.Equal("n7", Run(Source(form, apart, "[MapIgnoreSource(\"Text\")] [MapIgnore(\"Text\")] [MapProperty(nameof(Src.Number), nameof(Dst.Number))]")));
+            const string apart = "public class One { public string Text { get; set; } = \"\"; } public class Two { public string Text { get; set; } = \"\"; } " +
+                                 "public class Dst { public Dst(One part) { Text = \"n\" + part.Text; } public required Two Part { get; set; } public string Text { get; } }";
+            Assert.Equal("ndeep", Run(Source(form, apart, "[MapIgnoreSource(\"Text\")] [MapIgnore(\"Text\")] [MapProperty(nameof(Src.Inner), nameof(Dst.Part))]")));
         }
 
         [Theory]
@@ -152,6 +153,14 @@ namespace DwarfMapper.Generator.Tests
             var (diagnostics, _) = GeneratorTestHarness.Run(Source(form, GetOnly, twice));
             var reported = Assert.Single(diagnostics, d => d.Id == "DWARF011");
             Assert.Contains("'Text'", reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+        }
+
+        /// <summary>Two directives under one name are reported by the pass over the members, and once is enough.</summary>
+        [Fact]
+        public void A_parameter_named_twice_in_one_way_is_reported_once()
+        {
+            var (diagnostics, _) = GeneratorTestHarness.Run(Source("declared", GetOnly, "[MapProperty(nameof(Src.Other), \"text\")] [MapProperty(\"Inner.Text\", \"text\")]"));
+            Assert.Single(diagnostics, d => d.Id == "DWARF011");
         }
 
         /// <summary>Two parameters that differ in case alone are two members, so each directive is for the one it spells.</summary>
