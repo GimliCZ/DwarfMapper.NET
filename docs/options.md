@@ -128,7 +128,7 @@ attribute. Two consequences follow from it, and both are enforced:
 - **A method dedicated by route 1 or 2 is withheld from route 3.** Naming a converter for a member states
   that it belongs to that member; it is not an offer to convert every pair of those types. The reservation is
   **mapper-wide**, not per-method — a sibling method that declares no `Use=` of its own does not get to
-  borrow one.
+  borrow one. Of overloads, the one C# calls is dedicated; another method of the same name stays on offer.
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
 

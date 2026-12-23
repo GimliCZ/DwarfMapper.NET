@@ -540,12 +540,30 @@ methods. **Fix (optional):** call the mapper instance method (`new XMapper().Map
 extensions with `[DwarfMapper(GenerateExtensions = false)]`. Suppress it project-wide in a `.globalconfig` if intentional.
 
 ## dwarf059
-**Constructor factory method not found** · Error
+**Constructor factory method cannot be used** · Error
 
 `[MapConstructor<TSource, TTarget>("Method")]` names a factory that does not exist on the mapper or whose
 signature is incompatible. The factory must take a value assignable from `TSource` and return one assignable to
-`TTarget` (it may invoke any constructor or logic). **Fix:** add the method, correct its name, or fix its
+`TTarget` (it may invoke any constructor or logic). Of several methods of that name the one C# calls for a `TSource`
+counts, wherever it is declared. **Fix:** add the method, correct its name, or fix its
 parameter/return types — e.g. `private static AliasCommand MakeAlias(CommandDto s) => new(s.CommandFormat, s.Alias!);`.
+
+Also reported when the factory is itself a mapping method and what it maps leads back to the pair:
+
+<!-- fence-exempt: illustrates the shape that TRIGGERS DWARF059; a compiling sample would defeat the point -->
+```csharp
+[GenerateMap<Node, NodeDto>]
+[MapConstructor<Node, NodeDto>(nameof(Make))]    // DWARF059 — a Node holds a Node
+public partial class M
+{
+    public partial NodeDto Make(Node n);
+}
+```
+
+A factory constructs the target, and the map that calls it sets the members. `Make` sets them as well, so every level
+down would be mapped twice as often as the one above it. **Fix:** let the factory only construct the target, or remove
+the `[MapConstructor]` and the pair's `[GenerateMap]` and let the mapping method map the pair. A mapping method is a
+usable factory where nothing it maps leads back.
 
 ## dwarf060
 **Conflicting map methods from the same source type** · Error

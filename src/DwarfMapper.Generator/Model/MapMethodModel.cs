@@ -168,6 +168,10 @@ namespace DwarfMapper.Generator.Model
     ///     (<see cref="ConstructorArguments"/> is empty; <c>init</c>/<c>required</c>/get-only members are the
     ///     factory's responsibility).
     /// </param>
+    /// <param name="FactoryParamTypeFqn">
+    ///     The type the factory called takes: with the name it says which overload that is, as
+    ///     <see cref="MemberMap.ConverterParamTypeFqn" /> does for a converter.
+    /// </param>
     /// <param name="Withheld">
     ///     When <c>true</c>, this method was RESOLVED but must not be EMITTED: its own completeness gate
     ///     refused it (<c>DWARF001</c>), and I17 confines that refusal to the method rather than killing the
@@ -306,6 +310,7 @@ namespace DwarfMapper.Generator.Model
         bool ParameterIsPublicType = false,
         bool ReturnIsPublicType = false,
         string? FactoryMethod = null,
+        string? FactoryParamTypeFqn = null,
         bool Withheld = false,
         string? ParameterTypeSignature = null,
         string? ReturnTypeSignature = null,

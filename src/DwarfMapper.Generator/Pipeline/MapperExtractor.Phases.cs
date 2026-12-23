@@ -171,6 +171,45 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
+        // ── DWARF059: a [MapConstructor] factory that is a mapping method itself, and leads back to its pair ──
+        // A factory is called with the source and nothing else, and the map that calls it sets the members afterwards. A mapping
+        // method in that place has set them already. Where they lead back to the pair, the factory runs again for each object
+        // below, once for either of the two: twice on the first level, four times on the next. No context cuts that, so the
+        // shape is refused. A factory written by hand is no node of the graph and leads nowhere.
+        //
+        // The calls of the factories join the graph here: after DWARF030 has read it, because a cycle through a factory is this
+        // report's alone, and before DWARF118 does, because a leaf can lead back through a factory.
+        private static void ReportFactoriesLeadingBack(List<MapMethodModel> methods, Dictionary<string, HashSet<string>> allCallGraph, List<PairConstructor> factories, List<DiagnosticInfo> diagnostics, Dictionary<string, int> declaredNameCount)
+        {
+            var calls = new List<(string Map, string Factory, string Source, string Target)>();
+            foreach (var m in methods)
+            {
+                if (m.FactoryMethod is { } factory)
+                {
+                    var call = (Map: DeclKey(m, declaredNameCount), Factory: CallKey(factory, m.FactoryParamTypeFqn, declaredNameCount), m.ParameterTypeFullName, m.ReturnTypeFullName);
+                    calls.Add(call);
+                    allCallGraph[call.Map].Add(call.Factory);
+                }
+            }
+
+            foreach (var directive in factories.Where(f => f.Consumed))
+            {
+                var pair = (TypeNames.Identity(directive.Source), TypeNames.Identity(directive.Target));
+                if (calls.Exists(call => (call.Source, call.Target) == pair && CanReach(allCallGraph, call.Factory, call.Map)))
+                {
+                    var source = directive.Source.ToDisplayString();
+                    var target = directive.Target.ToDisplayString();
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.MapConstructorInvalid,
+                        directive.Loc,
+                        $"[MapConstructor<{source}, {target}>(\"{directive.Method}\")]: the factory is itself a mapping method, and what it maps " +
+                        $"leads back to '{source}' → '{target}'. Both the factory and the map that calls it map the members, so every level " +
+                        "down would be mapped twice as often as the one above it. Let the factory only construct the target, or remove the " +
+                        $"[MapConstructor] and the pair's [GenerateMap] and let '{directive.Method}' map the pair"));
+                }
+            }
+        }
+
         // ── DWARF118: a [FlattenGraph] method on a recursion cycle through its own node leaves ──
         // The flatten walk keeps a set of the NODES it has visited; a node member that is not an edge is a leaf,
         // converted by an ordinary call from inside the flat-node helper. When that call leads back to the flatten
@@ -3144,6 +3183,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Pair-scoped [MapConstructor<S,T>(factory)] override: delegate construction to a user factory
                 // method and only populate settable members afterward (AutoMapper ConstructUsing semantics).
                 string? genFactory = null;
+                string? genFactoryParamType = null;
                 foreach (var pc in decls.PairConstructors)
                 {
                     if (!IsPairCtorMatch(pc, genSrc, genTgt))
@@ -3152,8 +3192,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     pc.Consumed = true;
-                    var factory = decls.AllMethods.FirstOrDefault(m =>
-                        string.Equals(m.Name, pc.Method, StringComparison.Ordinal) && HasImplicitConversion(genComp, genSrc, m.ParamType) && HasImplicitConversion(genComp, m.ReturnType, genTgt));
+                    var factory = FactoryCalled(genComp, decls.AllMethods, pc);
                     if (factory.Name is null)
                     {
                         acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapConstructorInvalid,
@@ -3163,6 +3202,7 @@ namespace DwarfMapper.Generator.Pipeline
                     else
                     {
                         genFactory = factory.Name;
+                        genFactoryParamType = TypeNames.Identity(factory.ParamType);
                     }
 
                     break;
@@ -3303,6 +3343,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterIsPublicType: IsEffectivelyPublic(genSrc),
                     ReturnIsPublicType: IsEffectivelyPublic(genTgt),
                     FactoryMethod: genFactory,
+                    FactoryParamTypeFqn: genFactoryParamType,
                     Withheld: withheld));
                 acc.PublicMethodLocs[acc.Methods.Count - 1] = genLoc;
             }
@@ -3481,6 +3522,7 @@ namespace DwarfMapper.Generator.Pipeline
             // is already refused by DWARF056 ("matches no pair"), and quietly honouring it here would make
             // that diagnostic untrue.
             string? nestedFactory = null;
+            string? nestedFactoryParamType = null;
             if (genPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(gp.Tgt, nestedTgt)))
             {
                 foreach (var pc in decls.PairConstructors)
@@ -3492,11 +3534,11 @@ namespace DwarfMapper.Generator.Pipeline
 
                     // A factory that does not resolve is already reported against the declared pair; saying
                     // it twice, once without a usable location, would only add noise.
-                    var nestedFactorySym = decls.AllMethods.FirstOrDefault(m =>
-                        string.Equals(m.Name, pc.Method, StringComparison.Ordinal) && HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, m.ParamType) && HasImplicitConversion(ctx.SemanticModel.Compilation, m.ReturnType, nestedTgt));
+                    var nestedFactorySym = FactoryCalled(ctx.SemanticModel.Compilation, decls.AllMethods, pc);
                     if (nestedFactorySym.Name is not null)
                     {
                         nestedFactory = nestedFactorySym.Name;
+                        nestedFactoryParamType = TypeNames.Identity(nestedFactorySym.ParamType);
                     }
 
                     break;
@@ -3672,6 +3714,7 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 nestedTgt.IsReferenceType, // patched below
                 FactoryMethod: nestedFactory,
+                FactoryParamTypeFqn: nestedFactoryParamType,
                 ParameterTypeSignature: TypeNames.Emitted(nestedSrc),
                 ReturnTypeSignature: TypeNames.Emitted(nestedTgt));
         }

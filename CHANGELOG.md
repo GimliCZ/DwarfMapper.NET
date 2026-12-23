@@ -146,10 +146,11 @@ section must stay under 125,000 characters.
   ambiguous (`DWARF013`). A conversion that had only such a method to go by is now `DWARF005`, as it already was for a
   property. Fix: name the method on each member it is meant for, or on none; a method no `Use` names is found by its
   types.
-- **A `Use` holds back the overload it means and no other.** Every method of the name was kept from other members, so an
-  `InDto Conv(In i)` beside the `string Conv(int i)` a member names was never asked for an `In`: the object was mapped
-  member by member, or it was `DWARF005`. Such a method is found by its types again. Fix: if a mapper relied on that,
-  give the method another name.
+- **A `Use` or a `[MapConstructor]` holds back the overload it means and no other.** Every method of the name was kept from
+  other members, so an `InDto Conv(In i)` beside the `string Conv(int i)` a member names was never asked for an `In`: the
+  object was mapped member by member, or it was `DWARF005`. Such a method is found by its types again, like every other
+  method of the mapper, and beside a map of the same types it is `DWARF013`. Fix: move a method that should not convert
+  anything by itself to another class.
 - **`[MapIgnore]` holds for a member that a constructor sets.** The constructor was given the source's value for the
   member all the same, in every form an ignore is written in (on the method, on the mapper, `[MapIgnore<TTarget>]`,
   `MapConfig`, on the member itself), and nothing reported that the ignore did nothing. That is every member of a
@@ -161,6 +162,11 @@ section must stay under 125,000 characters.
   refused too (`DWARF028`). Fix: give the parameter a default, map it from another source member, or mark a constructor
   without it `[DwarfMapperConstructor]`. An ignore written for the whole mapper but meant for one map belongs on the
   method of that map, or in `[MapIgnore<TTarget>("…")]`.
+- **A `[MapConstructor]` factory that is itself a mapping method is refused where it leads back to its pair
+  (`DWARF059`).** A factory constructs the target, and the map that calls it sets the members. A mapping method in that
+  place, such as `partial NodeDto Make(Node n)` for `Node` to `NodeDto`, sets them as well, so with a `Node` that holds a
+  `Node` every level down was mapped twice as often as the one above it. Fix: let the factory only construct the target,
+  or remove the `[MapConstructor]` and the pair's `[GenerateMap]` and let the mapping method map the pair.
 
 ### New diagnostics
 
@@ -209,6 +215,8 @@ section must stay under 125,000 characters.
 - **A `Use` is checked against the overload C# calls.** The first overload declared that takes the member and gives what
   the destination holds was accepted, while the call in the generated file goes to the closest one. Where that one gives
   something else, the generated file did not compile (`CS0029`); it is `DWARF014` now.
+- **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
+  else, the generated file did not compile; it is `DWARF059` now.
 - **A projection initializes a `required` member that a constructor parameter sets.** C# wants such a member in the
   object initializer too, unless the constructor says `[SetsRequiredMembers]`. `.Map` wrote it there and `.Project` did
   not, so the generated file did not compile (`CS9035`), for the projected type and for one nested in it.

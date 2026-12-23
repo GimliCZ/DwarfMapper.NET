@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 
@@ -201,6 +202,23 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             return false;
+        }
+
+        /// <summary>
+        ///     The method a <c>[MapConstructor]</c> names: the overload that is called for a source of its pair, when it gives the
+        ///     pair's target. Its <c>Name</c> is <see langword="null" /> when there is none.
+        /// </summary>
+        /// <remarks>
+        ///     The first overload declared that fits was taken for it, while C# calls the closest one, as for a <c>Use</c>
+        ///     (<see cref="OverloadsTaking" />).
+        /// </remarks>
+        private static (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType) FactoryCalled(
+            Compilation compilation,
+            IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> methods,
+            PairConstructor directive)
+        {
+            return OverloadsTaking(compilation, methods, directive.Method, directive.Source)
+                .FirstOrDefault(m => HasImplicitConversion(compilation, m.ReturnType, directive.Target));
         }
 
         /// <summary>True when a pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>.</summary>

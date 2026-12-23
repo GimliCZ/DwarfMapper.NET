@@ -485,6 +485,8 @@ namespace DwarfMapper.Generator.Pipeline
 
             // ── DWARF030: while converter names are still the call graph's own node names ──
             ReportCyclicConstructorParameters(methods, allCallGraph, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
+            // ── DWARF059: a factory that is a mapping method itself, and leads back to its pair ──
+            ReportFactoriesLeadingBack(methods, allCallGraph, pairConstructors, diagnostics, declaredNameCount);
             // ── DWARF118: a [FlattenGraph] method on a cycle through its own node leaves ──
             ReportFlattenLeavesLeadingBack(methods, allCallGraph, nestedRegistry, publicMethodLocs, diagnostics, declaredNameCount);
             // ── Mark public methods, synthesized methods and collection/dict helpers that call recursion-capable pairs ─
