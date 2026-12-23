@@ -516,7 +516,7 @@ public partial class OrderMapper
   abstract/interface source type under auto-nesting is `DWARF033` — declare an explicit method or `[MapDerivedType]`
   instead.
 - **Custom conversions** use `[MapProperty(src, tgt, Use = nameof(Method))]`, where `Method` takes the source member
-  type and returns the destination type.
+  type and returns the destination type. Of overloads, the one C# calls for the source member is meant.
 - **Null substitution & conditions**: `[MapProperty(src, tgt, NullSubstitute = "(none)")]` emits `src ?? "(none)"` for a
   nullable source (direct members; the value is type-checked → `DWARF049`).
   `[MapProperty(src, tgt, When = nameof(Predicate))]` guards the assignment — `if (Predicate(s)) dst.X = …;` — where

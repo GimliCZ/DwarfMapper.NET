@@ -58,6 +58,44 @@ namespace DwarfMapper.Generator.Tests
                      """;
         }
 
+        /// <summary>
+        ///     Which overload a <c>Use</c> runs is C#'s choice, the closest to the value, wherever each is declared. The map was
+        ///     worked out for the first one that takes it, so a map that names itself had no depth bound behind a wider namesake.
+        /// </summary>
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("", "private static NodeDto Map(object o) => new NodeDto();")]
+        [InlineData("private static NodeDto Map(object o) => new NodeDto();", "")]
+        [InlineData("private static NodeDto Map(object o) => new NodeDto(); private static NodeDto Map(Base b) => new NodeDto();", "")]
+        public void A_map_that_names_itself_among_overloads_keeps_its_bound(string before, string after)
+        {
+            var source = $$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Base { }
+                public class Node : Base { public Node? Next { get; set; } }
+                public class NodeDto { public NodeDto? Next { get; set; } }
+                [DwarfMapper(MaxDepth = 4)]
+                public partial class M
+                {
+                    {{before}}
+                    [MapProperty(nameof(Node.Next), nameof(NodeDto.Next), Use = nameof(Map))] public partial NodeDto Map(Node n);
+                    {{after}}
+                }
+                public static class Probe
+                {
+                    private static Node Chain(int length) => new Node { Next = length > 1 ? Chain(length - 1) : null };
+                    public static string Run()
+                    {
+                        try { return new M().Map(Chain(12)).Next is null ? "one" : "all"; }
+                        catch (DwarfMappingDepthException) { return "cut"; }
+                    }
+                }
+                """;
+            Assert.Equal("cut", RunProbe(source));
+        }
+
         public static TheoryData<string, string, string> Cases()
         {
             var data = new TheoryData<string, string, string>();

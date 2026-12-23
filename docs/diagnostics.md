@@ -199,8 +199,8 @@ More than one mapping method can convert the member's types. **Fix:** disambigua
 ## dwarf014
 **Conversion method not found** · Error
 
-The `Use =` method doesn't exist or has an incompatible signature. **Fix:** it must take the source member
-type and return the destination member type.
+The `Use =` method doesn't exist or has an incompatible signature. Of overloads, the one C# calls for the source member
+is checked. **Fix:** it must take the source member type and return the destination member type.
 
 ## dwarf015
 **Incomplete enum mapping** · Error
