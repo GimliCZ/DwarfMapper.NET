@@ -177,6 +177,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("ImmutableArray<int>", "ImmutableArray<int>", "collection type 'ImmutableArray<int>' is")]
         [InlineData("ImmutableArray<int>?", "ImmutableArray<int>", "collection type 'ImmutableArray<int>' is")]
         [InlineData("ImmutableArray<int>?", "ISet<int>", "collection type 'ISet<int>' is")]
+        [InlineData("ImmutableArray<List<int>>?", "ImmutableArray<List<int>>?", "collection type 'ImmutableArray<List<int>>?' is")]
         [InlineData("Bag<int>", "IReadOnlyDictionary<string, int>", "Dictionary targets are")]
         [InlineData("Bag<int>?", "IReadOnlyDictionary<string, int>", "Dictionary targets are")]
         [InlineData("Bag<int>?", "IReadOnlyDictionary<string, int>?", "Dictionary targets are")]
@@ -198,6 +199,64 @@ namespace DwarfMapper.Generator.Tests
                          $"[DwarfMapper] public partial class M {{ {map} }}\npublic static class Probe {{ public static object Run() {{ var a = new A(); return a.V == {call}.V; }} }}\n";
 
             Assert.Equal(true, Value(source));
+            Assert.DoesNotContain(GeneratedNames.Collection, GeneratorTestHarness.Run(source).GeneratedSource, StringComparison.Ordinal);
+        }
+
+        public static TheoryData<string, string> Holders()
+        {
+            var rows = new TheoryData<string, string>();
+            foreach (var place in Members.Keys.Where(place => place != "projected").Append("declared"))
+            foreach (var type in new[] { "List<List<int>>?", "ImmutableArray<List<int>>", "ImmutableArray<List<int>>?", "ImmutableArray<IReadOnlyList<int>>?" })
+                rows.Add(place, type);
+
+            return rows;
+        }
+
+        [Theory]
+        [MemberData(nameof(Holders))]
+        public void The_same_type_is_copied_where_what_is_in_it_can_change(string place, string type)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            var element = type[(type.IndexOf('<', StringComparison.Ordinal) + 1)..type.LastIndexOf('>')];
+            var value = type.StartsWith("List", StringComparison.Ordinal) ? $"new List<{element}> {{ inner }}" : $"ImmutableArray.Create<{element}>(inner)";
+            var (holds, made, read) = place == "declared" ? ("*", "v", "") : Members[place];
+            var holder = holds.Replace("*", type, StringComparison.Ordinal);
+            var source = Head + $"public class A {{ public {holder} V {{ get; set; }} = default!; }} " + (place == "argument" ? $"public record B({holder} V);" : $"public class B {{ public {holder} V {{ get; set; }} = default!; }}") +
+                         $"\n[DwarfMapper] public partial class M {{ {place switch { "declared" => $"public partial {type} Map({type} a);", "updated" => "public partial B Map(A a, B b);", _ => "public partial B Map(A a);" }} }}\n" +
+                         $"public static class Probe {{ public static string Run() {{ var inner = new List<int> {{ 1 }}; {type} v = {value}; " +
+                         $"IEnumerable<IEnumerable<int>>? got = {(place == "declared" ? "new M().Map(v)" : $"new M().Map(new A {{ V = {made} }}{(place == "updated" ? ", new B()" : "")}).V{read}")}; return ReferenceEquals(inner, got!.Single()) ? \"the source's own\" : \"a copy\"; }} }}\n";
+
+            Assert.Equal("a copy", Value(source));
+        }
+
+        [Theory]
+        [InlineData("ImmutableArray<List<int>>", "ImmutableArray<List<int>>", "is not immutable")]
+        [InlineData("ImmutableArray<List<int>>?", "ImmutableArray<List<int>>?", "is not immutable")]
+        [InlineData("ImmutableArray<string?>", "ImmutableArray<string>", "elements differ in nullability")]
+        [InlineData("ImmutableArray<string?>?", "ImmutableArray<string>?", "elements differ in nullability")]
+        public void It_is_not_shared_where_the_array_in_it_is_not(string from, string to, string why)
+        {
+            var refused = Assert.Single(GeneratorAssert.Reports(
+                Head + $"public class A {{ public {from} V {{ get; set; }} }} public class B {{ public {to} V {{ get; set; }} }}\n[DwarfMapper] public partial class M {{ [MapShare(\"V\")] public partial B Map(A a); }}", "DWARF104"));
+
+            Assert.Contains(why, refused.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("default", "ImmutableArray<IReadOnlyList<int>>", "True []")]
+        [InlineData("default", "ImmutableArray<IReadOnlyList<int>>?", "True null")]
+        [InlineData("AsNull", "ImmutableArray<IReadOnlyList<int>>?", "True null")]
+        [InlineData("AsNull", "ImmutableArray<int>?", "True null")]
+        [InlineData("Preserve", "ImmutableArray<IReadOnlyList<int>>?", "True null")]
+        public void It_is_shared_where_the_array_in_it_is_and_its_null_is_kept(string options, string type, string expected)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            var element = type.Contains("int>>", StringComparison.Ordinal) ? "(IReadOnlyList<int>)new List<int> { 1 }" : "1";
+            var source = Head + $"public class A {{ public {type} V {{ get; set; }} = ImmutableArray.Create({element}); }} public class B {{ public {type} V {{ get; set; }} }}\n" +
+                         $"[DwarfMapper{Options[options]}] public partial class M {{ [MapShare(\"V\")] public partial B Map(A a); }}\n" +
+                         "public static class Probe { public static string Run() { var a = new A(); return (a.V == new M().Map(a).V) + \" \" + Show.Of(() => new M().Map(new A { V = default }).V); } }\n";
+
+            Assert.Equal(expected, Value(source));
             Assert.DoesNotContain(GeneratedNames.Collection, GeneratorTestHarness.Run(source).GeneratedSource, StringComparison.Ordinal);
         }
 

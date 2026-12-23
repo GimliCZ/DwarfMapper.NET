@@ -2404,7 +2404,8 @@ another one, a flattened member, a mapping parameter — and whoever sets the me
   also run your converter, guard the write, or format the value; the two directives cannot both apply.
 
 `NullCollectionStrategy.AsNull` is refused for the same family of reasons: its null-preserving contract is
-the collection converter's, and the share does not implement it.
+the collection converter's, and the share does not implement it. An `ImmutableArray<T>?` is judged by the array in it, and
+is shared under `AsNull` too: it keeps its null in either mode, so there is no empty value to put in its place.
 
 ---
 

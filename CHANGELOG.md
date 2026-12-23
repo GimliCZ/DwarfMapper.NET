@@ -235,6 +235,12 @@ section must stay under 125,000 characters.
   nullable; it answers as `.Map` does. A destination written `ImmutableArray<T>?` keeps the null in either mode, as before.
   Fix: where the null is wanted, set `NullCollections = NullCollectionStrategy.AsNull`; where the exception was relied on,
   check the source before it is mapped.
+- **An `ImmutableArray<T>?` on both sides is copied where what is in it can change.** It was handed over whatever it held.
+  So the destination of an `ImmutableArray<List<int>>?` held the source's own lists, and a change to one showed in both,
+  while an `ImmutableArray<List<int>>` or a `List<List<int>>` was copied. It is copied as they are now. `[MapShare]` on it is
+  refused (`DWARF104`), and so is a projection of it (`DWARF028`), as they are without the `?`. One in which nothing can
+  change is still handed over. Fix: where the lists are meant to be shared, name a method with `Use` that returns what it
+  is given.
 
 ### New diagnostics
 

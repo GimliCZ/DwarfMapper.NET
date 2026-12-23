@@ -1448,11 +1448,15 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     The type a collection arm takes a source for: what is in it, if it is a <c>Nullable&lt;T&gt;</c>. A collection that
         ///     is a struct is mapped like any other, with a <c>?</c> or without, and the null in it answered as that of a class
-        ///     (round 37 C-35). The same type on both sides stays what it is, to be assigned as it is.
+        ///     (round 37 C-35). The same type on both sides stays what it is, to be assigned as it is, where nothing in it can
+        ///     change: an <c>ImmutableArray&lt;List&lt;int&gt;&gt;?</c> would hand over the source's own lists (C-38).
         /// </summary>
         private static ITypeSymbol CollectionIn(ITypeSymbol srcType, ITypeSymbol tgtType)
         {
-            return IsNullableValue(srcType, out var collection) && TypeNames.Emitted(srcType) != TypeNames.Emitted(tgtType) ? collection : srcType;
+            return IsNullableValue(srcType, out var collection) &&
+                   (TypeNames.Emitted(srcType) != TypeNames.Emitted(tgtType) || ImmutabilityProof.Classify(collection, out _) != ImmutabilityVerdict.Proven)
+                ? collection
+                : srcType;
         }
 
         /// <summary>
