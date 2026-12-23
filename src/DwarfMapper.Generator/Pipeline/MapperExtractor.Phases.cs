@@ -1513,14 +1513,10 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var tlCandidates = CandidatesForAWholePair(decls, ctx.SemanticModel.Compilation, sourceType, targetType);
                 var tlResolved = TryResolveConversion(
-                    PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
+                    PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest) with { Place = PairPlace.Whole },
                     sourceType,
                     targetType,
                     null,
-                    // The method itself is in this list too, and the user-declared-conversion arm scans it: an array
-                    // return from a source no collection shape accepts (a ReadOnlySpan<S>) found ITSELF there and
-                    // emitted a depth wrapper calling itself (CS0457). A List return never got that far only because
-                    // DWARF027 answers first for a named collection target.
                     tlCandidates.Methods,
                     tlCandidates.Maps,
                     acc.Synthesized,
@@ -1533,10 +1529,10 @@ namespace DwarfMapper.Generator.Pipeline
                     out _,
                     acc.NestedRegistry);
 
-                // A scalar pair this route cannot emit as `return helper(value);` - a null to handle first, or no
-                // helper because the value is assigned as it is - is refused by name (DWARF117). It used to be a
-                // bare CS8795, or the wrong id.
-                if (tlResolved && isValueLikeReturn &&
+                // A pair this route cannot emit as `return helper(value);` - a null to handle first, or no helper because
+                // the value is assigned as it is - is refused by name (DWARF117). It used to be a bare CS8795, or the
+                // wrong id, and for an array a call that does not compile.
+                if (tlResolved && (isValueLikeReturn || LeavesTheNullOut(sourceType, tlConverter)) &&
                     ScalarMapRefusal(sourceType, targetType, "Mapping method '" + method.Name + "'", tlConverter, tlNull) is { } scalarRefusal)
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ScalarMapNeedsNoConversion, methodLocation, scalarRefusal));
@@ -3103,7 +3099,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var gCandidates = CandidatesForAWholePair(decls, genComp, genSrc, genTgt);
                     var gResolved = TryResolveConversion(
-                        PolicySettings(policy, decls, genComp, policy.ClassAutoNest),
+                        PolicySettings(policy, decls, genComp, policy.ClassAutoNest) with { Place = PairPlace.Whole },
                         genSrc,
                         genTgt,
                         null,
@@ -3121,7 +3117,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                     // The same refusal the declared method gets: a scalar pair that needs null handling, or no
                     // conversion at all (which generated nothing here and said nothing).
-                    if (gResolved && genIsValueLike &&
+                    if (gResolved && (genIsValueLike || LeavesTheNullOut(genSrc, gConv)) &&
                         ScalarMapRefusal(genSrc, genTgt, "[GenerateMap<" + genSrc.ToDisplayString() + ", " + genTgt.ToDisplayString() + ">]", gConv, gNull) is { } genScalarRefusal)
                     {
                         acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ScalarMapNeedsNoConversion, genLoc, genScalarRefusal));

@@ -248,6 +248,10 @@ section must stay under 125,000 characters.
 - **Generated code:** a member whose type is proven immutable (an `ImmutableList<string>` on both sides) takes the source's
   own object also where it is a constructor's argument, a flattened member or filled by a mapping parameter. There it was
   copied, where every other member is shared without being asked.
+- **`DWARF106` (Info) names a method for a whole collection that is not called.** `List<Dto> Convert(List<Order> all)` has
+  the signature of a converter, and a method for one value is used by its signature. A collection is mapped element by
+  element all the same, which nothing said. The hint names the method and, where a `[MapProperty]` can name a converter, the
+  way to have it called. What is mapped does not change.
 
 ### Fixed
 
@@ -411,6 +415,11 @@ section must stay under 125,000 characters.
   accepted and gave CS0029 inside the generated file. It is `DWARF050` now.
 - **A partial method with both halves written by hand is not implemented again.** It got a second body in the generated file
   (CS0757). It is a method like any other now, and converts what it converts.
+- **A method makes the collection that only a method can make.** `string` to `List<string>`, or a `SortedSet<T>`, was
+  `DWARF027` beside a method on the mapper with exactly those types, unless a member named it with `Use`; for a `string[]`
+  the same method was used. It is used for both now, and so is a map declared for a type that is a collection too.
+- **A map from `int?` to an array by a method that takes `int` is refused.** `partial string[] Map(int? n)` beside
+  `string[] Digits(int n)` gave CS1503 inside the generated file. It is `DWARF117` now, as for a single value.
 - **Arrays of arrays of arrays compile.** A `long[][][]` made from an `int[][][]`, and an `IEnumerable<long[]>` made from a
   `List<int[]>`, were created with the size in the wrong brackets (`new long[][][n]`): CS0178 and CS1586 inside the generated
   file.

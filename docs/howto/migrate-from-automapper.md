@@ -192,7 +192,7 @@ public partial class CustomerMapper
 |---|---|
 | `IMemberValueResolver<S,D,TSrcMember,TDestMember>` (**one** source member) | `[MapProperty(src, tgt, Use = nameof(M))]` — `M` takes the **source member** and returns the destination member type. A whole-source `Use=` method is a build error (`DWARF014`). |
 | `IValueResolver<S,D,TMember>` (**whole source** — e.g. `FullName = s.First + " " + s.Last`) | `[MapIgnore(nameof(D.Member))]` on that member **+** `[AfterMap] void Fill(S s, D d) => d.Member = …;`. The hook receives the whole source and target. |
-| `.ConvertUsing(s => …)` / `ITypeConverter<S,D>` (type pair) | a non-partial `D Convert(S s)` method on the mapper — user methods win over synthesis |
+| `.ConvertUsing(s => …)` / `ITypeConverter<S,D>` (type pair) | a non-partial `D Convert(S s)` method on the mapper — user methods win over synthesis. A converter for a whole list, array, set or dictionary is called where a member names it with `Use`; elsewhere the elements are mapped one by one and `DWARF106` names the method. |
 | built-in scalar coercions (often need config) | **built-in, richer, and stricter** — see Step 5 |
 
 There is **no `ResolutionContext`**. If a resolver needed extra *external* data (not a second source member),

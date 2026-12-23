@@ -90,7 +90,7 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
             /// <summary>This resolution's policy half, for the conversion resolvers (round 31 T08).</summary>
-            public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters);
+            public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters) { Place = PairPlace.Member };
 
             /// <summary>What it says about how a member is copied, reporting into <paramref name="acc" />.</summary>
             public CopyRequest Copies(MemberAccumulators acc)

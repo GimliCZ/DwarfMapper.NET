@@ -110,7 +110,7 @@ namespace DwarfMapper.Generator.Pipeline
                 allowInterfaceSrc,
                 isSetNull,
                 implicitConversions,
-                settings.ReservedConverters);
+                settings.ReservedConverters) { Place = settings.Place, WrittenAs = settings.WrittenAs };
 
             if (useMethod is not null)
             {
@@ -156,14 +156,11 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            if (HandleDictionaryConversion(req, diagnostics, synthesized, ref converterMethod, ref converterNeedsCtx, out var dictionaryResolved))
+            if (HandleDictionaryConversion(req, diagnostics, synthesized, ref converterMethod, ref converterNeedsCtx, out var byElements) ||
+                HandleCollectionConversion(req, diagnostics, synthesized, ref converterMethod, ref converterNeedsCtx, out byElements))
             {
-                return dictionaryResolved;
-            }
-
-            if (HandleCollectionConversion(req, diagnostics, synthesized, ref converterMethod, ref converterNeedsCtx, out var collectionResolved))
-            {
-                return collectionResolved;
+                ReportConverterOfTheWhole(req, diagnostics);
+                return byElements;
             }
 
             // ── DWARF027: target is collection/dict-shaped but not in the supported taxonomy ──
@@ -171,6 +168,14 @@ namespace DwarfMapper.Generator.Pipeline
             // gets a loud diagnostic instead of a wrong (or silent) mapping.
             if (IsUnsupportedCollectionTarget(tgtType))
             {
+                // There are no elements to map one by one, so a method of the user's is all that can make it. It is asked for
+                // the pair as it is written, before a Nullable<T> is unwrapped: one that takes the null gets it.
+                if (AdoptUserDeclaredConversion(req, diagnostics.Count, diagnostics, out var maker, out nullHandling, out _) is { } made)
+                {
+                    (converterMethod, converterParamTypeFqn) = maker;
+                    return made;
+                }
+
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnsupportedCollectionTarget,
                     location,
                     targetName));
@@ -256,29 +261,12 @@ namespace DwarfMapper.Generator.Pipeline
             // so that a user method can intentionally shadow the built-in behavior. The search itself is
             // FindUserDeclaredConversion — shared verbatim with the array/list blit gate, which has to ask
             // the same question one arm earlier (round 29 T0.2c); see that method's remarks.
-            FindUserDeclaredConversion(req, out var found, out var ambiguous);
-            if (ambiguous)
+            if (AdoptUserDeclaredConversion(req, unwrappedAttempts, diagnostics, out var declared, out nullHandling, out var mapStandsAside) is { } decided)
             {
-                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion,
-                    location,
-                    targetName));
-                return false;
+                (converterMethod, converterParamTypeFqn) = declared;
+                return decided;
             }
-
-            if (found is { } hit && !PrefersSynthesizedObjectMap(req, hit))
-            {
-                // A converter written for the pair as it is (`U? Conv(T? x)` for a `T? -> U?` member): the unwrapped
-                // pair's refusals above withheld the mapper it maps (round 37 C-17). This is the only arm below the
-                // unwrapping ones that converts a pair they gave up on - numeric, parse/format and enum conversions
-                // need the bare type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the
-                // unwrapped pair as well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
-                diagnostics.RemoveRange(unwrappedAttempts, diagnostics.Count - unwrappedAttempts);
-                converterMethod = hit.IsMap ? hit.Name : nestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics);
-                converterParamTypeFqn = TypeNames.Identity(hit.ParamType);
-                nullHandling = UserConverterNullGuard(req, (converterMethod, converterParamTypeFqn));
-                return true;
-            }
-            // A found name that PrefersSynthesizedObjectMap claims falls through to the auto-nest arm, which
+            // A map that stands aside (PrefersSynthesizedObjectMap) leaves the pair to the auto-nest arm, which
             // synthesizes the private __DwarfMap_Obj_* form instead.
 
             // Integral↔integral narrowing / sign-change: emit CreateChecked (throws on overflow).
@@ -340,7 +328,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Auto-synthesized nested object mapper ─────────────────────────────
             // Placed LAST before DWARF005: only fires when nothing else resolved the pair.
             // Gate: autoNest=true AND both types are mappable named object types.
-            if (HandleAutoNestedObjectMap(req, found is not null, diagnostics, ref converterMethod, out var autoNestedResolved))
+            if (HandleAutoNestedObjectMap(req, mapStandsAside, diagnostics, ref converterMethod, out var autoNestedResolved))
             {
                 return autoNestedResolved;
             }
@@ -371,6 +359,91 @@ namespace DwarfMapper.Generator.Pipeline
 
             diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NoImplicitConversion, location, targetName));
             return false;
+        }
+
+        /// <summary>
+        ///     The arm that converts a pair, as it is, with the one method of the user's that fits it: a map of the mapper, or
+        ///     a method written by hand.
+        /// </summary>
+        /// <param name="req">the conversion request.</param>
+        /// <param name="attemptsFrom">where in <paramref name="diagnostics" /> the reports of the attempts it replaces start.</param>
+        /// <param name="diagnostics">takes the refusal when more than one fits (DWARF013).</param>
+        /// <param name="converter">the call, and the type of the parameter it was found for.</param>
+        /// <param name="nullHandling">what the call does about a null.</param>
+        /// <param name="mapStandsAside">whether a map fits and leaves the pair to the one synthesized for it.</param>
+        /// <returns>whether the pair is converted, or <see langword="null" /> when this arm does not decide it.</returns>
+        private static bool? AdoptUserDeclaredConversion(
+            ConversionRequest req,
+            int attemptsFrom,
+            List<DiagnosticInfo> diagnostics,
+            out (string? Method, string? ParamTypeFqn) converter,
+            out NullHandling nullHandling,
+            out bool mapStandsAside)
+        {
+            converter = default;
+            nullHandling = NullHandling.None;
+            mapStandsAside = false;
+            FindUserDeclaredConversion(req, out var found, out var ambiguous);
+            if (ambiguous)
+            {
+                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion, req.Location, req.TargetName));
+                return false;
+            }
+
+            if (found is not { } hit)
+            {
+                return null;
+            }
+
+            if (PrefersSynthesizedObjectMap(req, hit))
+            {
+                mapStandsAside = true;
+                return null;
+            }
+
+            // A converter written for the pair as it is (`U? Conv(T? x)` for a `T? -> U?` member): the unwrapped
+            // pair's refusals withheld the mapper it maps (round 37 C-17). This is the only arm below the unwrapping
+            // ones that converts a pair they gave up on - numeric, parse/format and enum conversions need the bare
+            // type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the unwrapped pair as
+            // well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
+            diagnostics.RemoveRange(attemptsFrom, diagnostics.Count - attemptsFrom);
+            converter = (hit.IsMap ? hit.Name : req.NestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics), TypeNames.Identity(hit.ParamType));
+            nullHandling = UserConverterNullGuard(req, converter);
+            return true;
+        }
+
+        /// <summary>
+        ///     Names the method written by hand that converts a collection as a whole, where the elements are mapped one by one
+        ///     (DWARF106).
+        /// </summary>
+        /// <remarks>
+        ///     A method for one value is adopted by its signature and this one is not, because the same signature is that of a
+        ///     convenience beside the mapper: <c>List&lt;Dto&gt; MapMany(IEnumerable&lt;S&gt; all) =&gt; all.Select(Map).ToList()</c>.
+        ///     Adopted, the map would call itself through it, outside what cuts a cycle, shares an object and turns a null
+        ///     collection into an empty one: mappers that work today, broken in a clean build (round 37 M-36). Nothing in a
+        ///     signature tells the two apart, so the elements are mapped as they always were, and the method is named in case
+        ///     it was meant. The pair a mapping method is declared for is not in doubt, and one that needs no conversion asks
+        ///     no method, here as for one value.
+        /// </remarks>
+        private static void ReportConverterOfTheWhole(ConversionRequest req, List<DiagnosticInfo> diagnostics)
+        {
+            var written = req.WrittenAs ?? req;
+            if (written.Place == PairPlace.Whole ||
+                HasImplicitConversion(written.Compilation, written.SrcType, written.TgtType) ||
+                WrittenByHandFor(written).Select(m => m.Name).FirstOrDefault() is not { } method)
+            {
+                return;
+            }
+
+            // What a method named with Use makes of a reference type is refused under Preserve (DWARF032): no way out there.
+            var instead = written.Place == PairPlace.Member && !(written.IsPreserve && written.TgtType.IsReferenceType)
+                ? $"; name it with Use in the [MapProperty] of '{written.TargetName}' to call it instead"
+                : "";
+            var from = written.SrcType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var to = written.TgtType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ConversionPassedOver,
+                written.Location,
+                $"A collection is mapped element by element, so '{method}', which converts '{from}' to '{to}' as a whole, is not called for '{written.TargetName}'{instead}"));
         }
 
         // ── What the resolver WOULD answer, asked without answering it ──────────────────────────────────
@@ -426,12 +499,24 @@ namespace DwarfMapper.Generator.Pipeline
                     found ??= (c.Name, c.ParamType, true);
                 }
 
-            // Also search all non-partial user methods (scalar converters not declared as partial mappers).
+            foreach (var m in WrittenByHandFor(req))
+            {
+                ambiguous |= found is not null;
+                found ??= (m.Name, m.ParamType, false);
+            }
+        }
+
+        /// <summary>
+        ///     The methods written by hand that convert the pair of <paramref name="req" /> as it is, but for those that a
+        ///     <c>Use</c> or a <c>[MapConstructor]</c> names for something else.
+        /// </summary>
+        private static IEnumerable<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> WrittenByHandFor(ConversionRequest req)
+        {
             foreach (var m in req.AllMethods)
             {
-                // Skip methods that are already in AutoCandidates (partial mapper methods). The maps of a type that hosts
-                // them are no methods of it: its own Map(Src) is another method than the one generated for the pair, and
-                // two that convert one pair are ambiguous under any name.
+                // The maps of the mapper are in this list too. Those of a type that hosts its maps are no methods of it: its
+                // own Map(Src) is another method than the one generated for the pair, and two that convert one pair are
+                // ambiguous under any name.
                 if (!req.NestedRegistry.CallsAnotherType && req.AutoCandidates.Any(ac => string.Equals(ac.Name, m.Name, StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(ac.ParamType, m.ParamType) && SymbolEqualityComparer.Default.Equals(ac.ReturnType, m.ReturnType)))
                 {
                     continue;
@@ -439,8 +524,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (Fits(req.Compilation, m, req.SrcType, req.TgtType) && !req.ReservedConverters.Contains((m.Name, TypeNames.Identity(m.ParamType))))
                 {
-                    ambiguous |= found is not null;
-                    found ??= (m.Name, m.ParamType, false);
+                    yield return m;
                 }
             }
         }
@@ -1051,7 +1135,7 @@ namespace DwarfMapper.Generator.Pipeline
                 if (own.IsMap(m) &&
                     !m.ReturnsVoid &&
                     m.Parameters.Length == 1 &&
-                    m.ReturnType is INamedTypeSymbol)
+                    m.ReturnType is INamedTypeSymbol or IArrayTypeSymbol)
                 {
                     methods.Add((m.Name, m.Parameters[0].Type, m.ReturnType));
                 }
@@ -1109,7 +1193,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     The candidate lists for a map of a value, an enum or a collection, which is converted as a whole: without any
         ///     map of the mapper that fits the pair, the one being resolved among them. A method written by hand that fits it
-        ///     stays: it is what converts it.
+        ///     stays: it converts whatever has no elements to map one by one.
         /// </summary>
         /// <remarks>
         ///     Such a pair finds ITSELF by signature: <c>[GenerateMap&lt;int, long&gt;]</c> would resolve its own <c>Map</c> as
@@ -1338,6 +1422,16 @@ namespace DwarfMapper.Generator.Pipeline
                 ? pair + "which needs no conversion: the value is assigned as it is, so there is nothing to generate. " +
                   "Remove the declaration and assign the value directly"
                 : null;
+        }
+
+        /// <summary>
+        ///     True when a map of <paramref name="source" /> as a whole can only hand its null to a method of the user's that
+        ///     may not take one, so that <see cref="ScalarMapRefusal" /> has to be asked. A helper of ours for a collection
+        ///     answers the null itself, and a map checks a reference before it calls anything.
+        /// </summary>
+        private static bool LeavesTheNullOut(ITypeSymbol source, string? converter)
+        {
+            return IsNullableValue(source, out _) && !GeneratedNames.IsAnySynthesized(converter);
         }
 
         /// <summary>

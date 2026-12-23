@@ -111,7 +111,7 @@ DWARF101 | DwarfMapper | Info | Struct layout pads more than a quarter of its si
 DWARF103 | DwarfMapper | Info | Collection element could be a struct
 DWARF104 | DwarfMapper | Error | Invalid [MapShare] target
 DWARF105 | DwarfMapper | Error | Invalid [MapDenseEnumKeys] target
-DWARF106 | DwarfMapper | Info | [Reinterpret] takes the block copy instead of a declared conversion or directive
+DWARF106 | DwarfMapper | Info | A declared conversion or directive is passed over
 DWARF107 | DwarfMapper | Warning | A converter's nullable return is stored where null is forbidden
 DWARF108 | DwarfMapper | Warning | OnCycle = SetNull requires a reference-type destination
 DWARF109 | DwarfMapper | Error | [AfterMap] by-ref target type does not exactly match this pair's destination

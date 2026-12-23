@@ -183,7 +183,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (!IsNullableValue(req.SrcType, out _) && IsNullableValue(req.TgtType, out var tgtUnderlying))
             {
-                if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
+                if (TryResolveConversion(req.UnwrappedSettings,
                         req.SrcType,
                         tgtUnderlying,
                         req.UseMethod,
@@ -274,7 +274,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // This handles cases like E1? → E2 where E1 → E2 requires a synthesized conversion.
                 // Guard: 'underlying' is not itself nullable (Nullable<Nullable<T>> is illegal in C#).
                 var innerStart = diagnostics.Count;
-                if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
+                if (TryResolveConversion(req.UnwrappedSettings,
                         underlying,
                         req.TgtType,
                         req.UseMethod,
@@ -362,7 +362,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // dictionary key/value recursions above always passed it; these three did not. (TASKS.md I20.)
             {
                 var innerStart = diagnostics.Count;
-                if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
+                if (TryResolveConversion(req.UnwrappedSettings,
                         bothSrcU,
                         bothTgtU,
                         req.UseMethod,
@@ -536,7 +536,7 @@ namespace DwarfMapper.Generator.Pipeline
             // "the block copy fills '<member>'" rather than "it is not called for its elements": every pronoun
             // in the old frame bound to the bypassed thing rather than to the member, which is the one noun a
             // reader needs to act on. The member is named three times on purpose — it is what they go and edit.
-            copies.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReinterpretBypassesConversion,
+            copies.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ConversionPassedOver,
                 copies.Location,
                 $"[Reinterpret] on '{memberName}' takes precedence over {bypassed}, so the block copy fills " +
                 $"'{memberName}' without {verb} it; remove [Reinterpret] from '{memberName}' to use it instead",

@@ -307,9 +307,11 @@ map to a different type.
 ## dwarf027
 **Unsupported collection/dictionary target type** · Error
 
-The collection/dictionary target type isn't supported. **Fix:** use a supported target (`T[]`, `List<T>`,
-`HashSet<T>`, `Queue<T>`, `Stack<T>`, `Dictionary<K,V>`, the collection interfaces, and the immutable family),
-supply `[MapProperty(Use = ...)]`, or map it manually.
+The collection/dictionary target type isn't supported, or its source is no collection (`string` to `List<string>`).
+**Fix:** use a supported target (`T[]`, `List<T>`, `HashSet<T>`, `Queue<T>`, `Stack<T>`, `Dictionary<K,V>`, the collection
+interfaces, and the immutable family), write a method on the mapper that takes the source and returns the target
+(`List<string> Split(string s)`), which is then used wherever that pair appears, or name one for a single member with
+`[MapProperty(Use = ...)]`.
 
 > `Queue<T>` and `Stack<T>` map with their enumeration order preserved (mapping a sequence keeps the sequence).
 > `Queue<T>` is FIFO so this is natural; `Stack<T>` is LIFO, so the source is reversed on construction — which
@@ -2492,11 +2494,18 @@ afterwards.
 ---
 
 ## dwarf106
-**[Reinterpret] takes the block copy instead of a declared conversion or directive** · Info
+**A declared conversion or directive is passed over** · Info
 
-Your mapping is **correct and does exactly what you asked**. This hint reports a *conflict* you can only see by
-reading two places at once: the member carries `[Reinterpret]`, and its element pair also has something you
-wrote that the block copy will not run. Two shapes, one id:
+Your mapping is **correct**, and something you wrote for its types does not run at the place the message names. You could
+see that only by reading two places at once, so this hint says it. There are two ways to get here:
+
+- the member carries [`[Reinterpret]`](#reinterpret-takes-the-block-copy), and the block copy runs nothing;
+- the mapper has a [method that converts the collection as a whole](#a-collection-is-mapped-element-by-element), and
+  a collection is mapped element by element.
+
+### [Reinterpret] takes the block copy
+
+The member carries `[Reinterpret]`, and its element pair also has something you wrote that the block copy will not run:
 
 - **a conversion** — a declared method on the mapper, or a user-defined conversion operator between the
   element types. The message names it:
@@ -2567,6 +2576,45 @@ diagnostic is for.
 
 **Why it does not fire more often.** A `[Reinterpret]` member with neither a conversion nor a directive in
 sight says nothing at all. This reports the conflict, not the attribute.
+
+### A collection is mapped element by element
+
+A method that takes a whole list, array, set or dictionary and returns one is not called for a member of those types. The
+elements are mapped one by one, and the message names the method:
+
+```text
+A collection is mapped element by element, so 'MapMany', which converts 'List<Node>' to 'List<NodeDto>' as a whole, is not called for 'Next'; name it with Use in the [MapProperty] of 'Next' to call it instead
+```
+
+<!-- fence-exempt: the sample shows the shape that TRIGGERS the hint; it compiles and maps correctly, so there is no assertable behaviour to snippet -->
+```csharp
+[DwarfMapper]
+public partial class M
+{
+    public partial NodeDto Map(Node n);                                                 // DWARF106: Next is a List<Node>
+
+    public List<NodeDto> MapMany(IEnumerable<Node> all) => all.Select(Map).ToList();    // not called for it
+}
+```
+
+A method for **one value** is [used wherever its types fit](options.md#how-a-method-becomes-a-converter). This one is not,
+because `MapMany` above has the signature of a converter and is a convenience for the callers of the mapper. If `Next` went
+through it, the mapper would call itself through your code: a cycle would run until the stack ends, a null list would throw
+where it becomes an empty one, and under `ReferenceHandling = Preserve` an object reached twice would be mapped twice.
+Nothing in a signature tells such a method from one that is meant to convert.
+
+**Fix:** nothing, if the method is such a convenience. If it is meant for the member, name it there:
+`[MapProperty("Next", "Next", Use = nameof(MapMany))]`. Where the elements do not convert at all, the hint stands beside
+the error ([`DWARF005`](#dwarf005)), and naming the method is the way out of it.
+
+The message gives that advice only where it can be followed. No converter can be named for an element of another
+collection, a value of a dictionary, an arm of a `[MapDerivedType]`, an additional mapping parameter or a member of a
+`[FlattenGraph]` node, and under `Preserve` a converter that is named may not make a reference type
+([`DWARF032`](#dwarf032)).
+
+A map that you *declare* for the collection (`partial List<NodeDto> Map(List<Node> all)`, or a `[GenerateMap]` of the pair)
+says nothing: you asked for that one to be generated. And a target that only a method can make (`string` to
+`List<string>`, a `SortedSet<T>`) has no elements to map one by one, so there the method is used by its types.
 
 ---
 
@@ -2845,7 +2893,9 @@ same [`DWARF038`](#dwarf038) where one is lossy. Two kinds of pair have no such 
 
 - **nothing to convert** - the same type on both sides, or an implicit conversion (`int` to `long`). The value is
   assigned as it is, so there is no conversion to return. **Fix:** remove the declaration and assign the value.
-- **a null to handle first** - a nullable value type on either side (`Status?` to `StatusDto?`, `int?` to `int`).
+- **a null to handle first** - a nullable value type on either side (`Status?` to `StatusDto?`, `int?` to `int`), also when
+  the destination is a collection that a method of yours makes from the value (`int?` to `string[]` through
+  `string[] Digits(int n)`).
   **Fix:** declare the map between the non-nullable types and decide about null where it is called, or write the
   conversion as an ordinary (non-partial) method; the mapper calls a hand-written method of that signature wherever
   the pair appears.

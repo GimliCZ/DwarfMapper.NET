@@ -100,7 +100,7 @@ is why you are reading this page, that is the whole answer, and you do not have 
 
 | AutoMapper 14 | DwarfMapper | Note |
 |---|---|---|
-| `.ConvertUsing(s=>…)` / `ITypeConverter<S,D>` (type pair) | a `D Convert(S s)` method on the mapper | user methods take precedence over synthesis; no `ResolutionContext` |
+| `.ConvertUsing(s=>…)` / `ITypeConverter<S,D>` (type pair) | a `D Convert(S s)` method on the mapper | user methods take precedence over synthesis; no `ResolutionContext`; one for a whole list, array, set or dictionary is called where a member names it with `Use` (`DWARF106` says where it is not) |
 | `IMemberValueResolver` (**one** source member) | `[MapProperty(src, tgt, Use=nameof(M))]` | `M` takes the **source member**; a whole-source `Use=` is `DWARF014` |
 | `IValueResolver` (**whole source**) | `[MapIgnore(target)]` + `[AfterMap] void Fill(S,D)` | the hook sees the whole source + target (`Use=` cannot) |
 | resolver/converter needing **DI** | mapper **ctor** + instance `Use=`/`Convert` method | register the concrete type; such a mapper can't be `new`-ed argument-free and gets no `To<T>()` extension |

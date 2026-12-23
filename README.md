@@ -623,8 +623,10 @@ Read-only / interface shapes (`IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCo
 `ICollection<T>`, …) are accepted as **both source and target**, and immutable collections are supported targets. A
 **null source collection** never throws: by default (`[DwarfMapper(NullCollections = NullCollectionStrategy.AsEmpty)]`)
 it produces an empty target collection; set `NullCollections = NullCollectionStrategy.AsNull` to propagate null
-instead (with a non-nullable target member you'll get a nullable-annotation warning). An unsupported
-collection/dictionary target type is `DWARF027`.
+instead (with a non-nullable target member you'll get a nullable-annotation warning). A method of yours that converts the
+**whole** collection is called where a `[MapProperty]` names it with `Use`; everywhere else the elements are mapped, and
+`DWARF106` (Info) names the method. An unsupported collection/dictionary target type is `DWARF027`, unless a method on the
+mapper makes it from the source.
 
 **Flattening.** `[Flatten("Address")]` pulls a complex source member's sub-members up to top-level destination members
 of the same name (`Address.City → City`). The flattened leaf goes through the same conversion rules (converters, enums,

@@ -551,6 +551,7 @@ namespace DwarfMapper.Generator.Pipeline
             var compilation = settings.Compilation;
             var isPreserve = settings.Options.IsPreserve;
             var allowNonPublic = settings.Options.AllowNonPublic;
+            settings = settings with { Place = PairPlace.Member };
             // Constructor parameters are matched case-insensitively by default. C# convention is camelCase
             // parameters (`name`) binding PascalCase source/target members (`Name`) — the dominant record /
             // primary-constructor shape — so case-sensitive binding would fail the most common ctor mapping.

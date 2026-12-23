@@ -68,6 +68,25 @@ namespace DwarfMapper.Generator.Pipeline
                     ImplicitConversions = ImplicitConversions,
                 },
                 ReservedConverters);
+
+            /// <summary>Where the pair stands.</summary>
+            public PairPlace Place { get; init; }
+
+            /// <summary>The request for the pair as it is written, when this one is for what its <c>Nullable&lt;T&gt;</c> holds.</summary>
+            public ConversionRequest? WrittenAs { get; init; }
+
+            /// <summary>
+            ///     The settings for what the <c>Nullable&lt;T&gt;</c> of this pair holds: a VALUE-typed pair, so Preserve and SetNull
+            ///     are off. What is written there is still this pair.
+            /// </summary>
+            public ResolutionSettings UnwrappedSettings
+            {
+                get
+                {
+                    var settings = Settings;
+                    return settings with { Options = settings.Options with { IsPreserve = false, IsSetNull = false }, WrittenAs = this };
+                }
+            }
         }
     }
 }

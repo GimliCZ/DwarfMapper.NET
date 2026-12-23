@@ -1995,9 +1995,11 @@ namespace DwarfMapper.Generator.Diagnostics
             HelpBase + "dwarf105");
 
         /// <summary>
-        ///     <c>[Reinterpret]</c> on a member took the block copy, and by doing so did NOT call a conversion
-        ///     the element pair would otherwise have resolved to — a user-declared method on the mapper, or a
-        ///     user-defined conversion operator between the element types.
+        ///     Something the user declared for a pair does not run where the pair is mapped. <c>[Reinterpret]</c> on a member
+        ///     took the block copy, and by doing so did NOT call a conversion the element pair would otherwise have resolved
+        ///     to — a user-declared method on the mapper, or a user-defined conversion operator between the element types.
+        ///     Or a collection was mapped element by element beside a method that converts it as a whole
+        ///     (<c>ReportConverterOfTheWhole</c>, round 37 M-36).
         ///     <para>
         ///         Round 29, <c>T0.2c</c> review fix 3. Everywhere else in the generator a user conversion now
         ///         beats the blit: the proof enables a fast path, it never changes semantics. <c>[Reinterpret]</c>
@@ -2014,19 +2016,21 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         Info is for: silence and a refusal are the two wrong ends.
         ///     </para>
         /// </summary>
-        public static readonly DiagnosticDescriptor ReinterpretBypassesConversion = new(
+        public static readonly DiagnosticDescriptor ConversionPassedOver = new(
             "DWARF106",
-            "[Reinterpret] takes the block copy instead of a declared conversion or directive",
+            "A declared conversion or directive is passed over",
             "{0}",
             Category,
             DiagnosticSeverity.Info,
             true,
-            "[Reinterpret] forces the blittable block copy for the member it names, which copies bytes and calls " +
-            "nothing. Without it, this element pair would have resolved to the conversion named in the message, or " +
-            "been given the synthesized helper that carries the pair-scoped directive or hook named there — so " +
-            "the two are in conflict, and the explicit [Reinterpret] wins. That is intentional and the mapping is " +
-            "correct; this is informational so the bypass is visible rather than silent. Remove [Reinterpret] from " +
-            "the member to use the conversion or directive instead, or keep it and the block copy stands.",
+            "Something declared for this pair of types does not run here, and the message names it. [Reinterpret] " +
+            "forces the blittable block copy for the member it names, which copies bytes and calls nothing: without " +
+            "it, the element pair would have resolved to the conversion, or been given the synthesized helper that " +
+            "carries the pair-scoped directive or hook. And a collection is mapped element by element, also beside a " +
+            "method that converts it as a whole: such a method is often a convenience that calls the mapper, and " +
+            "adopting it would have the mapper call itself. Both are intentional and the mapping is correct; this is " +
+            "informational so that it is visible rather than silent. Remove [Reinterpret] from the member to use the " +
+            "conversion or directive instead, or name the method for the whole collection with [MapProperty(Use = ...)].",
             HelpBase + "dwarf106");
 
         /// <summary>

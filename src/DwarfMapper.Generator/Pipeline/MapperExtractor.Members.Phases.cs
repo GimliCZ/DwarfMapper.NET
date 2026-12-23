@@ -657,7 +657,7 @@ namespace DwarfMapper.Generator.Pipeline
                         var settled = CopiesAsDirected(req, acc, given, ep.Type, target.Type, null);
                         // !epNeedsCtx: an extra parameter never threads (ctx, depth).
                         if (!settled &&
-                            TryResolveConversion(req.Settings,
+                            TryResolveConversion(req.Settings with { Place = PairPlace.Inside },
                                 ep.Type,
                                 target.Type,
                                 null,

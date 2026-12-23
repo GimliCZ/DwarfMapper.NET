@@ -119,7 +119,8 @@ because it acts at a distance.
 1. **Named** — `[MapProperty(src, tgt, Use = nameof(M))]`. `M` converts that one member and nothing else.
 2. **Pair factory** — `[MapConstructor<S,T>(nameof(F))]`. `F` constructs that pair's target and nothing else.
 3. **Adopted by signature** — any method on the mapper whose signature converts `S` to `T` is used
-   automatically wherever that conversion is needed.
+   automatically wherever that conversion is needed. The one exception is a collection the generator can map element by
+   element: a method for the **whole** of it is used where it is named, and only there.
 
 Route 3 is a deliberate feature: it is the replacement for AutoMapper's `ConvertUsing` /
 `ITypeConverter<S,D>`, and it is why a plain `Dst Convert(Src s)` on the mapper simply works with no
@@ -134,6 +135,13 @@ attribute. Two consequences follow from it, and both are enforced:
   objects in two ways is `DWARF032`.)
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
+
+**A list, array, set or dictionary goes by its elements.** `List<Dto> MapMany(IEnumerable<Order> all) =>
+all.Select(Map).ToList()` has the signature of a converter and is a convenience for the callers of the mapper. Called for a
+member, it would have the mapper call itself through your code, outside what cuts a cycle, shares an object and turns a
+null list into an empty one. So the elements are mapped one by one, with route 3 open to each of them, and `DWARF106`
+(Info) names the method that was passed over. Name it with `Use` where it is meant. A target that only a method can make
+(`string` to `List<string>`, a `SortedSet<T>`) takes route 3 as a single value does.
 
 A class that hosts its own maps (`[GenerateMap]` on a DTO) offers its methods by the same three routes. Its mapper is
 another class, `<Host>Mapper`, so a method it uses has to be `static` and at least `internal`. One that a map needs and

@@ -114,6 +114,35 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
         }
 
         /// <summary>An object that needs itself to be constructed is refused when the way back is an arm, as when it is a member.</summary>
+        /// <summary>A case that is a list goes by its elements, as a list does everywhere, also when it is a method for the whole list that pairs it.</summary>
+        [Theory]
+        [InlineData("public partial Target Map(Source a);", "new M().Map((Source)new List<int> { 1, 2 })")]
+        [InlineData("public partial Holder Map(Held a);", "new M().Map(new Held { V = new List<int> { 1, 2 } }).V")]
+        public void A_method_for_the_whole_list_of_a_case_is_named_and_not_called(string map, string read)
+        {
+            var run = Roslyn512Harness.Run($$"""
+                #nullable enable
+                using System.Collections.Generic;
+                using DwarfMapper;
+                namespace Demo;
+                public union Source(List<int>, string);
+                public union Target(List<string>, string);
+                public class Held { public Source V { get; set; } }
+                public class Holder { public Target V { get; set; } }
+                [DwarfMapper]
+                public partial class M
+                {
+                    {{map}}
+                    private static List<string> Conv(List<int> all) => new() { "whole" };
+                }
+                public static class Probe { public static string Run() => string.Join(",", (List<string>){{read}}.Value!); }
+                """);
+
+            Assert.Equal("1,2", Roslyn512Harness.Invoke(run, "Demo.Probe", "Run"));
+            Assert.Equal(["A collection is mapped element by element, so 'Conv', which converts 'List<int>' to 'List<string>' as a whole, is not called for 'global::System.Collections.Generic.List<int>'"],
+                run.GeneratorDiagnostics.Where(d => d.Id == "DWARF106").Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
         [Fact]
         public void A_constructor_that_needs_its_own_object_through_an_arm_is_refused()
         {

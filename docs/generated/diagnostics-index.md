@@ -109,7 +109,7 @@ severity a project sees.
 | `DWARF103` | Info | Collection element could be a struct |
 | `DWARF104` | Error | Invalid [MapShare] target |
 | `DWARF105` | Error | Invalid [MapDenseEnumKeys] target |
-| `DWARF106` | Info | [Reinterpret] takes the block copy instead of a declared conversion or directive |
+| `DWARF106` | Info | A declared conversion or directive is passed over |
 | `DWARF107` | Warning | A converter's nullable return is stored where null is forbidden |
 | `DWARF108` | Warning | OnCycle = SetNull requires a reference-type destination |
 | `DWARF109` | Error | [AfterMap] by-ref target type does not exactly match this pair's destination |
