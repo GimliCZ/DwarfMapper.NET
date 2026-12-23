@@ -182,22 +182,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Whether the class declares a map from <paramref name="source" /> to <paramref name="target" />, by an attribute or
-        ///     a method. Asked of the declarations: a map that was refused has no model, and has said why.
-        /// </summary>
-        private static bool Declares(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
-        {
-            return IsGeneratedPair(decls, source, target) ||
-                   decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Any(method =>
-                       decls.Own.IsMap(method) &&
-                       method.Parameters.Length > 0 &&
-                       Same(method.Parameters[0].Type, source) &&
-                       Same(UpdatedTarget(method) ?? method.ReturnType, target));
-
-            static bool Same(ITypeSymbol a, ITypeSymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
-        }
-
-        /// <summary>
         ///     Every map from <paramref name="source" /> to <paramref name="target" /> that was built, written for members of
         ///     that pair included.
         /// </summary>

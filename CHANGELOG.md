@@ -162,12 +162,13 @@ section must stay under 125,000 characters.
   refused too (`DWARF028`). Fix: give the parameter a default, map it from another source member, or mark a constructor
   without it `[DwarfMapperConstructor]`. An ignore written for the whole mapper but meant for one map belongs on the
   method of that map, or in `[MapIgnore<TTarget>("…")]`.
-- **A `[MapIgnore]` on the mapper holds for a `[GenerateMap]` pair wherever the pair is mapped.** Under
-  `ReferenceHandling = Preserve` and `OnCycle = SetNull`, a member, an element or a dictionary value of the pair is mapped
-  by a method of its own instead of the pair's, and that method did not look at the ignore: it set the member that the
-  pair's own map leaves alone. By default, and for a pair declared as a partial method, the ignore held already. Fix: if
-  the nested object is meant to have the member, write the ignore for the pairs it is about,
-  `[MapIgnore<TTarget>("…")]`.
+- **A `[MapIgnore]` on the mapper holds wherever a pair the mapper declares is mapped.** A member, an element or a
+  dictionary value of the pair is mapped by a method of its own where the declared one cannot be called: under
+  `ReferenceHandling = Preserve` and `OnCycle = SetNull`, and in every mode when the pair is declared by a method that
+  updates an object or takes further parameters. That method looked at the ignore only for a pair declared by a partial
+  method that takes the source alone, so for a `[GenerateMap]` pair and for the other methods it set the member that the
+  declared map leaves alone. Fix: if the nested object is meant to have the member, write the ignore for the pairs it is
+  about, `[MapIgnore<TTarget>("…")]`.
 - **`IgnoreObsoleteMembers` holds for a member that a constructor sets, and inside the objects of a projection.** The
   option leaves an `[Obsolete]` member out of the map, but a constructor's parameter for such a member was given the
   source's value all the same, by `.Map` and by `.Project`, and nothing reported it. Below its top level a projection

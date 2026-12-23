@@ -3396,6 +3396,23 @@ namespace DwarfMapper.Generator.Pipeline
             return decls.GenPairs.Exists(pair => SymbolEqualityComparer.Default.Equals(pair.Src, src) && SymbolEqualityComparer.Default.Equals(pair.Tgt, tgt));
         }
 
+        /// <summary>
+        ///     Whether the class declares a map from <paramref name="source" /> to <paramref name="target" />, by an attribute or
+        ///     a method, whatever else that method takes and whoever names it. Asked of the declarations: a map that was refused
+        ///     has no model, and has said why.
+        /// </summary>
+        private static bool Declares(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            return IsGeneratedPair(decls, source, target) ||
+                   decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Any(method =>
+                       decls.Own.IsMap(method) &&
+                       method.Parameters.Length > 0 &&
+                       Same(method.Parameters[0].Type, source) &&
+                       Same(UpdatedTarget(method) ?? method.ReturnType, target));
+
+            static bool Same(ITypeSymbol a, ITypeSymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
+        }
+
         // ── Drain the NestedMappingRegistry queue ────────────────────────────────
         // User-declared partial methods are already registered in mapperMethods (autoCandidates).
         // We process synthesized pairs AFTER declared methods so user methods always win.
@@ -3472,7 +3489,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // An unscoped class-level ignore is about every pair the class declares, by a method or by a [GenerateMap], and
             // applies here as it does to that pair's own map.
-            if (declaredPartial is not null || isGeneratedPair)
+            if (Declares(decls, nestedSrc, nestedTgt))
             {
                 nestedIgnores.UnionWith(decls.ClassIgnores);
             }

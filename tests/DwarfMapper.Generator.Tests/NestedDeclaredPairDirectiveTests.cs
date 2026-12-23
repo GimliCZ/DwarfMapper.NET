@@ -112,39 +112,71 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("Kept = s.Kept", helper, StringComparison.Ordinal);
         }
 
-        // A [GenerateMap] declares its pair as a method does: what the class leaves out of that pair's own map is left out
-        // wherever the pair is mapped. Without reference handling the nested uses call that map; in the other modes a helper of
-        // their own maps them, and an array of structs may be copied as a block (round 37, M-38).
-        [Theory]
-        [InlineData("[DwarfMapper]", "class")]
-        [InlineData("[DwarfMapper]", "struct")]
-        [InlineData(SetNull, "class")]
-        [InlineData(SetNull, "struct")]
-        [InlineData(Preserve, "class")]
-        [InlineData(Preserve, "struct")]
-        public void A_class_level_ignore_holds_for_a_generated_pair_wherever_it_is_mapped(string mode, string kind)
+        /// <summary>
+        ///     How a class can declare the pair Item -> ItemDto: what is written on the class, the method, what the map of the
+        ///     objects around it carries, and how the pair is mapped alone.
+        /// </summary>
+        private static (string OnClass, string Method, string OnRoot, string Alone) Declaration(string way)
         {
+            return way switch
+            {
+                "an attribute" => ("[GenerateMap<Item, ItemDto>]", "", "", "m.Map(Make())"),
+                "a method" => ("", "public partial ItemDto Single(Item i);", "", "m.Single(Make())"),
+                "a method a member names" => ("", "public partial ItemDto Single(Item i);", "[MapProperty(\"One\", \"One\", Use = \"Single\")]", "m.Single(Make())"),
+                "a method with a parameter more" => ("", "public partial ItemDto With(Item i, int more);", "", "m.With(Make(), 3)"),
+                "an update" => ("", "public partial void Fill(Item i, ItemDto d);", "", "Filled(m)"),
+                "an update that returns" => ("", "public partial ItemDto Fill(Item i, ItemDto d);", "", "m.Fill(Make(), new ItemDto())"),
+                _ => throw new ArgumentOutOfRangeException(nameof(way), way, null),
+            };
+        }
+
+        public static TheoryData<string, string, string> Declarations()
+        {
+            var rows = new TheoryData<string, string, string>();
+            foreach (var way in new[] { "an attribute", "a method", "a method a member names", "a method with a parameter more", "an update", "an update that returns" })
+            foreach (var mode in new[] { "[DwarfMapper]", SetNull, Preserve })
+            foreach (var kind in new[] { "class", "struct" })
+            {
+                // A struct cannot be updated, and Use on a class is DWARF032 when identity is kept.
+                if (kind == "struct" ? !way.StartsWith("an update", StringComparison.Ordinal) : mode != Preserve || way != "a method a member names")
+                {
+                    rows.Add(way, mode, kind);
+                }
+            }
+
+            return rows;
+        }
+
+        // What the class leaves out of a pair it declares is left out wherever the pair is mapped, and it declares a pair by an
+        // attribute as by a method, whatever else that method takes and whoever names it. The nested uses call the pair's map or
+        // a helper of their own, and an array of structs may be copied as a block (round 37, M-38 and M-39).
+        [Theory]
+        [MemberData(nameof(Declarations))]
+        public void A_class_level_ignore_holds_wherever_a_pair_the_class_declares_is_mapped(string way, string mode, string kind)
+        {
+            var (onClass, method, onRoot, alone) = Declaration(way);
             var source = $$"""
                 using System.Collections.Generic;
                 using DwarfMapper;
                 namespace Demo;
                 public {{kind}} Item { public int Kept; public int Dropped; }
                 public {{kind}} ItemDto { public int Kept; public int Dropped; }
-                public class Root { public Item Child = Probe.Make(); public List<Item> Kids = [Probe.Make()]; public Item[] Row = [Probe.Make()]; public Dictionary<string, Item> Named = new() { ["k"] = Probe.Make() }; }
-                public class RootDto { public ItemDto Child = new(); public List<ItemDto> Kids = []; public ItemDto[] Row = []; public Dictionary<string, ItemDto> Named = new(); }
+                public class Root { public Item One = Probe.Make(); public Item Child = Probe.Make(); public List<Item> Kids = [Probe.Make()]; public Item[] Row = [Probe.Make()]; public Dictionary<string, Item> Named = new() { ["k"] = Probe.Make() }; }
+                public class RootDto { public ItemDto One = new(); public ItemDto Child = new(); public List<ItemDto> Kids = []; public ItemDto[] Row = []; public Dictionary<string, ItemDto> Named = new(); }
                 {{mode}}
-                [GenerateMap<Item, ItemDto>]
-                [GenerateMap<Root, RootDto>]
+                {{onClass}}
                 [MapIgnore("Dropped")]
-                public partial class M { }
+                public partial class M { {{method}} {{onRoot}} public partial RootDto Map(Root r); }
                 public static class Probe
                 {
                     public static Item Make() => new() { Kept = 1, Dropped = 2 };
                     private static string Of(ItemDto d) => d.Kept + " " + d.Dropped;
+                    {{(way == "an update" ? "private static ItemDto Filled(M m) { var d = new ItemDto(); m.Fill(Make(), d); return d; }" : "")}}
                     public static string Run()
                     {
-                        var d = new M().Map(new Root());
-                        return $"alone {Of(new M().Map(Make()))}, member {Of(d.Child)}, list {Of(d.Kids[0])}, array {Of(d.Row[0])}, value {Of(d.Named["k"])}";
+                        var m = new M();
+                        var d = m.Map(new Root());
+                        return $"alone {Of({{alone}})}, one {Of(d.One)}, member {Of(d.Child)}, list {Of(d.Kids[0])}, array {Of(d.Row[0])}, value {Of(d.Named["k"])}";
                     }
                 }
                 """;
@@ -152,7 +184,7 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(errors);
             Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
 
-            Assert.Equal("alone 1 0, member 1 0, list 1 0, array 1 0, value 1 0", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+            Assert.Equal("alone 1 0, one 1 0, member 1 0, list 1 0, array 1 0, value 1 0", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
 
         // The ignore is about the pairs the class declares. A nested pair that shares its source with one of them and its

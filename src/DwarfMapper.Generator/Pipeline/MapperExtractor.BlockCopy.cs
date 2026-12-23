@@ -88,7 +88,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var declared = DeclaredPartialFor(decls, s, t);
-            if (declared is not null || IsGeneratedPair(decls, s, t))
+            if (Declares(decls, s, t))
             {
                 ignored.UnionWith(decls.ClassIgnores);
             }
