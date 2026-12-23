@@ -64,7 +64,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Conversions.cs::ForgiveNestedNullableArg"] = 9,
             ["MapperExtractor.Conversions.cs::TryResolveConversion"] = 16,
             ["MapperExtractor.DenseEnum.cs::TryPlanDense"] = 8,
-            ["MapperExtractor.DenseEnum.cs::ValidateDenseEnumDirectives"] = 7,
             ["MapperExtractor.Diagnostics.cs::EmitImplicitConversionDiag"] = 8,
             ["MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph"] = 7,
             ["MapperExtractor.Flatten.cs::AppendFlatNodeMemberExpr"] = 7,

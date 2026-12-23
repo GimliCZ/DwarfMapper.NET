@@ -37,14 +37,13 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (62 entries: the 78 ids
-        ///     of 2026-08-12 minus the eighteen retired by gained cases and deletions since — the latest being
-        ///     DWARF049 and DWARF050, which gained cases when round 37 taught them to fire for a member that is set
-        ///     while the object is built). Shrink-only: lower it in the same
-        ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to
-        ///     close.
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (59 entries: the 78 ids
+        ///     of 2026-08-12 minus the nineteen retired by gained cases and deletions since — the latest being
+        ///     DWARF022, which gained one when round 37 made <c>[Reinterpret]</c> hold for a member that a constructor
+        ///     sets). Shrink-only: lower it in the same commit as the entry it loses, and never raise it — a raise
+        ///     would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 60;
+        private const int PredatesThisProjectPin = 59;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -74,7 +73,7 @@ namespace DwarfMapper.NegativeCases
             "DWARF002", "DWARF003", "DWARF005", "DWARF008",
             "DWARF009", "DWARF010", "DWARF011", "DWARF012",
             "DWARF013", "DWARF015", "DWARF016", "DWARF017",
-            "DWARF018", "DWARF020", "DWARF021", "DWARF022",
+            "DWARF018", "DWARF020", "DWARF021",
             "DWARF023", "DWARF024", "DWARF025", "DWARF026",
             // DWARF028 removed 2026-08-23 (round 23, I14): the projection refusal now has
             // Cases/DWARF096_ProjectionMethodNotGenerated.cs, which triggers it directly.

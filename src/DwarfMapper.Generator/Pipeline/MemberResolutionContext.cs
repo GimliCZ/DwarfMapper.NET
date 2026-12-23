@@ -63,7 +63,8 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AutoCandidates,
             EnumPolicy EnumPolicy,
             NullStrategy NullStrategy,
-            List<string> ReinterpretMembers,
+            // Destination members carrying a [Reinterpret], each once however often it is named.
+            HashSet<string> ReinterpretMembers,
             // Destination members carrying an explicit [MapShare]. Empty, never null: "the caller forced nothing"
             // is a real answer every pass reads the same way, and a nullable set here would put a `?? false` at
             // each of them.
@@ -90,6 +91,70 @@ namespace DwarfMapper.Generator.Pipeline
         {
             /// <summary>This resolution's policy half, for the conversion resolvers (round 31 T08).</summary>
             public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters);
+
+            /// <summary>What it says about how a member is copied, reporting into <paramref name="acc" />.</summary>
+            public CopyRequest Copies(MemberAccumulators acc)
+            {
+                return new CopyRequest(ReinterpretMembers, ShareMembers, DenseEnumMembers, Settings, AllMethods, AutoCandidates, NestedRegistry, Location, acc.Synthesized, acc.Diagnostics);
+            }
+        }
+
+        /// <summary>
+        ///     What the directives of a map say about how a value is copied, and what it takes to judge and to follow them: one
+        ///     value for a member and for a constructor's argument (<see cref="TryCopyAsDirected" />).
+        /// </summary>
+        /// <param name="Reinterpreted">The members a <c>[Reinterpret]</c> names.</param>
+        /// <param name="Shared">The members a <c>[MapShare]</c> names.</param>
+        /// <param name="Dense">The members a <c>[MapDenseEnumKeys]</c> names, with the offset each one states.</param>
+        /// <param name="Settings">The policy the element conversions are resolved under.</param>
+        /// <param name="AllMethods">The methods an element could be converted by.</param>
+        /// <param name="AutoCandidates">Those of them the generator writes.</param>
+        /// <param name="NestedRegistry">What is known of the pair of the elements.</param>
+        /// <param name="Location">Where to report.</param>
+        /// <param name="Synthesized">Takes the helper that copies.</param>
+        /// <param name="Diagnostics">Takes what there is to report.</param>
+        private sealed record CopyRequest(
+            HashSet<string> Reinterpreted,
+            HashSet<string> Shared,
+            Dictionary<string, int> Dense,
+            ResolutionSettings Settings,
+            IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AllMethods,
+            IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AutoCandidates,
+            NestedMappingRegistry NestedRegistry,
+            LocationInfo? Location,
+            Dictionary<string, SynthesizedMethod> Synthesized,
+            List<DiagnosticInfo> Diagnostics)
+        {
+            /// <summary>The directives that name <paramref name="member" />, each with its id and with what it does to a value.</summary>
+            public IEnumerable<(DiagnosticDescriptor Descriptor, string Directive, string Nature)> Naming(string member)
+            {
+                if (Reinterpreted.Contains(member))
+                {
+                    yield return (DiagnosticDescriptors.ReinterpretInvalid, "[Reinterpret]", "the block copy hands over the bytes of the array and calls nothing");
+                }
+
+                if (Dense.ContainsKey(member))
+                {
+                    yield return (DiagnosticDescriptors.DenseEnumInvalid, "[MapDenseEnumKeys]", "the dense fill writes each dictionary value straight into its slot and calls nothing");
+                }
+
+                if (Shared.Contains(member))
+                {
+                    yield return (DiagnosticDescriptors.ShareInvalid, "[MapShare]", "a share assigns the source reference and nothing else");
+                }
+            }
+
+            /// <summary>Reports each directive that names <paramref name="member" />, for the one reason that nothing is copied into it.</summary>
+            public void RefuseAll(string member, string why)
+            {
+                foreach (var (descriptor, directive, _) in Naming(member)) Refuse(descriptor, directive, member, why);
+            }
+
+            /// <summary>Reports the one <paramref name="directive" /> that cannot be followed for <paramref name="member" />.</summary>
+            public void Refuse(DiagnosticDescriptor descriptor, string directive, string member, string why)
+            {
+                Diagnostics.Add(new DiagnosticInfo(descriptor, Location, $"{directive} member '{member}' {why}", MemberName: member));
+            }
         }
 
         /// <summary>

@@ -1679,12 +1679,16 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             // Choose construction strategy for the target type, now with the full rename set visible.
+            var reinterpretMembers = ReadReinterpretMembers(method);
+            var shareMembers = ReadShareMembers(method);
+            var denseEnumMembers = ReadDenseEnumKeys(method);
+            var memberNames = IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo);
             var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
                 ignores,
-                IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                memberNames,
                 mapPropExtras,
                 stringFormats,
-                RetiredMembers(policy.IgnoreObsolete, targetType, explicitMaps, mapValues));
+                RetiredMembers(policy.IgnoreObsolete, targetType, explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers, memberNames);
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1721,9 +1725,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var flattenRoots = ReadFlattenRoots(method);
-            var reinterpretMembers = ReadReinterpretMembers(method);
-            var shareMembers = ReadShareMembers(method);
-            var denseEnumMembers = ReadDenseEnumKeys(method);
 
             // ── Plan 20 / 22: [FlattenGraph] ─────────────────────────────────
             // Read and resolve [FlattenGraph] directives BEFORE ResolveMembers so that
@@ -3455,8 +3456,8 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, string>? nestedStringFormats = null;
             var nestedFlattenRoots = new List<string>();
             var nestedReinterpret = new List<string>();
-            List<string>? nestedShare = null;
-            List<(string Member, int Offset)>? nestedDense = null;
+            var nestedShare = new List<string>();
+            var nestedDense = new List<(string Member, int Offset)>();
             var nestedIgnoredSources = ClassIgnoredSources(decls);
             if (declaredPartial is not null)
             {
@@ -3560,12 +3561,13 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<string> nestedConsumed;
             HashSet<string> nestedRequiredMustInit;
             HashSet<string>? nestedFactoryExcluded = null;
+            var nestedMemberNames = IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo);
             var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
                 nestedIgnores,
-                IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
+                nestedMemberNames,
                 nestedExtras,
                 nestedStringFormats,
-                RetiredMembers(policy.IgnoreObsolete, nestedTgt, nestedExplicit, nestedValues));
+                RetiredMembers(policy.IgnoreObsolete, nestedTgt, nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense, nestedMemberNames);
 
             if (nestedFactory is not null)
             {

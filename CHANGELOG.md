@@ -189,6 +189,15 @@ section must stay under 125,000 characters.
   place, such as `partial NodeDto Make(Node n)` for `Node` to `NodeDto`, sets them as well, so with a `Node` that holds a
   `Node` every level down was mapped twice as often as the one above it. Fix: let the factory only construct the target,
   or remove the `[MapConstructor]` and the pair's `[GenerateMap]` and let the mapping method map the pair.
+- **`[MapShare]`, `[Reinterpret]` and `[MapDenseEnumKeys]` hold wherever the member's value comes from and whoever sets
+  the member, or are refused.** The first two did nothing, without a report, for a member that a constructor sets, for a
+  flattened one and for one that a mapping parameter fills; `[Reinterpret]` did nothing beside any `[MapProperty]` for its
+  member. `[MapDenseEnumKeys]` was an error there that did not say why. All three are followed now, so such a share hands
+  over the source's own object where it was copied, and such a block copy the bytes of an array whose elements were
+  converted one by one. What cannot be followed is an error (`DWARF104`, `DWARF022`, `DWARF105`) that says why: a parameter
+  left to its default, a member the `[MapConstructor]` factory sets, one put together from dotted targets, a `[MapProperty]`
+  with `Use`, `When`, `NullSubstitute` or `StringFormat` beside it, or two of the three directives for one member. Fix:
+  remove the directive where you want the copy the member had.
 
 ### New diagnostics
 
@@ -205,6 +214,9 @@ section must stay under 125,000 characters.
 - **Generated code:** one collection helper per container the generator builds. A source mapped to `List<T>`,
   `IList<T>` and `IReadOnlyList<T>` shares one helper instead of getting three identical ones, and likewise the set
   kinds and each immutable interface beside its concrete type. Behaviour is unchanged.
+- **Generated code:** a member whose type is proven immutable (an `ImmutableList<string>` on both sides) takes the source's
+  own object also where it is a constructor's argument, a flattened member or filled by a mapping parameter. There it was
+  copied, where every other member is shared without being asked.
 
 ### Fixed
 
@@ -340,6 +352,8 @@ section must stay under 125,000 characters.
 - **A `[MapDerivedType]` method whose parameter is named with a keyword compiles under `ReferenceHandling = Preserve`.**
   `AnimalDto Map(Animal @class)` was repeated without the `@` in the private copy of the dispatch that a member's
   mapping calls, so the generated file did not parse.
+- **A `KeepDefault = true` with no guard is reported (`DWARF116`) beside a shared or densely filled member too.** It is
+  accepted for a default that nothing leaves in place, and was passed over where the value is not converted.
 - **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the
   initializer, and the only sign was CS9035 inside the generated file.
 

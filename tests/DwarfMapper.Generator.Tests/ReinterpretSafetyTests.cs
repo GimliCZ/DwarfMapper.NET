@@ -96,6 +96,21 @@ namespace DwarfMapper.Generator.Tests
             Assert.DoesNotContain("MemoryMarshal.Cast<", gen, StringComparison.Ordinal);
         }
 
+        /// <summary>The two sides are laid out the same, being one type. What the array holds is references, and no bytes to copy.</summary>
+        [Fact]
+        public void Arrays_of_one_reference_type_are_refused_as_well()
+        {
+            const string source = """
+                                  using DwarfMapper;
+                                  namespace Demo;
+                                  public class Src { public string[] Data { get; set; } = System.Array.Empty<string>(); }
+                                  public class Dst { public string[] Data { get; set; } = System.Array.Empty<string>(); }
+                                  [DwarfMapper]
+                                  public partial class M { [Reinterpret(nameof(Dst.Data))] public partial Dst Map(Src s); }
+                                  """;
+            Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == "DWARF022");
+        }
+
         [Fact]
         public void The_refusal_names_the_member_so_the_reader_can_find_it()
         {

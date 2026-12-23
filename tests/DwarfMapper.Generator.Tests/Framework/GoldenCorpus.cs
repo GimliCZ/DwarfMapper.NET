@@ -1044,6 +1044,32 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                 [AfterMap] private void Finish(Animal s, AnimalDto d) { }
                                             }
                                             """, "DwarfGenerator");
+
+            // The directives that say how a member is copied, and the share that needs none, for the arguments of a
+            // constructor and for a flattened member (round 37, M-01 and M-29). Every case above has them on members the map
+            // assigns from the source member of that name.
+            yield return ("CopiedArguments", """
+                                             #nullable enable
+                                             using System.Collections.Generic;
+                                             using System.Collections.Immutable;
+                                             using System.Runtime.CompilerServices;
+                                             using DwarfMapper;
+                                             namespace Demo;
+                                             public enum Kind { A, B }
+                                             [InlineArray(2)] public struct Slots { private int _e0; }
+                                             public class Deep { public ImmutableList<string> Tags { get; set; } = ImmutableList<string>.Empty; }
+                                             public class Src { public int[] Items { get; set; } = new[] { 1 }; public IReadOnlyList<string> Names { get; set; } = new List<string>(); public Dictionary<Kind, int> Counts { get; set; } = new(); public ImmutableList<string> Marks { get; set; } = ImmutableList<string>.Empty; public Deep Deep { get; set; } = new(); }
+                                             public record Dst(uint[] Items, IReadOnlyList<string> Names, Slots Counts, ImmutableList<string> Marks) { public ImmutableList<string> Tags { get; set; } = ImmutableList<string>.Empty; }
+                                             [DwarfMapper]
+                                             public partial class M
+                                             {
+                                                 [Reinterpret(nameof(Dst.Items))]
+                                                 [MapShare(nameof(Dst.Names))]
+                                                 [MapDenseEnumKeys(nameof(Dst.Counts))]
+                                                 [Flatten(nameof(Src.Deep))]
+                                                 public partial Dst Map(Src s);
+                                             }
+                                             """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

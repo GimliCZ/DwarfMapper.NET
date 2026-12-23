@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Diagnostics;
+using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Pipeline
@@ -19,6 +22,163 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Whether the guard is written as <c>.IsDefault ? … : …</c> rather than <c>?? …</c>.
         /// </param>
         private readonly record struct SharePlan(string EmptyFallback, bool GuardsDefault);
+
+        /// <summary>
+        ///     Settles a value whose directive says how it is copied: as the bytes of an array (<c>[Reinterpret]</c>), into the slots
+        ///     of an inline array (<c>[MapDenseEnumKeys]</c>), or not at all (<c>[MapShare]</c>, and without a directive what is
+        ///     proven immutable). One rule for every place a value comes from, and for a constructor's argument as for a member.
+        /// </summary>
+        /// <param name="copies">What the directives say, and what it takes to follow them.</param>
+        /// <param name="member">The name the directives give the target, and where its value is read.</param>
+        /// <param name="from">The type of that value.</param>
+        /// <param name="to">The type of what takes it.</param>
+        /// <param name="modifier">
+        ///     What a <c>[MapProperty]</c> does to the value or to the assignment, or <see langword="null" />. None of the three can be
+        ///     followed beside it: each hands the value over without another step, so the modifier would be dropped.
+        /// </param>
+        /// <param name="copied">The member with the way it is copied; <see langword="null" /> when no directive is followed.</param>
+        /// <returns>True when the value is settled, copied or refused; false when it takes the ordinary conversion.</returns>
+        /// <remarks>
+        ///     Asked BEFORE the conversion is resolved. That would synthesize a helper nothing then calls, and every helper in the
+        ///     table is written. Round 37 (M-01, M-23, M-29): each pass had some of these blocks or none, so a directive was dropped
+        ///     without a word beside a <c>[MapProperty]</c>, for an argument, for a flattened member and for a mapping parameter.
+        /// </remarks>
+        private static bool TryCopyAsDirected(
+            CopyRequest copies,
+            MemberMap member,
+            ITypeSymbol from,
+            ITypeSymbol to,
+            string? modifier,
+            out MemberMap? copied)
+        {
+            copied = null;
+            var name = member.TargetName;
+            if (modifier is not null)
+            {
+                // Standing aside for the modifier is right; standing aside silently would leave a directive somebody wrote doing
+                // nothing. What is shared without a directive falls through to the copy, and there is nothing to say about it.
+                foreach (var (descriptor, directive, nature) in copies.Naming(name))
+                    copies.Refuse(descriptor, directive, name,
+                        $"also carries a [MapProperty] that modifies its assignment ({modifier}); {nature}, so the two cannot both apply — remove one of them");
+                return false;
+            }
+
+            // Where two of them name the member the first one here is followed, and ReportCopiesOfNothing refuses the other. All three
+            // answer a null themselves, so a nullable source needs no word here.
+            if (copies.Reinterpreted.Contains(name))
+            {
+                // [Reinterpret] lets the caller assert the field CORRESPONDENCE the by-name proof cannot verify. It does NOT let
+                // them assert that the bytes line up, because a mismatched pair does not fail loudly: MemoryMarshal.Cast<int, long>
+                // halves the span length, so the copy fills half the destination and zeroes the rest. Whether an element holds
+                // references is asked of one side only: the proof answers for a pair of which one side does.
+                if (from is not IArrayTypeSymbol fromArray ||
+                    to is not IArrayTypeSymbol toArray ||
+                    !fromArray.ElementType.IsUnmanagedType ||
+                    !BlittableProof.SameBytesIgnoringNames(fromArray.ElementType, toArray.ElementType))
+                {
+                    copies.Refuse(DiagnosticDescriptors.ReinterpretInvalid, "[Reinterpret]", name,
+                        "must map an array to an array of an unmanaged (blittable) element type that is laid out the same — for example int[] → " +
+                        "uint[]. Arrays of reference types, or of structs that contain references, can't be reinterpreted.");
+                    return true;
+                }
+
+                // DWARF106 (round 29, T0.2c review fix 3). Everywhere else the blit yields to a conversion the user wrote;
+                // [Reinterpret] names THIS member while an adopted converter is ambient, so it is honoured, and the bypass is
+                // reported, naming what is not being called and how to get it called.
+                ReportReinterpretBypass(copies, name, fromArray.ElementType, toArray.ElementType);
+                copied = member with { ConverterMethod = CollectionConverter.SynthesizeBlit(copies.Synthesized, from, fromArray.ElementType, toArray.ElementType) };
+                return true;
+            }
+
+            if (copies.Dense.TryGetValue(name, out var offset))
+            {
+                // A refusal is an error, so it settles the member too: the ordinary conversion would only add an unrelated report.
+                if (TryPlanDense(from, to, offset, copies.Synthesized, copies.Location, name, copies.Diagnostics, out var fill))
+                {
+                    copied = member with { ConverterMethod = fill };
+                }
+
+                return true;
+            }
+
+            if (!TryPlanShare(from, to, copies.Settings.Options.NullAsNull, copies.Shared.Contains(name), copies.Location, name, copies.Diagnostics, out var share))
+            {
+                return false;
+            }
+
+            copied = member with { ShareEmptyFallback = share.EmptyFallback, ShareGuardsDefault = share.GuardsDefault };
+            return true;
+        }
+
+        /// <summary>The same for a member, which is added to the map when it is copied so (<see cref="TryCopyAsDirected" />).</summary>
+        private static bool CopiesAsDirected(MemberRequest req, MemberAccumulators acc, MemberMap member, ITypeSymbol from, ITypeSymbol to, string? modifier)
+        {
+            var settled = TryCopyAsDirected(req.Copies(acc), member, from, to, modifier, out var copied);
+            if (copied is not null)
+            {
+                acc.Result.Add(copied);
+            }
+
+            return settled;
+        }
+
+        /// <summary>
+        ///     Reports each directive about the copy of a member that <see cref="TryCopyAsDirected" /> does not get to follow: nothing of
+        ///     the source is copied into the member, or another directive says how. A name that is no member is a typo, and one that
+        ///     copies in silence is worse than a build break.
+        /// </summary>
+        private static void ReportCopiesOfNothing(MemberRequest req, MemberLookups lookups, MemberAccumulators acc)
+        {
+            var copies = req.Copies(acc);
+            foreach (var name in copies.Reinterpreted.Union(copies.Dense.Keys, StringComparer.Ordinal).Union(copies.Shared, StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal))
+                if (req.Ignores.Contains(name))
+                {
+                    foreach (var (_, directive, _) in copies.Naming(name))
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, req.Location, name, MessageArg2: directive));
+                }
+                else if (WhyNothingIsCopied(req, lookups, acc, name) is { } why)
+                {
+                    copies.RefuseAll(name, why);
+                }
+                else
+                {
+                    var named = copies.Naming(name).ToList();
+                    foreach (var (descriptor, directive, _) in named.Skip(1))
+                        copies.Refuse(descriptor, directive, name, $"is also named by {named[0].Directive}, and a value is copied in one way only — remove one of them");
+                }
+        }
+
+        /// <summary>
+        ///     Why nothing is copied into the member <paramref name="name" />, or <see langword="null" /> when something is: a member a
+        ///     constructor sets was judged with the constructor's arguments.
+        /// </summary>
+        private static string? WhyNothingIsCopied(MemberRequest req, MemberLookups lookups, MemberAccumulators acc, string name)
+        {
+            var writable = lookups.WritableByName.ContainsKey(name);
+            // That set matches in any case, for the parameters; a directive has to name the member as it is written.
+            if (IsAssignedByConstructorOnly(req.ConsumedCtorParams, req.RequiredMustInitialize, name) &&
+                (writable || ReadOnlyMembers(req.TargetType, req.Compilation, req.Options.AllowNonPublic).Any(m => StringComparer.Ordinal.Equals(m.Name, name))))
+            {
+                return req.FactoryExcludedMembers is null
+                    ? null
+                    : $"is set by the [MapConstructor] factory that builds '{req.TargetType.ToDisplayString()}', so nothing of the source is copied into it — remove the directive, or make " +
+                      "the member one the factory leaves to the map: with an ordinary setter, and not required";
+            }
+
+            if (req.MapValues.Any(v => StringComparer.Ordinal.Equals(v.Target, name)))
+            {
+                return "is also assigned by [MapValue], which supplies the value outright; nothing of the source is left to copy — remove one of them";
+            }
+
+            if (!writable)
+            {
+                return $"does not name a writable destination member of '{req.TargetType.ToDisplayString()}'";
+            }
+
+            return acc.Result.Any(m => m.TargetName.StartsWith(name + ".", StringComparison.Ordinal))
+                ? "is put together from the values mapped into it, so there is no one value to copy — remove the directive"
+                : null;
+        }
 
         /// <summary>
         ///     Decides whether a member may be assigned by REFERENCE instead of routed through the collection or

@@ -249,11 +249,23 @@ A `[RoundTrip]` method has more than one candidate inverse. **Fix:** remove or r
 ## dwarf022
 **Invalid [Reinterpret] target** · Error
 
-`[Reinterpret]` must map an array to an array of an **unmanaged (blittable)** element type — e.g.
-`int[] → int[]`. Arrays of reference types, or of structs that contain references, can't be reinterpreted.
-`[Reinterpret]` forces the blittable bulk-copy fast-path (it reinterprets one array's memory as another), which
-is only sound when both element types are unmanaged and the same size. **Fix:** remove `[Reinterpret]` — the
+`[Reinterpret("X")]` forces the blittable bulk copy for `X`: the bytes of the source's array become the
+destination's, and no element is converted. So it must map an array to an array of an **unmanaged (blittable)**
+element type that is laid out the same — e.g. `int[] → uint[]`. Arrays of reference types, of structs that contain
+references, or of elements of different sizes can't be reinterpreted. **Fix:** remove `[Reinterpret]` — the
 generator already falls back to a safe element-by-element copy.
+
+The directive holds wherever the value comes from — the source member of that name, a `[MapProperty]` that only names
+another one, a flattened member, a mapping parameter — and whoever sets the member, a constructor included.
+
+**Every other thing this error says**, all with the same remedy:
+
+- **The member does not exist**, or nothing the map does can write it.
+- **Nothing of the source is copied into the member.** `[MapValue]` supplies its value; it is put together from dotted
+  targets such as `[MapProperty("City", "Address.City")]`; no source member matches, so the constructor's parameter is
+  left to its default; or the pair's `[MapConstructor]` factory sets it.
+- **The member also carries a `[MapProperty]` that modifies its assignment** — `Use=`, `When=`, `NullSubstitute=` or
+  `StringFormat=`. The block copy hands over the bytes and calls nothing, so the two directives cannot both apply.
 
 ## dwarf023
 **[AfterMap] value-type target must be passed by ref** · Error
@@ -2333,7 +2345,10 @@ public partial class M
 `init`-only, and use `ImmutableArray<T>` or `ImmutableList<T>` rather than an interface — and then you can
 delete the attribute too, because the automatic path takes it from there.
 
-**The other five things this error says**, all with the same remedy:
+The attribute holds wherever the value comes from — the source member of that name, a `[MapProperty]` that only names
+another one, a flattened member, a mapping parameter — and whoever sets the member, a constructor included.
+
+**Every other thing this error says**, all with the same remedy:
 
 - **The member does not exist.** `[MapShare("Bagdes")]` naming no writable destination member is a typo, and
   a typo that copies silently is worse than a build break.
@@ -2343,9 +2358,12 @@ delete the attribute too, because the automatic path takes it from there.
   collection (`NullCollectionStrategy.AsEmpty`), and it reproduces that arm with a cached singleton —
   `ImmutableList<T>.Empty`, `Array.Empty<T>()`. A type exposing no such value would need an allocation to
   answer a null source, and a share whose worst case is the copy it replaced is not worth having.
-- **The member is also assigned by `[MapValue]`.** That directive supplies the value outright, so there is no
-  source reference left to share. The attribute would change nothing, and a directive that quietly changes
-  nothing is the same failure as the typo above.
+- **Nothing of the source is copied into the member.** `[MapValue]` supplies its value outright; it is put together
+  from dotted targets such as `[MapProperty("City", "Address.City")]`; no source member matches, so the constructor's
+  parameter is left to its default; or the pair's `[MapConstructor]` factory sets it. The attribute would change
+  nothing, and a directive that quietly changes nothing is the same failure as the typo above.
+- **Another directive says how the member is copied.** `[Reinterpret]` copies the bytes of an array and
+  `[MapDenseEnumKeys]` fills the slots of one, where a share copies nothing.
 - **The member also carries a `[MapProperty]` that modifies its assignment** — `Use=`, `When=`,
   `NullSubstitute=` or `StringFormat=`. A share assigns the source reference and *nothing else*, so it cannot
   also run your converter, guard the write, or format the value; the two directives cannot both apply.
@@ -2422,16 +2440,17 @@ feature's safety argument, and it is why this is an error rather than a warning.
   non-nullable.
 - **The member does not exist.** `[MapDenseEnumKeys("Cuonts")]` naming no writable destination member is a
   typo, and a typo that maps the dictionary silently is worse than a build break.
-- **The member is also assigned by `[MapValue]`.** That directive supplies the value outright, so there is no
-  source dictionary left to index.
+- **Nothing of the source is copied into the member.** `[MapValue]` supplies its value outright; no source member
+  matches, so the constructor's parameter is left to its default; or the pair's `[MapConstructor]` factory sets it.
+- **`[Reinterpret]` names the member as well.** A value is copied in one way only.
 - **The member also carries a `[MapProperty]` that modifies its assignment** — `Use=`, `When=`,
   `NullSubstitute=` or `StringFormat=`. The dense fill writes each value straight into its slot and calls
   nothing, so the two directives cannot both apply.
 - **The same member is named twice.** Two applications are two different index computations; which one you
   got would depend on the order the attributes were read in.
-- **The member was never reached by member resolution.** It exists and it is writable, but something else
-  claimed it first — a constructor parameter, an earlier directive, a flattened path — so the directive is
-  not in force and the dictionary you believe is being indexed densely is not.
+
+The directive holds wherever the dictionary comes from — the source member of that name, a `[MapProperty]` that only
+names another one, a flattened member, a mapping parameter — and whoever sets the member, a constructor included.
 
 **One thing to know that is not an error.** An inline array reached through a **property** is a struct
 *copy*, so `dst.Counts[0] = x` does not compile for a caller; through a **field** it does. The mapper does
@@ -2762,7 +2781,7 @@ property) — and keep `Project()` for code that is not precompiled.
 A per-site statement of intent is written where there is nothing for it to accept. For
 `[MapProperty(AllowNull = true)]`: the member's source is not a nullable reference, its destination accepts null,
 or the null is already handled before it could land (a `NullSubstitute`,
-`[DwarfMapper(SkipNullSourceMembers = true)]`, a conversion). For `[MapClone]`: the method is not a same-type create
+`[DwarfMapper(SkipNullSourceMembers = true)]`, a conversion, or a share, which gives an empty collection). For `[MapClone]`: the method is not a same-type create
 map - its types differ, or it is an update-into, span, stream or projection map, none of which
 [`DWARF076`](#dwarf076) judges. For `[MapProperty(KeepDefault = true)]`: there is no `When` guard beside it, or no
 null default can be left behind - a nullable or value-type member, a member with its own non-null default, or an

@@ -207,21 +207,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             // EXPLICIT: [MapProperty] pairs take precedence and are matched by exact name.
             // Where THIS call's diagnostics start. `diagnostics` is the mapper CLASS's list and every method on
-            // the class appends to it, so the dense post-pass — which reads the list back to avoid reporting a
-            // second, vaguer refusal about a member it already refused precisely — must not see another
-            // method's entries. A member named on two methods is two independent questions.
+            // the class appends to it, so the pass that takes reports back (RetractGuardedConverterArgReports) must
+            // not see another method's entries. A member named on two methods is two independent questions.
             var diagnosticsStart = diagnostics.Count;
 
-            // Validated BEFORE resolution, like its [Reinterpret] and [MapShare] twins: a name matching no
-            // writable member, a name already claimed by [MapIgnore] or [MapValue], and two applications naming
-            // one member are all refusals that must not wait for a member match that will never happen.
-            var denseEnumDirectives = ValidateDenseEnumDirectives(denseEnumMembers ?? [],
-                targetType,
-                settings,
-                ignores,
-                mapValues,
-                location,
-                diagnostics);
+            var denseEnumDirectives = DenseOffsets(denseEnumMembers ?? [], location, diagnostics);
 
             // Three bundles over the parameters and locals above -- NOT copies of them: every field below is the
             // same instance this method keeps using, so a pass that mutates through a bundle is doing exactly what
@@ -238,7 +228,7 @@ namespace DwarfMapper.Generator.Pipeline
                 autoCandidates,
                 enumPolicy,
                 nullStrategy,
-                reinterpretMembers,
+                new HashSet<string>(reinterpretMembers, StringComparer.Ordinal),
                 new HashSet<string>(shareMembers ?? [], StringComparer.Ordinal),
                 denseEnumDirectives,
                 consumedCtorParams,
@@ -308,61 +298,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            // A [Reinterpret] name that matches no writable destination member is a typo — never silently ignore it.
-            // A [Reinterpret] member that is ALSO in [MapIgnore] is a contradiction — report DWARF012.
-            if (reinterpretMembers.Count > 0)
-            {
-                var writableNames =
-                    new HashSet<string>(WritableMembers(targetType, compilation, options.AllowNonPublic).Select(m => m.Name),
-                        StringComparer.Ordinal);
-                foreach (var rm in reinterpretMembers)
-                    if (ignores.Contains(rm))
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, location, rm,
-                            MessageArg2: "[Reinterpret]"));
-                    }
-                    else if (!writableNames.Contains(rm))
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReinterpretInvalid, location, rm));
-                    }
-            }
-
-            // The same rule for [MapShare], and for the same reason: a directive naming a member that does not
-            // exist is a typo, and a typo that copies silently is exactly the "accepted it, changed nothing, said
-            // nothing" shape. Kept beside its [Reinterpret] twin rather than in TryPlanShare, because TryPlanShare
-            // is only ever called for a member that WAS matched — a name matching nothing never reaches it.
-            if (shareMembers is not null && shareMembers.Count > 0)
-            {
-                var shareWritable =
-                    new HashSet<string>(WritableMembers(targetType, compilation, options.AllowNonPublic).Select(m => m.Name),
-                        StringComparer.Ordinal);
-                foreach (var sm in shareMembers)
-                    if (ignores.Contains(sm))
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, location, sm,
-                            MessageArg2: "[MapShare]"));
-                    }
-                    else if (mapValues.Any(v => StringComparer.Ordinal.Equals(v.Target, sm)))
-                    {
-                        // [MapValue] claims the member before auto-matching ever looks at it, so the share would
-                        // never be consulted — and the member IS writable, so the name check below would pass it
-                        // in silence. Named here because "the caller wrote a directive that did nothing" is the
-                        // failure this id exists for, not merely the mutable-shape one.
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ShareInvalid,
-                            location,
-                            $"[MapShare] member '{sm}' is also assigned by [MapValue], which supplies the value " +
-                            "outright; there is no source reference left to share — remove one of them",
-                            MemberName: sm));
-                    }
-                    else if (!shareWritable.Contains(sm))
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ShareInvalid,
-                            location,
-                            $"[MapShare] member '{sm}' does not name a writable destination member of " +
-                            $"'{targetType.ToDisplayString()}'",
-                            MemberName: sm));
-                    }
-            }
+            ReportCopiesOfNothing(req, lookups, acc);
 
             // Phase 5: an additional parameter that matched no destination member is a suggestion (DWARF047).
             if (extraParams is not null)
@@ -424,10 +360,6 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(StaleAllowNull(m, location));
 
             ReportUnguardedFlattenHops(flattenInfos, consumedFlattenRoots, location, diagnostics);
-
-            // A directive that named a real member which resolution never offered it. Last, so that every pass
-            // has had its chance to fire the directive before it is reported as having done nothing.
-            ReportUnappliedDenseEnumDirectives(denseEnumDirectives, result, location, diagnostics, diagnosticsStart);
 
             // Last, over the finished list, so every member however it was resolved is classified once.
             MarkInitializerOnlyMembers(result, sourceType, targetType, compilation, options.AllowNonPublic, options.IsPreserve);
@@ -654,8 +586,10 @@ namespace DwarfMapper.Generator.Pipeline
 
             var args = new List<MemberMap>();
             // Case-insensitive set for deduplication (positional record param names can differ in case).
-            consumedParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var consumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            consumedParams = consumed;
             var allOk = true;
+            var copies = new CopyRequest(directives.Reinterpreted, directives.Shared, directives.Dense, settings, allMethods, autoCandidates, nestedRegistry, location, synthesized, diagnostics);
 
             foreach (var param in ctor.Parameters)
             {
@@ -730,6 +664,11 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     var value = new DirectedValue(explicitInfo.Target, srcType, param.Type, explicitInfo.Use, extras, FormatOf(directives.Formats, explicitInfo.Target, synthesized), location);
+                    if (IsSettledByItsCopy(explicitInfo.Source, srcType, param, ModifierOf(value)))
+                    {
+                        continue;
+                    }
+
                     if (TryResolveConversion(settings,
                             srcType,
                             param.Type,
@@ -811,6 +750,11 @@ namespace DwarfMapper.Generator.Pipeline
                         // from completeness diagnostics) but do NOT add it to args — the emitted call omits
                         // it so C# supplies the declared default / empty params array.
                         consumedParams.Add(param.Name);
+                        if (directives.CopiedMember(param) is { } uncopied)
+                        {
+                            copies.RefuseAll(uncopied, $"is left to the default of the constructor's parameter '{param.Name}', because no source member matches it, so there is nothing to copy — remove the directive");
+                        }
+
                         continue;
                     }
 
@@ -830,6 +774,11 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var srcMember = matches[0];
+                if (IsSettledByItsCopy(srcMember.Name, srcMember.Type, param, null))
+                {
+                    continue;
+                }
+
                 if (TryResolveConversion(settings,
                         srcMember.Type,
                         param.Type,
@@ -910,6 +859,29 @@ namespace DwarfMapper.Generator.Pipeline
 
             ctorArgs = args.ToArray();
             return allOk;
+
+            // Whether an argument takes no conversion: a directive says how it is copied, or it is shared because it is proven
+            // immutable. A refusal ends it as well. The initializer may name the member too (`required`), and would be told the same
+            // again.
+            bool IsSettledByItsCopy(string source, ITypeSymbol from, IParameterSymbol parameter, string? modifier)
+            {
+                var reported = diagnostics.Count;
+                TryCopyAsDirected(copies, new MemberMap(directives.CopiedMember(parameter) ?? parameter.Name, source), from, parameter.Type, modifier, out var copied);
+                if (copied is null)
+                {
+                    var refused = diagnostics.Count > reported;
+                    allOk &= !refused;
+                    return refused;
+                }
+
+                args.Add(copied with
+                {
+                    TargetName = parameter.Name,
+                    SourceReachesSourceType = isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(from, sourceType, compilation, allowNonPublic)
+                });
+                consumed.Add(parameter.Name);
+                return true;
+            }
         }
 
         /// <summary>
@@ -1043,6 +1015,10 @@ namespace DwarfMapper.Generator.Pipeline
                         ? $"its value goes through '{converter}', whose parameter is what refuses the null - the DWARF070 " +
                           $"that remains is about that parameter: declare it nullable if '{converter}' can take a null"
                         : $"its value goes through '{converter}', which decides what a null becomes";
+            }
+            else if (m.ShareEmptyFallback is not null)
+            {
+                reason = "it is shared, and a null becomes an empty collection";
             }
             else
             {
@@ -1193,6 +1169,23 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return !req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target) ? "it is required" : null;
+        }
+
+        /// <summary>
+        ///     What a <c>[MapProperty]</c> does to the value or to the assignment beyond saying where the value comes from, as it is
+        ///     written there, or <see langword="null" />.
+        /// </summary>
+        /// <remarks>
+        ///     ALL of them, not only the two that transform the value: with those alone,
+        ///     <c>[MapProperty("Items", "Items", When = nameof(P))]</c> on a member that could be shared became an unconditional
+        ///     assignment, and the predicate vanished.
+        /// </remarks>
+        private static string? ModifierOf(DirectedValue value)
+        {
+            return value.Use is not null ? "Use=" :
+                value.Extras.When is not null ? "When=" :
+                value.Extras.HasNullSub ? "NullSubstitute=" :
+                value.Format is not null ? "StringFormat=" : null;
         }
 
         /// <summary>

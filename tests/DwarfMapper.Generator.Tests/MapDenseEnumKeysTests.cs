@@ -561,11 +561,10 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Fact]
-        public void A_directive_naming_a_member_resolution_never_reached_is_reported_rather_than_silent()
+        public void A_directive_for_a_member_a_constructor_sets_is_judged_with_the_argument()
         {
-            // The member exists and is writable, but a constructor parameter claims it before auto-matching sees
-            // it — so the directive is not in force and the dictionary the consumer believes is being indexed
-            // densely is not. "Accepted it, changed nothing, said nothing" is the shape this round removes.
+            // The constructor's parameter claims the member before auto-matching sees it. The argument is filled
+            // densely then (ConstructorSetMemberCopyTests); one that cannot be is refused for what is wrong with it.
             var refused = GeneratorAssert.Reports(Shapes + """
                                                            public sealed class A { public int Id { get; set; } }
                                                            public sealed class B { public B(int id) { Id = id; } public int Id { get; set; } }
@@ -573,7 +572,9 @@ namespace DwarfMapper.Generator.Tests
                                                            """,
                 "DWARF105");
 
-            Assert.Contains(refused, d => d.GetMessage(CultureInfo.InvariantCulture).Contains("never reached", StringComparison.Ordinal));
+            var text = Assert.Single(refused).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("[MapDenseEnumKeys] member 'Id'", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("never reached", text, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -604,13 +605,11 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Fact]
-        public void Two_methods_naming_the_same_unreached_member_are_both_reported()
+        public void Two_methods_naming_the_same_refused_member_are_both_reported()
         {
-            // The post-pass reads the diagnostics list back so it does not raise a second, vaguer refusal about
-            // a member it already refused precisely — and that list belongs to the mapper CLASS, not to one
-            // method. Scanned whole, one method's refusal silenced every other method that named the same
-            // member: two independent questions with one answer between them. The scan starts at this
-            // resolution's own first entry instead.
+            // The diagnostics list belongs to the mapper CLASS, not to one method. A pass that read it back once let
+            // one method's refusal silence every other method that named the same member: two independent questions
+            // with one answer between them.
             var refused = GeneratorAssert.Reports(Shapes + """
                                                            public sealed class A { public int Id { get; set; } }
                                                            public sealed class B { public B(int id) { Id = id; } public int Id { get; set; } }
@@ -623,7 +622,7 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Equal(2,
                 refused.Count(d => d.GetMessage(CultureInfo.InvariantCulture)
-                    .Contains("never reached", StringComparison.Ordinal)));
+                    .Contains("[MapDenseEnumKeys] member 'Id'", StringComparison.Ordinal)));
         }
 
         [Fact]

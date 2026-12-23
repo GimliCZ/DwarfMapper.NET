@@ -25,6 +25,35 @@ namespace DwarfMapper.Generator.Pipeline
         IReadOnlyDictionary<string, string>? Formats,
         IReadOnlyList<string> Retired)
     {
+        /// <summary>The members of the target a <c>[Reinterpret]</c> names, and that are not left out.</summary>
+        public HashSet<string> Reinterpreted { get; private init; } = [];
+
+        /// <summary>The same for <c>[MapShare]</c>.</summary>
+        public HashSet<string> Shared { get; private init; } = [];
+
+        /// <summary>The same for <c>[MapDenseEnumKeys]</c>, each with the offset the first one for it states.</summary>
+        public Dictionary<string, int> Dense { get; private init; } = [];
+
+        /// <summary>
+        ///     These directives with those that say how a member is copied. Only what names one of <paramref name="memberNames" /> is
+        ///     kept: a parameter can bear another name than its member, and a directive has to give the member's.
+        /// </summary>
+        public ConstructorDirectives Copying(
+            IEnumerable<string> reinterpreted,
+            IEnumerable<string> shared,
+            IEnumerable<(string Member, int Offset)> dense,
+            HashSet<string> memberNames)
+        {
+            return this with
+            {
+                Reinterpreted = new HashSet<string>(reinterpreted.Where(IsSet), StringComparer.Ordinal),
+                Shared = new HashSet<string>(shared.Where(IsSet), StringComparer.Ordinal),
+                Dense = dense.Where(d => IsSet(d.Member)).GroupBy(d => d.Member, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Offset, StringComparer.Ordinal)
+            };
+
+            bool IsSet(string name) => memberNames.Contains(name) && !Ignored.Contains(name, StringComparer.Ordinal) && !Retired.Contains(name, StringComparer.Ordinal);
+        }
+
         /// <summary>
         ///     The ignored member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. Such a
         ///     parameter has no source, whatever the source object holds under its name.
@@ -48,7 +77,13 @@ namespace DwarfMapper.Generator.Pipeline
             return SetBy(parameter, Retired);
         }
 
-        private static string? SetBy(IParameterSymbol parameter, IReadOnlyList<string> members)
+        /// <summary>The member that a constructor's <paramref name="parameter" /> sets, when a directive says how it is copied.</summary>
+        public string? CopiedMember(IParameterSymbol parameter)
+        {
+            return SetBy(parameter, Reinterpreted.Union(Shared, StringComparer.Ordinal).Union(Dense.Keys, StringComparer.Ordinal));
+        }
+
+        private static string? SetBy(IParameterSymbol parameter, IEnumerable<string> members)
         {
             var ctor = (IMethodSymbol)parameter.ContainingSymbol;
             return members.FirstOrDefault(name => ConstructorSelector.ParameterNamed(ctor, name)?.Ordinal == parameter.Ordinal);

@@ -164,7 +164,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "DictionaryConverter.cs::TryResolve = 8",
             "MapperExtractor.Conversions.cs::ForgiveConverterNullableReturn = 8",
             "MapperExtractor.DenseEnum.cs::TryPlanDense = 8",
-            "MapperExtractor.DenseEnum.cs::ValidateDenseEnumDirectives = 7",
             "MapperExtractor.Diagnostics.cs::EmitImplicitConversionDiag = 8",
             "MapperExtractor.Flatten.cs::ApplyCollectionKeyUpserts = 8",
             "MapperExtractor.Flatten.cs::FlatLeafNeedsBang = 8",

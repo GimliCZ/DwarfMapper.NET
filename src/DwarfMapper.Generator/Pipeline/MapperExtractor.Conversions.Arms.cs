@@ -477,31 +477,30 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </remarks>
         private static void ReportReinterpretBypass(
-            MemberRequest req,
-            MemberLookups lookups,
-            MemberAccumulators acc,
+            CopyRequest copies,
             string memberName,
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem)
         {
-            var probe = new ConversionRequest(req.Compilation,
+            var settings = copies.Settings;
+            var probe = new ConversionRequest(settings.Compilation,
                 srcElem,
                 tgtElem,
                 null,
-                req.AllMethods,
-                req.AutoCandidates,
-                req.EnumPolicy,
-                req.NullStrategy,
-                req.Location,
+                copies.AllMethods,
+                copies.AutoCandidates,
+                settings.EnumPolicy,
+                settings.NullStrategy,
+                copies.Location,
                 memberName,
-                req.Options.AutoNest,
-                req.NestedRegistry,
-                req.Options.NullAsNull,
-                req.Options.IsPreserve,
+                settings.Options.AutoNest,
+                copies.NestedRegistry,
+                settings.Options.NullAsNull,
+                settings.Options.IsPreserve,
                 false,
-                req.Options.IsSetNull,
-                req.Options.ImplicitConversions,
-                req.ReservedConverters);
+                settings.Options.IsSetNull,
+                settings.Options.ImplicitConversions,
+                settings.ReservedConverters);
 
             string bypassed;
             string verb;
@@ -521,7 +520,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // phrase comes from the customization rule itself — the only place that knows which kind matched
                 // and therefore whether it was DECLARED FOR this pair (an attribute) or MATCHED TO it by
                 // implicit conversion (a hook), and which verb reads correctly for it.
-                if (req.NestedRegistry.PairCustomization(srcElem, tgtElem) is not { } customization)
+                if (copies.NestedRegistry.PairCustomization(srcElem, tgtElem) is not { } customization)
                 {
                     return;
                 }
@@ -533,8 +532,8 @@ namespace DwarfMapper.Generator.Pipeline
             // "the block copy fills '<member>'" rather than "it is not called for its elements": every pronoun
             // in the old frame bound to the bypassed thing rather than to the member, which is the one noun a
             // reader needs to act on. The member is named three times on purpose — it is what they go and edit.
-            acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReinterpretBypassesConversion,
-                req.Location,
+            copies.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReinterpretBypassesConversion,
+                copies.Location,
                 $"[Reinterpret] on '{memberName}' takes precedence over {bypassed}, so the block copy fills " +
                 $"'{memberName}' without {verb} it; remove [Reinterpret] from '{memberName}' to use it instead",
                 MemberName: memberName));

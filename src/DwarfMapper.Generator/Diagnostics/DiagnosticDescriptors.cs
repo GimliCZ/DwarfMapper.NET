@@ -190,7 +190,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor ReinterpretInvalid = new(
             "DWARF022",
             "Invalid [Reinterpret] target",
-            "[Reinterpret] member '{0}' must map an array to an array of an unmanaged (blittable) element type — for example int[] → int[]. Arrays of reference types, or of structs that contain references, can't be reinterpreted.",
+            "{0}",
             Category,
             DiagnosticSeverity.Error,
             true,
