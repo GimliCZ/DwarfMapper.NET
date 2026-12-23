@@ -612,7 +612,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     For each constructor parameter, find a matching source member and resolve the conversion.
-        ///     Every parameter is mandatory — if any fails, DWARF024 is reported and the method returns false.
+        ///     Every parameter is mandatory — if any fails, DWARF024 is reported and the method returns false. The parameter
+        ///     of an ignored member has no source: it is left to its default, or reported (DWARF079) when it has none.
         /// </summary>
         private static bool ResolveConstructorArguments(
             IMethodSymbol ctor,
@@ -620,7 +621,7 @@ namespace DwarfMapper.Generator.Pipeline
             ResolutionSettings settings,
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
+            ConstructorDirectives directives,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             Dictionary<string, SynthesizedMethod> synthesized,
@@ -644,7 +645,7 @@ namespace DwarfMapper.Generator.Pipeline
             // own and its member's. The member pass sees two targets in them, so the second is reported here; a second one of
             // the SAME name is reported there.
             var explicitForParams = new Dictionary<string, (string Source, string Target, string? Use, bool AllowNull)>(StringComparer.Ordinal);
-            foreach (var map in explicitMaps)
+            foreach (var map in directives.Maps)
             {
                 if (ConstructorSelector.ParameterNamed(ctor, map.Target) is not { } named)
                 {
@@ -672,9 +673,20 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var param in ctor.Parameters)
             {
+                var ignored = directives.IgnoredMember(param);
+
                 // 1. Check for an explicit [MapProperty] override.
                 if (explicitForParams.TryGetValue(param.Name, out var explicitInfo))
                 {
+                    // Contradictory, as for a member the initializer sets.
+                    if (ignored is not null)
+                    {
+                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, location, ignored,
+                            MessageArg2: "[MapProperty]"));
+                        allOk = false;
+                        continue;
+                    }
+
                     // A dotted source path resolves hop-by-hop, exactly as it does for a member target — the leaf
                     // type drives the conversion and the dotted name is emitted verbatim as `s.Window.Start`.
                     // R18-31: this branch used to do a FLAT name lookup, so `[MapProperty("Window.Start", "start")]`
@@ -782,9 +794,9 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // 2. Auto-match by name under the configured comparer.
-                if (!readableByName.TryGetValue(param.Name, out var matches) || matches.Count == 0)
+                if (ignored is not null || !readableByName.TryGetValue(param.Name, out var matches) || matches.Count == 0)
                 {
-                    // No matching source member. If the parameter is OPTIONAL (author-declared default)
+                    // No source member for it. If the parameter is OPTIONAL (author-declared default)
                     // or a params array, omit it from the emitted call so C# supplies the default /
                     // empty array. That honors the type author's intent and is not data loss — only a
                     // MANDATORY unmatched parameter breaks completeness (DWARF024).
@@ -798,10 +810,9 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.ConstructorParameterUnmapped,
-                        location,
-                        param.Name));
+                    diagnostics.Add(ignored is null
+                        ? new DiagnosticInfo(DiagnosticDescriptors.ConstructorParameterUnmapped, location, param.Name)
+                        : IgnoredParameter(param, ignored, location));
                     allOk = false;
                     continue;
                 }
@@ -947,6 +958,35 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             return targets;
+        }
+
+        /// <summary>DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.</summary>
+        private static DiagnosticInfo IgnoredRequired(string member, LocationInfo? location)
+        {
+            return new DiagnosticInfo(
+                DiagnosticDescriptors.IgnoredRequiredMember,
+                location,
+                member,
+                MemberName: member,
+                MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). Supply a placeholder " +
+                             $"with [MapValue(\"{member}\", …)], map it, or drop `required` from the member");
+        }
+
+        /// <summary>
+        ///     DWARF079 for an ignored member that a constructor's <paramref name="parameter" /> sets. C# has no call that leaves
+        ///     out a parameter without a default, and a value made up for it would be a mapping nobody wrote.
+        /// </summary>
+        private static DiagnosticInfo IgnoredParameter(IParameterSymbol parameter, string member, LocationInfo? location)
+        {
+            return new DiagnosticInfo(
+                DiagnosticDescriptors.IgnoredRequiredMember,
+                location,
+                member,
+                MemberName: member,
+                MessageArg2: $"the constructor of '{parameter.ContainingType.ToDisplayString()}' has to be given its parameter '{parameter.Name}'. Give the " +
+                             "parameter a default, map it from another source member with [MapProperty], or mark a constructor without it " +
+                             "[DwarfMapperConstructor]; an ignore meant for another map belongs on the method of that map, or in " +
+                             $"[MapIgnore<TTarget>(\"{member}\")]");
         }
 
         /// <summary>

@@ -1014,8 +1014,34 @@ line. Say so in a comment — a placeholder that is never observed is fine, one 
 > which bypasses the `required` rule entirely, so `.Ignore()` on a required member simply leaves it `null`.
 > DwarfMapper emits ordinary C# and cannot.
 
-Not reported when the chosen constructor carries `[SetsRequiredMembers]`, or when the member is supplied as a
-constructor argument — in both cases the member is already satisfied and ignoring it is legitimate.
+Not reported when the chosen constructor carries `[SetsRequiredMembers]`: it has set the member already, so ignoring it
+is legitimate.
+
+**A member that a constructor parameter sets** is reported as well when the parameter has no default, as in every
+positional record: C# has no call that leaves such a parameter out.
+
+<!-- fence-exempt: illustrates the shape that TRIGGERS DWARF079; a compiling sample would defeat the point -->
+```csharp
+public record Doc(string Id, string Name);
+
+[DwarfMapper]
+public partial class M
+{
+    [MapIgnore(nameof(Doc.Id))]     // DWARF079 — the constructor has to be given Id
+    public partial Doc Map(Src s);
+}
+```
+
+| You mean | Write |
+|---|---|
+| "it keeps a value of its own" | a default for the parameter: `record Doc(string Name, string Id = "")` |
+| "it comes from somewhere else in the source" | `[MapProperty(nameof(Src.Something), nameof(Doc.Id))]` |
+| "another constructor does without it" | `[DwarfMapperConstructor]` on that constructor |
+| "I meant another map of this mapper" | the ignore on the method of that map, or `[MapIgnore<TTarget>("Id")]` |
+
+A parameter that has a default is left to it, and of several constructors one without the parameter is chosen, so neither
+is reported. `[MapValue]` is no way out here: it does not reach a constructor parameter (`DWARF042`). In a projection a
+default does not help either, since an expression tree can leave no argument out; that is `DWARF028`.
 
 ---
 

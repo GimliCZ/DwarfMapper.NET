@@ -892,6 +892,20 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     The directives of a map as its target's constructor reads them. Of the ignores, those that name one of
+        ///     <paramref name="memberNames" /> (<see cref="IgnorableMemberNames" />): any other excludes nothing, and is reported
+        ///     for it (<c>DWARF095</c>). A copy, because <c>[FlattenGraph]</c> later adds the members it fills to
+        ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever.
+        /// </summary>
+        private static ConstructorDirectives DirectivesForTheConstructor(
+            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
+            HashSet<string> ignores,
+            HashSet<string> memberNames)
+        {
+            return new ConstructorDirectives(explicitMaps, ignores.Where(memberNames.Contains).ToList());
+        }
+
+        /// <summary>
         ///     The per-endpoint half of the <c>DWARF095</c> "names no destination member" check (B20). Marks
         ///     which CLASS-level unscoped ignore names are live against <paramref name="targetType" /> (the
         ///     class-wide verdict is delivered once, after every endpoint has been seen), and — when

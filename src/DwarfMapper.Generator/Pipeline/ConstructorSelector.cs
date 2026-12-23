@@ -10,6 +10,31 @@ using Microsoft.CodeAnalysis;
 namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
+    ///     What the directives of a map say about the parameters of its target's constructor: one value, read by the choice of
+    ///     the constructor and by the resolution of its arguments, so that the two cannot disagree about it.
+    /// </summary>
+    /// <param name="Maps">The <c>[MapProperty]</c> directives of the map, those for its other members included.</param>
+    /// <param name="Ignored">The members of the target a <c>[MapIgnore]</c> names.</param>
+    internal sealed record ConstructorDirectives(
+        IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> Maps,
+        IReadOnlyList<string> Ignored)
+    {
+        /// <summary>
+        ///     The ignored member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. Such a
+        ///     parameter has no source, whatever the source object holds under its name.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37 (M-15): the member pass leaves a member that a constructor sets to the constructor, and the constructor
+        ///     never heard of the ignore, so the value was mapped all the same.
+        /// </remarks>
+        public string? IgnoredMember(IParameterSymbol parameter)
+        {
+            var ctor = (IMethodSymbol)parameter.ContainingSymbol;
+            return Ignored.FirstOrDefault(name => ConstructorSelector.ParameterNamed(ctor, name)?.Ordinal == parameter.Ordinal);
+        }
+    }
+
+    /// <summary>
     ///     Deterministic policy for choosing a destination constructor to use for mapping.
     /// </summary>
     internal static class ConstructorSelector
@@ -40,9 +65,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     present, Policy 5 first narrows the field to constructors every parameter of which has a source, so a
         ///     wide-but-unbindable constructor no longer outranks a fully mappable one.
         /// </param>
-        /// <param name="explicitMaps">
-        ///     The <c>[MapProperty]</c> renames, so that same narrowing counts a parameter fed only by a rename as
-        ///     having a source.
+        /// <param name="directives">
+        ///     What the map's directives say about parameters, so that same narrowing counts one fed only by a rename as
+        ///     having a source, and one whose member is ignored as having none.
         /// </param>
         /// <returns>
         ///     The selected <see cref="IMethodSymbol" />, or <see langword="null" /> when a blocking
@@ -56,7 +81,7 @@ namespace DwarfMapper.Generator.Pipeline
             out bool useObjectInitializerOnly,
             bool allowNonPublicConstructors = false,
             ITypeSymbol? sourceType = null,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)>? explicitMaps = null)
+            ConstructorDirectives? directives = null)
         {
             useObjectInitializerOnly = false;
 
@@ -174,7 +199,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var satisfiable = candidates
                     .Where(c => AllParametersHaveASource(c,
                         sourceType,
-                        explicitMaps,
+                        directives,
                         compilation,
                         allowNonPublicConstructors))
                     .ToList();
@@ -242,7 +267,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     True when every parameter of <paramref name="ctor" /> has somewhere to come from: an author-declared
         ///     default (or <c>params</c>), an explicit <c>[MapProperty]</c> for it (<see cref="ParameterNamed" />) naming a
-        ///     real source member, or a readable source member matching the parameter name.
+        ///     real source member, or a readable source member matching the parameter name - unless the member it sets is
+        ///     ignored.
         ///     <para>
         ///         This deliberately mirrors the NAME-binding rules of <c>ResolveConstructorArguments</c> — same
         ///         <see cref="MemberFacts.Readable" /> enumeration, same ordinal-ignore-case parameter matching, same
@@ -257,7 +283,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool AllParametersHaveASource(
             IMethodSymbol ctor,
             ITypeSymbol sourceType,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)>? explicitMaps,
+            ConstructorDirectives? directives,
             Compilation compilation,
             bool allowNonPublic)
         {
@@ -290,7 +316,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // lookup does not. Scoring it unsatisfiable here would make selection prefer a different ctor —
                 // or report DWARF024/DWARF026 — for a parameter that has a source, which is the same shape as
                 // ISSUE-044 above. The path walk is the one MemberFacts owns, so the two cannot drift.
-                var mapped = explicitMaps?.FirstOrDefault(m => ParameterNamed(ctor, m.Target)?.Ordinal == param.Ordinal);
+                var mapped = directives?.Maps.FirstOrDefault(m => ParameterNamed(ctor, m.Target)?.Ordinal == param.Ordinal);
                 if (mapped is { Target: not null })
                 {
                     var src = mapped.Value.Source;
@@ -318,7 +344,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (!byName.Contains(param.Name))
+                if (!byName.Contains(param.Name) || directives?.IgnoredMember(param) is not null)
                 {
                     return false;
                 }

@@ -698,6 +698,9 @@ Obsolete constructors and the implicit record copy constructor (`R(R original)`)
 a source member onto a differently-named constructor parameter. A parameter that sets a member of its own name (`text`
 sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]`.
 
+**So does `[MapIgnore]`.** An ignored member has no source, so its parameter is left out of the call and takes its
+default, and a constructor that can do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.
+
 **All conversions apply to constructor parameters.** `CreateChecked` narrowing, `IParsable<T>` string parsing, enum
 conversions, nullable unwrap, and `T?→U?` null-preserving mapping all work identically on constructor parameters.
 

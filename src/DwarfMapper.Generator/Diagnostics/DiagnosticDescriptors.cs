@@ -835,12 +835,13 @@ namespace DwarfMapper.Generator.Diagnostics
             helpLinkUri: HelpBase + "dwarf078");
 
         /// <summary>
-        ///     <c>[MapIgnore]</c> on a <c>required</c> destination member, which cannot work.
+        ///     <c>[MapIgnore]</c> on a destination member that has to be given a value: a <c>required</c> one, or one that a
+        ///     constructor parameter without a default sets. It cannot work.
         /// </summary>
         /// <remarks>
-        ///     Ignoring the member omits it from the generated object initializer, and C# refuses that with
+        ///     Ignoring a <c>required</c> member omits it from the generated object initializer, and C# refuses that with
         ///     <c>CS9035</c> — reported against generated code the consumer never wrote, with nothing linking it
-        ///     back to the attribute that caused it.
+        ///     back to the attribute that caused it. Ignoring the other kind had no effect at all until round 37 (M-15).
         ///     <para>
         ///         The most-repeated friction point of the Round-18 migration: three separate conversions hit it
         ///         independently and each reinvented the same workaround. It is common in migrating code
@@ -851,7 +852,8 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor IgnoredRequiredMember = new(
             "DWARF079",
             "[MapIgnore] cannot ignore a required member",
-            "Destination member '{0}' is `required`, so ignoring it would emit an object initializer that omits " + "it — which does not compile (CS9035). Supply a placeholder with [MapValue(\"{0}\", …)], map it, or " + "drop `required` from the member.",
+            // {1} says which of the two it is and names that one's ways out, which differ: [MapValue] cannot fill a parameter.
+            "Destination member '{0}' cannot be ignored: {1}",
             Category,
             DiagnosticSeverity.Error,
             true,

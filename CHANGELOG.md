@@ -150,6 +150,17 @@ section must stay under 125,000 characters.
   `InDto Conv(In i)` beside the `string Conv(int i)` a member names was never asked for an `In`: the object was mapped
   member by member, or it was `DWARF005`. Such a method is found by its types again. Fix: if a mapper relied on that,
   give the method another name.
+- **`[MapIgnore]` holds for a member that a constructor sets.** The constructor was given the source's value for the
+  member all the same, in every form an ignore is written in (on the method, on the mapper, `[MapIgnore<TTarget>]`,
+  `MapConfig`, on the member itself), and nothing reported that the ignore did nothing. That is every member of a
+  positional record, and any member that a constructor parameter sets. The parameter of an ignored member is now left
+  out of the call and takes its default, and a constructor that can do without it is preferred to one that cannot. A
+  parameter without a default cannot be left out, so the ignore is refused with `DWARF079` (Error), which used to be
+  about `required` members alone. A `[MapProperty]` for the ignored member, under either of its two names, is `DWARF012`
+  as it is elsewhere. A projection can leave no argument out, so there an ignored member whose parameter has a default is
+  refused too (`DWARF028`). Fix: give the parameter a default, map it from another source member, or mark a constructor
+  without it `[DwarfMapperConstructor]`. An ignore written for the whole mapper but meant for one map belongs on the
+  method of that map, or in `[MapIgnore<TTarget>("…")]`.
 
 ### New diagnostics
 
@@ -289,6 +300,8 @@ section must stay under 125,000 characters.
 - **A `[MapDerivedType]` method whose parameter is named with a keyword compiles under `ReferenceHandling = Preserve`.**
   `AnimalDto Map(Animal @class)` was repeated without the `@` in the private copy of the dispatch that a member's
   mapping calls, so the generated file did not parse.
+- **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the
+  initializer, and the only sign was CS9035 inside the generated file.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

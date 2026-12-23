@@ -1615,7 +1615,15 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Diagnostics,
                 acc.IgnorableNamesMemo);
 
+            // Every ignore of the pair, for the same reason: a parameter whose member is ignored has no source.
+            var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
+            foreach (var i in ReadIgnores(method)) ignores.Add(i);
+            foreach (var pim in MatchPairIgnores(decls.PairIgnores, targetType)) ignores.Add(pim);
+
             // Choose construction strategy for the target type, now with the full rename set visible.
+            var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
+                ignores,
+                IgnorableMemberNames(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo));
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1623,14 +1631,12 @@ namespace DwarfMapper.Generator.Pipeline
                 out var objInitOnly,
                 policy.AllowNonPublic,
                 sourceType,
-                explicitMaps);
+                ctorDirectives);
             if (ctor is null)
             {
                 return;
             }
 
-            var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-            foreach (var i in ReadIgnores(method)) ignores.Add(i);
             // A forward [ReverseMap] method with no inverse declared → DWARF052.
             if (HasReverseMap(method))
             {
@@ -1666,7 +1672,6 @@ namespace DwarfMapper.Generator.Pipeline
                     mapPropExtras.Add(pe);
                 }
 
-            foreach (var pim in MatchPairIgnores(decls.PairIgnores, targetType)) ignores.Add(pim);
             var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
             foreach (var pv in MatchPairValues(decls.PairValues, targetType))
                 if (methodValueTargets.Add(pv.Target))
@@ -1740,7 +1745,7 @@ namespace DwarfMapper.Generator.Pipeline
                         PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
                         methodLocation,
                         acc.Diagnostics,
-                        explicitMaps,
+                        ctorDirectives,
                         decls.AllMethods,
                         decls.MapperMethods,
                         acc.Synthesized,
@@ -3172,6 +3177,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // a different question of it — see CtorSetsRequiredMembers.
                 var genCtorSetsRequired = false;
                 HashSet<string>? genFactoryExcluded = null;
+                var genDirectives = DirectivesForTheConstructor(genExplicit,
+                    genIgnores,
+                    IgnorableMemberNames(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableNamesMemo));
 
                 if (genFactory is not null)
                 {
@@ -3191,7 +3199,7 @@ namespace DwarfMapper.Generator.Pipeline
                              out var genObjInitOnly,
                              policy.AllowNonPublic,
                              genSrc,
-                             genExplicit) is not { } genCtor)
+                             genDirectives) is not { } genCtor)
                 {
                     continue;
                 }
@@ -3209,7 +3217,7 @@ namespace DwarfMapper.Generator.Pipeline
                             PolicySettings(policy, decls, genComp, policy.ClassAutoNest),
                             genLoc,
                             acc.Diagnostics,
-                            genExplicit,
+                            genDirectives,
                             decls.AllMethods,
                             decls.MapperMethods,
                             acc.Synthesized,
@@ -3504,6 +3512,9 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<string> nestedConsumed;
             HashSet<string> nestedRequiredMustInit;
             HashSet<string>? nestedFactoryExcluded = null;
+            var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
+                nestedIgnores,
+                IgnorableMemberNames(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo));
 
             if (nestedFactory is not null)
             {
@@ -3521,7 +3532,7 @@ namespace DwarfMapper.Generator.Pipeline
                          out var nestedObjInitOnly,
                          policy.AllowNonPublic,
                          nestedSrc,
-                         nestedExplicit) is not { } nestedCtor)
+                         nestedDirectives) is not { } nestedCtor)
             {
                 // DWARF025/026 already reported; skip body emission for this pair.
                 acc.NestedRegistry.ClearCurrentPair();
@@ -3542,7 +3553,7 @@ namespace DwarfMapper.Generator.Pipeline
                         PolicySettings(policy, decls, ctx.SemanticModel.Compilation, pairAutoNest),
                         nestedLocation,
                         acc.Diagnostics,
-                        nestedExplicit,
+                        nestedDirectives,
                         decls.AllMethods,
                         decls.MapperMethods,
                         acc.Synthesized,
