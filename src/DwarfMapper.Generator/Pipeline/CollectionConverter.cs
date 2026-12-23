@@ -852,7 +852,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Size is known up front (src.Length / src.Count): allocate the exact array once and fill it by
                     // index. Cheapest possible independent copy — one allocation, no List growth/reallocation, no
                     // per-Add bounds+version checks — and the source is enumerated exactly ONCE.
-                    e.Writer.Line("var __a = new " + e.Elem + "[" + cap + "];");
+                    e.Writer.Line("var __a = " + ArrayNewExpr(e.Elem, cap) + ";");
                     e.Writer.Line("var __i = 0;");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __a[__i++] = " + e.Item + "; }");
                     e.Writer.Line("return __a;");
@@ -1346,22 +1346,19 @@ namespace DwarfMapper.Generator.Pipeline
         // ─── Helpers ─────────────────────────────────────────────────────────────
 
         /// <summary>
-        ///     Generates a correct C# array creation expression for element type <paramref name="elem" />
-        ///     with a size expression. Handles jagged arrays like <c>int[]</c> → <c>new int[n][]</c>
-        ///     instead of the invalid <c>new int[][n]</c>.
+        ///     The expression that creates an array of <paramref name="elem" />. C# writes the size in the FIRST brackets of the new
+        ///     array, and those of an element that is an array itself come after them: <c>new long[n][][]</c>, <c>new int[n][,]</c>.
+        ///     A <c>?</c> closes the element, whatever brackets it has: <c>new long[]?[n]</c>.
         /// </summary>
         private static string ArrayNewExpr(string elem, string sizeExpr)
         {
-            // If elem ends with "[]", it's a jagged array element.
-            // C# syntax: new ElemBase[size][] (size goes on the FIRST bracket)
-            if (elem.EndsWith("[]", StringComparison.Ordinal))
+            var brackets = elem.Length;
+            while (elem[brackets - 1] == ']')
             {
-                var baseType = elem.Substring(0, elem.Length - 2);
-                var bracketRep = elem.Substring(baseType.Length); // "[]"
-                return "new " + baseType + "[" + sizeExpr + "]" + bracketRep;
+                brackets = elem.LastIndexOf('[', brackets - 1);
             }
 
-            return "new " + elem + "[" + sizeExpr + "]";
+            return "new " + elem.Substring(0, brackets) + "[" + sizeExpr + "]" + elem.Substring(brackets);
         }
 
         /// <summary>

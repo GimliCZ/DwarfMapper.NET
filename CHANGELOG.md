@@ -411,6 +411,9 @@ section must stay under 125,000 characters.
   accepted and gave CS0029 inside the generated file. It is `DWARF050` now.
 - **A partial method with both halves written by hand is not implemented again.** It got a second body in the generated file
   (CS0757). It is a method like any other now, and converts what it converts.
+- **Arrays of arrays of arrays compile.** A `long[][][]` made from an `int[][][]`, and an `IEnumerable<long[]>` made from a
+  `List<int[]>`, were created with the size in the wrong brackets (`new long[][][n]`): CS0178 and CS1586 inside the generated
+  file.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
