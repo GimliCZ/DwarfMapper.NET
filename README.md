@@ -521,8 +521,9 @@ public partial class OrderMapper
 - **Custom conversions** use `[MapProperty(src, tgt, Use = nameof(Method))]`, where `Method` takes the source member
   type and returns the destination type. Of overloads, the one closest to the source member's type is meant. A method named
   this way is for the members that name it: it converts nothing else, and the directives of a mapping method named this
-  way apply to no other member. They hold for the object it maps and for those of the same types inside it. A method that
-  no `Use` names is found by its types.
+  way apply to no other member. They hold for the object it maps and for those of the same types inside it; what another
+  mapping method of the mapper takes over on the way is mapped by that one, with all that is in it. A method that no
+  `Use` names is found by its types.
 - **Null substitution & conditions**: `[MapProperty(src, tgt, NullSubstitute = "(none)")]` emits `src ?? "(none)"` for a
   nullable source (members and constructor arguments without a converter; the value is type-checked → `DWARF049`).
   `[MapProperty(src, tgt, When = nameof(Predicate))]` guards the assignment — `if (Predicate(s)) dst.X = …;` — where
@@ -646,8 +647,8 @@ case-insensitively) and emitted directly: `Tenant = tenant`. Precedence is `[Map
 parameter > by-name source member. An extra parameter that matches no destination is the `DWARF047` suggestion. Extra
 parameters are **not** propagated into nested mappings (the nested mapper keeps its single-source signature) — pass
 values explicitly where needed. The method's own directives do hold for an object of the same types inside the one it
-maps, unless another method of the mapper maps those types. A map of a collection, a `[MapDerivedType]` method and the
-map of a union take none (`DWARF003`).
+maps, unless another method of the mapper maps those types or takes over an object on the way there. A map of a
+collection, a `[MapDerivedType]` method and the map of a union take none (`DWARF003`).
 
 **Hooks.** `[BeforeMap]` (`void Hook(TSource)`) and `[AfterMap]` (`void Hook(TTarget)` or `void Hook(TSource, TTarget)`)
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination

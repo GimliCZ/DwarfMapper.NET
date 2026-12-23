@@ -3424,23 +3424,27 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     <c>ReferenceHandling = Preserve</c>: refuses a map with helpers of its own (<see cref="HasHelpersOfItsOwn" />)
-        ///     where one call can lead to an object of its pair inside it and to one outside.
+        ///     where one call can lead to an object of its pair inside it and to one outside, and the two would be mapped otherwise.
         /// </summary>
         /// <remarks>
         ///     One call keeps one object for each it has met, by the object and the type it became, and hands it out wherever it
         ///     is met again: a list of the pair, or an object that holds one, too. Mapped in two ways, it would be the one that
         ///     was reached first, for both. Asked of the call graph, so two maps of a pair that no call leads to both of stay.
+        ///     And asked of the helpers, not of the attributes: many of those make no difference to an object
+        ///     (<c>[MapIgnoreSource]</c>), and a mapper was refused for them (round 37, E-22).
         /// </remarks>
         private static void RefuseTwoWaysToMapOneObject(
             MapperDeclarations decls,
             NestedMappingRegistry nestedRegistry,
+            List<MapMethodModel> methods,
             Dictionary<string, HashSet<string>> allCallGraph,
             List<DiagnosticInfo> diagnostics)
         {
             foreach (var method in decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => HasHelpersOfItsOwn(decls, m)))
             {
                 var (its, others) = nestedRegistry.HelpersOf(method);
-                if (its is null || !others.Exists(other => allCallGraph.Keys.Any(map => CanReach(allCallGraph, map, its) && CanReach(allCallGraph, map, other))))
+                if (its is null || !others.Exists(other => MapOtherwise(Helper(its), Helper(other)) &&
+                                                           allCallGraph.Keys.Any(map => CanReach(allCallGraph, map, its) && CanReach(allCallGraph, map, other))))
                 {
                     continue;
                 }
@@ -3456,6 +3460,20 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             static string Written(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+
+            MapMethodModel? Helper(string name) => methods.Find(map => StringComparer.Ordinal.Equals(map.MethodName, name));
+        }
+
+        /// <summary>
+        ///     Whether two helpers of one pair give an object other values. Each calls helpers of its own for what is inside, and those
+        ///     differ in nothing else: a map speaks of its own pair alone, whatever it leads to. One that was refused has no model;
+        ///     that is reported, and nobody can tell what it would have done.
+        /// </summary>
+        private static bool MapOtherwise(MapMethodModel? one, MapMethodModel? other)
+        {
+            return one is not null && other is not null &&
+                   !(one.ConstructorArguments.Select(ByWhatItMakes).SequenceEqual(other.ConstructorArguments.Select(ByWhatItMakes)) &&
+                     new HashSet<MemberMap>(one.Members.Select(ByWhatItMakes)).SetEquals(other.Members.Select(ByWhatItMakes)));
         }
 
         /// <summary>Whether a <c>[GenerateMap]</c> declares exactly this pair.</summary>

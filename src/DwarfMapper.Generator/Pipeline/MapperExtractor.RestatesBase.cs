@@ -304,27 +304,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     What <paramref name="map" /> gives each member of its target, in the order it does: through the constructor, under
         ///     the name of the member the parameter sets, and then by itself - which stays, where it gives a member both.
         /// </summary>
-        /// <remarks>
-        ///     Without what only says WHERE the value goes: that is a matter of the target's shape, and two targets of one
-        ///     hierarchy differ in it without a difference in the mapping. And without what only says how a call is written - the
-        ///     ending of a helper that the map has for itself, the cast that tells an overload from a closer one: the member is
-        ///     mapped as the other one's is.
-        /// </remarks>
         private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, Dictionary<string, ISymbol> members)
         {
             return map.ConstructorArguments.Select(argument => (Member: SetBy(argument.TargetName), Value: argument))
                 .Concat(map.Members.Select(member => (Member: member.TargetName, Value: member)))
                 .GroupBy(given => given.Member, StringComparer.Ordinal)
-                .Select(given => (given.Key, ByWhatItMakes(given.Key, given.Last().Value)));
-
-            static MemberMap ByWhatItMakes(string member, MemberMap value) => value with
-            {
-                TargetName = member,
-                ConverterMethod = GeneratedNames.WithoutEnding(value.ConverterMethod),
-                ConverterParameter = value.ConverterParameter is { } parameter ? parameter with { ArgumentCast = null } : null,
-                MustInitialize = false,
-                SourceReachesSourceType = false
-            };
+                .Select(given => (given.Key, ByWhatItMakes(given.Last().Value) with { TargetName = given.Key }));
 
             // As the map itself has it (ConstructorDirectives.ParameterNamed): the member spelled like the parameter comes first, but
             // no field comes before a property.
@@ -334,6 +319,23 @@ namespace DwarfMapper.Generator.Pipeline
                 .ThenByDescending(member => StringComparer.Ordinal.Equals(member.Key, parameter))
                 .Select(member => member.Key)
                 .FirstOrDefault() ?? parameter;
+        }
+
+        /// <summary>
+        ///     What <paramref name="value" /> gives its member, without what only says WHERE the value goes: that is a matter of the
+        ///     target's shape, and two targets of one hierarchy differ in it without a difference in the mapping. And without what
+        ///     only says how a call is written - the ending of a helper that the map has for itself, the cast that tells an overload
+        ///     from a closer one: the member is mapped as the other one's is.
+        /// </summary>
+        private static MemberMap ByWhatItMakes(MemberMap value)
+        {
+            return value with
+            {
+                ConverterMethod = GeneratedNames.WithoutEnding(value.ConverterMethod),
+                ConverterParameter = value.ConverterParameter is { } parameter ? parameter with { ArgumentCast = null } : null,
+                MustInitialize = false,
+                SourceReachesSourceType = false
+            };
         }
 
         private static string Join(List<string> names)

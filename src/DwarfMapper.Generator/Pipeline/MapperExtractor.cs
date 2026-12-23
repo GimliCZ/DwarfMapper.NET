@@ -486,7 +486,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Preserve: a declared map that another map calls keeps identity in the caller's map ──
             if (isPreserveMode)
             {
-                RefuseTwoWaysToMapOneObject(decls, nestedRegistry, allCallGraph, diagnostics);
+                RefuseTwoWaysToMapOneObject(decls, nestedRegistry, methods, allCallGraph, diagnostics);
                 KeepMapsNamedByUseApart(methods, mapperReservedConverters);
                 ShareTheIdentityMapWithDeclaredMaps(methods, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             }

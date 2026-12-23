@@ -132,8 +132,10 @@ attribute. Two consequences follow from it, and both are enforced:
   borrow one. Of overloads, the one closest to the member's type is dedicated, as in a call written by hand; another
   method of the same name stays on offer.
   A **mapping** method dedicated this way still maps by its own directives what it finds of its own types inside the
-  object it is given, and only there. (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such
-  objects in two ways is `DWARF032`.)
+  object it is given, and only there. What another mapping method takes over on the way is mapped by that one, with all
+  that is in it; a directive written for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`) holds there too.
+  (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such objects in two ways, to different
+  values, is `DWARF032`.)
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
 

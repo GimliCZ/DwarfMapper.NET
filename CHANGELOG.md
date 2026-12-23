@@ -171,11 +171,12 @@ section must stay under 125,000 characters.
   takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for no user inside:
   a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of two
   `[MapDerivedType]` methods for one pair, the second took the directives of the first for the arm of its own type. Both
-  follow their own now, as a method that takes the source alone does. Under `ReferenceHandling = Preserve` one object has
-  one counterpart, so a mapper in which one call would map objects of the pair in two ways is refused (`DWARF032`). Fix:
-  to have the directives everywhere, write them for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`,
-  `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them, declare a mapping method for the
-  pair that has none.
+  follow their own now, as a method that takes the source alone does. What another mapping method of the mapper takes over
+  on the way is mapped by that one, as before, with all that is in it. Under `ReferenceHandling = Preserve` one object has
+  one counterpart, so a mapper in which one call would map objects of the pair in two ways, to different values, is refused
+  (`DWARF032`). Fix: to have the directives everywhere, write them for the pair on the mapper class
+  (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them,
+  declare a mapping method for the pair that has none.
 - **`RequiredMapping = Both` asks every map the mapper declares.** A `[GenerateMap]` pair, a map of a collection or a
   dictionary, a `[MapDerivedType]` method and the map of a union never reported a source member that nothing reads
   (`DWARF039`), nor did a span or stream map whose elements are collections. A pair answers for itself now, a map of a
@@ -237,8 +238,8 @@ section must stay under 125,000 characters.
   left to its default, a member the `[MapConstructor]` factory sets, one put together from dotted targets, a `[MapProperty]`
   with `Use`, `When`, `NullSubstitute` or `StringFormat` beside it, or two of the three directives for one member. Fix:
   remove the directive where you want the copy the member had.
-- **`[RestatesBase]` compares every member the base pair settles, and so reports drift it passed over (`DWARF085`,
-  Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
+- **`[RestatesBase]` compares what a constructor sets and what the base pair ignores too, and so reports drift it passed
+  over (`DWARF085`, Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
   `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived
   pair's `Map` and `Update` the first alone was checked. A base pair that only dispatches, a `[MapDerivedType]` map over
   abstract types, has no member to compare; the attribute did nothing there, and is now refused with `DWARF084`. Fix:

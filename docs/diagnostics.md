@@ -375,7 +375,7 @@ reconnected. **Fix:** map the member without naming a method.
 a mapping method say holds for every object of its pair inside the one it maps. The rest of the mapper maps the pair
 without them when a member names the method with `Use`, or when it takes further parameters and so is called by nobody
 but you. An object that one call reaches both inside and outside would get the counterpart that is made first, whichever
-that is. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
+that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one, is no reason. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
 `[MapProperty<TSource, TTarget>("…", "…")]`), or declare another mapping method for the pair: the objects inside are
 mapped by that one then.
 
@@ -1276,14 +1276,15 @@ pair-scoped attributes, `[MapDerivedType]` and the policy layer.
 The **resolved mappings**, not the attribute text. That is what catches a restatement which is present but no
 longer does the same thing — the case a "mirrors base" comment convention cannot see.
 
-Every member the base pair settles is compared, whoever sets it: a value the map assigns and one a constructor takes
-are the same mapping when the value is the same. A parameter goes by the name of the member it sets, in the message and
+A member is compared whether the map assigns it or a constructor takes it: the two are the same mapping when the value
+is the same. A parameter goes by the name of the member it sets, in the message and
 in `Overrides`, and a dotted target by its whole name (`Address.City`). A `[MapIgnore]` counts as well: the base pair
 leaves that member alone, and a derived pair that maps it has to say that it means to.
 
 Where a pair has several maps, each map of the derived pair is compared with the one of its own kind: an update-into
 with an update-into, then the one that takes the same mapping parameters, then the one of the same name. What builds the
-object is not compared (a constructor, a factory), and neither are hooks, which run for every pair their types fit.
+object is not compared (a constructor, a factory), so a member that nothing but the factory of the base pair sets is not
+missed in a derived pair that has none. Neither are hooks, which run for every pair their types fit.
 Projections, span maps and stream maps are left out: they map a sequence, and the pair is one of objects.
 
 Auto-matched members are compared too and agree trivially. A member the derived target **redeclares with a

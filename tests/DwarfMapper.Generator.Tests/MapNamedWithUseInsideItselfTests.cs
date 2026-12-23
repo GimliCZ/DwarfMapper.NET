@@ -207,6 +207,108 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("Short", source[refusal.Location.SourceSpan.Start..refusal.Location.SourceSpan.End]);
         }
 
+        // A user is mapped by one of two helpers where Short takes a parameter more, and Crew leads from its own to the other.
+        private const string Parameterized = " public partial UserDto Short(User u, int more); public partial TeamDto Crew(Team t); public partial TicketDto Open(Ticket t);";
+
+        private const string AloneAndRest = "alone {Of(m.Short(Make(), 1))}, one {Of(t.One)}, lead {Of(t.Team.Lead)}";
+
+        /// <summary>
+        ///     What it says need not make a difference to a user. Then both ways give one result, and there is nothing to refuse: the
+        ///     refusal hit every map with an attribute, whatever that says (round 37, E-22).
+        /// </summary>
+        [Theory]
+        [InlineData("[MapIgnoreSource(\"Other\")]")]
+        [InlineData("[MapProperty(\"Dropped\", \"Dropped\")]")]
+        [InlineData("[MapProperty(\"Team\", \"Team\")] [MapProperty(\"Rows\", \"Rows\")]")]
+        [InlineData("[AutoNest(true)]")]
+        public void Where_an_object_has_one_copy_a_map_that_says_nothing_new_is_as_good_as_any(string directives)
+        {
+            Assert.Equal($"alone {With}, one {With}, two {With}, all {With}, lead {With}", Run(Source("struct", Preserve, directives + "public partial UserDto Short(User u);" + Open)));
+            foreach (var kind in new[] { "class", "struct" })
+                Assert.Equal($"alone {With}, one {With}, lead {With}", Run(Source(kind, Preserve, directives + Parameterized, AloneAndRest)));
+        }
+
+        /// <summary>A difference need not show in every user: a null, or a user a guard turns away, is enough of one.</summary>
+        [Theory]
+        [InlineData("[MapIgnore(\"Dropped\")]")]
+        [InlineData("[MapProperty(\"Other\", \"Dropped\")]")]
+        [InlineData("[MapProperty(\"Dropped\", \"Dropped\", When = nameof(Always))]")]
+        [InlineData("[MapProperty(\"Dropped\", \"Dropped\", Use = nameof(Same))]")]
+        [InlineData("[MapNullSkip]")]
+        public void Where_an_object_has_one_copy_a_map_that_says_something_new_is_refused(string directives)
+        {
+            const string methods = " private static bool Always(User u) => true; private static int Same(int number) => number;";
+            foreach (var kind in new[] { "class", "struct" })
+            {
+                var source = Source(kind, Preserve, directives + Parameterized + methods, AloneAndRest);
+                var refusal = Assert.Single(GeneratorTestHarness.Run(source, NullableContextOptions.Disable).Diagnostics, d => d.Id == "DWARF032");
+                Assert.StartsWith("What 'Short' says about 'User' holds for every 'User' inside the one it maps", refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>What a constructor is given is compared as well as what is assigned.</summary>
+        [Theory]
+        [InlineData("[MapProperty(\"Dropped\", \"Dropped\")]", false)]
+        [InlineData("[MapProperty(\"Other\", \"Dropped\")]", true)]
+        public void Where_an_object_has_one_copy_a_constructors_argument_can_be_the_difference(string directives, bool refused)
+        {
+            var source = Source("class", Preserve, directives + Parameterized, AloneAndRest)
+                .Replace("public class UserDto {", "public class UserDto { [DwarfMapperConstructor] public UserDto(int dropped) { Dropped = dropped; } public UserDto() { }", StringComparison.Ordinal);
+            if (refused)
+            {
+                Assert.Single(GeneratorTestHarness.Run(source, NullableContextOptions.Disable).Diagnostics, d => d.Id == "DWARF032");
+            }
+            else
+            {
+                Assert.Equal($"alone {With}, one {With}, lead {With}", Run(source));
+            }
+        }
+
+        /// <summary>One of the two ways may have been refused for a reason of its own. That is said, and nobody can tell what it would have done.</summary>
+        [Fact]
+        public void Where_an_object_has_one_copy_a_way_that_is_refused_is_not_compared()
+        {
+            var source = Source("class", Preserve, "[MapProperty(\"Other\", \"extra\")]" + Parameterized, AloneAndRest)
+                .Replace("public class UserDto {", "public class UserDto { public UserDto(int extra) { }", StringComparison.Ordinal);
+            var ids = GeneratorTestHarness.Run(source, NullableContextOptions.Disable).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Distinct();
+            Assert.Equal(["DWARF024"], ids);
+        }
+
+        /// <summary>The same where it is the way of the map itself that is refused: a team inside it leads to users in both.</summary>
+        [Fact]
+        public void Where_an_object_has_one_copy_a_way_of_its_own_that_is_refused_is_not_compared()
+        {
+            var source = $$"""
+                #nullable disable
+                using DwarfMapper; namespace Demo;
+                public struct User    { public Pair Two { get; set; } public int Number { get; set; } }
+                public struct UserDto { [DwarfMapperConstructor] public UserDto(PairDto two, int number) { Number = number; } public int Number { get; } }
+                public class Pair    { public User One { get; set; } public Team Team { get; set; } }
+                public class PairDto { public UserDto One { get; set; } public TeamDto Team { get; set; } }
+                public class Team    { public User Lead { get; set; } }
+                public class TeamDto { public UserDto Lead { get; set; } }
+                [DwarfMapper({{Preserve}})]
+                public partial class M
+                {
+                    [MapIgnore("Number")] public partial UserDto Short(User u, int more);
+                    public partial TeamDto Crew(Team t);
+                }
+                """;
+            var ids = GeneratorTestHarness.Run(source, NullableContextOptions.Disable).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Distinct();
+            // The users that Crew leads to have a map, whose argument leads back to a user: a report of its own.
+            Assert.Equal(["DWARF030", "DWARF079"], ids.Order(StringComparer.Ordinal));
+        }
+
+        /// <summary>One user met in both ways is one copy still.</summary>
+        [Fact]
+        public void Where_an_object_has_one_copy_both_ways_lead_to_it()
+        {
+            const string read = "{Shared(m)}";
+            var source = Source("class", Preserve, "[MapIgnoreSource(\"Other\")]" + Parameterized, read)
+                .Replace("private static User Leaf()", "private static bool Shared(M m) { var leaf = Leaf(); var d = m.Short(new User { Staff = new() { leaf }, Named = new(), Row = [], Rows = new(), Team = new() { Lead = leaf } }, 1); return ReferenceEquals(d.Staff[0], d.Team.Lead); } private static User Leaf()", StringComparison.Ordinal);
+            Assert.Equal("True", Run(source));
+        }
+
         [Fact]
         public void Where_an_object_has_one_copy_each_of_two_such_maps_says_so()
         {
