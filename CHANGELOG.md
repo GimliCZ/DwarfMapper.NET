@@ -83,8 +83,8 @@ section must stay under 125,000 characters.
   now the new `DWARFR18` (Error), the registry's `DWARF007`. What C# converts implicitly (`int?` to `long?`) still
   maps. Fix: map the pair with a `[DwarfMapper]` class, which maps nullable values and takes a converter for the rest;
   for `DWARFR18`, make the member settable or write `[MapIgnore]` on the source member.
-- **An `[AfterMap]` hook that takes a struct target by value is refused wherever the struct is mapped (`DWARF023`).** A
-  declared map already said so. A `[GenerateMap]` pair, a nested member, a collection element and a `[MapDerivedType]`
+- **An `[AfterMap]` hook that takes a struct target by value is refused by every map that would call it (`DWARF023`).**
+  A declared map already said so. A `[GenerateMap]` pair, a nested member, a collection element and a `[MapDerivedType]`
   dispatch left the hook out without a word, and the value it was to fix stayed as mapped. Take the target by `ref`, or
   declare a parameter type the struct does not convert to. The report no longer withholds the whole mapper.
 - **Hooks run for nested objects under `ReferenceHandling = Preserve` and `OnCycle = SetNull` as they do by default.**
@@ -167,16 +167,16 @@ section must stay under 125,000 characters.
   `int Conv(Shape s)`, a member of a derived type got what `int Conv(Circle c, int digits = 2)` made of it, or a `params` or
   a generic method, and nothing reported it. None of these is a converter for the member, and none is called any more. Fix:
   where the other method is the one you want, give it the member's type as its only parameter and name it with `Use`.
-- **What a mapping method says about its pair holds for the objects of the pair inside the one it maps.** A method that
-  takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for no user inside:
-  a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of two
-  `[MapDerivedType]` methods for one pair, the second took the directives of the first for the arm of its own type. Both
-  follow their own now, as a method that takes the source alone does. What another mapping method of the mapper takes over
-  on the way is mapped by that one, as before, with all that is in it. Under `ReferenceHandling = Preserve` one object has
-  one counterpart, so a mapper in which one call would map objects of the pair in two ways, to different values, is refused
-  (`DWARF032`). Fix: to have the directives everywhere, write them for the pair on the mapper class
-  (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them,
-  declare a mapping method for the pair that has none.
+- **What a mapping method says about its pair holds for members and elements of that pair inside the object it maps.** A
+  method that takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for
+  no user inside: a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of
+  two `[MapDerivedType]` methods for one pair, the second took the directives of the first for the arm of its own type.
+  Both follow their own now, as a method that takes the source alone does. What another mapping method of the mapper
+  takes over on the way is mapped by that one, as before, with all that is in it. Under `ReferenceHandling = Preserve`
+  one object has one counterpart, so a mapper in which one call would map objects of the pair in two ways, to different
+  values, is refused (`DWARF032`). Fix: to have the directives for all of them, write them for the pair on the mapper
+  class (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without
+  them, declare a mapping method for the pair that has none.
 - **`RequiredMapping = Both` asks every map the mapper declares.** A `[GenerateMap]` pair, a map of a collection or a
   dictionary, a `[MapDerivedType]` method and the map of a union never reported a source member that nothing reads
   (`DWARF039`), nor did a span or stream map whose elements are collections. A pair answers for itself now, a map of a
@@ -191,17 +191,17 @@ section must stay under 125,000 characters.
   out of the call and takes its default, and a constructor that can do without it is preferred to one that cannot. A
   parameter without a default cannot be left out, so the ignore is refused with `DWARF079` (Error), which used to be
   about `required` members alone. A `[MapProperty]` for the ignored member, under either of its two names, is `DWARF012`
-  as it is elsewhere. A projection can leave no argument out, so there an ignored member whose parameter has a default is
-  refused too (`DWARF028`). Fix: give the parameter a default, map it from another source member, or mark a constructor
-  without it `[DwarfMapperConstructor]`. An ignore written for the whole mapper but meant for one map belongs on the
-  method of that map, or in `[MapIgnore<TTarget>("…")]`.
-- **A `[MapIgnore]` on the mapper holds wherever a pair the mapper declares is mapped.** A member, an element or a
-  dictionary value of the pair is mapped by a method of its own where the declared one cannot be called: under
-  `ReferenceHandling = Preserve` and `OnCycle = SetNull`, and in every mode when the pair is declared by a method that
-  updates an object or takes further parameters. That method looked at the ignore only for a pair declared by a partial
-  method that takes the source alone, so for a `[GenerateMap]` pair and for the other methods it set the member that the
-  declared map leaves alone. Fix: if the nested object is meant to have the member, write the ignore for the pairs it is
-  about, `[MapIgnore<TTarget>("…")]`.
+  as it is elsewhere. A projection can leave no argument out, so a member that its method or the mapper ignores is
+  refused there although the parameter has a default (`DWARF028`). Fix: give the parameter a default, map it from
+  another source member, or mark a constructor without it `[DwarfMapperConstructor]`. An ignore written for the whole
+  mapper but meant for one map belongs on the method of that map, or in `[MapIgnore<TTarget>("…")]`.
+- **A `[MapIgnore]` on the mapper holds where `.Map` meets a pair the mapper declares inside another object.** A member,
+  an element or a dictionary value of the pair is mapped by a method of its own where the declared one cannot be called:
+  under `ReferenceHandling = Preserve` and `OnCycle = SetNull`, and in every mode when the pair is declared by a method
+  that updates an object or takes further parameters. That method looked at the ignore only for a pair declared by a
+  partial method that takes the source alone, so for a `[GenerateMap]` pair and for the other methods it set the member
+  that the declared map leaves alone. Fix: if the nested object is meant to have the member, write the ignore for the
+  pairs it is about, `[MapIgnore<TTarget>("…")]`.
 - **`IgnoreObsoleteMembers` holds for a member that a constructor sets, and inside the objects of a projection.** The
   option leaves an `[Obsolete]` member out of the map, but a constructor's parameter for such a member was given the
   source's value all the same, by `.Map` and by `.Project`, and nothing reported it. Below its top level a projection

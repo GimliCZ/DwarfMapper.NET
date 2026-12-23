@@ -24,7 +24,7 @@ namespace DwarfMapper
     ///     </para>
     ///     <para>
     ///         The directive holds wherever the member's value comes from, and whoever sets the member, a constructor
-    ///         included. Where it cannot be followed it is <c>DWARF022</c> too, and never ignored.
+    ///         included. A member that cannot be filled that way is <c>DWARF022</c> too.
     ///     </para>
     /// </remarks>
     [DwarfSurface(SurfaceCategory.ConsumerDirective, ProbeKey = "reinterpretable-array-member",
