@@ -106,7 +106,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            copied = member with { ShareEmptyFallback = share.EmptyFallback, ShareGuardsDefault = share.GuardsDefault };
+            copied = member with { ShareEmptyFallback = share.EmptyFallback, SourceGuardsOnDefault = share.GuardsDefault };
             return true;
         }
 

@@ -13,7 +13,8 @@ namespace DwarfMapper
     ///         With it, a <see langword="null" /> source member never overwrites the destination's current value:
     ///         the generated code emits <c>if (src.X is not null) dst.X = …;</c> for nullable-source,
     ///         post-construction-settable members. That is the patch-merge idiom — the thing AutoMapper spelled
-    ///         <c>ForAllMembers(o =&gt; o.Condition((_, _, src) =&gt; src != null))</c>.
+    ///         <c>ForAllMembers(o =&gt; o.Condition((_, _, src) =&gt; src != null))</c>. An
+    ///         <c>ImmutableArray&lt;T&gt;</c> nobody has set (<c>default</c>) counts as null.
     ///     </para>
     ///     <para>
     ///         <b>Why this exists.</b> AutoMapper's <c>ForAllMembers</c> was configured <i>per map</i>, while

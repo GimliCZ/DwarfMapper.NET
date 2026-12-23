@@ -142,7 +142,8 @@ namespace DwarfMapper
         ///     <para>
         ///         This is the equivalent of AutoMapper's
         ///         <c>ForAllMembers(o =&gt; o.Condition((_, _, srcMember) =&gt; srcMember != null))</c> — the common
-        ///         "don't clobber data with nulls" guard when sanitizing/merging. Non-nullable value-type members
+        ///         "don't clobber data with nulls" guard when sanitizing/merging. An <c>ImmutableArray&lt;T&gt;</c> nobody
+        ///         has set (<c>default</c>) counts as null. Other non-nullable value-type members
         ///         (which can never be null) are unaffected; <c>required</c> and <c>init</c>-only members are always
         ///         assigned (they cannot be deferred) and so are unaffected too. So is a member with its own
         ///         <c>[MapProperty(NullSubstitute = …)]</c>: the substitute says what a null becomes for that member, and
@@ -199,6 +200,7 @@ namespace DwarfMapper
         ///         <see cref="NullCollectionStrategy.AsEmpty" /> (default): a null source
         ///         produces an empty target; the mapper never throws <see cref="NullReferenceException" />
         ///         for a null collection. A target written <c>ImmutableArray&lt;T&gt;?</c> keeps the null in either mode.
+        ///         An <c>ImmutableArray&lt;T&gt;</c> nobody has set (<c>default</c>) counts as null.
         ///     </para>
         ///     <para>
         ///         <see cref="NullCollectionStrategy.AsNull" />: a null source propagates as

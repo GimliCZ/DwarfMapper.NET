@@ -5,7 +5,8 @@ using System;
 namespace DwarfMapper
 {
     /// <summary>
-    ///     Controls how a null source collection/dictionary is mapped.
+    ///     Controls how a null source collection/dictionary is mapped, and an <c>ImmutableArray&lt;T&gt;</c> nobody has set
+    ///     (<c>default</c>), which counts as null.
     /// </summary>
     public enum NullCollectionStrategy
     {

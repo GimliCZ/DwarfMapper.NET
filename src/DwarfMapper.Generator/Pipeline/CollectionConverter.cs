@@ -490,7 +490,8 @@ namespace DwarfMapper.Generator.Pipeline
             string Item,
             bool Identity,
             bool NullAsNull,
-            bool ThreadCtx);
+            bool ThreadCtx,
+            string SourceIsNone);
 
         private static void EmitBody(
             CodeWriter w,
@@ -509,7 +510,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // Built ONCE, from the values every arm passed identically; the arms below now differ
             // only in what is actually different about them.
-            var e = new CollectionEmit(w, name, srcParamType, elemFq, item, identity, shape.NullAsNull, threadCtx);
+            var e = new CollectionEmit(w, name, srcParamType, elemFq, item, identity, shape.NullAsNull, threadCtx, "src " + IsNone(srcType));
             switch (shape.Target)
             {
                 case TargetKind.Array:
@@ -592,13 +593,13 @@ namespace DwarfMapper.Generator.Pipeline
                 if (e.Identity && shape.SourceIsArray && !registerBeforeFill && !e.ThreadCtx)
                 {
                     // e.Identity array→array: Clone() fast-path (only safe without register-before-fill / ctx threading).
-                    e.Writer.Line("return src is null ? " + emptyExpr + " : (" + e.Elem + "[])src.Clone();");
+                    e.Writer.Line("return " + e.SourceIsNone + " ? " + emptyExpr + " : (" + e.Elem + "[])src.Clone();");
                 }
                 else if (shape.Count != CountKind.None)
                 {
                     var countExpr = shape.Count == CountKind.Length ? "src.Length" : "src.Count";
                     var arrayAlloc = ArrayNewExpr(e.Elem, countExpr);
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     if (registerBeforeFill)
                     {
                         e.Writer.Line("if (ctx.TryGetReference<" + e.Elem + "[]>(src, out var __cc)) return __cc;");
@@ -649,7 +650,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // cannot be reconstructed correctly because the final array doesn't exist until after fill.
                     // That degenerate case is documented: register-before-fill is structurally impossible for
                     // unknown-count sources mapping to an array target. Two-parents-sharing is fully correct.
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     if (registerBeforeFill)
                     {
                         e.Writer.Line("if (ctx.TryGetReference<" + e.Elem + "[]>(src, out var __cc)) return __cc;");
@@ -709,11 +710,11 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 if (e.Identity && !registerBeforeFill && !e.ThreadCtx)
                 {
-                    e.Writer.Line("return src is null ? " + emptyExpr + " : new " + listFq + "(" + shape.SourceExpr + ");");
+                    e.Writer.Line("return " + e.SourceIsNone + " ? " + emptyExpr + " : new " + listFq + "(" + shape.SourceExpr + ");");
                 }
                 else if (registerBeforeFill)
                 {
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("if (ctx.TryGetReference<" + listFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + listFq + "(" + CapacityArg(shape) + ");");
                     e.Writer.Line("ctx.SetReferenceAs<" + listFq + ">(src, __r);");
@@ -726,7 +727,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // contains the (..., ctx, depth + 1) arguments and ctx is in scope from the signature.
                     // Pre-size from the known source count (CapacityArg) so large lists don't repeatedly
                     // double+copy their backing array — same rationale as the array/dictionary paths.
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
 
                     var capacity = CapacityArg(shape);
 
@@ -783,11 +784,11 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 if (e.Identity && IsHashSetType(srcType) && !registerBeforeFill && !e.ThreadCtx)
                 {
-                    e.Writer.Line("return src is null ? " + emptyExpr + " : new " + setFq + "(" + shape.SourceExpr + ");");
+                    e.Writer.Line("return " + e.SourceIsNone + " ? " + emptyExpr + " : new " + setFq + "(" + shape.SourceExpr + ");");
                 }
                 else if (registerBeforeFill)
                 {
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("if (ctx.TryGetReference<" + setFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + setFq + "(" + CapacityArg(shape) + ");");
                     e.Writer.Line("ctx.SetReferenceAs<" + setFq + ">(src, __r);");
@@ -796,7 +797,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
                 else
                 {
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("var __r = new " + setFq + "(" + CapacityArg(shape) + ");");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
                     e.Writer.Line("return __r;");
@@ -839,7 +840,7 @@ namespace DwarfMapper.Generator.Pipeline
             var cap = CapacityArg(shape);
             using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + paramType + " src" + ctxParams + ")"))
             {
-                e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                 if (cap.Length > 0)
                 {
                     // Size is known up front (src.Length / src.Count): allocate the exact array once and fill it by
@@ -885,13 +886,13 @@ namespace DwarfMapper.Generator.Pipeline
                     // Identity elements without ctx threading: copy straight into the ImmutableArray via CreateRange.
                     // The element type is STATED, not inferred: inferred from an ImmutableArray<string> source it is
                     // `string`, and the result is CS8619 against an ImmutableArray<string?> return type (round 33).
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("return global::System.Collections.Immutable.ImmutableArray.CreateRange<" + e.Elem + ">(" + srcExpr + ");");
                 }
                 else
                 {
                     // Need element conversion or ctx threading: build a List first, then CreateRange.
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("var __buf = new global::System.Collections.Generic.List<" + e.Elem + ">();");
                     e.Writer.Line("foreach (var __item in " + srcExpr + ") { __buf.Add(" + e.Item + "); }");
                     e.Writer.Line("return global::System.Collections.Immutable.ImmutableArray.CreateRange(__buf);");
@@ -922,12 +923,12 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     // The element type is STATED, as in EmitImmutableArray: inferring it from the source drops a
                     // target-only `?` and makes the return CS8619.
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("return " + createRange + "<" + e.Elem + ">(" + srcExpr + ");");
                 }
                 else
                 {
-                    e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                    e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("var __buf = new global::System.Collections.Generic.List<" + e.Elem + ">();");
                     e.Writer.Line("foreach (var __item in " + srcExpr + ") { __buf.Add(" + e.Item + "); }");
                     e.Writer.Line("return " + createRange + "(__buf);");
@@ -959,7 +960,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + e.SrcParamType + " src" + ctxParams + ")"))
             {
-                e.Writer.Line("if (src is null) return " + emptyExpr + ";");
+                e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
 
                 // Materialize the mapped elements in SOURCE enumeration order.
                 string seq;
@@ -1793,9 +1794,9 @@ namespace DwarfMapper.Generator.Pipeline
 
             /// <summary>
             ///     The expression to enumerate the source with — <c>src</c>, or <c>src.GetValueOrDefault()</c> when
-            ///     the source is a struct collection lifted to <c>Nullable&lt;T&gt;</c>. The preceding
-            ///     <c>if (src is null)</c> guard still runs on the nullable itself, so the unwrap is only reached
-            ///     when a value is present.
+            ///     the source is a struct collection lifted to <c>Nullable&lt;T&gt;</c>. What stands before it
+            ///     (<see cref="IsNone" />) is asked of the nullable itself, so the unwrap is only reached when there is a
+            ///     collection in it.
             /// </summary>
             public string SourceExpr => ValueOfSource(SourceIsValueType);
 
@@ -1815,5 +1816,18 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return sourceIsValueType ? "src.GetValueOrDefault()" : "src";
         }
+
+        /// <summary>
+        ///     What asks whether there is no collection. A null is none, and neither is an <c>ImmutableArray&lt;T&gt;</c> nobody
+        ///     has set (round 37, C-06): a struct around no array, which throws whatever it is asked for, and what a member is
+        ///     left as when a body does not mention it. Both get the answer <c>NullCollections</c> gives.
+        /// </summary>
+        internal static string IsNone(ITypeSymbol collection)
+        {
+            return ImmutabilityProof.GuardsOnDefault(collection) ? "is not " + ArrayThatIsSet : "is null";
+        }
+
+        /// <summary>The pattern of an <c>ImmutableArray&lt;T&gt;</c>, or of one that may be null, with an array in it.</summary>
+        internal const string ArrayThatIsSet = "{ IsDefault: false }";
     }
 }

@@ -29,18 +29,18 @@ namespace DwarfMapper.Generator.Tests
             " static string Text(object? v) => v switch { null => \"null\", string s => s, IDictionary d => \"{\" + string.Join(\",\", d.Keys.Cast<object>().Select(k => k + \":\" + Text(d[k]))) + \"}\", " +
             "IEnumerable e => \"[\" + string.Join(\",\", v.GetType().Name.Contains(\"Set\") ? e.Cast<object?>().Select(Text).OrderBy(t => t, StringComparer.Ordinal) : e.Cast<object?>().Select(Text)) + \"]\", _ => v.ToString()! }; }\n";
 
-        // The type, one with something in it, and one without: null, where the type has a null.
-        private static readonly (string Type, string Value, string? Nothing)[] Sources =
+        // The type, one with something in it, and one without: null, where the type has a null, and the ImmutableArray<T> nobody has set (C-06).
+        private static readonly (string Type, string Value, string? Nothing, string? Unset)[] Sources =
         [
-            ("List<int>?", "new List<int> { 1, 2 }", "null"),
-            ("ImmutableArray<int>", "ImmutableArray.Create(1, 2)", null),
-            ("ImmutableArray<int>?", "ImmutableArray.Create(1, 2)", "null"),
-            ("Row", "new Row(1, 2)", null),
-            ("Row?", "new Row(1, 2)", "null"),
-            ("Dictionary<string, int>?", "new Dictionary<string, int> { [\"a\"] = 1 }", "null"),
-            ("Bag<int>", "new Bag<int>(\"a\", 1)", null),
-            ("Bag<int>?", "new Bag<int>(\"a\", 1)", "null"),
-            ("ImmutableArray<KeyValuePair<string, int>>?", "ImmutableArray.Create(new KeyValuePair<string, int>(\"a\", 1))", "null"),
+            ("List<int>?", "new List<int> { 1, 2 }", "null", null),
+            ("ImmutableArray<int>", "ImmutableArray.Create(1, 2)", null, "default"),
+            ("ImmutableArray<int>?", "ImmutableArray.Create(1, 2)", "null", "default(ImmutableArray<int>)"),
+            ("Row", "new Row(1, 2)", null, null),
+            ("Row?", "new Row(1, 2)", "null", null),
+            ("Dictionary<string, int>?", "new Dictionary<string, int> { [\"a\"] = 1 }", "null", null),
+            ("Bag<int>", "new Bag<int>(\"a\", 1)", null, null),
+            ("Bag<int>?", "new Bag<int>(\"a\", 1)", "null", null),
+            ("ImmutableArray<KeyValuePair<string, int>>?", "ImmutableArray.Create(new KeyValuePair<string, int>(\"a\", 1))", "null", "default(ImmutableArray<KeyValuePair<string, int>>)"),
         ];
 
         private static readonly Dictionary<string, string> Options = new(StringComparer.Ordinal)
@@ -126,13 +126,17 @@ namespace DwarfMapper.Generator.Tests
 
                 // A map that is itself given a null for a class throws, whatever it maps.
                 var none = !IsNullable(from) ? full : !IsStruct(from) && place is "declared" or "generated" ? "ArgumentNullException" : OfNothing(to, options);
-                return new[] { (Said: answers[0], Expected: full), (Said: answers[1], Expected: none) }
+
+                // (A query guards what may be null, and asks nothing of an array. The same type on both sides is handed over as it is.)
+                var unset = place == "projected" || Array.Find(Sources, source => source.Type == from).Unset is null ? full
+                    : from == to && IsNullable(from) && place is not ("declared" or "generated") ? "InvalidOperationException" : OfNothing(to, options);
+                return new[] { (Said: answers[0], Expected: full), (Said: answers[1], Expected: none), (Said: answers[2], Expected: unset) }
                     .Where(answer => answer.Said != answer.Expected).Select(answer => $"{from} into {to}: {answer.Said} and not {answer.Expected}");
             }).ToList();
             Assert.True(wrong.Count == 0, string.Join("\n", wrong));
         }
 
-        // What each pair makes of the source with something in it, and of the one without.
+        // What each pair makes of the source with something in it, of the one without, and of the array nobody has set.
         private static List<string[]> Run(string options, string place, List<(string From, string To)> pairs)
         {
             string Each(string separator, Func<string, string, string, string> text) =>
@@ -145,8 +149,8 @@ namespace DwarfMapper.Generator.Tests
                     ? $"public record B({Each(", ", (_, to, n) => $"{Holding(to)} P{n}")});"
                     : $"public class B {{ {Each(" ", (_, to, n) => $"public {Holding(to)} P{n} {{ get; set; }} = default!;")} }}");
                 maps = place switch { "updated" => "public partial B Map(A a, B b);", "projected" => "public partial IQueryable<B> Map(IQueryable<A> a);", _ => "public partial B Map(A a);" };
-                made = "var one = Of(Make.One); var none = Of(Make.None);";
-                read = Each(", ", (_, _, n) => $"new[] {{ Show.Of(() => one.Value.P{n}{member.Read}), Show.Of(() => none.Value.P{n}{member.Read}) }}");
+                made = $"var one = Of(Make.One); var none = Of(Make.None); var unset = Of(Make.{(place == "projected" ? "One" : "Unset")});";
+                read = Each(", ", (_, _, n) => $"new[] {{ Show.Of(() => one.Value.P{n}{member.Read}), Show.Of(() => none.Value.P{n}{member.Read}), Show.Of(() => unset.Value.P{n}{member.Read}) }}");
                 var a = $"new A {{ {Each(", ", (from, _, n) => $"P{n} = {member.Value.Replace("v", $"make.{Name(from)}", StringComparison.Ordinal)}")} }}";
                 made += $" static Lazy<B> Of(Make make) => new(() => new M().Map({place switch { "updated" => a + ", new B())", "projected" => $"new[] {{ {a} }}.AsQueryable()).Single()", _ => a + ")" }});";
             }
@@ -160,14 +164,14 @@ namespace DwarfMapper.Generator.Tests
                 read = Each(", ", (from, _, n) =>
                 {
                     var map = place == "declared" ? $"new M().Map{n}" : $"new M{n}().Map";
-                    return $"new[] {{ Show.Of(() => {map}(Make.One.{Name(from)}!)), Show.Of(() => {map}(Make.None.{Name(from)}!)) }}";
+                    return $"new[] {{ Show.Of(() => {map}(Make.One.{Name(from)}!)), Show.Of(() => {map}(Make.None.{Name(from)}!)), Show.Of(() => {map}(Make.Unset.{Name(from)}!)) }}";
                 });
             }
 
             string Name(string type) => "S" + Array.FindIndex(Sources, s => s.Type == type).ToString(CultureInfo.InvariantCulture);
-            string Values(Func<(string Type, string Value, string? Nothing), string> value) => string.Join(", ", Sources.Select(s => $"{Name(s.Type)} = {value(s)}"));
+            string Values(Func<(string Type, string Value, string? Nothing, string? Unset), string> value) => string.Join(", ", Sources.Select(s => $"{Name(s.Type)} = {value(s)}"));
             var source = Head + types + $"\n[DwarfMapper{Options[options]}] public partial class M {{ {maps} }}\n" +
-                         $"public class Make {{ {string.Join(" ", Sources.Select(s => $"public {s.Type} {Name(s.Type)};"))} public static Make One => new() {{ {Values(s => s.Value)} }}; public static Make None => new() {{ {Values(s => s.Nothing ?? s.Value)} }}; }}\n" +
+                         $"public class Make {{ {string.Join(" ", Sources.Select(s => $"public {s.Type} {Name(s.Type)};"))} public static Make One => new() {{ {Values(s => s.Value)} }}; public static Make None => new() {{ {Values(s => s.Nothing ?? s.Value)} }}; public static Make Unset => new() {{ {Values(s => s.Unset ?? s.Value)} }}; }}\n" +
                          $"public static class Probe {{ public static List<string[]> Run() {{ {made} return new() {{ {read} }}; }} }}\n";
 
             return Assert.IsType<List<string[]>>(Value(source));
@@ -258,6 +262,94 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Equal(expected, Value(source));
             Assert.DoesNotContain(GeneratedNames.Collection, GeneratorTestHarness.Run(source).GeneratedSource, StringComparison.Ordinal);
+        }
+
+        // A body that says nothing of an ImmutableArray<T> leaves it unset. That is no value to take over, as a null is none.
+        [Theory]
+        [InlineData("(SkipNullSourceMembers = true)", "public partial B Map(A a);", "Map(a)")]
+        [InlineData("(SkipNullSourceMembers = true)", "public partial B Map(A a, B b);", "Map(a, new B())")]
+        [InlineData("", "[MapNullSkip] public partial B Map(A a);", "Map(a)")]
+        [InlineData("", "[MapNullSkip] public partial B Map(A a, B b);", "Map(a, new B())")]
+        [InlineData("(SkipNullSourceMembers = true, ReferenceHandling = ReferenceHandlingStrategy.Preserve)", "public partial B Map(A a);", "Map(a)")]
+        [InlineData("(SkipNullSourceMembers = true)", "private static B Make(A a) => new B();", "Map(a)")]
+        public void An_unset_array_is_skipped_where_a_null_is(string options, string map, string call)
+        {
+            ArgumentNullException.ThrowIfNull(map);
+            var pairs = new[] { "List<int>?", "ImmutableArray<int>", "ImmutableArray<int>?" }
+                .SelectMany(from => new[] { "int[]", "List<int>", "List<long>", "HashSet<string>", "ImmutableArray<int>", "ImmutableArray<int>?", "ImmutableArray<long>", "ImmutableArray<string>?" }.Select(to => (From: from, To: to))).ToList();
+            string Each(string separator, Func<string, string, int, string> text) => string.Join(separator, pairs.Select((pair, i) => text(pair.From, pair.To, i)));
+            string Of(string type, string number) => type.TrimEnd('?') switch
+            {
+                "int[]" => $"new int[] {{ {number} }}", "HashSet<string>" => $"new HashSet<string> {{ \"{number}\" }}", "ImmutableArray<string>" => $"ImmutableArray.Create(\"{number}\")",
+                "ImmutableArray<long>" => $"ImmutableArray.Create({number}L)", "ImmutableArray<int>" => $"ImmutableArray.Create({number})", var list => $"new {list} {{ {number} }}",
+            };
+            var attributes = map.Contains("Make", StringComparison.Ordinal) ? "[GenerateMap<A, B>] [MapConstructor<A, B>(\"Make\")] " : "";
+            string Source(Func<string, string> value) => Head +
+                $"public class A {{ {Each(" ", (from, _, n) => $"public {from} P{n} {{ get; set; }} = {value(from)};")} }}\npublic class B {{ {Each(" ", (_, to, n) => $"public {to} P{n} {{ get; set; }} = {Of(to, "9")};")} }}\n" +
+                $"{attributes}[DwarfMapper{options}] public partial class M {{ {map} }}\n" +
+                $"public static class Probe {{ public static List<string> Run() {{ var a = new A(); var b = new M().{call}; return new() {{ {Each(", ", (_, _, n) => $"Show.Of(() => b.P{n})")} }}; }} }}\n";
+
+            Assert.Equal(pairs.Select(_ => "[1]"), Assert.IsType<List<string>>(Value(Source(from => Of(from, "1")))));
+            Assert.Equal(pairs.Select(_ => "[9]"), Assert.IsType<List<string>>(Value(Source(from => from.StartsWith("List", StringComparison.Ordinal) ? "null" : "default(ImmutableArray<int>)"))));
+        }
+
+        [Theory]
+        [InlineData("ImmutableArray<int>", "a.V is { IsDefault: false }")]
+        [InlineData("ImmutableArray<int>?", "a.V is { IsDefault: false }")]
+        [InlineData("ImmutableList<int>?", "a.V is not null")]
+        public void An_array_that_is_skipped_when_unset_is_asked_for_that_once(string type, string guard)
+        {
+            var source = Head + $"public class A {{ public {type} V {{ get; set; }} }} public class B {{ public {type} V {{ get; set; }} }}\n" +
+                         "[DwarfMapper(SkipNullSourceMembers = true)] public partial class M { public partial B Map(A a); }";
+
+            Assert.Contains($"if ({guard}) __dwarf_target.V = a.V;", GeneratorAssert.EmitsCompilableCode(source), StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("ImmutableArray<int>", "List<int>", "InvalidOperationException")]
+        [InlineData("ImmutableArray<int>", "long[]", "InvalidOperationException")]
+        [InlineData("ImmutableArray<int>?", "List<int>", "[]")]
+        [InlineData("ImmutableArray<int>?", "long[]", "[]")]
+        public void A_query_guards_an_unset_array_where_it_guards_a_null(string from, string to, string expected)
+        {
+            // The documented bound: a query guards what may be null, and nothing else. To the type's own == an unset array is null.
+            var source = Head + $"public class A {{ public {from} V {{ get; set; }} = default(ImmutableArray<int>); }} public class B {{ public {to} V {{ get; set; }} = default!; }}\n" +
+                         "[DwarfMapper] public partial class M { public partial IQueryable<B> Map(IQueryable<A> a); }\n" +
+                         "public static class Probe { public static string Run() => Show.Of(() => new M().Map(new[] { new A() }.AsQueryable()).Single().V); }\n";
+
+            Assert.Equal(expected, Value(source));
+        }
+
+        public static TheoryData<string, string> Trees()
+        {
+            var rows = new TheoryData<string, string>();
+            foreach (var options in new[] { "default", "AsNull", "SetNull", "Preserve", "Preserve, AsNull" })
+            foreach (var from in new[] { "ImmutableArray<Node>", "ImmutableArray<Node>?", "ImmutableArray<KeyValuePair<string, Node>>", "ImmutableArray<KeyValuePair<string, Node>>?" })
+                rows.Add(options, from);
+
+            return rows;
+        }
+
+        // A tree, whose leaves have no array: the helpers are those of a type that leads back to itself.
+        [Theory]
+        [MemberData(nameof(Trees))]
+        public void The_leaf_of_a_tree_has_an_unset_array(string options, string from)
+        {
+            ArgumentNullException.ThrowIfNull(from);
+            var pairs = IsDictionary(from);
+            var targets = (pairs ? new[] { "Dictionary<string, *>", "IReadOnlyDictionary<string, *>", "ImmutableDictionary<string, *>" } : ["*[]", "List<*>", "HashSet<*>", "IEnumerable<*>", "Stack<*>", "ImmutableArray<*>", "ImmutableList<*>"])
+                .SelectMany(to => new[] { to, to + "?" }).ToList();
+            string Each(string separator, Func<string, int, string> text) => string.Join(separator, targets.Select((to, i) => text(to.Replace("*", $"D{i}", StringComparison.Ordinal), i)));
+            var source = Head +
+                         $"public class Node {{ public int N {{ get; set; }} public {from} Kids {{ get; set; }} = default({from.TrimEnd('?')}); }}\n" +
+                         Each("\n", (to, i) => $"public class D{i} {{ public int N {{ get; set; }} public {to} Kids {{ get; set; }} = default!; }}") + "\n" +
+                         $"[DwarfMapper{Options[options]}] public partial class M {{ {Each(" ", (_, i) => $"public partial D{i} Map{i}(Node a);")} }}\n" +
+                         $"public static class Probe {{ public static List<string> Run() {{ var leaf = new Node {{ N = 2 }}; var root = new Node {{ N = 1, Kids = ImmutableArray.Create({(pairs ? "new KeyValuePair<string, Node>(\"a\", leaf)" : "leaf")}) }}; " +
+                         $"return new() {{ {Each(", ", (_, i) => $"Show.Of(() => {{ var kid = new M().Map{i}(root).Kids{(targets[i].StartsWith("ImmutableArray", StringComparison.Ordinal) && targets[i].EndsWith('?') ? "!.Value" : "!")}.Single(){(pairs ? ".Value" : "")}; return kid.N + Show.Of(() => kid.Kids); }})")} }}; }} }}\n";
+
+            var said = Assert.IsType<List<string>>(Value(source));
+
+            Assert.Empty(targets.Zip(said).Where(row => row.Second != "2" + OfNothing(row.First, options)).Select(row => $"{row.First}: {row.Second} and not 2{OfNothing(row.First, options)}"));
         }
 
         // What its elements go through: two of them, and what is said of both.

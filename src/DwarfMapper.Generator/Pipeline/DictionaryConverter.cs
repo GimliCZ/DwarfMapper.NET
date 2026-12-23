@@ -195,7 +195,7 @@ namespace DwarfMapper.Generator.Pipeline
                         ? "null"
                         : "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">.Empty";
 
-                    w.Line("if (src is null) return " + emptyImm + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyImm + ";");
                     // Build through ImmutableDictionary.CreateBuilder and assign by INDEXER — deliberately NOT
                     // CreateRange (audit ISSUE-005), matching the mutable path exactly. CreateRange THROWS on a
                     // duplicate key, so the two dictionary paths disagreed on the same input: when the key CONVERSION
@@ -210,7 +210,7 @@ namespace DwarfMapper.Generator.Pipeline
                 else
                 {
                     var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
-                    w.Line("if (src is null) return " + emptyDict + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyDict + ";");
                     if (effectivePreserve)
                     {
                         w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
@@ -290,7 +290,7 @@ namespace DwarfMapper.Generator.Pipeline
                     var emptyImm = nullAsNull
                         ? "null"
                         : "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">.Empty";
-                    w.Line("if (src is null) return " + emptyImm + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyImm + ";");
                     // Builder with INDEXER semantics, matching the mutable path exactly. CreateRange THROWS on a
                     // duplicate key, so the two dictionary paths disagreed on the same input: when the key CONVERSION
                     // collapses two source keys onto one target key (enum->string by name, a case change, a narrowing),
@@ -305,7 +305,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
                     var emptyDict = nullAsNull ? "null" : "new " + retTypeFq + "()";
-                    w.Line("if (src is null) return " + emptyDict + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyDict + ";");
                     if (registerBeforeFill)
                     {
                         w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");

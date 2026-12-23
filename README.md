@@ -625,7 +625,7 @@ Read-only / interface shapes (`IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCo
 it produces an empty target collection; set `NullCollections = NullCollectionStrategy.AsNull` to propagate null
 instead where the target member can hold it (a non-nullable one still gets an empty collection). A target written
 `ImmutableArray<T>?` keeps the null in either mode. A source collection that is a struct, `ImmutableArray<T>` or one of
-your own, is mapped like any other, with a `?` and without. A method of yours that converts the **whole** collection is
+your own, is mapped like any other, with a `?` and without; an `ImmutableArray<T>` nobody has set counts as null. A method of yours that converts the **whole** collection is
 called where a `[MapProperty]` names it with `Use`; everywhere else the elements are mapped, and `DWARF106` (Info) names
 the method. An unsupported collection/dictionary target type is `DWARF027`, unless a method on the mapper makes it from the
 source.

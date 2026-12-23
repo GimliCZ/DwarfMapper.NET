@@ -241,6 +241,11 @@ section must stay under 125,000 characters.
   refused (`DWARF104`), and so is a projection of it (`DWARF028`), as they are without the `?`. One in which nothing can
   change is still handed over. Fix: where the lists are meant to be shared, name a method with `Use` that returns what it
   is given.
+- **Under `SkipNullSourceMembers` and `[MapNullSkip]` an `ImmutableArray<T>` nobody has set leaves the destination alone.**
+  The skip guarded nullable members only. So an array that a request had not mentioned replaced the destination's with an
+  empty one where it was shared or copied in one block, and threw where its elements were converted. It is no more a
+  value to take over than a null is. Fix: where the destination is to be emptied, set the source to
+  `ImmutableArray<T>.Empty`.
 
 ### New diagnostics
 
@@ -446,6 +451,11 @@ section must stay under 125,000 characters.
   is not nullable (`CS0266`). A struct that is an `IReadOnlyDictionary<TKey, TValue>` did not compile into a
   `Dictionary<TKey, TValue>` or one of its interfaces (`CS1061`). `.Project` handed such a dictionary on as it is, where it
   refuses every other (`DWARF028`).
+- **An `ImmutableArray<T>` nobody has set is mapped as a null collection is.** A member that a request does not mention is
+  left as `default(ImmutableArray<T>)`, a struct around no array. Mapping it threw `NullReferenceException` or
+  `InvalidOperationException` wherever its elements were converted, and gave an empty collection where they were copied in
+  one block. It gives an empty collection everywhere now, or null where `NullCollections = AsNull` or the destination asks
+  for one.
 - **Each `[FlattenGraph]` walk goes by its own directive.** Two methods of a mapper that flatten the same nodes shared one
   walk. With `[MapDerivedType]` arms of its own the second method used those of the first: it made the first one's DTOs, or
   threw `ArgumentException` for a node it has an arm for. And where one starts from a `Node` and the other from a
