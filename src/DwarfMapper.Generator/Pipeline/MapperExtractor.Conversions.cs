@@ -115,11 +115,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (useMethod is not null)
             {
-                foreach (var m in allMethods)
+                foreach (var m in OverloadsTaking(compilation, allMethods, useMethod, srcType))
                     // Union conversions count here (round 35 T23): an explicit converter whose parameter is the union
                     // receives a case-typed member the way a call written by hand would, and so may its result go
                     // into a union member.
-                    if (string.Equals(m.Name, useMethod, StringComparison.Ordinal) && HasImplicitOrUnionConversion(compilation, srcType, m.ParamType) && HasImplicitOrUnionConversion(compilation, m.ReturnType, tgtType))
+                    if (HasImplicitOrUnionConversion(compilation, m.ReturnType, tgtType))
                     {
                         // B4 / DWARF032: Under Preserve mode, a Use= converter pointing to an
                         // arbitrary user function cannot participate in reference-identity tracking —
@@ -966,6 +966,25 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return reserved;
+        }
+
+        /// <summary>
+        ///     The method called <paramref name="name" /> that a call with a <paramref name="given" /> goes to: of the overloads that
+        ///     take it, the closest one, which is C#'s own choice. All that take it when none is closest.
+        /// </summary>
+        /// <remarks>
+        ///     A <c>Use</c> was answered with the first one declared, so a map was worked out for a method C# does not call
+        ///     (round 37, M-17).
+        /// </remarks>
+        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> OverloadsTaking(
+            Compilation compilation,
+            IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> methods,
+            string name,
+            ITypeSymbol given)
+        {
+            var taking = methods.Where(m => string.Equals(m.Name, name, StringComparison.Ordinal) && HasImplicitOrUnionConversion(compilation, given, m.ParamType)).ToList();
+            var closest = taking.FindAll(m => taking.TrueForAll(other => HasImplicitOrUnionConversion(compilation, m.ParamType, other.ParamType)));
+            return closest.Count > 0 ? closest : taking;
         }
 
         private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> CollectMethods(
