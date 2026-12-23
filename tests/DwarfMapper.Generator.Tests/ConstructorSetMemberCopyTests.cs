@@ -269,6 +269,22 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("True", Run(Taken(way, "MapShare", "Leaf")));
         }
 
+        /// <summary>And an argument that is found by its name, where no directive says a word about the member.</summary>
+        [Theory]
+        [InlineData("positional")]
+        [InlineData("get-only")]
+        [InlineData("required")]
+        public void An_immutable_argument_found_by_its_name_is_shared_too(string shape)
+        {
+            var source = Source(Target(shape, "ImmutableList<string>", "Frozen"), "", "d.Frozen[0]")
+                .Replace("public Inner Deep { get; set; } = new();", "public Inner Deep { get; set; } = new(); public ImmutableList<string> Frozen { get; set; } = ImmutableList.Create(\"f\");", StringComparison.Ordinal);
+            var generated = GeneratorTestHarness.Run(source).GeneratedSource;
+
+            Assert.Equal("f", Run(source));
+            Assert.Contains("rozen: s.Frozen ?? global::System.Collections.Immutable.ImmutableList<string>.Empty", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("__DwarfMapColl_", generated, StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData("flattened")]
         [InlineData("path")]
