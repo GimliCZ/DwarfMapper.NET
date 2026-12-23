@@ -371,11 +371,12 @@ would break that, and the message says which of them it found.
 method: another reference to the same object would get a counterpart of its own, and a cycle through it would not be
 reconnected. **Fix:** map the member without naming a method.
 
-**One call would map objects of a pair in two ways.** What `[MapIgnore]`, `[MapProperty]` and the other directives on
-a mapping method say holds for every object of its pair inside the one it maps. The rest of the mapper maps the pair
-without them when a member names the method with `Use`, or when it takes further parameters and so is called by nobody
-but you. An object that one call reaches both inside and outside would get the counterpart that is made first, whichever
-that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one, is no reason. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
+**One call would map objects of a pair in two ways.** What `[MapIgnore]`, `[MapProperty]` and the other directives on a
+mapping method say holds for the members, elements and dictionary values of its pair inside the object it maps. The rest
+of the mapper maps the pair without them when a member names the method with `Use`, or when it takes further parameters
+and so is called by nobody but you. An object that one call reaches both inside and outside would get the counterpart
+that is made first, whichever that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one,
+is no reason. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
 `[MapProperty<TSource, TTarget>("…", "…")]`), or declare another mapping method for the pair: the objects inside are
 mapped by that one then.
 
@@ -1113,10 +1114,10 @@ A parameter that has a default is left to it, and of several constructors one wi
 is reported. `[MapValue]` is no way out here: it does not reach a constructor parameter (`DWARF042`). In a projection a
 default does not help either, since an expression tree can leave no argument out; that is `DWARF028`.
 
-**`IgnoreObsoleteMembers`** leaves an `[Obsolete]` member out as a `[MapIgnore]` does, so one that is `required`, or that
-a parameter without a default sets, is reported as well. Besides the ways above, a `[MapProperty]` that names the member
-maps it all the same. No directive reaches an object inside a projection: map that type at runtime, or mark a constructor
-that does without the member.
+**`IgnoreObsoleteMembers`** leaves an `[Obsolete]` member out as a `[MapIgnore]` does, so one that is `required`, or
+that a parameter without a default sets, is reported as well. Besides the ways above, a `[MapProperty]` that names the
+member maps it all the same. It cannot name a member of an object inside a projected one: map that type at runtime, or
+mark a constructor that does without the member.
 
 ---
 
