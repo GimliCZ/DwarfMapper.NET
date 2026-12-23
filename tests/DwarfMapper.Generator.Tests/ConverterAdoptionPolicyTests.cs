@@ -175,6 +175,50 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(1, generated.Split("Decorate(").Length - 1);
         }
 
+        /// <summary>
+        ///     The overload a <c>Use</c> means is the one C# calls, the closest to the value, and it has to give what the member
+        ///     holds. A wider one that does was taken for it, and the call in the generated file gave the wrong type.
+        /// </summary>
+        [Fact]
+        public void A_Use_whose_closest_overload_gives_something_else_is_refused()
+        {
+            const string source = """
+                using DwarfMapper;
+                namespace Demo;
+                public class Src { public int Number { get; set; } }
+                public class Dst { public System.Uri? Number { get; set; } }
+                [DwarfMapper]
+                public partial class M
+                {
+                    private static System.Uri Conv(long l) => new("urn:" + l);
+                    private static string Conv(int i) => "#" + i;
+                    [MapProperty(nameof(Src.Number), nameof(Dst.Number), Use = nameof(Conv))] public partial Dst Map(Src s);
+                }
+                """;
+            GeneratorAssert.Reports(source, "DWARF014");
+        }
+
+        /// <summary>Where no overload is the closest by its type alone, C# still picks one, and the member gets what it gives.</summary>
+        [Theory]
+        [InlineData("private static string Conv(ushort v) => \"U\"; private static string Conv(short v) => \"S\";", "S")]
+        [InlineData("private static string Conv(long v) => \"L\"; private static string Conv(byte v) => \"B\";", "B")]
+        public void A_Use_runs_the_overload_that_is_called(string overloads, string expected)
+        {
+            var source = $$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class Src { public byte Number { get; set; } }
+                public class Dst { public string Number { get; set; } = ""; }
+                [DwarfMapper]
+                public partial class M { [MapProperty(nameof(Src.Number), nameof(Dst.Number), Use = nameof(Conv))] public partial Dst Map(Src s); {{overloads}} }
+                public static class Probe { public static string Run() => new M().Map(new Src()).Number; }
+                """;
+            var (_, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.Empty(errors);
+
+            Assert.Equal(expected, assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
         [Fact]
         public void A_MapConstructor_factory_is_withheld_too()
         {

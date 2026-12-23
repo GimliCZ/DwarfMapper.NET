@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: MapperExtractor.MarkRecursionCapableCallers — self-recursive method keeps already-flagged edges, redirects rest, adds depth companion
+// Covers: MapperExtractor.MarkRecursionCapableCallers — self-recursive method keeps already-flagged edges, redirects rest, adds depth companion;
+// a helper upgrade alone keeps the fixed point running
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -53,7 +54,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static List<MapMethodModel> Run()
         {
             var methods = new List<MapMethodModel> { Declared("Map", Edges("M"), Edges("c")) };
-            MapperExtractor.MarkRecursionCapableCallers(methods, Names(Helper), Names("Map", "Other"), 128);
+            MapperExtractor.MarkRecursionCapableCallers(methods, new NestedMappingRegistry(), Names(Helper), Names("Map", "Other"), 128, new Dictionary<string, int>(StringComparer.Ordinal));
             return methods;
         }
 
@@ -93,6 +94,25 @@ namespace DwarfMapper.Generator.Tests.Coverage
             Assert.Equal(128, companion.MaxDepth);
             AssertPatched(companion.Members.ToArray(), "M");
             AssertPatched(companion.ConstructorArguments.ToArray(), "c");
+        }
+
+        // A helper is upgraded once one of its elements takes the context, and an upgraded inner helper is such an
+        // element. The registry records an inner helper before the outer one that calls it (the inner is built first),
+        // so one pass upgrades both - but the fixed point must not rest on that order: an outer helper seen BEFORE its
+        // inner one in a pass is upgraded on the next pass, which has to run because the inner one was upgraded.
+        [Fact]
+        public void A_helper_recorded_before_the_helper_it_calls_is_upgraded_on_the_next_pass()
+        {
+            var registry = new NestedMappingRegistry();
+            var reSynthesized = new List<string>();
+            registry.RecordCtxUpgradeCandidate(Collection + "Outer", [(Collection + "Inner", null)], _ => reSynthesized.Add("outer"));
+            registry.RecordCtxUpgradeCandidate(Collection + "Inner", [("Map", "global::Demo.Node")], _ => reSynthesized.Add("inner"));
+            var recursionCapable = Names();
+
+            MapperExtractor.MarkRecursionCapableCallers([], registry, recursionCapable, Names("Map"), 64, new Dictionary<string, int>(StringComparer.Ordinal));
+
+            Assert.Equal(new[] { "inner", "outer" }, reSynthesized);
+            Assert.True(recursionCapable.SetEquals([Collection + "Inner", Collection + "Outer"]));
         }
     }
 }

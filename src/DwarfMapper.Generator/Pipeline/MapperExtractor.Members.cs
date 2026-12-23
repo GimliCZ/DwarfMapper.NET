@@ -764,7 +764,7 @@ namespace DwarfMapper.Generator.Pipeline
                             // below. It used to be set on members only, so `Alias = s.Alias!` and
                             // `alias: s.Alias` (CS8604, unsuppressible in a .g.cs) came out of ONE method.
                             NullRefIntoNonNullable: IsDirectNullRefAssign(eConv, eNull, srcType, param.Type),
-                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(eConv,
+                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((eConv, eConvParamType),
                                 srcType,
                                 param.Type,
                                 autoCandidates,
@@ -775,7 +775,7 @@ namespace DwarfMapper.Generator.Pipeline
                             // Round 29 T2.9: the converter's RETURN annotation, on the constructor-argument
                             // path too — `new Dst(inner: ToDto(s.Inner))` is CS8604 when ToDto returns
                             // ChildDto? and the parameter is ChildDto.
-                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(eConv,
+                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((eConv, eConvParamType),
                                 param.Type,
                                 autoCandidates,
                                 allMethods,
@@ -851,7 +851,7 @@ namespace DwarfMapper.Generator.Pipeline
                         ConverterParamTypeFqn: convParamType,
                         SourceReachesSourceType: isPreserve && sourceType.IsReferenceType && SourceMemberReachesType(srcMember.Type, sourceType, compilation, allowNonPublic),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, srcMember.Type, param.Type),
-                        ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(conv,
+                        ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((conv, convParamType),
                             srcMember.Type,
                             param.Type,
                             autoCandidates,
@@ -859,7 +859,7 @@ namespace DwarfMapper.Generator.Pipeline
                             srcMember.Name,
                             location,
                             diagnostics),
-                        ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(conv,
+                        ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((conv, convParamType),
                             param.Type,
                             autoCandidates,
                             allMethods,

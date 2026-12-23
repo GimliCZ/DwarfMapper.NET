@@ -554,10 +554,11 @@ namespace DwarfMapper.Generator.Diagnostics
             helpLinkUri: HelpBase + "dwarf058");
 
         // Error: [MapConstructor<S,T>(method)] names a factory that does not exist or whose signature is
-        // incompatible (it must take a value assignable from the source and return one assignable to the target).
+        // incompatible (it must take a value assignable from the source and return one assignable to the target), or a
+        // mapping method that leads back to the pair it would construct for.
         public static readonly DiagnosticDescriptor MapConstructorInvalid = new(
             "DWARF059",
-            "Constructor factory method not found",
+            "Constructor factory method cannot be used",
             "{0}",
             Category,
             DiagnosticSeverity.Error,

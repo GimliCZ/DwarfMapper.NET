@@ -307,7 +307,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ConverterParamTypeFqn: uConvParamType,
                     // Round 29 T2.9: the unflatten leaf writes its converter's result into a member of the
                     // intermediate, and answers the RETURN question the same way every other member edge does.
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(uConv,
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((uConv, uConvParamType),
                         leafType,
                         autoCandidates,
                         allMethods,
@@ -771,7 +771,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         private static bool FlatLeafNeedsBang(
-            string? conv,
+            (string? Name, string? ParamTypeFqn) conv,
             ITypeSymbol leafType,
             ITypeSymbol dtoMemberType,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
@@ -780,7 +780,7 @@ namespace DwarfMapper.Generator.Pipeline
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics)
         {
-            if (conv is null)
+            if (conv.Name is null)
             {
                 // Round 29 T2.9 audit: the DIRECT-assign arm forgave and said nothing too — `Name = n.Name!`
                 // for a `string?` leaf into a non-nullable DTO member, since audit R7 (4190ace, 2026-07-25)
@@ -807,7 +807,7 @@ namespace DwarfMapper.Generator.Pipeline
                     NullSourceLabel(leafName)));
             }
 
-            return GeneratedNames.IsSynthesized(conv) || (SourceMayBeNullRef(leafType) && ConverterParamIsNonNullableRef(conv, autoCandidates, allMethods));
+            return GeneratedNames.IsSynthesized(conv.Name) || (SourceMayBeNullRef(leafType) && ConverterParamIsNonNullableRef(conv, autoCandidates, allMethods));
         }
 
         /// <summary>
@@ -817,7 +817,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     from the member and element paths.
         /// </summary>
         private static bool FlatLeafResultNeedsBang(
-            string? conv,
+            (string? Name, string? ParamTypeFqn) conv,
             ITypeSymbol dtoMemberType,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods,

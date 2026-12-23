@@ -285,6 +285,30 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(["leaves"], NamedParameters(src));
         }
 
+        // Under Preserve a declared map that a constructor argument would call yields to a synthesized object map - unless
+        // it is a [MapDerivedType] dispatch, whose declared route is kept. The argument's call is then keyed by the
+        // overload it resolved: overloaded, the bare name `Map` is no node of the call graph, and the cycle back through
+        // the dispatch would not be followed.
+        [Theory]
+        [InlineData("Map", "Map")]
+        [InlineData("MapAnimal", "MapOwner")]
+        public void A_constructor_argument_a_dispatch_map_converts_on_the_cycle_is_named(string dispatch, string owner)
+        {
+            var src = """
+                      using DwarfMapper;
+                      namespace Demo;
+                      public abstract class Animal { }
+                      public class Dog : Animal { public Owner? Owner { get; set; } }
+                      public abstract class AnimalDto { }
+                      public class DogDto : AnimalDto { public OwnerDto? Owner { get; set; } }
+                      public class Owner { public Animal Pet { get; set; } = new Dog(); }
+                      public class OwnerDto { public OwnerDto(AnimalDto pet) { Pet = pet; } public AnimalDto Pet { get; } }
+                      """ + Preserve + " public partial class M { [MapDerivedType<Dog, DogDto>] public partial AnimalDto " + dispatch +
+                      "(Animal a); public partial OwnerDto " + owner + "(Owner o); }";
+
+            Assert.Equal(["pet"], NamedParameters(src));
+        }
+
         // ── Init-only and required members: filled in the object initializer, before the instance is registered ──
 
         [Fact]

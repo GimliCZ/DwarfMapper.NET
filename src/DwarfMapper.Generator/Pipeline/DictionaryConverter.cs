@@ -227,7 +227,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            synth[name] = new SynthesizedMethod(name, w.ToString());
+            synth[name] = new SynthesizedMethod(name, w.ToString()) { RegistersBeforeFill = effectivePreserve };
             return name;
         }
 
@@ -236,7 +236,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>(ctx, depth)</c> and routes the recursion-capable key/value through a ctx-accepting converter
         ///     (typically a <c>__DwarfMap_Depth_*</c> companion). Used by the post-pass when a None-mode
         ///     dictionary's key/value method is discovered self-recursive — overwrites the original body
-        ///     (which StackOverflowed on a fresh context) with a depth-guarded one. Never register-before-fills.
+        ///     (which StackOverflowed on a fresh context) with a depth-guarded one. The helper it replaces keeps its
+        ///     register-before-fill (<see cref="SynthesizedMethod.RegistersBeforeFill" />), for the reason
+        ///     <c>CollectionConverter.SynthesizeInPlace</c> gives: it used to be dropped, and a dictionary two members
+        ///     shared under Preserve came out as two dictionaries.
         /// </summary>
         public static void SynthesizeInPlace(
             Dictionary<string, SynthesizedMethod> synth,
@@ -274,6 +277,9 @@ namespace DwarfMapper.Generator.Pipeline
             // declared converter was emitted with neither the argument nor the result forgiven.
             var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, keyNeedsCtx, srcKeyIsNullableRef, keyConverterParamIsNonNullableRef, keyConverterReturnIsNullableRef);
             var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, valNeedsCtx, srcValIsNullableRef, valConverterParamIsNonNullableRef, valConverterReturnIsNullableRef);
+            // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
+            var existing = synth[existingName];
+            var registerBeforeFill = existing.RegistersBeforeFill;
 
             var w = new CodeWriter(1);
             using (w.Block("private " + retAnnot + " " + existingName + "(" + srcParam + " src" + CtxDepthParams + ")"))
@@ -299,13 +305,23 @@ namespace DwarfMapper.Generator.Pipeline
                     var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
                     var emptyDict = nullAsNull ? "null" : "new " + retTypeFq + "()";
                     w.Line("if (src is null) return " + emptyDict + ";");
+                    if (registerBeforeFill)
+                    {
+                        w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
+                    }
+
                     w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
+                    if (registerBeforeFill)
+                    {
+                        w.Line("ctx.SetReference(src, __r);");
+                    }
+
                     w.Line("foreach (var __kv in src) { __r[" + keyExpr + "] = " + valExpr + "; }");
                     w.Line("return __r;");
                 }
             }
 
-            synth[existingName] = new SynthesizedMethod(existingName, w.ToString());
+            synth[existingName] = existing with { Code = w.ToString() };
         }
 
         // ─── Helpers ──────────────────────────────────────────────────────────────

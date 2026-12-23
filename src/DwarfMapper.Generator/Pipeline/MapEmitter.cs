@@ -1380,12 +1380,13 @@ namespace DwarfMapper.Generator.Pipeline
             //   synthesized-recursive: a private (ctx, depth) companion forwards ctx and depth + 1.
             //
             // A dispatch model CAN be the second shape. MarkRecursionCapableCallers synthesizes a depth
-            // companion for every partial method whose NAME is in selfRecursivePublicMethods (keyed by name,
-            // not by DeclKey), via `m with { IsPartial = false, … }` — which carries DerivedTypeArms along.
-            // So when a [MapDerivedType] dispatch method shares its name with an overload that is on a cycle
-            // (`AnimalDto Map(Animal)` next to `DogDto Map(Dog)` whose Friend maps back through Map), the
-            // dispatch method gets a `__DwarfMap_Depth_Map(Animal a, ctx, depth)` companion whose body is
-            // emitted here. Round 30's 7635d71 deleted this branch as dead on the premise that a
+            // companion for every partial method whose declaration (DeclKey) is in selfRecursivePublicMethods,
+            // via `m with { IsPartial = false, … }` — which carries DerivedTypeArms along. So a
+            // [MapDerivedType] dispatch method that is itself on a cycle (`AnimalDto Map(Animal)` whose arm's
+            // Friend maps back through it), or whose companion a helper calls under Preserve, gets a
+            // `__DwarfMap_Depth_Map(Animal a, ctx, depth)` companion whose body is emitted here. Until the set
+            // was keyed by declaration, sharing a NAME with an overload on a cycle was enough. Round 30's 7635d71
+            // deleted this branch as dead on the premise that a
             // DerivedTypeArms-bearing model is always partial; the companion then referenced the public
             // method's `__dwarf_ctx` local — CS0103 in the consumer's .g.cs. BuildDispatchWrapperCode
             // (MapperExtractor.Members.cs) is the other ctx-accepting dispatch shape and forwards the same

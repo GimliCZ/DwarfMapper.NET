@@ -380,7 +380,7 @@ namespace DwarfMapper.Generator.Pipeline
                 tgtElem.IsValueType,
                 itemReadTwice);
 
-            synth[name] = new SynthesizedMethod(name, w.ToString());
+            synth[name] = new SynthesizedMethod(name, w.ToString()) { RegistersBeforeFill = registerBeforeFill };
             return name;
         }
 
@@ -390,10 +390,16 @@ namespace DwarfMapper.Generator.Pipeline
         ///     (a recursion-capable method — typically a <c>__DwarfMap_Depth_*</c> companion). Used by the
         ///     post-pass when a None-mode collection's element method is discovered to be self-recursive:
         ///     the originally-emitted body (which called the public entry on a fresh context → StackOverflow)
-        ///     is overwritten in place with a depth-guarded, ctx-threaded body. Never register-before-fills
-        ///     (that is Preserve-only, and under Preserve a declared element is routed through its depth companion
-        ///     when the helper is first built - round 35 T12). Overwriting in place keeps the helper name stable, so existing member
+        ///     is overwritten in place with a depth-guarded, ctx-threaded body. Overwriting in place keeps the helper name stable, so existing member
         ///     references stay valid — they just gain <c>ConverterNeedsDepthCtx = true</c>.
+        ///     <para>
+        ///         The helper it replaces keeps its register-before-fill (<see cref="SynthesizedMethod.RegistersBeforeFill" />).
+        ///         This used to be dropped on the assumption that under Preserve every element that could take the
+        ///         context later is routed through its depth companion when the helper is first built (round 35
+        ///         T12). A <c>[FlattenGraph]</c> method over a STRUCT is not: the companion route is for reference
+        ///         types, so the helper over it is re-emitted here once the method turns out to be on a cycle - and a
+        ///         list two members shared came out as two lists, with no diagnostic.
+        ///     </para>
         /// </summary>
         public static void SynthesizeInPlace(
             Dictionary<string, SynthesizedMethod> synth,
@@ -428,6 +434,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Threaded for uniformity with Synthesize, not because it can be observed here: this overload always
             // passes threadCtx: true, and the array fast path that consumes the flag requires !threadCtx.
             var itemReadTwice = ElementExprReadsItemTwice(elemNull);
+            // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
+            var existing = synth[existingName];
 
             var w = new CodeWriter(1);
             EmitBody(w,
@@ -441,10 +449,10 @@ namespace DwarfMapper.Generator.Pipeline
                 shape,
                 false,
                 true,
-                false,
+                existing.RegistersBeforeFill,
                 tgtElem.IsValueType,
                 itemReadTwice);
-            synth[existingName] = new SynthesizedMethod(existingName, w.ToString());
+            synth[existingName] = existing with { Code = w.ToString() };
         }
 
         /// <summary>Dispatches body emission to the per-shape emitter. Shared by Synthesize / SynthesizeInPlace.</summary>

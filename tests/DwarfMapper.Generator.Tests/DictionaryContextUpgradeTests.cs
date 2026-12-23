@@ -70,9 +70,8 @@ namespace DwarfMapper.Generator.Tests
         ///     The None-mode re-synthesis of an IMMUTABLE dictionary helper, which is a separate emission arm.
         /// </summary>
         /// <remarks>
-        ///     <c>SynthesizeInPlace</c> is only registered when the mapper is neither Preserve nor SetNull, and every
-        ///     fixture that reached it targeted a mutable <c>Dictionary&lt;,&gt;</c> — the builder arm (last write
-        ///     wins, matching the mutable indexer) had never been re-emitted with the depth guard.
+        ///     Every fixture that reached <c>SynthesizeInPlace</c> targeted a mutable <c>Dictionary&lt;,&gt;</c> — the
+        ///     builder arm (last write wins, matching the mutable indexer) had never been re-emitted with the depth guard.
         /// </remarks>
         [Fact]
         public void A_None_mode_cycle_through_an_immutable_dictionary_value_re_synthesizes_the_builder_helper()

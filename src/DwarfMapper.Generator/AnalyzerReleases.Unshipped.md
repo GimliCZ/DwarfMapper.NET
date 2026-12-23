@@ -64,7 +64,7 @@ DWARF055 | DwarfMapper | Info | Mapper is very large; consider splitting it
 DWARF056 | DwarfMapper | Warning | Pair-scoped attribute matches no mapped pair
 DWARF057 | DwarfMapper | Error | Generated mapper name collides with an existing type
 DWARF058 | DwarfMapper | Info | Convenience extension method was not generated (ambiguous)
-DWARF059 | DwarfMapper | Error | Constructor factory method not found
+DWARF059 | DwarfMapper | Error | Constructor factory method cannot be used
 DWARF060 | DwarfMapper | Error | Conflicting map methods from the same source type
 DWARF061 | DwarfMapper | Error | Required ambient map is not provided
 DWARF062 | DwarfMapper | Info | Mapper not added to the ambient registry

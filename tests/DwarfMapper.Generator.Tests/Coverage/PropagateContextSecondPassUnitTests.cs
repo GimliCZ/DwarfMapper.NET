@@ -41,7 +41,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static List<MapMethodModel> Run(MapMethodModel model, bool isPreserve = true, HashSet<string>? selfRecursive = null)
         {
             var methods = new List<MapMethodModel> { model };
-            MapperExtractor.PropagateContextToPublicMethodsSecondPass(methods, Names(Helper), selfRecursive ?? Names(), 128, isPreserve);
+            MapperExtractor.PropagateContextToPublicMethodsSecondPass(methods, Names(Helper), selfRecursive ?? Names(), 128, isPreserve, new Dictionary<string, int>(StringComparer.Ordinal));
             return methods;
         }
 

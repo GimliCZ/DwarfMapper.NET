@@ -460,27 +460,28 @@ namespace DwarfMapper.Generator.Pipeline
             // ── DWARF060: same-source / multiple-target signature collision ──────────
             ReportSameSourceSignatureCollisions(methods, publicMethodLocs, diagnostics);
             // ── Also detect declared public methods on a recursion cycle ────────────
-            // Owned here because later phases read them; the phase below is what fills them. `nodesOnCycle`
-            // is deliberately EMPTY at this point and populated inside, because it is derived from the call
-            // graph the phase itself builds — ordering that the extraction made explicit.
-            var declaredNameCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            // Owned here because later phases read them; the phase below is what fills them.
+            var declaredNameCount = CountHandWrittenConverters(classSymbol);
             var allCallGraph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var nodesOnCycle = new HashSet<string>(StringComparer.Ordinal);
+            // Keyed like the call graph's nodes (DeclKey): an overloaded name is one entry per overload on a cycle.
             var selfRecursivePublicMethods = new HashSet<string>(StringComparer.Ordinal);
 
-            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, nodesOnCycle, selfRecursivePublicMethods, allCallGraph);
+            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             // ── DWARF030: while converter names are still the call graph's own node names ──
-            ReportCyclicConstructorParameters(methods, allCallGraph, nestedRegistry, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
+            ReportCyclicConstructorParameters(methods, allCallGraph, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
+            // ── DWARF059: a factory that is a mapping method itself, and leads back to its pair ──
+            ReportFactoriesLeadingBack(methods, allCallGraph, pairConstructors, diagnostics, declaredNameCount);
             // ── DWARF118: a [FlattenGraph] method on a cycle through its own node leaves ──
             ReportFlattenLeavesLeadingBack(methods, allCallGraph, nestedRegistry, publicMethodLocs, diagnostics, declaredNameCount);
-            // ── None+Throw: upgrade collection/dict helpers whose element method is self-recursive ──
-            UpgradeElementHelpersOnRecursionCycle(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, nodesOnCycle, declaredNameCount);
-            // ── Mark public methods and synthesized methods that call recursion-capable pairs ─
-            MarkRecursionCapableCallers(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+            // ── Mark public methods, synthesized methods and collection/dict helpers that call recursion-capable pairs ─
+            // This is also how a synthesized method on a cycle through a declared method takes the context: the
+            // cycle's call into the declared method goes through its depth companion, and the context propagates
+            // back along the cycle from there.
+            MarkRecursionCapableCallers(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
-            PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode);
+            PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);
             // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
-            ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+            ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── MF-B fix: Preserve + [MapDerivedType] dispatch wrapper synthesis ─────────
             SynthesizePreserveDispatchWrappers(methods, recursionCapableNames, synthesized, maxDepth, isPreserveMode);
             // ── Plan 19 C2: Preserve mode post-processing ───────────────────────────
@@ -676,6 +677,32 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
             return false;
+        }
+
+        /// <summary>
+        ///     The mapper's hand-written one-parameter methods, counted by name: the converters a <c>Use=</c> names and
+        ///     type matching adopts (<c>CollectMethods</c>), less the partial declarations the generator implements. The
+        ///     recursion tables key a declared map by its bare name unless the name is overloaded, and they are seeded
+        ///     with this count so that a hand-written method sharing the name is an overload too.
+        /// </summary>
+        /// <remarks>
+        ///     Without it a hand-written <c>Tag Map(int v)</c> beside the one declared <c>partial BarDto Map(Bar b)</c>
+        ///     had the declared map's key: the call to it read as <c>Map(Bar)</c> calling itself, so the hand-written
+        ///     call was routed to <c>Map(Bar)</c>'s depth companion (CS1503 in the generated file), and under Preserve a
+        ///     constructor argument it filled was refused as cyclic (DWARF030) - with or without a cycle in the graph.
+        /// </remarks>
+        private static Dictionary<string, int> CountHandWrittenConverters(INamedTypeSymbol classSymbol)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var m in classSymbol.GetMembers().OfType<IMethodSymbol>())
+                if (m is { MethodKind: MethodKind.Ordinary, ReturnsVoid: false, Parameters.Length: 1 } &&
+                    !(m.IsPartialDefinition && m.PartialImplementationPart is null))
+                {
+                    counts.TryGetValue(m.Name, out var prev);
+                    counts[m.Name] = prev + 1;
+                }
+
+            return counts;
         }
 
         /// <summary>

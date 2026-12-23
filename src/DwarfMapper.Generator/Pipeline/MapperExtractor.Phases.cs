@@ -181,7 +181,7 @@ namespace DwarfMapper.Generator.Pipeline
         // Anchored where the reader can act: a declared method's own declaration, or — for a synthesized pair, which
         // has none — the declared method that first reached it. It used to carry no location at all, so an ERROR
         // landed on the project node and named a parameter of a type the reader then had to find by hand.
-        private static void ReportCyclicConstructorParameters(List<MapMethodModel> methods, Dictionary<string, HashSet<string>> allCallGraph, NestedMappingRegistry nestedRegistry, Dictionary<int, LocationInfo?> publicMethodLocs, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, List<DiagnosticInfo> diagnostics, bool isPreserveMode, Dictionary<string, int> declaredNameCount)
+        private static void ReportCyclicConstructorParameters(List<MapMethodModel> methods, Dictionary<string, HashSet<string>> allCallGraph, Dictionary<int, LocationInfo?> publicMethodLocs, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, List<DiagnosticInfo> diagnostics, bool isPreserveMode, Dictionary<string, int> declaredNameCount)
         {
             if (!isPreserveMode)
             {
@@ -191,22 +191,6 @@ namespace DwarfMapper.Generator.Pipeline
             var nestedOrigins = new Dictionary<string, LocationInfo?>(StringComparer.Ordinal);
             foreach (var (_, nestedName, origin) in pendingNestedModels)
                 nestedOrigins[nestedName] = origin;
-
-            // A copy: the helper edges answer this question only, and must not reach the recursion phases.
-            var graph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            foreach (var node in allCallGraph)
-                graph[node.Key] = new HashSet<string>(node.Value, StringComparer.Ordinal);
-
-            foreach (var (helperName, elemMethod, elemParamTypeFqn) in nestedRegistry.HelperElementEdges)
-            {
-                if (!graph.TryGetValue(helperName, out var helperEdges))
-                {
-                    helperEdges = new HashSet<string>(StringComparer.Ordinal);
-                    graph[helperName] = helperEdges;
-                }
-
-                helperEdges.Add(ExactOverloadKey(elemMethod, elemParamTypeFqn, declaredNameCount) ?? elemMethod);
-            }
 
             // One pair can be emitted twice — a declared method and the helper a nested edge reached — and would
             // otherwise name the same parameter twice. Upper-cased because a `required` member bound by a constructor
@@ -235,7 +219,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var onCycle = (isSelfMap && ctorArg.SourceReachesSourceType) ||
                                   (ctorArg.ConverterMethod is not null &&
-                                   CanReach(graph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParamTypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
+                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParamTypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
                     if (onCycle && reported.Add((m.ReturnTypeFullName, ctorArg.TargetName.ToUpperInvariant())))
                     {
                         diagnostics.Add(new DiagnosticInfo(
@@ -243,6 +227,45 @@ namespace DwarfMapper.Generator.Pipeline
                             location,
                             ctorArg.TargetName));
                     }
+                }
+            }
+        }
+
+        // ── DWARF059: a [MapConstructor] factory that is a mapping method itself, and leads back to its pair ──
+        // A factory is called with the source and nothing else, and the map that calls it sets the members afterwards. A mapping
+        // method in that place has set them already. Where they lead back to the pair, the factory runs again for each object
+        // below, once for either of the two: twice on the first level, four times on the next. No context cuts that, so the
+        // shape is refused. A factory written by hand is no node of the graph and leads nowhere.
+        //
+        // The calls of the factories join the graph here: after DWARF030 has read it, because a cycle through a factory is this
+        // report's alone, and before DWARF118 does, because a leaf can lead back through a factory.
+        private static void ReportFactoriesLeadingBack(List<MapMethodModel> methods, Dictionary<string, HashSet<string>> allCallGraph, List<PairConstructor> factories, List<DiagnosticInfo> diagnostics, Dictionary<string, int> declaredNameCount)
+        {
+            var calls = new List<(string Map, string Factory, string Source, string Target)>();
+            foreach (var m in methods)
+            {
+                if (m.FactoryMethod is { } factory)
+                {
+                    var call = (Map: DeclKey(m, declaredNameCount), Factory: CallKey(factory, m.FactoryParamTypeFqn, declaredNameCount), m.ParameterTypeFullName, m.ReturnTypeFullName);
+                    calls.Add(call);
+                    allCallGraph[call.Map].Add(call.Factory);
+                }
+            }
+
+            foreach (var directive in factories.Where(f => f.Consumed))
+            {
+                var pair = (directive.Source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), directive.Target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                if (calls.Exists(call => (call.Source, call.Target) == pair && CanReach(allCallGraph, call.Factory, call.Map)))
+                {
+                    var source = directive.Source.ToDisplayString();
+                    var target = directive.Target.ToDisplayString();
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.MapConstructorInvalid,
+                        directive.Loc,
+                        $"[MapConstructor<{source}, {target}>(\"{directive.Method}\")]: the factory is itself a mapping method, and what it maps " +
+                        $"leads back to '{source}' → '{target}'. Both the factory and the map that calls it map the members, so every level " +
+                        "down would be mapped twice as often as the one above it. Let the factory only construct the target, or remove the " +
+                        $"[MapConstructor] and the pair's [GenerateMap] and let '{directive.Method}' map the pair"));
                 }
             }
         }
@@ -475,7 +498,7 @@ namespace DwarfMapper.Generator.Pipeline
         // (DerivedTypeArms.Count > 0) whose arm converters are recursion-capable (i.e.
         // need ctx+depth forwarding).  This includes Preserve-mode auto-nested pairs
         // (__DwarfMap_Obj_*) which were force-marked recursion-capable in the block above.
-        internal static void ThreadContextThroughDispatchArms(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth)
+        internal static void ThreadContextThroughDispatchArms(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             for (var i = 0; i < methods.Count; i++)
             {
@@ -503,7 +526,7 @@ namespace DwarfMapper.Generator.Pipeline
                         };
                         anyArmNeedsCtx = true;
                     }
-                    else if (selfRecursivePublicMethods.Contains(arm.ConverterMethod))
+                    else if (selfRecursivePublicMethods.Contains(CallKey(arm.ConverterMethod, arm.ConverterParamTypeFqn, declaredNameCount)))
                     {
                         // Declared public method on a recursion cycle — redirect to its companion.
                         var companionName = GeneratedNames.Depth + arm.ConverterMethod;
@@ -537,7 +560,7 @@ namespace DwarfMapper.Generator.Pipeline
         // public method before knowing the Holder mapper needs ctx. We now re-check all public
         // declared methods under Preserve mode and patch any member/ctor-arg that calls a
         // newly-added recursionCapableNames entry without ConverterNeedsDepthCtx=true.
-        internal static void PropagateContextToPublicMethodsSecondPass(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, bool isPreserveMode)
+        internal static void PropagateContextToPublicMethodsSecondPass(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, bool isPreserveMode, Dictionary<string, int> declaredNameCount)
         {
             if (isPreserveMode)
             {
@@ -549,7 +572,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue; // only public declared methods
                     }
 
-                    if (selfRecursivePublicMethods.Contains(m.MethodName))
+                    if (selfRecursivePublicMethods.Contains(DeclKey(m, declaredNameCount)))
                     {
                         continue; // already handled above
                     }
@@ -612,22 +635,23 @@ namespace DwarfMapper.Generator.Pipeline
         // The public Map(S s) method needs to create a DwarfRefContext if it calls (directly
         // or indirectly through its members) a recursion-capable synthesized pair.
         // We patch the already-added method models here.
-        internal static void MarkRecursionCapableCallers(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth)
+        internal static void MarkRecursionCapableCallers(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
 
                 // For self-recursive declared methods: generate a companion and redirect.
-                if (m.IsPartial && selfRecursivePublicMethods.Contains(m.MethodName))
+                if (m.IsPartial && selfRecursivePublicMethods.Contains(DeclKey(m, declaredNameCount)))
                 {
                     var companionName = GeneratedNames.Depth + m.MethodName;
 
                     // Patch the members/ctor-args of the declared method:
-                    // (a) self-calls → redirect to companion with depth ctx
-                    // (b) calls to other self-recursive declared methods → redirect to their companions
-                    // (c) calls to recursion-capable synthesized methods → add depth ctx
-                    // (d) already-set ConverterNeedsDepthCtx (e.g. Preserve-mode collection helpers) → keep as-is
+                    // (a) calls to a self-recursive declared method, this one included → redirect to its companion
+                    // (b) calls to recursion-capable synthesized methods → add depth ctx
+                    // (c) already-set ConverterNeedsDepthCtx (e.g. Preserve-mode collection helpers) → keep as-is
+                    // A call is matched by the overload it resolved, never by name: a self-call by NAME also caught a
+                    // call to a flat namesake, and redirected it to a companion that overload does not have.
                     var newMembers2 = m.Members.ToArray();
                     for (var mi = 0; mi < newMembers2.Length; mi++)
                     {
@@ -641,18 +665,9 @@ namespace DwarfMapper.Generator.Pipeline
                         {
                             // Already marked (Preserve collection helper or previously patched).
                         }
-                        else if (string.Equals(mem.ConverterMethod, m.MethodName, StringComparison.Ordinal))
+                        else if (selfRecursivePublicMethods.Contains(CallKey(mem.ConverterMethod, mem.ConverterParamTypeFqn, declaredNameCount)))
                         {
-                            // Self-call: redirect to companion.
-                            newMembers2[mi] = mem with
-                            {
-                                ConverterMethod = companionName,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (selfRecursivePublicMethods.Contains(mem.ConverterMethod))
-                        {
-                            // Indirect recursive declared method: redirect to its companion.
+                            // Recursive declared method, this one or another: redirect to its companion.
                             newMembers2[mi] = mem with
                             {
                                 ConverterMethod = GeneratedNames.Depth + mem.ConverterMethod,
@@ -682,15 +697,7 @@ namespace DwarfMapper.Generator.Pipeline
                         {
                             // Already marked (Preserve collection helper or previously patched).
                         }
-                        else if (string.Equals(arg.ConverterMethod, m.MethodName, StringComparison.Ordinal))
-                        {
-                            newCtorArgs2[ci] = arg with
-                            {
-                                ConverterMethod = companionName,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (selfRecursivePublicMethods.Contains(arg.ConverterMethod))
+                        else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
                         {
                             newCtorArgs2[ci] = arg with
                             {
@@ -729,10 +736,7 @@ namespace DwarfMapper.Generator.Pipeline
                         // Companion's self-calls also use the companion (already patched above).
                     };
                     methods.Add(companion);
-                    continue;
                 }
-
-                PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
             }
 
             // Round 35 T14. One pass is not enough: a method reads recursionCapableNames as the loop found it, so a
@@ -742,13 +746,22 @@ namespace DwarfMapper.Generator.Pipeline
             // a file no consumer can edit (a concrete-base [MapDerivedType] pair with a cycle through the arm). The
             // step is idempotent, so it is repeated until a whole pass changes nothing; the set only grows, and it
             // is bounded by the number of methods.
+            //
+            // This loop is the ONLY propagation. The loop above used to take one propagation step itself for every
+            // method it did not give a companion; this fixed point redid all of it, so the step changed no generated
+            // byte - and it gave the loop below a free first pass, which is why no test noticed when the loop below
+            // was cut to a single pass (a mutation run of round 37 found both).
+            //
+            // Collection and dictionary helpers are not method models, so each pass also upgrades the helpers one of
+            // whose elements has come to take the context (UpgradeHelpersWhoseElementsTakeTheContext) - and the pass
+            // after hands the context to their callers.
             bool changedInPass;
             do
             {
-                changedInPass = false;
+                changedInPass = UpgradeHelpersWhoseElementsTakeTheContext(nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount);
                 for (var i = 0; i < methods.Count; i++)
                 {
-                    changedInPass |= PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth);
+                    changedInPass |= PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
                 }
             } while (changedInPass);
         }
@@ -759,7 +772,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     depth companion, and the method itself becomes recursion-capable when any of them was.
         /// </summary>
         /// <returns><see langword="true" /> when this call changed the method or the set of names.</returns>
-        private static bool PropagateContextTo(List<MapMethodModel> methods, int i, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth)
+        private static bool PropagateContextTo(List<MapMethodModel> methods, int i, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             var m = methods[i];
 
@@ -791,7 +804,7 @@ namespace DwarfMapper.Generator.Pipeline
                     needsCtx = true;
                     changed = true;
                 }
-                else if (selfRecursivePublicMethods.Contains(member.ConverterMethod))
+                else if (selfRecursivePublicMethods.Contains(CallKey(member.ConverterMethod, member.ConverterParamTypeFqn, declaredNameCount)))
                 {
                     // Redirect call from declared public method to its depth-guarded companion.
                     var companionName = GeneratedNames.Depth + member.ConverterMethod;
@@ -828,7 +841,7 @@ namespace DwarfMapper.Generator.Pipeline
                     needsCtx = true;
                     changed = true;
                 }
-                else if (selfRecursivePublicMethods.Contains(arg.ConverterMethod))
+                else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
                 {
                     var companionName = GeneratedNames.Depth + arg.ConverterMethod;
                     newCtorArgs[ci] = arg with
@@ -870,78 +883,57 @@ namespace DwarfMapper.Generator.Pipeline
             return changed;
         }
 
-        // ── None+Throw: upgrade collection/dict helpers whose element method is self-recursive ──
-        // Now that selfRecursivePublicMethods is known, re-synthesize any recorded None-mode helper
-        // whose element/key/value resolved to a now-self-recursive public method: route it through the
-        // depth-guarded `__DwarfMap_Depth_<method>` companion and thread (ctx, depth). Adding the helper
-        // name to recursionCapableNames makes every referencing member/method pick up ctx threading via
-        // the existing patching loops below — so a deep/cyclic graph through a collection edge throws
-        // DwarfMappingDepthException instead of a silent StackOverflow. Non-recursive collections are
-        // never recorded, so they stay zero-overhead.
-        private static void UpgradeElementHelpersOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, HashSet<string> nodesOnCycle, Dictionary<string, int> declaredNameCount)
+        // ── A collection or dictionary helper takes the context exactly when one of its elements does ──
+        // Re-synthesizes every recorded helper (NestedMappingRegistry.RecordCtxUpgradeCandidate) one of whose
+        // elements now takes the context, so it threads (ctx, depth) into the element call, and adds its name to
+        // recursionCapableNames: its callers pick the context up on the next propagation pass, and a helper whose
+        // element is one of them - or is this helper - is upgraded on the pass after. So a deep or cyclic graph
+        // through a collection edge, at any depth of nesting, meets the depth bound (DwarfMappingDepthException).
+        // A helper none of whose elements ever takes the context is never touched, so non-recursive collections stay
+        // zero-overhead.
+        //
+        // It used to run ONCE, before propagation, and to ask the registry's own graph about a synthesized element,
+        // which sees synthesized → synthesized calls only. An element map that took the context through a cycle via
+        // a declared method (`Map(Folder)` → `List<Doc>` → `Doc.Owner` → `Map(Folder)`), through a callee (a
+        // `List<Section>` whose Section holds a recursive `List<Category>`), or an inner helper (`List<List<Tree>>`)
+        // went on being called with one argument - CS7036 in a file no consumer can edit.
+        /// <returns><see langword="true" /> when a helper was upgraded.</returns>
+        private static bool UpgradeHelpersWhoseElementsTakeTheContext(NestedMappingRegistry nestedRegistry, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, Dictionary<string, int> declaredNameCount)
         {
+            var upgraded = false;
             foreach (var cand in nestedRegistry.CtxUpgradeCandidates)
             {
-                // Two kinds of element can turn out recursion-capable, and they upgrade DIFFERENTLY:
-                //
-                //  * a synthesized object-map helper (`__DwarfMap_Obj_…`, what a [GenerateMap<S,T>] pair yields)
-                //    gains the (ctx, depth) parameters IN PLACE — it keeps its own name. The collection helper
-                //    just has to be re-emitted so it calls it with (elem, ctx, depth + 1).
-                //  * a PUBLIC declared method cannot change signature (it is the user's API), so it is routed
-                //    through its depth-guarded `__DwarfMap_Depth_<method>` companion instead. Must also be
-                //    non-overloaded: an overloaded name can't be safely disambiguated to a single companion.
-                bool UpgradeableSynth(string? em)
+                if (!recursionCapableNames.Contains(cand.HelperName) && cand.Elements.Any(e => Resolve(e.Method, e.ParamTypeFqn).TakesContext))
                 {
-                    return em is not null && GeneratedNames.IsObjectMap(em) && nestedRegistry.IsRecursionCapable(em);
+                    cand.ReSynth(Resolve);
+                    recursionCapableNames.Add(cand.HelperName);
+                    upgraded = true;
                 }
-
-                bool UpgradeablePublic(string? em)
-                {
-                    return em is not null && selfRecursivePublicMethods.Contains(em) && !(declaredNameCount.TryGetValue(em, out var oc) && oc > 1);
-                }
-
-                bool Upgradeable(string? em)
-                {
-                    return UpgradeableSynth(em) || UpgradeablePublic(em);
-                }
-
-                if (!cand.ElemMethods.Any(Upgradeable))
-                {
-                    continue;
-                }
-
-                // Synthesized helper → same name (now 3-param). Public method → its Depth companion.
-                cand.ReSynth(name => UpgradeableSynth(name)
-                    ? name
-                    : UpgradeablePublic(name)
-                        ? GeneratedNames.Depth + name
-                        : name);
-                recursionCapableNames.Add(cand.HelperName);
             }
 
-            // Re-check synthesized methods using the full allCallGraph (which includes declared methods).
-            // The registry's edge graph only tracks synthesized→synthesized edges; it misses cycles that
-            // go through declared methods (e.g. __DwarfMap_Obj_B → Map → __DwarfMap_Obj_B).
-            // Any synthesized method on such a mixed cycle must also be recursion-capable.
-            for (var i = 0; i < methods.Count; i++)
+            return upgraded;
+
+            // Two kinds of element can take the context, and they are called DIFFERENTLY:
+            //
+            //  * a synthesized object map (`__DwarfMap_Obj_…`, what a [GenerateMap<S,T>] pair yields) or a collection or
+            //    dictionary helper gains the (ctx, depth) parameters IN PLACE — it keeps its own name, and takes the
+            //    context once it is recursion-capable. The helper calling it just has to be re-emitted so it calls it
+            //    with (elem, ctx, depth + 1).
+            //  * a PUBLIC declared method cannot change signature (it is the user's API), so it is routed through its
+            //    depth-guarded `__DwarfMap_Depth_<method>` companion instead - when the overload the element resolved is
+            //    the one on the cycle. Companions overload on the parameter type exactly as their public methods do,
+            //    so `__DwarfMap_Depth_Map(e, ctx, depth + 1)` binds to that overload's.
+            (string Call, bool TakesContext) Resolve(string em, string? emParamTypeFqn)
             {
-                var m = methods[i];
-                if (m.IsPartial)
+                if (GeneratedNames.IsComplexHelper(em))
                 {
-                    continue; // only synthesized methods
+                    return (em, recursionCapableNames.Contains(em));
                 }
 
-                if (!recursionCapableNames.Contains(m.MethodName) && nodesOnCycle.Contains(m.MethodName))
-                {
-                    recursionCapableNames.Add(m.MethodName);
-                    // Re-mark the method model as recursion-capable.
-                    methods[i] = m with
-                    {
-                        IsRecursionCapable = true
-                    };
-                }
+                return selfRecursivePublicMethods.Contains(CallKey(em, emParamTypeFqn, declaredNameCount))
+                    ? (GeneratedNames.Depth + em, true)
+                    : (em, false);
             }
-
         }
 
         // ── Also detect declared public methods on a recursion cycle ────────────
@@ -963,16 +955,16 @@ namespace DwarfMapper.Generator.Pipeline
         // the edge target is just the method name. Callers targeting an overloaded name may
         // traverse all overloads (conservative: at least one variant is reachable).
         /// <remarks>
-        ///     <paramref name="declaredNameCount" />, <paramref name="nodesOnCycle" /> and
-        ///     <paramref name="selfRecursivePublicMethods" /> are OWNED BY THE CALLER even though this phase is
-        ///     what fills them: later phases read all three. They were locals here until the extraction made
-        ///     the dependency visible — which is the point of cutting the method up, and the reason the
-        ///     compiler caught it rather than a reviewer having to.
+        ///     <paramref name="declaredNameCount" /> and <paramref name="selfRecursivePublicMethods" /> are OWNED BY
+        ///     THE CALLER even though this phase is what fills them: later phases read both. They were locals here
+        ///     until the extraction made the dependency visible — which is the point of cutting the method up, and
+        ///     the reason the compiler caught it rather than a reviewer having to.
         /// </remarks>
-        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> nodesOnCycle, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
         {
 
-            // Count declared methods per name to detect overloads.
+            // Count declared methods per name to detect overloads - on top of the hand-written methods the count arrives
+            // seeded with (CountHandWrittenConverters), which overload a declared name as much as another declaration does.
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
@@ -1058,41 +1050,42 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            // Inject helper → element-method edges for None-mode ctx-upgrade candidates. A collection/dict
-            // helper's internal call to its element method is invisible to this graph (helpers aren't method
-            // models), so a cycle routed ONLY through a collection/dict edge (Map → helper → Map) would go
-            // undetected and the element method would never get a depth companion. Adding the edge makes the
-            // cycle visible → the element method is flagged self-recursive → companion synthesized → the
-            // re-synthesis pass below upgrades the helper to depth-guarded ctx threading (no silent SO).
-            foreach (var cand in nestedRegistry.CtxUpgradeCandidates)
+            // Inject every helper → element-method edge (NestedMappingRegistry.RecordHelperElementEdge). A
+            // collection/dict helper's internal call to its element, key or value converter is invisible to this graph
+            // (helpers aren't method models), so a cycle routed through a collection/dict edge (Map → helper → Map)
+            // would go undetected and the element method would never get a depth companion. Adding the edges makes the
+            // cycle visible → the element method is flagged self-recursive → companion synthesized → the propagation
+            // fixed point upgrades the helper to depth-guarded ctx threading (no silent SO).
+            //
+            // EVERY edge, not only those of the helpers recorded for re-synthesis, which is what this loop used to
+            // inject: a helper whose element is another helper (`List<List<Tree>>`, `Dictionary<string, List<Tree>>`)
+            // and a dictionary whose key or value is a synthesized object map were recorded by neither arm, so
+            // `Map(Tree)` → helper → helper → `Map(Tree)` was no cycle here, and a cyclic Tree had no depth bound.
+            //
+            // The overload the element resolved, as member edges are keyed. A bare overloaded name would be expanded
+            // to edges for ALL overloads, manufacturing a false self-cycle (Map(Person) → List<Addr> helper → Map(Addr)
+            // wrongly resolving to Map(Person)); skipping it instead lost the real cycle, so `Map(Tree)` with
+            // `List<Tree> Children` beside any other `Map`, which is every [GenerateMap] mapper with two pairs, had no
+            // depth bound at all.
+            foreach (var (helperName, elemMethod, elemParamTypeFqn) in nestedRegistry.HelperElementEdges)
             {
-                if (!allCallGraph.ContainsKey(cand.HelperName))
+                if (!allCallGraph.TryGetValue(helperName, out var helperEdges))
                 {
-                    allCallGraph[cand.HelperName] = new HashSet<string>(StringComparer.Ordinal);
+                    helperEdges = new HashSet<string>(StringComparer.Ordinal);
+                    allCallGraph[helperName] = helperEdges;
                 }
 
-                foreach (var em in cand.ElemMethods)
-                    // Only inject NON-overloaded element methods: a raw overloaded name would be expanded
-                    // to edges for ALL overloads, manufacturing a false self-cycle (e.g. Map(Person) →
-                    // List<Addr> helper → Map(Addr) wrongly resolving to Map(Person)). Overloaded
-                    // self-map-through-collection falls back to the documented None-mode behaviour.
-                    if (!(declaredNameCount.TryGetValue(em, out var oc) && oc > 1))
-                    {
-                        allCallGraph[cand.HelperName].Add(em);
-                    }
+                helperEdges.Add(CallKey(elemMethod, elemParamTypeFqn, declaredNameCount));
             }
 
             ExpandBareOverloadedEdges(allCallGraph, methods, declaredNameCount);
 
             // Find which declared methods are on a cycle (can reach themselves in allCallGraph).
             // ISSUE-023: one Tarjan SCC pass answers "is this node on a cycle?" for EVERY node, replacing a
-            // per-node DFS here and again in the synthesized-method re-check below. allCallGraph is complete at
-            // this point — the edge-expansion loop above is its last mutation — so a single pass stays valid for
-            // both. The general reachability query further down (converter → outer method, a DIFFERENT question)
-            // keeps its DFS: SCC membership cannot answer reachability between distinct nodes.
-            //
-            // Fills the caller-owned set rather than declaring a local, because three later phases read it.
-            nodesOnCycle.UnionWith(StronglyConnected.NodesOnACycle(allCallGraph));
+            // per-node DFS. allCallGraph is complete at this point — the edge-expansion loop above is its last
+            // mutation. The general reachability query further down (converter → outer method, a DIFFERENT
+            // question) keeps its DFS: SCC membership cannot answer reachability between distinct nodes.
+            var nodesOnCycle = StronglyConnected.NodesOnACycle(allCallGraph);
 
             for (var i = 0; i < methods.Count; i++)
             {
@@ -1104,9 +1097,11 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var key = DeclKey(m, declaredNameCount);
                 // ... or a helper already calls its companion (Preserve, round 35 T12): the companion has to exist.
-                if (nodesOnCycle.Contains(key) || nestedRegistry.RequiresDepthCompanion(m.MethodName))
+                // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per
+                // call, and a companion nothing calls).
+                if (nodesOnCycle.Contains(key) || nestedRegistry.RequiresDepthCompanion(m.MethodName, m.ParameterTypeFullName))
                 {
-                    selfRecursivePublicMethods.Add(m.MethodName);
+                    selfRecursivePublicMethods.Add(key);
                     // Add the companion name so call-sites in synthesized methods can reference it.
                     var companionName = GeneratedNames.Depth + m.MethodName;
                     recursionCapableNames.Add(companionName);
@@ -1441,6 +1436,16 @@ namespace DwarfMapper.Generator.Pipeline
             return converterParamTypeFqn is not null && converterMethod is not null && declaredNameCount.TryGetValue(converterMethod, out var cnt) && cnt > 1
                 ? converterMethod + "\u00a7" + converterParamTypeFqn
                 : null;
+        }
+
+        /// <summary>
+        ///     The key a call to <paramref name="converterMethod" /> is looked up by: the <see cref="DeclKey" /> of the
+        ///     overload resolution adopted when the name is overloaded, else the name. The same key the call graph's
+        ///     edges carry, so the self-recursive set and the graph it is computed from cannot disagree.
+        /// </summary>
+        private static string CallKey(string converterMethod, string? converterParamTypeFqn, Dictionary<string, int> declaredNameCount)
+        {
+            return ExactOverloadKey(converterMethod, converterParamTypeFqn, declaredNameCount) ?? converterMethod;
         }
 
         /// <summary>
@@ -2256,7 +2261,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var asConv,
                         out var asNull,
                         out var asNeedsCtx,
-                        out _,
+                        out var asParamType,
                         acc.NestedRegistry,
                         reservedConverters: decls.MapperReservedConverters))
                 {
@@ -2287,7 +2292,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // method the USER declared has an equally non-nullable parameter and was left un-forgiven —
                     // CS8604 per element in the consumer's .g.cs. Same coupled call the member and collection
                     // paths make, so the forgiveness and DWARF070 cannot diverge between the two.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(asConv,
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParamType),
                         asSrcElem,
                         asDstElem,
                         decls.MapperMethods,
@@ -2296,7 +2301,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(asConv,
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParamType),
                         asDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -3176,7 +3181,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var spanConv,
                         out var spanNull,
                         out var spanNeedsCtx,
-                        out _,
+                        out var spanParamType,
                         acc.NestedRegistry,
                         // Reservation is mapper-wide: a converter dedicated by Use=, or a [MapConstructor]
                         // factory, must not be adopted as this element's converter either.
@@ -3270,7 +3275,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // to a user-declared element map, so ReadOnlySpan<Child?> -> Span<ChildDto> through a
                     // declared ToDto emitted a bare, un-forgiven call. Forgiven and reported through the one
                     // coupled decision every other edge uses.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(spanConv,
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParamType),
                         spanSrcElem,
                         spanDstElem,
                         decls.MapperMethods,
@@ -3279,7 +3284,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(spanConv,
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParamType),
                         spanDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -3651,6 +3656,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Pair-scoped [MapConstructor<S,T>(factory)] override: delegate construction to a user factory
                 // method and only populate settable members afterward (AutoMapper ConstructUsing semantics).
                 string? genFactory = null;
+                string? genFactoryParamType = null;
                 foreach (var pc in decls.PairConstructors)
                 {
                     if (!IsPairCtorMatch(pc, genSrc, genTgt))
@@ -3659,8 +3665,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     pc.Consumed = true;
-                    var factory = decls.AllMethods.FirstOrDefault(m =>
-                        string.Equals(m.Name, pc.Method, StringComparison.Ordinal) && HasImplicitConversion(genComp, genSrc, m.ParamType) && HasImplicitConversion(genComp, m.ReturnType, genTgt));
+                    var factory = FactoryCalled(genComp, decls.AllMethods, pc);
                     if (factory.Name is null)
                     {
                         acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapConstructorInvalid,
@@ -3670,6 +3675,7 @@ namespace DwarfMapper.Generator.Pipeline
                     else
                     {
                         genFactory = factory.Name;
+                        genFactoryParamType = factory.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                     }
 
                     break;
@@ -3849,6 +3855,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterIsPublicType: IsEffectivelyPublic(genSrc),
                     ReturnIsPublicType: IsEffectivelyPublic(genTgt),
                     FactoryMethod: genFactory,
+                    FactoryParamTypeFqn: genFactoryParamType,
                     Withheld: withheld));
                 acc.PublicMethodLocs[acc.Methods.Count - 1] = genLoc;
             }
@@ -3999,6 +4006,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // is already refused by DWARF056 ("matches no pair"), and quietly honouring it here would make
                 // that diagnostic untrue.
                 string? nestedFactory = null;
+                string? nestedFactoryParamType = null;
                 if (genPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(gp.Tgt, nestedTgt)))
                 {
                     foreach (var pc in decls.PairConstructors)
@@ -4010,11 +4018,11 @@ namespace DwarfMapper.Generator.Pipeline
 
                         // A factory that does not resolve is already reported against the declared pair; saying
                         // it twice, once without a usable location, would only add noise.
-                        var nestedFactorySym = decls.AllMethods.FirstOrDefault(m =>
-                            string.Equals(m.Name, pc.Method, StringComparison.Ordinal) && HasImplicitConversion(genComp, nestedSrc, m.ParamType) && HasImplicitConversion(genComp, m.ReturnType, nestedTgt));
+                        var nestedFactorySym = FactoryCalled(genComp, decls.AllMethods, pc);
                         if (nestedFactorySym.Name is not null)
                         {
                             nestedFactory = nestedFactorySym.Name;
+                            nestedFactoryParamType = nestedFactorySym.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                         }
 
                         break;
@@ -4225,7 +4233,8 @@ namespace DwarfMapper.Generator.Pipeline
                     EquatableArray.From(nestedCtorArgs),
                     false,
                     nestedTgt.IsReferenceType, // patched below
-                    FactoryMethod: nestedFactory);
+                    FactoryMethod: nestedFactory,
+                    FactoryParamTypeFqn: nestedFactoryParamType);
 
                 pendingNestedModels.Add((nestedModel, nestedName, nestedLocation));
             }

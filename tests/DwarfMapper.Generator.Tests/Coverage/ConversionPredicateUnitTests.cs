@@ -55,19 +55,35 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void ConverterReturnIsNullableRef_answers_false_for_no_converter()
         {
-            Assert.False(MapperExtractor.ConverterReturnIsNullableRef(null, [], []));
+            Assert.False(MapperExtractor.ConverterReturnIsNullableRef((null, null), [], []));
         }
 
         [Fact]
         public void ConverterReturnIsNullableRef_finds_an_annotated_reference_return_in_either_list()
         {
             var src = Named("T.ConcreteSrc");
+            var srcFqn = src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var annotated = Named("T.Dst").WithNullableAnnotation(NullableAnnotation.Annotated);
             var notAnnotated = Named("T.Dst").WithNullableAnnotation(NullableAnnotation.NotAnnotated);
 
-            Assert.True(MapperExtractor.ConverterReturnIsNullableRef("ToDto", [("ToDto", src, annotated)], []));
-            Assert.True(MapperExtractor.ConverterReturnIsNullableRef("ToDto", [], [("ToDto", src, annotated)]));
-            Assert.False(MapperExtractor.ConverterReturnIsNullableRef("ToDto", [("ToDto", src, notAnnotated)], [("Other", src, annotated)]));
+            Assert.True(MapperExtractor.ConverterReturnIsNullableRef(("ToDto", srcFqn), [("ToDto", src, annotated)], []));
+            Assert.True(MapperExtractor.ConverterReturnIsNullableRef(("ToDto", srcFqn), [], [("ToDto", src, annotated)]));
+            Assert.False(MapperExtractor.ConverterReturnIsNullableRef(("ToDto", srcFqn), [("ToDto", src, notAnnotated)], [("Other", src, annotated)]));
+        }
+
+        // A converter is its name AND the parameter type it was adopted for: another method of the same name - a declared
+        // map beside a hand-written converter - answers nothing about it.
+        [Fact]
+        public void ConverterReturnIsNullableRef_does_not_read_a_same_named_method_with_another_parameter()
+        {
+            var src = Named("T.ConcreteSrc");
+            var other = Named("T.AbstractSrc");
+            var annotated = Named("T.Dst").WithNullableAnnotation(NullableAnnotation.Annotated);
+            var notAnnotated = Named("T.Dst").WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+            var converter = ("ToDto", src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+
+            Assert.False(MapperExtractor.ConverterReturnIsNullableRef(converter, [("ToDto", other, annotated)], [("ToDto", src, notAnnotated)]));
+            Assert.True(MapperExtractor.ConverterReturnIsNullableRef(converter, [("ToDto", other, notAnnotated)], [("ToDto", src, annotated)]));
         }
 
         [Fact]
