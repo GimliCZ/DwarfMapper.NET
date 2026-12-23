@@ -279,6 +279,42 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     What is named, as a factory or for one member, is the type's own method. The mapper's map of the pair may bear the
+        ///     same name, and was held back with it: the other members of the pair got a map that knew nothing of what is written
+        ///     on the type's members (round 37, M-40).
+        /// </summary>
+        [Theory]
+        [InlineData("[MapConstructor<Node, NodeDto>(\"Make\")]", "", "Make")]
+        [InlineData("[MapConstructor<Node, NodeDto>(\"Map\")]", "", "Map")]
+        [InlineData("", "[MapProperty(\"First\", Use = \"Make\")]", "Make")]
+        [InlineData("", "[MapProperty(\"First\", Use = \"Map\")]", "Map")]
+        public void The_mappers_map_of_a_pair_is_not_held_back_with_a_method_of_its_name(string onType, string onFirst, string name)
+        {
+            var source = $$"""
+                #nullable enable
+                using System.Collections.Generic; using DwarfMapper;
+                namespace Demo;
+                public class Node { public int Left { get; set; } = 5; public int Id { get; set; } = 1; public int Was { get; set; } = 6; public Node? First { get; set; } public Node? Next { get; set; } public List<Node> Kids { get; set; } = new(); }
+                [GenerateMap<Node, NodeDto>] {{onType}}
+                public class NodeDto
+                {
+                    [MapIgnore] public int Left { get; set; } [MapProperty("Was")] public int Id { get; set; }
+                    {{onFirst}} public NodeDto? First { get; set; } public NodeDto? Next { get; set; } public List<NodeDto> Kids { get; set; } = new();
+                    public static NodeDto {{name}}(Node n) => new();
+                }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var d = new NodeDtoMapper().Map(new Node { Next = new Node(), Kids = { new Node() } });
+                        return $"{d.Left} {d.Id}, next {d.Next?.Left} {d.Next?.Id}, kid {d.Kids[0].Left} {d.Kids[0].Id}";
+                    }
+                }
+                """;
+            Assert.Equal("0 6, next 0 6, kid 0 6", Run(source));
+        }
+
+        /// <summary>
         ///     The type declares its maps with an attribute. A partial method of it was taken for a map to implement, and
         ///     written into the mapper (<c>CS0759</c>) or refused as a map of a wrong shape.
         /// </summary>

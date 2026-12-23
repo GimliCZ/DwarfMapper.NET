@@ -414,8 +414,11 @@ namespace DwarfMapper.Generator.Pipeline
             found = null;
             ambiguous = false;
 
+            // For a type that hosts its maps these are the maps of its mapper. A name in a Use or a [MapConstructor] is that of
+            // a method of the type, so it holds none of them back.
             foreach (var c in req.AutoCandidates)
-                if (Fits(req.Compilation, c, req.SrcType, req.TgtType) && !req.ReservedConverters.Contains((c.Name, TypeNames.Identity(c.ParamType))))
+                if (Fits(req.Compilation, c, req.SrcType, req.TgtType) &&
+                    (req.NestedRegistry.CallsAnotherType || !req.ReservedConverters.Contains((c.Name, TypeNames.Identity(c.ParamType)))))
                 {
                     ambiguous |= found is not null;
                     found ??= (c.Name, c.ParamType, true);
