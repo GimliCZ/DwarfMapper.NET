@@ -1070,6 +1070,32 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                  public partial Dst Map(Src s);
                                              }
                                              """, "DwarfGenerator");
+
+            // Two maps that have helpers for themselves: one that a member names with Use, and one that takes a parameter more.
+            // What they say about a user holds for the users inside the one they map, in whatever holds them, and for no other
+            // (round 37, M-39 and M-42). No case above has a map of either kind that leads back to its own pair.
+            yield return ("HelpersOfOneMap", """
+                                             #nullable enable
+                                             using System.Collections.Generic;
+                                             using DwarfMapper;
+                                             namespace Demo;
+                                             public class User { public string Name { get; set; } = ""; public int Tenant { get; set; } public List<User> Staff { get; set; } = new(); public Dictionary<string, User> Named { get; set; } = new(); public Team? Team { get; set; } }
+                                             public class UserDto { public string Name { get; set; } = ""; public int Tenant { get; set; } public List<UserDto> Staff { get; set; } = new(); public Dictionary<string, UserDto> Named { get; set; } = new(); public TeamDto? Team { get; set; } }
+                                             public class Team { public User? Lead { get; set; } }
+                                             public class TeamDto { public UserDto? Lead { get; set; } }
+                                             public class Ticket { public User By { get; set; } = new(); public User For { get; set; } = new(); public List<User> Readers { get; set; } = new(); }
+                                             public class TicketDto { public UserDto By { get; set; } = new(); public UserDto For { get; set; } = new(); public List<UserDto> Readers { get; set; } = new(); }
+                                             [DwarfMapper]
+                                             public partial class M
+                                             {
+                                                 [MapProperty(nameof(Ticket.By), nameof(TicketDto.By), Use = nameof(Short))]
+                                                 public partial TicketDto Map(Ticket t);
+                                                 [MapIgnore(nameof(UserDto.Name))]
+                                                 public partial UserDto Short(User u);
+                                                 [MapIgnore(nameof(UserDto.Team))]
+                                                 public partial UserDto Map(User u, int tenant);
+                                             }
+                                             """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

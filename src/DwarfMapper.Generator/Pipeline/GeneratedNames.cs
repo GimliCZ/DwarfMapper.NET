@@ -2,6 +2,7 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using DwarfMapper.Generator.Core;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -69,6 +70,40 @@ namespace DwarfMapper.Generator.Pipeline
         public const string FlattenGraph = Base + "FlattenGraph_";
         public const string FlattenGraphArr = Base + "FlattenGraphArr_";
 
+        // Ends the name of a helper that a declared map has for itself, with the hash of that map right behind it: before the
+        // hash of a pair stands an underscore, so no type of the user's can be taken for it.
+        private const string Inside = "_inside";
+        private const int EndingLength = 15;
+
+        /// <summary>What the helpers that a declared map has for itself end their names with.</summary>
+        /// <param name="map">The signature of the map.</param>
+        public static string EndingFor(string map)
+        {
+            return Inside + StableHash.Fnv1a(map);
+        }
+
+        /// <summary>
+        ///     What the name of <paramref name="helper" /> ends with when it is one that a declared map has for itself
+        ///     (<see cref="EndingFor" />), else nothing. A helper that calls it is that map's own as well, and takes the ending
+        ///     over: the pair of types its name is made from does not tell it from the one the rest of the mapper shares.
+        /// </summary>
+        public static string EndingOf(string? helper)
+        {
+            if (!IsAnySynthesized(helper))
+            {
+                return "";
+            }
+
+            var at = helper.LastIndexOf(Inside, StringComparison.Ordinal);
+            return at > 0 && at + EndingLength == helper.Length ? helper.Substring(at) : "";
+        }
+
+        /// <summary><paramref name="helper" /> as the rest of the mapper names the one that does the same.</summary>
+        public static string? WithoutEnding(string? helper)
+        {
+            return helper?.Substring(0, helper.Length - EndingOf(helper).Length);
+        }
+
         /// <summary>
         ///     True for ANY DwarfMapper-synthesized helper (object/scalar/enum AND collection/dict) — i.e.
         ///     <paramref name="name" /> is NOT a user-declared method. This is the widest classification.
@@ -79,7 +114,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     (the fast-path collection copies and the dense enum helper). It answered no for those, so a diagnostic
         ///     told the reader their value "goes through '__DwarfWidenL_21d8533...'" as if that were a converter of theirs.
         /// </summary>
-        public static bool IsAnySynthesized(string? name)
+        public static bool IsAnySynthesized([NotNullWhen(true)] string? name)
         {
             return name is not null &&
                    (name.StartsWith(Root, StringComparison.Ordinal) || CopiesACollection(name) || name.StartsWith(DenseEnum, StringComparison.Ordinal));

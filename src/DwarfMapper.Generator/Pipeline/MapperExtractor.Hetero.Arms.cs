@@ -144,7 +144,8 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // 5. Build the __DwarfMap_FlatNode_<TypeName>_<hash> helper for this concrete type
                 var armHashKey = TypeNames.Identity(derivedSrc) + "=>" + TypeNames.Identity(derivedTgt) + "@FG";
-                var armHash = StableHash.Fnv1a(armHashKey);
+                // A leaf can go through a helper that this map has for itself.
+                var armHash = StableHash.Fnv1a(armHashKey) + req.NestedRegistry.Ending;
                 var typeName = derivedSrc.Name;
                 var perTypeHelperName = GeneratedNames.FlatNode + typeName + "_" + armHash;
 

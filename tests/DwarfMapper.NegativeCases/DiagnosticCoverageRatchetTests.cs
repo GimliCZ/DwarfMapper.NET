@@ -37,13 +37,13 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (59 entries: the 78 ids
-        ///     of 2026-08-12 minus the nineteen retired by gained cases and deletions since — the latest being
-        ///     DWARF022, which gained one when round 37 made <c>[Reinterpret]</c> hold for a member that a constructor
-        ///     sets). Shrink-only: lower it in the same commit as the entry it loses, and never raise it — a raise
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (58 entries: the 78 ids
+        ///     of 2026-08-12 minus the twenty retired by gained cases and deletions since — the latest being
+        ///     DWARF032, which gained two when round 37 gave it a second shape and took back an offer its message could
+        ///     not keep). Shrink-only: lower it in the same commit as the entry it loses, and never raise it — a raise
         ///     would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 59;
+        private const int PredatesThisProjectPin = 58;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -78,7 +78,7 @@ namespace DwarfMapper.NegativeCases
             // DWARF028 removed 2026-08-23 (round 23, I14): the projection refusal now has
             // Cases/DWARF096_ProjectionMethodNotGenerated.cs, which triggers it directly.
             "DWARF027", "DWARF030", "DWARF031",
-            "DWARF032", "DWARF033", "DWARF034", "DWARF035",
+            "DWARF033", "DWARF034", "DWARF035",
             // DWARF038 removed 2026-08-16: [DwarfMapper(ImplicitConversions = false)] has no observable effect
             // OTHER than escalating this suggestion to a refusal, so the option's own proof obligation is this
             // case. The ratchet tightening, again as intended.

@@ -63,7 +63,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// </summary>
         private static readonly HashSet<string> Allowlist = new(StringComparer.Ordinal)
         {
-            // 6 rows. Round 31 T08 deleted eight: TryResolveConversion and ResolveConstructorArguments now take one
+            // 5 rows. Round 31 T08 deleted eight: TryResolveConversion and ResolveConstructorArguments now take one
             // ResolutionSettings, so none of their mapper-wide flags can be omitted and silently defaulted any more - the
             // shape that let two call sites ignore ImplicitConversions. Was 14 before that, 31 when this scan was written. ResolveMembers lost nine and ResolveProjectionMembers seven when
             // R27-02 bundled their mapper-wide flags into MapperOptions — the allowlist doing exactly what a
@@ -74,8 +74,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "CollectionConverter.cs::TryResolve::nullAsNull",
             "DictionaryConverter.cs::Synthesize::isPreserve",
             "DictionaryConverter.cs::Synthesize::nullAsNull",
-            "MapperExtractor.Members.cs::ResolveMembers::requiredMembersAlreadySatisfied",
-            "NestedMappingRegistry.cs::GetOrReserve::autoNest"
+            "MapperExtractor.Members.cs::ResolveMembers::requiredMembersAlreadySatisfied"
         };
 
         /// <summary>

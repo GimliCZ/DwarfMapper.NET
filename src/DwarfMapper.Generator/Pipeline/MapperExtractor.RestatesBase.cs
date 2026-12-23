@@ -76,12 +76,21 @@ namespace DwarfMapper.Generator.Pipeline
 
             ComparedPair Compared(ITypeSymbol source, ITypeSymbol target)
             {
-                var mapping = MapsOf(acc.Methods, source, target).Where(map => map.DerivedTypeArms.Count == 0).ToList();
-                var declared = mapping.Where(map => !GeneratedNames.IsAnySynthesized(map.MethodName)).ToList();
-                // A dispatch leads the objects of its own pair to a map that has its directives.
+                var declared = MapsOf(acc.Methods, source, target).FindAll(map => !GeneratedNames.IsAnySynthesized(map.MethodName));
+                var mapping = MapsOf(acc.Methods, source, target).FindAll(map => map.DerivedTypeArms.Count == 0);
+                var said = declared.FindAll(map => map.DerivedTypeArms.Count == 0);
+                if (said.Count == 0)
+                {
+                    // A dispatch leads the objects of its own pair to a map that has its directives, and is what they are compared
+                    // as. Other maps of the pair, for members, need not have them.
+                    said.AddRange(declared.SelectMany(dispatch => dispatch.DerivedTypeArms.Select(arm => MapCalled(mapping, arm))
+                                                                          .OfType<MapMethodModel>()
+                                                                          .Select(map => map with { MethodName = dispatch.MethodName })));
+                }
+
                 return new ComparedPair(target,
                     IgnorableMemberNames(target, compilation, policy.AllowNonPublic, acc.IgnorableNamesMemo),
-                    declared.Count > 0 ? declared : mapping);
+                    said.Count > 0 ? said : mapping);
             }
         }
 
@@ -297,7 +306,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <remarks>
         ///     Without what only says WHERE the value goes: that is a matter of the target's shape, and two targets of one
-        ///     hierarchy differ in it without a difference in the mapping.
+        ///     hierarchy differ in it without a difference in the mapping. And without the ending of a helper that the map has for
+        ///     itself: the member is mapped as the other one's is.
         /// </remarks>
         private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, HashSet<string> memberNames)
         {
@@ -307,6 +317,7 @@ namespace DwarfMapper.Generator.Pipeline
                 .Select(given => (given.Key, given.Last().Value with
                 {
                     TargetName = given.Key,
+                    ConverterMethod = GeneratedNames.WithoutEnding(given.Last().Value.ConverterMethod),
                     MustInitialize = false,
                     SourceReachesSourceType = false
                 }));

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -11,7 +12,8 @@ namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
     ///     Memoized find-or-build registry for auto-synthesized nested object mapper methods.
-    ///     Keyed by (srcFqn, tgtFqn) string pairs, spelled by <see cref="TypeNames.Emitted(ITypeSymbol)" /> — no ISymbol
+    ///     Keyed by (srcFqn, tgtFqn) string pairs, spelled by <see cref="TypeNames.Emitted(ITypeSymbol)" />, and the declared
+    ///     map the helper belongs to, when it is one map's own (<see cref="Inside" />) — no ISymbol
     ///     stored (value-equatable safe).
     ///     The register-before-build contract guarantees the generator never infinite-loops on
     ///     recursive types: the key is inserted BEFORE the body is built, so a re-entrant pair
@@ -27,7 +29,7 @@ namespace DwarfMapper.Generator.Pipeline
     {
         private const int MaxPairs = 512;
 
-        private readonly Queue<(ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin)> _buildQueue = new();
+        private readonly Queue<((ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin) Pair, IMethodSymbol? Inside)> _buildQueue = new();
 
         // ── Collection/dict ctx-upgrade candidates ──────────────────────────────────
         // A collection/dict helper is built before the recursion phases know which of its elements will take the
@@ -64,7 +66,10 @@ namespace DwarfMapper.Generator.Pipeline
         // so that the post-analysis patching includes it.
         private readonly HashSet<string> _forcedRecursionCapable = new(StringComparer.Ordinal);
 
-        private readonly Dictionary<(string, string), string> _reserved = new();
+        private readonly Dictionary<(string Src, string Tgt, string Ending), string> _reserved = new();
+
+        // The pairs of _reserved: what MaxPairs is about. A second helper for a pair leads to no pair the first one does not.
+        private readonly HashSet<(string Src, string Tgt)> _pairs = new();
 
         // The method name currently being body-resolved (set by SetCurrentPair).
         private string? _currentPair;
@@ -103,6 +108,20 @@ namespace DwarfMapper.Generator.Pipeline
         public string CapTriggerType { get; private set; } = "";
 
         /// <summary>
+        ///     The declared map that is being worked out, or that the helper being built belongs to, when that map has helpers
+        ///     of its own (<c>MapperExtractor.HasHelpersOfItsOwn</c>), else <see langword="null" />.
+        /// </summary>
+        /// <remarks>
+        ///     A pair had one helper for the whole mapper. So what a map says about its own pair could hold for the objects it
+        ///     leads to only by holding for those of every other map, and once a member named it with <c>Use</c> it held for
+        ///     neither. For a map that takes a parameter more it never held (round 37, M-12, M-39 and M-42).
+        /// </remarks>
+        public IMethodSymbol? Inside { get; set; }
+
+        /// <summary>What tells the helpers of <see cref="Inside" /> from those of the mapper: the ending of their names.</summary>
+        public string Ending => Inside is null ? "" : EndingFor(Inside);
+
+        /// <summary>
         ///     Returns true when there are pending (src, tgt) pairs whose bodies need to be built.
         /// </summary>
         public bool HasPending => _buildQueue.Count > 0;
@@ -131,14 +150,17 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Dequeues the next pending (src, tgt, methodName, autoNest, origin) to build.
+        ///     Dequeues the next pending (src, tgt, methodName, autoNest, origin) to build, <see cref="Inside" /> the map it
+        ///     was reserved for.
         ///     autoNest is the per-method value that triggered the enqueue (C1 fix); origin is the location the
         ///     first requester of the pair was resolving at — the declared method whose member reached it, or,
         ///     for a deeper pair, the anchor its requesting pair was itself built under.
         /// </summary>
         public (ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin) Dequeue()
         {
-            return _buildQueue.Dequeue();
+            var (pair, inside) = _buildQueue.Dequeue();
+            Inside = inside;
+            return pair;
         }
 
         /// <summary>
@@ -321,13 +343,19 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Stored alongside the pair so the drain loop uses THIS value (not the class-level default)
         ///     when resolving the pair's body, propagating the override to depth-2+ nested members.
         /// </param>
-        public string? GetOrReserve(ITypeSymbol src, INamedTypeSymbol tgt, LocationInfo? location, bool autoNest = true)
+        /// <param name="isDeclared">
+        ///     Whether a declared map of the pair is on offer and stands aside for this one. Where nothing has to be shared that
+        ///     map is called, and knows nothing of where it is called from: so the helper is the mapper's, <see cref="Inside" />
+        ///     or not.
+        /// </param>
+        public string? GetOrReserve(ITypeSymbol src, INamedTypeSymbol tgt, LocationInfo? location, bool autoNest, bool isDeclared)
         {
             // Annotations of type arguments included: Holder<string?> -> Dto stores a null that Holder<string> -> Dto
             // never meets, so they are two maps, and a member passed to the other one's is CS8620 in the generated file.
             var srcFqn = TypeNames.Emitted(src);
             var tgtFqn = TypeNames.Emitted(tgt);
-            var key = (srcFqn, tgtFqn);
+            var (inside, ending) = isDeclared ? (null, "") : (Inside, Ending);
+            var key = (srcFqn, tgtFqn, ending);
 
             string methodName;
 
@@ -339,7 +367,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return existing;
             }
 
-            if (_reserved.Count >= MaxPairs)
+            if (_pairs.Count >= MaxPairs && !_pairs.Contains((srcFqn, tgtFqn)))
             {
                 CapExceeded = true;
                 if (string.IsNullOrEmpty(CapTriggerType))
@@ -350,14 +378,34 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            methodName = BuildMethodName(srcFqn, tgtFqn);
+            methodName = BuildMethodName(srcFqn, tgtFqn) + ending;
             _reserved[key] = methodName;
-            _buildQueue.Enqueue((src, tgt, methodName, autoNest, location));
+            _pairs.Add((srcFqn, tgtFqn));
+            _buildQueue.Enqueue(((src, tgt, methodName, autoNest, location), inside));
 
             // Record the dependency edge: current pair → new pair.
             RecordEdge(methodName);
 
             return methodName;
+        }
+
+        /// <summary>
+        ///     The helper that <paramref name="map" /> has for objects of its own pair, <see langword="null" /> when it leads to
+        ///     none, and the helpers that pair has besides.
+        /// </summary>
+        public (string? Its, List<string> Others) HelpersOf(IMethodSymbol map)
+        {
+            var (src, tgt) = (TypeNames.Emitted(map.Parameters[0].Type), TypeNames.Emitted(map.ReturnType));
+            _reserved.TryGetValue((src, tgt, EndingFor(map)), out var its);
+            return (its, _reserved.Where(helper => (helper.Key.Src, helper.Key.Tgt) == (src, tgt) && helper.Value != its)
+                                  .Select(helper => helper.Value)
+                                  .ToList());
+        }
+
+        // By all it takes: its overloads can have the first parameter in common.
+        private static string EndingFor(IMethodSymbol map)
+        {
+            return GeneratedNames.EndingFor(map.ToDisplayString());
         }
 
         private void RecordEdge(string calleeName)
@@ -444,7 +492,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         guard is intentionally omitted because:
         ///         <list type="bullet">
         ///             <item>
-        ///                 The primary deduplication key in <see cref="_reserved" /> is the <c>(srcFqn, tgtFqn)</c>
+        ///                 The primary deduplication key in <see cref="_reserved" /> holds the <c>(srcFqn, tgtFqn)</c>
         ///                 string TUPLE — not the hash. So two distinct pairs never overwrite each other's registry entry.
         ///             </item>
         ///             <item>

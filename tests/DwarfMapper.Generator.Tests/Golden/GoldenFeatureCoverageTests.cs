@@ -250,6 +250,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                 },
                 {
                     "CopiedArguments", "Names: s.Names ?? global::System.Array.Empty<string>()"
+                },
+                {
+                    // The ending of a helper that one map has for itself.
+                    "HelpersOfOneMap", "_inside"
                 }
             };
         }

@@ -80,7 +80,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Build dispatch helper name and traversal helper name from the hetero hash
             var heteroHashKey = TypeNames.Identity(nav.NodeType) + "=>" + TypeNames.Identity(nav.NodeDtoType) + "@Hetero";
-            var heteroHash = StableHash.Fnv1a(heteroHashKey);
+            var heteroHash = StableHash.Fnv1a(heteroHashKey) + req.NestedRegistry.Ending;
 
             var dispatchHelperName = GeneratedNames.FlatNodeDispatch + heteroHash;
             var traversalHelperNameH = GeneratedNames.FlattenGraph + heteroHash;

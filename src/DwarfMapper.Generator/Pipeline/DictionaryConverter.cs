@@ -164,8 +164,10 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Keyed on the source's inner annotations too, as the collection helpers are: `Dictionary<string, string?>` and
             // `Dictionary<string, string>` print alike in the plain format but need two bodies and two parameter types
-            // (round 37, C-01).
-            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + retTypeFq + nullTag + preserveTag);
+            // (round 37, C-01). And apart from the others when what maps its keys or its values is one declared map's own.
+            var ending = GeneratedNames.EndingOf(valConverter);
+            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + retTypeFq + nullTag + preserveTag) +
+                       (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter));
             if (synth.ContainsKey(name))
             {
                 return name;

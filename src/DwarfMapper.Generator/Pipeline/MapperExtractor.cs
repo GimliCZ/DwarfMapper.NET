@@ -370,7 +370,7 @@ namespace DwarfMapper.Generator.Pipeline
             // nothing at these two. Record the element pairs here and run coverage when the synthesis loop has
             // actually resolved them, which reuses the real resolution instead of duplicating the matching rules.
             var elementPairsOwedCoverage =
-                new List<(ITypeSymbol Src, ITypeSymbol Tgt, LocationInfo? Loc, List<string> IgnoreSources)>();
+                new List<(string? Converter, LocationInfo? Loc, List<string> IgnoreSources)>();
 
             // The three bundles the per-method loop threads. Built ONCE, here, so every value is decided at
             // a single site — the property that made required parameters the right answer to ISSUE-044, kept
@@ -409,8 +409,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
+                nestedRegistry.Inside = HasHelpersOfItsOwn(decls, method) ? method : null;
                 ProcessDeclaredMethod(method, ctx, decls, policy, acc, ref classIgnoreLivenessBlinded, ct);
             }
+
+            nestedRegistry.Inside = null;
 
             // ── [GenerateMap<TSrc, TTgt>] — low-ceremony attribute-declared mappers ──────
             ExtractGenerateMapPairs(ctx, decls, policy, acc, genPairs, genComp, genLoc, hostDirectives);
@@ -484,6 +487,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Preserve: a declared map that another map calls keeps identity in the caller's map ──
             if (isPreserveMode)
             {
+                RefuseTwoWaysToMapOneObject(decls, nestedRegistry, allCallGraph, diagnostics);
                 KeepMapsNamedByUseApart(methods, mapperReservedConverters);
                 ShareTheIdentityMapWithDeclaredMaps(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             }

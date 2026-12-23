@@ -73,6 +73,36 @@ namespace DwarfMapper.Generator.Tests.Core
             Assert.Equal(mayReturnNull, GeneratedNames.IsNullableUserConv(name));
         }
 
+        /// <summary>
+        ///     Which map has a helper for itself is the END of the helper's name as well. A type of the user's that is called
+        ///     like it stands before the hash of the pair, and a method of the user's is no helper.
+        /// </summary>
+        [Theory]
+        [InlineData(null, "")]
+        [InlineData("Map_inside0123abcd", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_0123ABCD", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_inside_0123ABCD", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_inside0123abcd_0123ABCD", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_0123ABCD_inside0123abcd", "_inside0123abcd")]
+        [InlineData(GeneratedNames.Collection + "0123abcd_inside0123abcd", "_inside0123abcd")]
+        [InlineData(GeneratedNames.Dictionary + "0123abcd", "")]
+        public void The_end_of_a_helper_s_name_says_which_map_has_it_for_itself(string? name, string ending)
+        {
+            ArgumentNullException.ThrowIfNull(ending);
+
+            Assert.Equal(ending, GeneratedNames.EndingOf(name));
+            Assert.Equal(name?[..^ending.Length], GeneratedNames.WithoutEnding(name));
+        }
+
+        [Fact]
+        public void The_ending_a_map_gives_its_helpers_is_the_one_read_from_their_names()
+        {
+            var ending = GeneratedNames.EndingFor("Demo.M.Short(Demo.User)");
+
+            Assert.Equal(ending, GeneratedNames.EndingOf(GeneratedNames.ObjectMap + "Tag_Tag_0123ABCD" + ending));
+            Assert.NotEqual(ending, GeneratedNames.EndingFor("Demo.M.Short(Demo.User, int)"));
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("MapFlat")]

@@ -359,10 +359,20 @@ for the deeply-nested types to bound the recursion.
 ## dwarf032
 **Custom converter can't preserve reference identity** · Error
 
-A `[MapProperty(Use = ...)]` converter is opaque to the generator, so under `ReferenceHandling=Preserve` the
-mapper can't track the converted value's identity: it won't be shared with other references to the same object,
-and a cycle through it won't be reconnected. **Fix:** map it without a custom converter to keep identity, or
-keep the converter if a duplicated (non-shared) value is acceptable.
+Under `ReferenceHandling = Preserve` one `Map` call gives every object of the source one counterpart. Two things
+would break that, and the message says which of them it found.
+
+**A member of a reference type names a method with `Use`.** What the method makes is known to nobody but the
+method: another reference to the same object would get a counterpart of its own, and a cycle through it would not be
+reconnected. **Fix:** map the member without naming a method.
+
+**One call would map objects of a pair in two ways.** What `[MapIgnore]`, `[MapProperty]` and the other directives on
+a mapping method say holds for every object of its pair inside the one it maps. The rest of the mapper maps the pair
+without them when a member names the method with `Use`, or when it takes further parameters and so is called by nobody
+but you. An object that one call reaches both inside and outside would get the counterpart that is made first, whichever
+that is. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
+`[MapProperty<TSource, TTarget>("…", "…")]`), or declare another mapping method for the pair: the objects inside are
+mapped by that one then.
 
 ## dwarf033
 **Abstract or interface source type in auto-nested mapping** · Error

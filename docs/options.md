@@ -129,6 +129,9 @@ attribute. Two consequences follow from it, and both are enforced:
   that it belongs to that member; it is not an offer to convert every pair of those types. The reservation is
   **mapper-wide**, not per-method — a sibling method that declares no `Use=` of its own does not get to
   borrow one. Of overloads, the one C# calls is dedicated; another method of the same name stays on offer.
+  A **mapping** method dedicated this way still maps by its own directives what it finds of its own types inside the
+  object it is given, and only there. (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such
+  objects in two ways is `DWARF032`.)
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
 

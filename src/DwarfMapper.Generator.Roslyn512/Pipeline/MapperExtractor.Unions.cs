@@ -154,7 +154,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            var declared = DeclaredPartialFor(decls, src, tgt);
+            var declared = DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, src, tgt);
             var reporting = declared is null ? acc : acc with { Diagnostics = new List<DiagnosticInfo>() };
             var pair = new UnionPair(src,
                 tgt,

@@ -1933,8 +1933,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
                 {
-                    acc.ElementPairsOwedCoverage.Add(
-                        (asSrcElem, asDstElem, methodLocation, ReadIgnoreSources(method).ToList()));
+                    acc.ElementPairsOwedCoverage.Add((asConv, methodLocation, ReadIgnoreSources(method).ToList()));
                 }
 
                 // Round 29 T2.8, mirroring the span map's own computation (T0.2b) one endpoint over: a
@@ -2614,9 +2613,7 @@ namespace DwarfMapper.Generator.Pipeline
             // layout-identical structs was block-copied past an [MapIgnore] the method carries.
             // Any attribute of ours on the method, whichever: the gate keeps the loop for the sake of meaning, and
             // a directive that turns out not to touch the copy costs a fast path, never a wrong value.
-            if (DeclaredPartialFor(decls, srcElem, tgtElem) is { } declaredPartial &&
-                declaredPartial.GetAttributes().Any(a =>
-                    string.Concat(KnownNames.AttributeClassName(a.AttributeClass)).StartsWith(KnownNames.Ns + ".", StringComparison.Ordinal)))
+            if (DeclaredPartialFor(decls, srcElem, tgtElem) is { } declaredPartial && HasDirectives(declaredPartial))
             {
                 return ("the directives on '" + declaredPartial.Name + "', the method declared for " + pair, "applying");
             }
@@ -2767,8 +2764,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
                 {
-                    acc.ElementPairsOwedCoverage.Add(
-                        (spanSrcElem, spanDstElem, methodLocation, ReadIgnoreSources(method).ToList()));
+                    acc.ElementPairsOwedCoverage.Add((spanConv, methodLocation, ReadIgnoreSources(method).ToList()));
                 }
 
                 // Zero-alloc span map, blit fast path (round 29, T0.2): the proof is the decision, independent
@@ -3378,7 +3374,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// <remarks>
         ///     A method a member names with <c>Use</c> is not the pair's: it is for that member, nothing else is mapped by it, and
         ///     naming it is how two declarations of one pair stop being ambiguous. Its directives went to every nested map of the
-        ///     pair, in every mode, so a member it ignores was lost there without a report (round 37, M-12).
+        ///     pair, in every mode, so a member it ignores was lost there without a report (round 37, M-12). What it maps inside
+        ///     itself follows them all the same (<see cref="DeclaredMapFollowed" />).
         /// </remarks>
         private static IMethodSymbol? DeclaredPartialFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
         {
@@ -3388,6 +3385,82 @@ namespace DwarfMapper.Generator.Pipeline
                                              SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
                                              SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
                                              !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
+        }
+
+        /// <summary>
+        ///     The declared map whose directives a helper for this pair follows: the one the helper belongs to when the pair is
+        ///     that map's own, else the pair's.
+        /// </summary>
+        private static IMethodSymbol? DeclaredMapFollowed(MapperDeclarations decls, IMethodSymbol? inside, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return inside is not null &&
+                   SymbolEqualityComparer.Default.Equals(inside.Parameters[0].Type, src) &&
+                   SymbolEqualityComparer.Default.Equals(inside.ReturnType, tgt)
+                ? inside
+                : DeclaredPartialFor(decls, src, tgt);
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="method" /> has helpers of its own for what it maps inside itself: it says something about
+        ///     its pair, which holds wherever it leads, and is not the pair's map for the rest of the mapper - a member named it
+        ///     with <c>Use</c>, it takes a parameter more, or another map is.
+        /// </summary>
+        /// <remarks>
+        ///     For everything it leads to, not only for its own pair: a list of them, or an object that holds one, is mapped in
+        ///     two ways as well. Not for a map that updates an object: what that leaves alone, a new one may need.
+        /// </remarks>
+        private static bool HasHelpersOfItsOwn(MapperDeclarations decls, IMethodSymbol method)
+        {
+            return UpdatedTarget(method) is null &&
+                   method.Parameters.FirstOrDefault()?.Type is { } source &&
+                   method.ReturnType is INamedTypeSymbol target &&
+                   IsMappableObjectPair(decls.Own.Compilation, source, target, true) &&
+                   !SymbolEqualityComparer.Default.Equals(DeclaredPartialFor(decls, source, target), method) &&
+                   (HasDirectives(method) ||
+                    CollectReverseRenames(decls.ClassSymbol, method, source, target, [], new List<DiagnosticInfo>(), null).Count > 0);
+        }
+
+        /// <summary>Whether an attribute of ours stands on <paramref name="method" />, whichever.</summary>
+        private static bool HasDirectives(IMethodSymbol method)
+        {
+            return method.GetAttributes().Any(a =>
+                string.Concat(KnownNames.AttributeClassName(a.AttributeClass)).StartsWith(KnownNames.Ns + ".", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        ///     <c>ReferenceHandling = Preserve</c>: refuses a map with helpers of its own (<see cref="HasHelpersOfItsOwn" />)
+        ///     where one call can lead to an object of its pair inside it and to one outside.
+        /// </summary>
+        /// <remarks>
+        ///     One call keeps one object for each it has met, by the object and the type it became, and hands it out wherever it
+        ///     is met again: a list of the pair, or an object that holds one, too. Mapped in two ways, it would be the one that
+        ///     was reached first, for both. Asked of the call graph, so two maps of a pair that no call leads to both of stay.
+        /// </remarks>
+        private static void RefuseTwoWaysToMapOneObject(
+            MapperDeclarations decls,
+            NestedMappingRegistry nestedRegistry,
+            Dictionary<string, HashSet<string>> allCallGraph,
+            List<DiagnosticInfo> diagnostics)
+        {
+            foreach (var method in decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => HasHelpersOfItsOwn(decls, m)))
+            {
+                var (its, others) = nestedRegistry.HelpersOf(method);
+                if (its is null || !others.Exists(other => allCallGraph.Keys.Any(map => CanReach(allCallGraph, map, its) && CanReach(allCallGraph, map, other))))
+                {
+                    continue;
+                }
+
+                var (source, target) = (Written(method.Parameters[0].Type), Written(method.ReturnType));
+                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReferenceHandlingUseConverter,
+                    LocationInfo.FromFirst(method.Locations),
+                    $"What '{method.Name}' says about '{source}' holds for every '{source}' inside the one it maps, and the rest of the mapper " +
+                    "maps them otherwise. Under ReferenceHandling=Preserve one call keeps one result for each object, so an object that is " +
+                    "reached in both ways would get the result of whichever comes first. Write the directives for the pair, on the mapper " +
+                    $"class ([MapIgnore<{target}>(...)], [MapProperty<{source}, {target}>(...)]), or declare another method that maps " +
+                    $"'{source}' to '{target}': those inside are mapped by it then."));
+            }
+
+            static string Written(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         }
 
         /// <summary>Whether a <c>[GenerateMap]</c> declares exactly this pair.</summary>
@@ -3484,7 +3557,7 @@ namespace DwarfMapper.Generator.Pipeline
             // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
             // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
             // pair-scoped ones fill the gaps.
-            var declaredPartial = DeclaredPartialFor(decls, nestedSrc, nestedTgt);
+            var declaredPartial = DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, nestedSrc, nestedTgt);
             var isGeneratedPair = IsGeneratedPair(decls, nestedSrc, nestedTgt);
 
             // An unscoped class-level ignore is about every pair the class declares, by a method or by a [GenerateMap], and
@@ -3721,12 +3794,10 @@ namespace DwarfMapper.Generator.Pipeline
             // would be a broad behavioural change rather than closing this gap.
             //
             // Every method that owes coverage of the pair is judged on its own: another one accepting a source member
-            // unread ([MapIgnoreSource]) says nothing about this one. One map is built per spelling of the pair, so the
-            // pair is matched as spelled - and a nullable struct element goes through the map of the struct itself.
-            var (pairSrc, pairTgt) = (TypeNames.Emitted(nestedSrc), TypeNames.Emitted(nestedTgt));
+            // unread ([MapIgnoreSource]) says nothing about this one. It answers for the map its elements go through, which
+            // is one per spelling of the pair, and not for one that another map has for itself.
             foreach (var owed in acc.ElementPairsOwedCoverage)
-                if (string.Equals(TypeNames.Emitted(UnwrapNullable(owed.Src)), pairSrc, StringComparison.Ordinal) &&
-                    string.Equals(TypeNames.Emitted(UnwrapNullable(owed.Tgt)), pairTgt, StringComparison.Ordinal))
+                if (string.Equals(owed.Converter, nestedName, StringComparison.Ordinal))
                 {
                     EmitSourceCoverage(
                         nestedSrc,

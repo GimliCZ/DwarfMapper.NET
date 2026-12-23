@@ -310,7 +310,8 @@ namespace DwarfMapper.Generator.Pipeline
 
             // 8. Build hash key and helper names
             var hashKey = TypeNames.Identity(nodeType) + "=>" + TypeNames.Identity(nodeDtoType);
-            var hash = StableHash.Fnv1a(hashKey);
+            // A leaf can go through a helper that this map has for itself.
+            var hash = StableHash.Fnv1a(hashKey) + req.NestedRegistry.Ending;
 
             var flatNodeHelperName = GeneratedNames.FlatNode + hash;
             var traversalHelperName = GeneratedNames.FlattenGraph + hash;

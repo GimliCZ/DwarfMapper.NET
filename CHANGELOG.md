@@ -142,8 +142,8 @@ section must stay under 125,000 characters.
   member did when a `MapConfig` method named it: with a `string Mask(int)` named for one member, a record's `string`
   parameter got the mask of its `int`, where a property of the same types got the number. When the method named is a
   mapping method, its own `[MapIgnore]`, `[MapProperty]` and other directives also applied to every other member and
-  element of its pair, so what it leaves out was left out there too. A factory could also make a record's parameter
-  ambiguous (`DWARF013`). A conversion that had only such a method to go by is now `DWARF005`, as it already was for a
+  element of its pair, so what it leaves out was left out there too; they hold for the object it maps and for those of
+  the pair inside it. A factory could also make a record's parameter ambiguous (`DWARF013`). A conversion that had only such a method to go by is now `DWARF005`, as it already was for a
   property. Fix: name the method on each member it is meant for, or on none; a method no `Use` names is found by its
   types.
 - **A `Use` or a `[MapConstructor]` holds back the overload it means and no other.** Every method of the name was kept from
@@ -151,6 +151,15 @@ section must stay under 125,000 characters.
   object was mapped member by member, or it was `DWARF005`. Such a method is found by its types again, like every other
   method of the mapper, and beside a map of the same types it is `DWARF013`. Fix: move a method that should not convert
   anything by itself to another class.
+- **What a mapping method says about its pair holds for the objects of the pair inside the one it maps.** A method that
+  takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for no user inside:
+  a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of two
+  `[MapDerivedType]` methods for one pair, the second took the directives of the first for the arm of its own type. Both
+  follow their own now, as a method that takes the source alone does. Under `ReferenceHandling = Preserve` one object has
+  one counterpart, so a mapper in which one call would map objects of the pair in two ways is refused (`DWARF032`). Fix:
+  to have the directives everywhere, write them for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`,
+  `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without them, declare a mapping method for the
+  pair that has none.
 - **`[MapIgnore]` holds for a member that a constructor sets.** The constructor was given the source's value for the
   member all the same, in every form an ignore is written in (on the method, on the mapper, `[MapIgnore<TTarget>]`,
   `MapConfig`, on the member itself), and nothing reported that the ignore did nothing. That is every member of a

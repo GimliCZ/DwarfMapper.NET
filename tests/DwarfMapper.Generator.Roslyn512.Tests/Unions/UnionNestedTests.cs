@@ -85,6 +85,43 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Contains("P = Map(s.P)", run.Generated, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        ///     A union map that a member names with <c>Use</c> is for that member. The unions inside its own cases are paired by
+        ///     its arms all the same: nothing else says what their cases become (round 37, M-39).
+        /// </summary>
+        [Fact]
+        public void The_arms_of_a_union_map_that_a_member_names_pair_the_unions_inside_it()
+        {
+            var run = Roslyn512Harness.CompilesClean("""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public record class Owl(string Name);
+                public record class OwlDto(string Name);
+                public class Fox { public string Name { get; set; } = ""; public Den Home { get; set; } }
+                public class FoxDto { public string Name { get; set; } = ""; public DenDto Home { get; set; } }
+                public union Den(Fox, Owl);
+                public union DenDto(FoxDto, OwlDto);
+                public class S { public Den One { get; set; } }
+                public class D { public DenDto One { get; set; } }
+                [DwarfMapper] public partial class M
+                {
+                    [MapProperty(nameof(S.One), nameof(D.One), Use = nameof(Named))] public partial D Map(S s);
+                    [MapDerivedType<Fox, FoxDto>] [MapDerivedType<Owl, OwlDto>] public partial DenDto Named(Den d);
+                }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var fox = new Fox { Name = "red", Home = new Den(new Owl("grey")) };
+                        return new M().Map(new S { One = new Den(fox) }).One.Value is FoxDto dto ? dto.Name + " " + (dto.Home.Value as OwlDto)?.Name : "none";
+                    }
+                }
+                """);
+
+            Assert.Equal("red grey", Run(run));
+        }
+
         [Fact]
         public void Lists_arrays_and_dictionary_values_of_unions_map_element_by_element()
         {

@@ -27,6 +27,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Auto-synthesized nested object mapper -- the last arm that can still resolve a pair, so everything
         ///     before it has already declined. Falling through from here reaches DWARF005.
         /// </summary>
+        /// <param name="isDeclared">
+        ///     Whether a declared map converts the pair and stands aside (<c>PrefersSynthesizedObjectMap</c>).
+        /// </param>
         /// <returns>
         ///     <c>true</c> when this arm CLAIMED the pair, in which case <paramref name="resolved" /> carries the
         ///     verdict it reached; <c>false</c> when the pair is not this arm's to answer and the chain continues.
@@ -36,6 +39,7 @@ namespace DwarfMapper.Generator.Pipeline
         // Gate: autoNest=true AND both types are mappable named object types.
         private static bool HandleAutoNestedObjectMap(
             ConversionRequest req,
+            bool isDeclared,
             List<DiagnosticInfo> diagnostics,
             ref string? converterMethod,
             out bool resolved)
@@ -72,7 +76,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     // C1: pass the effective req.AutoNest value so the drain loop uses it for the pair's body.
-                    var synthName = req.NestedRegistry.GetOrReserve(req.SrcType, namedTgt, req.Location, req.AutoNest);
+                    var synthName = req.NestedRegistry.GetOrReserve(req.SrcType, namedTgt, req.Location, req.AutoNest, isDeclared);
                     if (synthName is not null)
                     {
                         converterMethod = synthName;
@@ -1348,9 +1352,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // own IsSynthesized proxy kept answering for it and a declared `ToDto` was left un-forgiven.
                 // Asked HERE rather than inside CollectionConverter because only this side has the semantic model
                 // and the diagnostics sink; the helper is memoised by NAME, and this fact is a function of that
-                // name's key (srcElem, tgtElem and the mapper's method lists), so a reused helper cannot disagree
-                // with the one that built it — while the diagnostic is still raised once per MEMBER that reaches
-                // the pair, which is where a consumer needs it.
+                // name's key (srcElem, tgtElem, the map whose own the helper is, and the mapper's method lists), so a
+                // reused helper cannot disagree with the one that built it — while the diagnostic is still raised once
+                // per MEMBER that reaches the pair, which is where a consumer needs it.
                 var elemForgivesArg = ForgiveNestedNullableArg((elemConv, elemParamType),
                     srcElem,
                     tgtElem,

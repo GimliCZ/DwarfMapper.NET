@@ -95,7 +95,7 @@ namespace DwarfMapper.Generator.Pipeline
             NestedMappingRegistry NestedRegistry,
             Dictionary<int, LocationInfo?> PublicMethodLocs,
             HashSet<string> LiveClassIgnores,
-            List<(ITypeSymbol Src, ITypeSymbol Tgt, LocationInfo? Loc, List<string> IgnoreSources)> ElementPairsOwedCoverage,
+            List<(string? Converter, LocationInfo? Loc, List<string> IgnoreSources)> ElementPairsOwedCoverage,
             Dictionary<ITypeSymbol, HashSet<string>> IgnorableNamesMemo);
 
         /// <summary>What became of the members of a map's target, once each of them is settled.</summary>

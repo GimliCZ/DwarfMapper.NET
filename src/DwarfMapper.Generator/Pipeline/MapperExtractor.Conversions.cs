@@ -132,7 +132,9 @@ namespace DwarfMapper.Generator.Pipeline
                             diagnostics.Add(new DiagnosticInfo(
                                 DiagnosticDescriptors.ReferenceHandlingUseConverter,
                                 location,
-                                targetName));
+                                $"Member '{targetName}' is produced by a [MapProperty(Use = ...)] converter, so under ReferenceHandling=Preserve the " +
+                                "mapper can't track its identity: the result won't be shared with other references to the same object, and a cycle " +
+                                "passing through it won't be reconnected. Map it without naming a converter to keep identity."));
                             // Report the diagnostic AND return false so no silent wrong code is emitted.
                             return false;
                         }
@@ -338,7 +340,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Auto-synthesized nested object mapper ─────────────────────────────
             // Placed LAST before DWARF005: only fires when nothing else resolved the pair.
             // Gate: autoNest=true AND both types are mappable named object types.
-            if (HandleAutoNestedObjectMap(req, diagnostics, ref converterMethod, out var autoNestedResolved))
+            if (HandleAutoNestedObjectMap(req, found is not null, diagnostics, ref converterMethod, out var autoNestedResolved))
             {
                 return autoNestedResolved;
             }

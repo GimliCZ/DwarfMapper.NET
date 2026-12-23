@@ -331,7 +331,9 @@ namespace DwarfMapper.Generator.Pipeline
             // `List<string>` print alike in the plain format, yet their bodies differ (the nullable one null-tests each
             // element) and so do their parameter types. Keyed on the plain name, the member mapped first wrote the helper
             // for both (round 37, C-01). A source without an inner annotation prints as it did, so its helper keeps its name.
-            var name = GeneratedNames.Collection + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + targetTag + nullTag + preserveTag);
+            //
+            // The types say which converter the elements go through, save for one that a declared map has for itself.
+            var name = GeneratedNames.Collection + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + targetTag + nullTag + preserveTag) + GeneratedNames.EndingOf(elemConverter);
             if (synth.ContainsKey(name))
             {
                 return name;

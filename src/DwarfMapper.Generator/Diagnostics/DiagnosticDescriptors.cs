@@ -283,7 +283,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor ReferenceHandlingUseConverter = new(
             "DWARF032",
             "Custom converter can't preserve reference identity",
-            "Member '{0}' is produced by a [MapProperty(Use = ...)] converter, so under ReferenceHandling=Preserve the mapper can't track its identity: the result won't be shared with other references to the same object, and a cycle passing through it won't be reconnected. Map it without a custom converter to keep identity, or keep the converter if a duplicated (non-shared) value is acceptable.",
+            "{0}",
             Category,
             DiagnosticSeverity.Error,
             true,
