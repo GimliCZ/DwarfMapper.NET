@@ -78,12 +78,13 @@ namespace DwarfMapper.Generator.Pipeline
                 .Select(x => x.arm)
                 .ToList();
 
-            // Build dispatch helper name and traversal helper name from the hetero hash
-            var heteroHashKey = TypeNames.Identity(nav.NodeType) + "=>" + TypeNames.Identity(nav.NodeDtoType) + "@Hetero";
-            var heteroHash = StableHash.Fnv1a(heteroHashKey) + req.NestedRegistry.Ending;
-
-            var dispatchHelperName = GeneratedNames.FlatNodeDispatch + heteroHash;
-            var traversalHelperNameH = GeneratedNames.FlattenGraph + heteroHash;
+            // The dispatch is told apart by its arms, and the walk by what it takes as well. Named by the node and its DTO alone, a
+            // second method over the same nodes got the arms of the first one (round 37, FG-11).
+            var armsKey = TypeNames.Identity(nav.NodeType) + "=>" + TypeNames.Identity(nav.NodeDtoType) + "@" +
+                          string.Join(",", sortedHeteroArms.Select(arm => TypeNames.Identity(arm.NodeDerived) + "=>" + TypeNames.Identity(arm.DtoDerived)));
+            var dispatchHelperName = GeneratedNames.FlatNodeDispatch + StableHash.Fnv1a(armsKey) + req.NestedRegistry.Ending;
+            var walkHash = StableHash.Fnv1a(nav.EntryType + "=>" + armsKey) + req.NestedRegistry.Ending;
+            var traversalHelperNameH = GeneratedNames.FlattenGraph + walkHash;
 
             // Synthesize __DwarfMap_FlatNodeDispatch_<hash>(TBase n) => n switch { ... }
             if (!acc.Synthesized.ContainsKey(dispatchHelperName))
@@ -222,7 +223,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (nav.NeedsToArray)
             {
                 var dtoBaseFq = TypeNames.Identity(nav.NodeDtoType);
-                var wrapperNameH = GeneratedNames.FlattenGraphArr + heteroHash;
+                var wrapperNameH = GeneratedNames.FlattenGraphArr + walkHash;
                 if (!acc.Synthesized.ContainsKey(wrapperNameH))
                 {
                     var sbWr = new StringBuilder();
@@ -240,6 +241,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             acc.ConsumedTargets.Add(tgtCollName);
+            req.NestedRegistry.RecordFlattenWalk(converterHelperNameH, sortedHeteroArms.Select(arm => arm.FlatNodeHelperName).ToList());
             acc.Injected.Add(new MemberMap(
                 tgtCollName,
                 srcNavName,

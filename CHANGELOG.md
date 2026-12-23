@@ -446,6 +446,10 @@ section must stay under 125,000 characters.
   is not nullable (`CS0266`). A struct that is an `IReadOnlyDictionary<TKey, TValue>` did not compile into a
   `Dictionary<TKey, TValue>` or one of its interfaces (`CS1061`). `.Project` handed such a dictionary on as it is, where it
   refuses every other (`DWARF028`).
+- **Each `[FlattenGraph]` walk goes by its own directive.** Two methods of a mapper that flatten the same nodes shared one
+  walk. With `[MapDerivedType]` arms of its own the second method used those of the first: it made the first one's DTOs, or
+  threw `ArgumentException` for a node it has an arm for. And where one starts from a `Node` and the other from a
+  `List<Node>`, on two methods or on one, the generated file did not compile (CS1503).
 
 ## [1.1.0-rc.1] - 2026-12-06
 

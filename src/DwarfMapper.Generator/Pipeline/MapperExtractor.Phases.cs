@@ -219,27 +219,24 @@ namespace DwarfMapper.Generator.Pipeline
         // with one parameter - nothing here can hand it a context - so the shape is refused.
         //
         // On the call graph as DetectDeclaredMethodsOnRecursionCycle left it, like DWARF030 above: the question is
-        // "does the leaf's converter reach this method", asked for each recorded leaf of each flatten method.
+        // "does the leaf's converter reach this method", asked for each leaf of the walks the method makes. What the walks call
+        // joins the graph for it here, because a cycle through a walk is this report's alone, and one walk can lead back to
+        // another (round 37, FG-13).
         private static void ReportFlattenLeavesLeadingBack(List<MapMethodModel> methods, Dictionary<string, HashSet<string>> allCallGraph, NestedMappingRegistry nestedRegistry, Dictionary<int, LocationInfo?> publicMethodLocs, List<DiagnosticInfo> diagnostics, Dictionary<string, int> declaredNameCount)
         {
+            foreach (var walk in nestedRegistry.FlattenWalks)
+            {
+                allCallGraph[walk] = new HashSet<string>(
+                    nestedRegistry.FlattenLeafCallsOf(walk).Select(leaf => CallKey(leaf.Converter, leaf.ConverterParamTypeFqn, declaredNameCount)), StringComparer.Ordinal);
+            }
+
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                if (!m.IsPartial || !m.HasFlattenGraph)
-                {
-                    continue;
-                }
-
                 var methodKey = DeclKey(m, declaredNameCount);
-                foreach (var leaf in nestedRegistry.FlattenLeafCalls)
+                foreach (var leaf in m.Members.SelectMany(member => nestedRegistry.FlattenLeafCallsOf(member.ConverterMethod)).Distinct())
                 {
-                    if (!string.Equals(leaf.FlattenSourceFqn, m.ParameterTypeFullName, StringComparison.Ordinal) ||
-                        !string.Equals(leaf.FlattenTargetFqn, m.ReturnTypeFullName, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var leafKey = ExactOverloadKey(leaf.Converter, leaf.ConverterParamTypeFqn, declaredNameCount) ?? leaf.Converter;
+                    var leafKey = CallKey(leaf.Converter, leaf.ConverterParamTypeFqn, declaredNameCount);
                     if (!string.Equals(leafKey, methodKey, StringComparison.Ordinal) && !CanReach(allCallGraph, leafKey, methodKey))
                     {
                         continue;
@@ -1848,7 +1845,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Source-member coverage (RequiredMapping = Both) ───────────────────────────
             ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType,
                 new SettledMembers(members, ctorArgs, ctorDirectives.Ignored),
-                fgInjectedMembers.Count > 0, extraParamSig, methodLocation, methodDiagStart);
+                extraParamSig, methodLocation, methodDiagStart);
         }
 
         // ── Async streaming map: IAsyncEnumerable<D> Map(IAsyncEnumerable<S> src) ──
@@ -2939,7 +2936,6 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol sourceType,
             INamedTypeSymbol targetType,
             SettledMembers members,
-            bool hasFlattenGraph,
             List<string> extraParamSig,
             LocationInfo? methodLocation,
             int methodDiagStart)
@@ -2984,7 +2980,6 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 "",
                 EquatableArray.From(members.ByConstructor),
-                HasFlattenGraph: hasFlattenGraph,
                 ExtraParameters: EquatableArray.From(extraParamSig.ToArray()),
                 ParameterIsPublicType: IsEffectivelyPublic(sourceType),
                 ReturnIsPublicType: IsEffectivelyPublic(targetType),
