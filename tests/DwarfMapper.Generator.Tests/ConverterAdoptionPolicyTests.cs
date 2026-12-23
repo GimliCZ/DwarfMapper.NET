@@ -183,6 +183,8 @@ namespace DwarfMapper.Generator.Tests
         /// </summary>
         [Theory]
         [InlineData("a property", "public class Dst { public string Open { get; set; } = \"\"; }", "", "public partial Dst Map(Src s);", "Map(new Src()).Open")]
+        [InlineData("a property of a nested object", "public class InDto { public string Open { get; set; } = \"\"; } public class Dst { public InDto? In { get; set; } } public class Outer { public Src In { get; set; } = new(); }", "", "public partial Dst Map(Outer o);", "Map(new Outer()).In!.Open")]
+        [InlineData("a property of an object that is updated", "public class Dst { public string Open { get; set; } = \"\"; } public static class Updates { public static Dst Updated(this M m) { var d = new Dst(); m.Map(new Src(), d); return d; } }", "", "public partial void Map(Src s, Dst d);", "Updated().Open")]
         [InlineData("a constructor parameter", "public record Dst(string Open);", "", "public partial Dst Map(Src s);", "Map(new Src()).Open")]
         [InlineData("a parameter beside the one it is for", "public record Dst(string Secret, string Open);", "", "[MapProperty(nameof(Src.Secret), nameof(Dst.Secret), Use = nameof(Mask))] public partial Dst Map(Src s);", "Map(new Src()).Open")]
         [InlineData("a list a constructor takes", "public record Dst(List<string> Opens);", "", "public partial Dst Map(Src s);", "Map(new Src()).Opens[0]")]
@@ -227,6 +229,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a generated pair", "[DwarfMapper(AutoNest = false)] [GenerateMap<In, InDto>]", "", "Map", "In.V", "#1 5")]
         [InlineData("a method for a wider number", "[DwarfMapper]", "private static string Conv(long l) => \"L\" + l;", "Conv", "Long", "#1 L9")]
         [InlineData("a factory of the same name", "[DwarfMapper] [GenerateMap<In, InDto>] [MapConstructor<In, InDto>(nameof(Conv))]", "private static InDto Conv(In i) => new InDto { W = 8 };", "Conv", "In.V", "#1 5")]
+        [InlineData("an overload of a factory", "[DwarfMapper] [GenerateMap<In, InDto>] [MapConstructor<In, InDto>(nameof(Build))]", "private static InDto Build(In i) => new InDto(); private static string Build(long l) => \"L\" + l;", "Conv", "Long", "#1 L9")]
         public void A_Use_is_about_the_overload_that_takes_the_member(string other, string onClass, string overload, string name, string read, string expected)
         {
             var source = $$"""
@@ -383,6 +386,30 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>A record holding the pair a factory constructs was refused as ambiguous, the factory being one of the two (M-13).</summary>
+        /// <summary>The attribute on a stream map reaches no element (DWARF090), so nothing says which overload it means. It names them all.</summary>
+        [Fact]
+        public void A_Use_that_reaches_no_member_dedicates_its_method_all_the_same()
+        {
+            const string source = """
+                using System.Collections.Generic; using DwarfMapper;
+                namespace Demo;
+                public class Src { public int Secret { get; set; } = 1; public int Open { get; set; } = 7; }
+                public class Dst { public string Secret { get; set; } = ""; public string Open { get; set; } = ""; }
+                [DwarfMapper]
+                public partial class M
+                {
+                    [MapProperty(nameof(Src.Secret), nameof(Dst.Secret), Use = nameof(Mask))] public partial IAsyncEnumerable<Dst> Stream(IAsyncEnumerable<Src> s);
+                    public partial Dst Map(Src s);
+                    private static string Mask(int i) => "***";
+                }
+                public static class Probe { public static string Run() => new M().Map(new Src()).Open; }
+                """;
+            var (diagnostics, _, assembly, _) = GeneratorTestHarness.RunAndEmit(source);
+
+            Assert.Contains(diagnostics, d => d.Id == "DWARF090");
+            Assert.Equal("7", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
         [Fact]
         public void A_MapConstructor_factory_is_withheld_from_a_constructor_parameter()
         {

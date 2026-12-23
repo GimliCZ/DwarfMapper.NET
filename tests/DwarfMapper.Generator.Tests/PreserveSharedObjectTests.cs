@@ -306,11 +306,13 @@ namespace DwarfMapper.Generator.Tests
         ///     or none, and must not be given what the first one made. The objects inside are shared as everywhere.
         /// </summary>
         [Theory]
-        [InlineData("both named", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))] [MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Long))]", "public partial FullDto Long(Full f);")]
-        [InlineData("both named, the other first", "[MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Long))] [MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "public partial FullDto Long(Full f);")]
-        [InlineData("one named, one declared", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "public partial FullDto Long(Full f);")]
-        [InlineData("one named, one nested", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "")]
-        public void What_a_member_names_with_Use_is_its_own(string which, string use, string other)
+        [InlineData("both named", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))] [MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Long))]", "public partial FullDto Long(Full f);", "1 0, 1 2")]
+        [InlineData("both named, the other first", "[MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Long))] [MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "public partial FullDto Long(Full f);", "1 0, 1 2")]
+        [InlineData("one named, one declared", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "public partial FullDto Long(Full f);", "1 0, 1 2")]
+        [InlineData("one named, one nested", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "", "1 0, 1 2")]
+        [InlineData("one declared, one named after it", "[MapProperty(nameof(U.A), nameof(UDto.A))] [MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Short))]", "public partial FullDto Long(Full f);", "1 2, 1 0")]
+        [InlineData("one nested, one named after it", "[MapProperty(nameof(U.A), nameof(UDto.A))] [MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Short))]", "", "1 2, 1 0")]
+        public void What_a_member_names_with_Use_is_its_own(string which, string use, string other, string expected)
         {
             var source = Types + $$"""
                 public class Full { public int X { get; set; } public int Y { get; set; } public Body? In { get; set; } }
@@ -329,7 +331,31 @@ namespace DwarfMapper.Generator.Tests
                 }
                 """;
 
-            Assert.Equal((which, "1 0, 1 2, one 3"), (which, Run(source)));
+            Assert.Equal((which, expected + ", one 3"), (which, Run(source)));
+        }
+
+        /// <summary>Only what a member names is made for it alone. The copy any other map of a struct makes is found by the next member.</summary>
+        [Theory]
+        [InlineData("neither names it", "", "b1 ")]
+        [InlineData("one names it", "[MapProperty(nameof(K.A), nameof(KDto.A), Use = nameof(Point))]", "b1 b1 ")]
+        public void A_map_of_a_struct_runs_its_hooks_once_unless_a_member_names_it(string which, string use, string expected)
+        {
+            var source = Types + $$"""
+                public struct PointDto { public int X { get; set; } }
+                public class K { public Body A { get; set; } = new(); public Body B { get; set; } = new(); }
+                public class KDto { public PointDto A { get; set; } public PointDto B { get; set; } }
+                [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                public partial class M
+                {
+                    public string Log = "";
+                    {{use}} public partial KDto Map(K k);
+                    public partial PointDto Point(Body b);
+                    [BeforeMap] private void Before(Body b) => Log += "b" + b.X + " ";
+                }
+                public static class Probe { public static string Run() { var b = new Body { X = 1 }; var m = new M(); m.Map(new K { A = b, B = b }); return m.Log; } }
+                """;
+
+            Assert.Equal((which, expected), (which, Run(source)));
         }
 
         [Fact]

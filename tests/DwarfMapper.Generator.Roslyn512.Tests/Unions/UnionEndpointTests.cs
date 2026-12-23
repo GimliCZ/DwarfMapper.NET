@@ -551,6 +551,26 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Contains("'AsKitten' into 'Demo.KittenDto'", message, StringComparison.Ordinal);
         }
 
+        /// <summary>A method a member names with <c>Use</c> is for that member, so it is no second way to map the case.</summary>
+        [Fact]
+        public void A_method_a_member_names_with_Use_maps_no_case()
+        {
+            var run = Roslyn512Harness.CompilesClean(Pets + """
+                public class Owner { public Cat Best { get; set; } = new("tom"); public Pet Any { get; set; } = new Cat("kit"); }
+                public class OwnerDto { public CatDto? Best { get; set; } public PetDto Any { get; set; } }
+                [DwarfMapper] public partial class M
+                {
+                    [MapProperty(nameof(Owner.Best), nameof(OwnerDto.Best), Use = nameof(Best))] public partial OwnerDto Map(Owner o);
+                    private static CatDto Best(Cat c) => new CatDto("best " + c.Name);
+                    public partial CatDto Map(Cat c);
+                    public partial DogDto Map(Dog d);
+                }
+                public static class Probe { public static string Run() { var d = new M().Map(new Owner()); return d.Best!.Name + ", " + ((CatDto)d.Any.Value!).Name; } }
+                """);
+
+            Assert.Equal("best tom, kit", Run(run));
+        }
+
         [Fact]
         public void An_explicit_arm_whose_source_is_no_case_type_is_DWARF035()
         {

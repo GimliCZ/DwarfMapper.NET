@@ -771,6 +771,39 @@ namespace DwarfMapper.Generator.Tests
             Assert.DoesNotContain("pair-scoped", hint, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        ///     A conversion one member names with <c>Use</c> is for that member. The elements of an array beside it are not given
+        ///     it, nor is a field of such an element, so there is nothing a block copy would leave out.
+        /// </summary>
+        [Theory]
+        [InlineData("the element", "In", "InDto", "")]
+        [InlineData("a field of the element", "SrcV", "DstV", "")]
+        [InlineData("the element, reinterpreted", "In", "InDto", "[Reinterpret(\"V\")] ")]
+        public void A_conversion_another_member_names_with_Use_does_not_stand_in_the_way(string converted, string from, string to, string directive)
+        {
+            var src = $$"""
+                using DwarfMapper;
+                namespace T
+                {
+                    public struct In { public int X; }
+                    public struct InDto { public int X; }
+                    public struct SrcV { public In A; }
+                    public struct DstV { public InDto A; }
+                    public class A { public {{from}}[] V { get; set; } = System.Array.Empty<{{from}}>(); public In One { get; set; } }
+                    public class B { public {{to}}[] V { get; set; } = System.Array.Empty<{{to}}>(); public InDto One { get; set; } }
+                    [DwarfMapper] public partial class M
+                    {
+                        {{directive}}[MapProperty(nameof(A.One), nameof(B.One), Use = nameof(Twice))] public partial B Map(A a);
+                        private static InDto Twice(In s) => new InDto { X = s.X * 2 };
+                    }
+                }
+                """;
+
+            Assert.True(GeneratorAssert.CompilesClean(src).Contains("One = Twice(", StringComparison.Ordinal), converted);
+            AssertBlitted(GeneratorAssert.CompilesClean(src));
+            GeneratorAssert.DoesNotReport(src, "DWARF106");
+        }
+
         [Fact]
         public void Reinterpret_with_no_conversion_in_sight_says_nothing()
         {
