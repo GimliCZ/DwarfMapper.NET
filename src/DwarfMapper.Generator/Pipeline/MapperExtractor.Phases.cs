@@ -490,8 +490,8 @@ namespace DwarfMapper.Generator.Pipeline
             if (needsCtx && !m.IsPartial)
             {
                 // It takes the context now, so what calls it hands one on: whatever comes before it in the list sees that on the
-                // next pass.
-                changed |= recursionCapableNames.Add(m.MethodName);
+                // next pass. There is one: a method whose name is new here was not recursion-capable, and is changed below.
+                recursionCapableNames.Add(m.MethodName);
             }
 
             if (changed || needsCtx != m.IsRecursionCapable)

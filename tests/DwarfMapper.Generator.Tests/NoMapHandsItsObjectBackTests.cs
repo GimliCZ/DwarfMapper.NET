@@ -409,6 +409,17 @@ namespace DwarfMapper.Generator.Tests
                     "m.Map(new List<Dog?> { null, dog })[0] is null, m.Map(new List<Dog?> { null, dog })[1]![0]"));
         }
 
+        // The pair is all there is to map them with here.
+        [Fact]
+        public void The_elements_of_a_list_still_go_to_the_pair_declared_for_them()
+        {
+            Assert.Equal("DogDto dog",
+                Mapped("[GenerateMap<Dog, DogDto>]",
+                    "AutoNest = false",
+                    "public partial List<DogDto> Map(List<Dog> s);",
+                    "Show(m.Map(new List<Dog> { dog })[0])"));
+        }
+
         // It does not matter that the dispatch would take the list too: what it gives is no list.
         [Fact]
         public void The_elements_of_a_list_still_go_to_a_dispatch_over_anything()

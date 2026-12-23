@@ -92,6 +92,27 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             }
         }
 
+        /// <summary>An arm leads to the map it calls. Another map of that name, which holds the union, makes no way back.</summary>
+        [Fact]
+        public void A_map_that_shares_the_name_of_the_map_of_a_case_is_not_led_back_to()
+        {
+            var run = Roslyn512Harness.CompilesClean("""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Leaf { public int X { get; set; } }
+                public class LeafDto { public int X { get; set; } }
+                public union Tree(Leaf, int);
+                public union TreeDto(LeafDto, int);
+                public class Src { public Tree Of { get; set; } }
+                public class Dst { public TreeDto Of { get; set; } }
+                [DwarfMapper]
+                public partial class M { public partial Dst Map(Src s); public partial LeafDto Map(Leaf l); }
+                """);
+
+            Assert.DoesNotContain("DwarfRefContext", run.Generated, StringComparison.Ordinal);
+        }
+
         /// <summary>An object that needs itself to be constructed is refused when the way back is an arm, as when it is a member.</summary>
         [Fact]
         public void A_constructor_that_needs_its_own_object_through_an_arm_is_refused()
