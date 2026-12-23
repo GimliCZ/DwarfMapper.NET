@@ -184,6 +184,54 @@ namespace DwarfMapper.Generator.Tests
 
         // The block-copy gate. An array of layout-identical structs is copied in one block unless something customizes
         // the element pair; a directive on the pair's declared partial is such a thing in every mode.
+        /// <summary>
+        ///     A method a member names with <c>Use</c> is for that member: no other one is mapped by it, and none takes its
+        ///     directives. They went to every nested map of the pair, so a member it ignores was lost there too, without a report.
+        /// </summary>
+        [Theory]
+        [InlineData("[DwarfMapper]", "class", "")]
+        [InlineData("[DwarfMapper]", "struct", "")]
+        [InlineData("[DwarfMapper]", "class", "public partial ItemDto Whole(Item i);")]
+        [InlineData(SetNull, "class", "")]
+        [InlineData(SetNull, "struct", "")]
+        [InlineData(SetNull, "class", "public partial ItemDto Whole(Item i);")]
+        [InlineData(Preserve, "struct", "")]
+        [InlineData(Preserve, "struct", "public partial ItemDto Whole(Item i);")]
+        public void The_directives_of_a_method_a_member_names_with_Use_are_for_that_member(string mode, string kind, string other)
+        {
+            var source = $$"""
+                using DwarfMapper;
+                using System.Collections.Generic;
+                namespace Demo;
+                public {{kind}} Item    { public int Kept { get; set; } public int Dropped { get; set; } }
+                public {{kind}} ItemDto { public int Kept { get; set; } public int Dropped { get; set; } }
+                public class Root    { public Item Named { get; set; } public Item Child { get; set; } public List<Item> Kids { get; set; } = new(); public Item[] Row { get; set; } = []; }
+                public class RootDto { public ItemDto Named { get; set; } public ItemDto Child { get; set; } public List<ItemDto> Kids { get; set; } = new(); public ItemDto[] Row { get; set; } = []; }
+                {{mode}}
+                public partial class M
+                {
+                    [MapIgnore(nameof(ItemDto.Dropped))] public partial ItemDto Short(Item i);
+                    {{other}}
+                    [MapProperty(nameof(Root.Named), nameof(RootDto.Named), Use = nameof(Short))] public partial RootDto Map(Root r);
+                }
+                public static class Probe
+                {
+                    private static Item Make() => new Item { Kept = 1, Dropped = 2 };
+                    private static string Of(ItemDto i) => i.Kept + " " + i.Dropped;
+                    public static string Run()
+                    {
+                        var d = new M().Map(new Root { Named = Make(), Child = Make(), Kids = { Make() }, Row = [Make()] });
+                        return $"named {Of(d.Named)}, child {Of(d.Child)}, list {Of(d.Kids[0])}, array {Of(d.Row[0])}";
+                    }
+                }
+                """;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.Empty(errors);
+            Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+
+            Assert.Equal("named 1 0, child 1 2, list 1 2, array 1 2", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
         [Theory]
         [InlineData(SetNull, "[MapIgnore(\"Dropped\")] ", false)]
         [InlineData(SetNull, "", true)]

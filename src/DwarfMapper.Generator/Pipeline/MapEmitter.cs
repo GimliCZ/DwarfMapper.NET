@@ -761,7 +761,10 @@ namespace DwarfMapper.Generator.Pipeline
             // Buyer and Payer are one Customer, mapped to a CustomerDto and a CustomerRef), and the identity map
             // keeps every target of a source. Round 36 B4: the untyped lookup returned whichever target the source had
             // and `(T)__dwarf_cached` threw InvalidCastException on the second type.
-            AppendLookup(sb.Append(indent).Append("    if ("), ctxVarName, method).AppendLine(") return __dwarf_cached;");
+            if (!method.IsUnshared)
+            {
+                AppendLookup(sb.Append(indent).Append("    if ("), ctxVarName, method).AppendLine(") return __dwarf_cached;");
+            }
 
             // Depth guard for synthesized recursion-capable methods only (public methods have no depth guard).
             // Condition: depth >= ctx.MaxDepth so that MaxDepth=8 allows depths 0..7 and throws at 8.
@@ -878,7 +881,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Step 5: Register a struct, now that it is complete - and the object again where a hook takes it by ref and could
             // have put another in its place, which is then the one every later reference gets.
-            if (!method.ReturnIsReferenceType || method.AfterHooks.Any(h => h.TargetByRef))
+            if (!method.IsUnshared && (!method.ReturnIsReferenceType || method.AfterHooks.Any(h => h.TargetByRef)))
             {
                 AppendRegistration(sb.Append(indent).Append("    "), ctxVarName, method, "__dwarf_t");
             }

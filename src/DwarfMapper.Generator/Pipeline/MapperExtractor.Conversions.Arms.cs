@@ -193,8 +193,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out _,
                         out _,
                         out var innerParamTypeFqn,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     converter = (innerConvT, innerParamTypeFqn); // returns U; assigned to U? field via implicit U→U?
                     // A possibly-null reference source needs the explicit null test; a value-type source
@@ -285,8 +284,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out _,
                         out _,
                         out var innerParamTypeFqn,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     nullHandling = req.NullStrategy == NullStrategy.SetDefault
                         ? NullHandling.ValueOrDefault
@@ -374,8 +372,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out _,
                         out _,
                         out var innerParamTypeFqn,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters) &&
+                        req.NestedRegistry) &&
                     innerNonNull is not null)
                 {
                     converter = (innerNonNull, innerParamTypeFqn);
@@ -504,7 +501,7 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 req.Options.IsSetNull,
                 req.Options.ImplicitConversions,
-                lookups.ReservedConverters);
+                req.ReservedConverters);
 
             string bypassed;
             string verb;
@@ -1260,8 +1257,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var elemNull,
                         out var elemNeedsCtx,
                         out var elemParamType,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     resolved = false; // element diagnostic already reported by the recursive call
                     return true;
@@ -1546,8 +1542,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var keyNull,
                         out var keyNeedsCtx,
                         out var keyParamType,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     resolved = false;
                     return true;
@@ -1567,8 +1562,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var valNull,
                         out var valNeedsCtx,
                         out var valParamType,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     resolved = false;
                     return true;

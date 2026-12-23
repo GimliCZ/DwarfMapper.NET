@@ -174,7 +174,7 @@ namespace DwarfMapper.Generator.Pipeline
             // questions read; the position and the interface flag are overwritten by the first of them.
             var s = UnwrapNullable(src);
             var t = UnwrapNullable(tgt);
-            var settings = PolicySettings(policy, compilation, true);
+            var settings = PolicySettings(policy, decls, compilation, true);
             var member = new ConversionRequest(compilation,
                 s,
                 t,
@@ -192,7 +192,7 @@ namespace DwarfMapper.Generator.Pipeline
                 false,
                 settings.Options.IsSetNull,
                 settings.Options.ImplicitConversions,
-                decls.MapperReservedConverters);
+                settings.ReservedConverters);
 
             return !ElementPairResolvesToUserConversion(member, s, t) &&
                    !registry.PairIsCustomized(s, t) &&

@@ -38,7 +38,8 @@ namespace DwarfMapper.Generator.Pipeline
             // inside a flattened graph. See FlattenGraphLeafConversionTests.
             bool ImplicitConversions,
             bool AllowNonPublic,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> RawDerivedPairs)
+            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> RawDerivedPairs,
+            HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
             /// <summary>
             ///     What a flat-node LEAF is resolved under (round 31 T08): this request's auto-nest and implicit-conversion
@@ -48,7 +49,8 @@ namespace DwarfMapper.Generator.Pipeline
             public ResolutionSettings LeafSettings => new(Compilation,
                 EnumPolicy,
                 NullStrategy,
-                default(MapperOptions) with { AutoNest = AutoNest, ImplicitConversions = ImplicitConversions });
+                default(MapperOptions) with { AutoNest = AutoNest, ImplicitConversions = ImplicitConversions },
+                ReservedConverters);
         }
 
 

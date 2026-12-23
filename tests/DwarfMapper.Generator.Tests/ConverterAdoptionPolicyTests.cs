@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Linq;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests
@@ -176,6 +177,108 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     Withheld wherever a value is converted, not only from the members of a plain map. A constructor parameter, a dotted
+        ///     target and a leaf of a flattened node each resolved their conversion without the reserved names and took the method:
+        ///     a record got "***" where a class of the same members got the number (round 37, M-13).
+        /// </summary>
+        [Theory]
+        [InlineData("a property", "public class Dst { public string Open { get; set; } = \"\"; }", "", "public partial Dst Map(Src s);", "Map(new Src()).Open")]
+        [InlineData("a constructor parameter", "public record Dst(string Open);", "", "public partial Dst Map(Src s);", "Map(new Src()).Open")]
+        [InlineData("a parameter beside the one it is for", "public record Dst(string Secret, string Open);", "", "[MapProperty(nameof(Src.Secret), nameof(Dst.Secret), Use = nameof(Mask))] public partial Dst Map(Src s);", "Map(new Src()).Open")]
+        [InlineData("a list a constructor takes", "public record Dst(List<string> Opens);", "", "public partial Dst Map(Src s);", "Map(new Src()).Opens[0]")]
+        [InlineData("the constructor of a nested object", "public record InDto(string Open); public class Dst { public InDto? In { get; set; } } public class Outer { public Src In { get; set; } = new(); }", "", "public partial Dst Map(Outer o);", "Map(new Outer()).In!.Open")]
+        [InlineData("the constructor of a generated pair", "public record Dst(string Open);", "[GenerateMap<Src, Dst>]", "", "Map(new Src()).Open")]
+        [InlineData("a dotted target", "public class InDto { public string Text { get; set; } = \"\"; } public class Dst { public InDto In { get; set; } = new(); }", "", "[MapProperty(nameof(Src.Open), \"In.Text\")] public partial Dst Map(Src s);", "Map(new Src()).In.Text")]
+        [InlineData("a leaf of a flattened node", "public class NodeDto { public string Open { get; set; } = \"\"; } public class Root { public Src? Entry { get; set; } = new(); } public class Dst { public List<NodeDto> Nodes { get; set; } = new(); }", "", "[FlattenGraph(nameof(Root.Entry), nameof(Dst.Nodes))] public partial Dst Map(Root r);", "Map(new Root()).Nodes[0].Open")]
+        [InlineData("a leaf of a flattened node of a derived type", "public abstract class Node { } public class Leaf : Node { public int Open { get; set; } = 7; } public abstract class NodeDto { } public class LeafDto : NodeDto { public string Open { get; set; } = \"\"; } public class Root { public Node? Entry { get; set; } = new Leaf(); } public class Dst { public List<NodeDto> Nodes { get; set; } = new(); }", "", "[FlattenGraph(nameof(Root.Entry), nameof(Dst.Nodes))] [MapDerivedType<Leaf, LeafDto>] public partial Dst Map(Root r);", "Map(new Root()).Nodes.OfType<LeafDto>().Single().Open")]
+        public void A_method_dedicated_by_Use_is_withheld_wherever_a_value_is_converted(string place, string types, string pair, string map, string read)
+        {
+            var source = $$"""
+                #nullable enable
+                using System.Collections.Generic; using System.Linq; using DwarfMapper;
+                namespace Demo;
+                public class Src { public int Secret { get; set; } = 1; public int Open { get; set; } = 7; public List<int> Opens { get; set; } = new() { 7 }; }
+                public class Masked { public string Secret { get; set; } = ""; }
+                {{types}}
+                [DwarfMapper]
+                {{pair}}
+                public partial class M
+                {
+                    [MapProperty(nameof(Src.Secret), nameof(Masked.Secret), Use = nameof(Mask))] public partial Masked Dedicated(Src s);
+                    private static string Mask(int i) => "***";
+                    {{map}}
+                }
+                public static class Probe { public static string Run() => new M().Dedicated(new Src()).Secret + " " + new M().{{read}}; }
+                """;
+            var (_, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.Empty(errors);
+
+            Assert.Equal((place, "*** 7"), (place, assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null)));
+        }
+
+        /// <summary>
+        ///     A <c>Use</c> names one method, not everything of that name: the overload that takes what the member holds. The
+        ///     others convert what they convert, and a declared map among them stays the map of its pair, directives and all.
+        /// </summary>
+        [Theory]
+        [InlineData("a method for another type", "[DwarfMapper]", "private static InDto Conv(In i) => new InDto { V = 100 + i.V };", "Conv", "In.V", "#1 105")]
+        [InlineData("a declared map for another type", "[DwarfMapper]", "[MapIgnore(nameof(InDto.V))] public partial InDto Conv(In i);", "Conv", "In.V", "#1 0")]
+        [InlineData("a declared map for another type, in a list", "[DwarfMapper]", "[MapIgnore(nameof(InDto.V))] public partial InDto Conv(In i);", "Conv", "Ins[0].V", "#1 0")]
+        [InlineData("a generated pair", "[DwarfMapper(AutoNest = false)] [GenerateMap<In, InDto>]", "", "Map", "In.V", "#1 5")]
+        [InlineData("a method for a wider number", "[DwarfMapper]", "private static string Conv(long l) => \"L\" + l;", "Conv", "Long", "#1 L9")]
+        [InlineData("a factory of the same name", "[DwarfMapper] [GenerateMap<In, InDto>] [MapConstructor<In, InDto>(nameof(Conv))]", "private static InDto Conv(In i) => new InDto { W = 8 };", "Conv", "In.V", "#1 5")]
+        public void A_Use_is_about_the_overload_that_takes_the_member(string other, string onClass, string overload, string name, string read, string expected)
+        {
+            var source = $$"""
+                #nullable enable
+                using System.Collections.Generic; using DwarfMapper;
+                namespace Demo;
+                public class In { public int V { get; set; } = 5; }
+                public class InDto { public int V { get; set; } public int W { get; set; } = 1; }
+                public class Src { public int Number { get; set; } = 1; public long Long { get; set; } = 9; public In In { get; set; } = new(); public List<In> Ins { get; set; } = new() { new() }; }
+                public class Dst { public string Number { get; set; } = ""; public string Long { get; set; } = ""; public InDto In { get; set; } = new(); public List<InDto> Ins { get; set; } = new(); }
+                {{onClass}}
+                [MapIgnore<InDto>("W")]
+                public partial class M
+                {
+                    [MapProperty(nameof(Src.Number), nameof(Dst.Number), Use = "{{name}}")] public partial Dst ToDst(Src s);
+                    private static string {{name}}(int i) => "#" + i;
+                    {{overload}}
+                }
+                public static class Probe { public static string Run() { var d = new M().ToDst(new Src()); return d.Number + " " + d.{{read}}; } }
+                """;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.True(assembly is not null, other + ": " + string.Join("; ", diagnostics.Concat(errors).Select(d => d.ToString())));
+
+            Assert.Equal((other, expected), (other, assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null)));
+        }
+
+        /// <summary>
+        ///     A value that no overload takes exactly goes to one it converts to, and any of them can be the one C# picks. A
+        ///     <c>[MapValue]</c> names a method without a parameter, so it is about none of them.
+        /// </summary>
+        [Theory]
+        [InlineData("[MapProperty(nameof(Src.Short), nameof(Dst.Named), Use = nameof(Conv))]", "private static string Conv(int i) => \"I\" + i; private static string Conv(In i) => \"N\";", "I2 5 N")]
+        [InlineData("[MapValue(nameof(Dst.Named), Use = nameof(Conv))]", "private static string Conv() => \"P\"; private static string Conv(int i) => \"I\" + i; private static string Conv(In i) => \"N\";", "P I5 N")]
+        public void What_a_directive_names_is_told_from_what_it_converts(string directive, string methods, string expected)
+        {
+            var source = $$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class In { public int V { get; set; } = 5; }
+                public class Src { public short Short { get; set; } = 2; public int Number { get; set; } = 5; public In In { get; set; } = new(); }
+                public class Dst { public string Named { get; set; } = ""; public string Number { get; set; } = ""; public string In { get; set; } = ""; }
+                [DwarfMapper]
+                public partial class M { {{directive}} public partial Dst Map(Src s); {{methods}} }
+                public static class Probe { public static string Run() { var d = new M().Map(new Src()); return d.Named + " " + d.Number + " " + d.In; } }
+                """;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.True(assembly is not null, string.Join("; ", diagnostics.Concat(errors).Select(d => d.ToString())));
+
+            Assert.Equal(expected, assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
+        /// <summary>
         ///     The overload a <c>Use</c> means is the one C# calls, the closest to the value, and it has to give what the member
         ///     holds. A wider one that does was taken for it, and the call in the generated file gave the wrong type.
         /// </summary>
@@ -217,6 +320,89 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(errors);
 
             Assert.Equal(expected, assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
+        /// <summary>
+        ///     A <c>MapConfig</c> method names a converter and a factory as the attributes do, and each is withheld in the same way.
+        ///     Only the attributes were read for it: <c>Open</c> came out masked, and the nested object was refused as ambiguous.
+        /// </summary>
+        [Theory]
+        [InlineData("[MapProperty<Src, Dst>(nameof(Src.Secret), nameof(Dst.Secret), Use = nameof(Mask))]", "")]
+        [InlineData("", "private static void Members(MapConfig<Src, Dst> c) => c.Map(d => d.Secret, s => s.Secret, Mask);")]
+        [InlineData("[MapConstructor<In, InDto>(nameof(Make))]", "")]
+        [InlineData("", "private static void Factory(MapConfig<In, InDto> c) => c.Construct(Make);")]
+        public void A_method_the_configuration_names_is_withheld_however_it_is_written(string onClass, string config)
+        {
+            ArgumentNullException.ThrowIfNull(onClass);
+            ArgumentNullException.ThrowIfNull(config);
+            var masks = onClass.Contains("Mask", StringComparison.Ordinal) || config.Contains("Mask", StringComparison.Ordinal);
+            var source = $$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class In { public int X { get; set; } = 3; }
+                public class InDto { public int X { get; set; } }
+                public class Src { public int Secret { get; set; } = 1; public int Open { get; set; } = 7; public In Inner { get; set; } = new(); }
+                public class Dst { public string Secret { get; set; } = ""; public string Open { get; set; } = ""; public InDto Inner { get; set; } = new(); }
+                [DwarfMapper]
+                [GenerateMap<Src, Dst>]
+                [GenerateMap<In, InDto>]
+                {{onClass}}
+                public partial class M
+                {
+                    {{config}}
+                    {{(masks ? "private static string Mask(int i) => \"***\";" : "private static InDto Make(In i) => new InDto();")}}
+                }
+                public static class Probe { public static string Run() { var d = new M().Map(new Src()); return d.Secret + " " + d.Open + " " + d.Inner.X; } }
+                """;
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+            Assert.True(assembly is not null, string.Join("; ", diagnostics.Concat(errors).Select(d => d.ToString())));
+
+            Assert.Equal(masks ? "*** 7 3" : "1 7 3", assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
+        /// <summary>A type that hosts its own map names a converter on the member it is for, and that says the same.</summary>
+        [Fact]
+        public void A_method_a_hosting_type_names_is_withheld()
+        {
+            const string source = """
+                using DwarfMapper;
+                namespace Demo;
+                public class Src { public int Secret { get; set; } public int Open { get; set; } }
+                [GenerateMap<Src, Dst>]
+                public class Dst
+                {
+                    [MapProperty(nameof(Src.Secret), Use = nameof(Mask))] public string Secret { get; set; } = "";
+                    public string Open { get; set; } = "";
+                    public static string Mask(int i) => "***";
+                }
+                """;
+            var generated = GeneratorTestHarness.Run(source).GeneratedSource;
+
+            Assert.Contains("Mask(src.Secret)", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("Mask(src.Open)", generated, StringComparison.Ordinal);
+        }
+
+        /// <summary>A record holding the pair a factory constructs was refused as ambiguous, the factory being one of the two (M-13).</summary>
+        [Fact]
+        public void A_MapConstructor_factory_is_withheld_from_a_constructor_parameter()
+        {
+            const string source = """
+                using DwarfMapper;
+                namespace Demo;
+                public class In { public int X { get; set; } = 3; }
+                public class InDto { public int X { get; set; } }
+                public class Src { public In Inner { get; set; } = new(); }
+                public record Dst(InDto Inner);
+                [DwarfMapper]
+                [GenerateMap<In, InDto>]
+                [MapConstructor<In, InDto>(nameof(Make))]
+                public partial class M { public partial Dst Map(Src s); private static InDto Make(In i) => new InDto(); }
+                public static class Probe { public static string Run() => new M().Map(new Src()).Inner.X.ToString(); }
+                """;
+            var (diagnostics, _, assembly, _) = GeneratorTestHarness.RunAndEmit(source);
+
+            Assert.Empty(diagnostics);
+            Assert.Equal("3", assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }
 
         [Fact]

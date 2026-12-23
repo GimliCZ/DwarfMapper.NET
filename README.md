@@ -516,7 +516,9 @@ public partial class OrderMapper
   abstract/interface source type under auto-nesting is `DWARF033` — declare an explicit method or `[MapDerivedType]`
   instead.
 - **Custom conversions** use `[MapProperty(src, tgt, Use = nameof(Method))]`, where `Method` takes the source member
-  type and returns the destination type. Of overloads, the one C# calls for the source member is meant.
+  type and returns the destination type. Of overloads, the one C# calls for the source member is meant. A method named
+  this way is for the members that name it: it converts nothing else, and the directives of a mapping method named this
+  way apply to no other member. A method that no `Use` names is found by its types.
 - **Null substitution & conditions**: `[MapProperty(src, tgt, NullSubstitute = "(none)")]` emits `src ?? "(none)"` for a
   nullable source (direct members; the value is type-checked → `DWARF049`).
   `[MapProperty(src, tgt, When = nameof(Predicate))]` guards the assignment — `if (Predicate(s)) dst.X = …;` — where
@@ -827,7 +829,8 @@ public partial class Mapper
   isomorphically; two distinct-but-value-equal records are never merged. A source object reached as two different target
   types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each, shared wherever its type
   recurs, also when one of the two types derives from the other. A struct target is a value, so every reference gets an
-  equal copy of it. One small dictionary per top-level `Map` call, shared by every mapping method that call leads to. An
+  equal copy of it, and a member that names a method with `Use` gets what that method makes. One small dictionary per
+  top-level `Map` call, shared by every mapping method that call leads to. An
   `IAsyncEnumerable` is read after the call that returned it, and has one of its own.
 - **`OnCycle = SetNull`** (None mode only): breaks a reference cycle by **nulling the re-entrant back-edge** —
   equivalent to `System.Text.Json`'s `ReferenceHandler.IgnoreCycles`. A node already on the active mapping stack is not

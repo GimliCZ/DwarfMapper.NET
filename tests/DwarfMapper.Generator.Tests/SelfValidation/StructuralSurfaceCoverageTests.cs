@@ -58,7 +58,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // the FlattenGraphDirectives list, whose entries nothing read - only its emptiness was asked, by
         // ReportFlattenLeavesLeadingBack (DWARF118). [FlattenGraph] is a directive on a create map, anchored by
         // FlattenGraphGeneratorTests.cs (generator) and FlattenGraphAdversarialTests.cs (runtime).
-        private const int MapMethodModelBoolFlagBaseline = 21;
+        // 21 -> 22: `IsUnshared` (round 37, M-11). An INTERNAL CODEGEN FLAG: a map of a struct that members name with Use
+        // under Preserve neither asks the identity map nor adds to it. Anchored by PreserveSharedObjectTests.cs.
+        private const int MapMethodModelBoolFlagBaseline = 22;
         private static readonly Assembly GeneratorAssembly = typeof(DwarfGenerator).Assembly;
 
         // The signature-triggered map modes, each mapped to the test files that must exercise it. There is no

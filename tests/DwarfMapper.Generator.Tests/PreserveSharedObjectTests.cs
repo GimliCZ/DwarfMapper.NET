@@ -301,6 +301,51 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(generated.Contains(" Map(k.A)", StringComparison.Ordinal), through + "\n" + generated);
         }
 
+        /// <summary>
+        ///     What a member names with <c>Use</c> is that member's own: another member of the same two types can name another map,
+        ///     or none, and must not be given what the first one made. The objects inside are shared as everywhere.
+        /// </summary>
+        [Theory]
+        [InlineData("both named", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))] [MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Long))]", "public partial FullDto Long(Full f);")]
+        [InlineData("both named, the other first", "[MapProperty(nameof(U.B), nameof(UDto.B), Use = nameof(Long))] [MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "public partial FullDto Long(Full f);")]
+        [InlineData("one named, one declared", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "public partial FullDto Long(Full f);")]
+        [InlineData("one named, one nested", "[MapProperty(nameof(U.A), nameof(UDto.A), Use = nameof(Short))]", "")]
+        public void What_a_member_names_with_Use_is_its_own(string which, string use, string other)
+        {
+            var source = Types + $$"""
+                public class Full { public int X { get; set; } public int Y { get; set; } public Body? In { get; set; } }
+                public struct FullDto { public int X { get; set; } public int Y { get; set; } public Dto? In { get; set; } }
+                public class U { public Full A { get; set; } = new(); public Full B { get; set; } = new(); }
+                public class UDto { public FullDto A { get; set; } public FullDto B { get; set; } }
+                [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                public partial class M { {{use}} public partial UDto Map(U u); [MapIgnore(nameof(FullDto.Y))] public partial FullDto Short(Full f); {{other}} }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var x = new Full { X = 1, Y = 2, In = new Body { X = 3 } }; var d = new M().Map(new U { A = x, B = x });
+                        return $"{d.A.X} {d.A.Y}, {d.B.X} {d.B.Y}, {(ReferenceEquals(d.A.In, d.B.In) ? "one" : "two")} {d.A.In!.X}";
+                    }
+                }
+                """;
+
+            Assert.Equal((which, "1 0, 1 2, one 3"), (which, Run(source)));
+        }
+
+        [Fact]
+        public void A_map_of_values_a_member_names_with_Use_is_called_as_it_is()
+        {
+            const string source = Types + """
+                public struct PointDto { public int X { get; set; } }
+                public class K { public Body A { get; set; } = new(); }
+                public class KDto { public PointDto A { get; set; } }
+                [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                public partial class M { [MapProperty(nameof(K.A), nameof(KDto.A), Use = nameof(Point))] public partial KDto Map(K k); public partial PointDto Point(Body b); }
+                """;
+
+            Assert.Contains("A = Point(k.A)", GeneratorAssert.CompilesClean(source), StringComparison.Ordinal);
+        }
+
         /// <summary>A map that is refused is not written, and has no second form to call.</summary>
         [Fact]
         public void A_refused_map_is_called_by_the_name_the_user_declared()

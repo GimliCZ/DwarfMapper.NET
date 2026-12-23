@@ -203,7 +203,8 @@ A member is both ignored and mapped. The message names the directive that maps i
 **Ambiguous conversion method** · Error
 
 More than one mapping method can convert the member's types. **Fix:** disambiguate with
-`[MapProperty(src, tgt, Use = nameof(M))]`.
+`[MapProperty(src, tgt, Use = nameof(M))]`. A method named there is for the members that name it, so of two methods the
+one that no member names is left for the rest.
 
 ## dwarf014
 **Conversion method not found** · Error

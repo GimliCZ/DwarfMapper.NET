@@ -514,8 +514,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var nullH,
                         out var convNeedsCtx,
                         out var convParamType,
-                        req.NestedRegistry,
-                        reservedConverters: lookups.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     // [MapProperty(StringFormat="…")]: replace the resolved converter with a format-aware
                     // src.ToString(format, InvariantCulture). Only valid for an IFormattable source into a string
@@ -802,8 +801,7 @@ namespace DwarfMapper.Generator.Pipeline
                             out var epNull,
                             out var epNeedsCtx,
                             out var epConvParamType,
-                            req.NestedRegistry,
-                            reservedConverters: lookups.ReservedConverters) &&
+                            req.NestedRegistry) &&
                         !epNeedsCtx)
                     {
                         // The extra parameter is carried as a source ACCESS, not as a finished ValueExpression:
@@ -883,8 +881,7 @@ namespace DwarfMapper.Generator.Pipeline
                                 out var fnull,
                                 out var fneedsCtx,
                                 out var fconvParamType,
-                                req.NestedRegistry,
-                                reservedConverters: lookups.ReservedConverters))
+                                req.NestedRegistry))
                         {
                             acc.Result.Add(new MemberMap(target.Name,
                                 fm.Root + "." + fm.Leaf,
@@ -1047,8 +1044,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var nullH,
                         out var needsCtx,
                         out var convParamType,
-                        req.NestedRegistry,
-                        reservedConverters: lookups.ReservedConverters))
+                        req.NestedRegistry))
                 {
                     // A nullable-reference source passed into a user-declared converter/map whose parameter is
                     // non-nullable would emit CS8604. This only matters when the null would actually reach a

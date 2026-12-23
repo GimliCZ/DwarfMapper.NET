@@ -92,7 +92,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            var settings = PolicySettings(policy, compilation, ReadMethodAutoNest(method, policy.ClassAutoNest));
+            var settings = PolicySettings(policy, decls, compilation, ReadMethodAutoNest(method, policy.ClassAutoNest));
             var pair = new UnionPair(src, tgt, "'" + method.Name + "'", methodLocation);
             var explicitArms = ReadDerivedTypeAttributes(method).Select(p => ((ITypeSymbol)p.Src, (ITypeSymbol)p.Tgt)).ToList();
             var arms = ResolveUnionArms(settings, pair, explicitArms, decls, acc);
@@ -169,7 +169,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Arms resolved under this pair's name, so that the helpers they reserve are this helper's edges in the
             // recursion graph, as an object helper's members' are.
             acc.NestedRegistry.SetCurrentPair(name);
-            var arms = ResolveUnionArms(PolicySettings(policy, compilation, autoNest), pair, explicitArms, decls, reporting);
+            var arms = ResolveUnionArms(PolicySettings(policy, decls, compilation, autoNest), pair, explicitArms, decls, reporting);
             acc.NestedRegistry.ClearCurrentPair();
             var empty = UnionEmptyArmFor(pair, false, reporting.Diagnostics);
             var (before, after) = HooksFor(compilation, decls, src, tgt, origin, reporting.Diagnostics);
@@ -279,9 +279,9 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var candidates = decls.AllMethods
-                    .Where(m => !decls.MapperReservedConverters.Contains(m.Name) &&
-                                (SameType(m.ParamType, c) || SameType(m.ParamType, pattern)) &&
-                                tgtCases.Any(t => SameType(t, m.ReturnType)))
+                    .Where(m => (SameType(m.ParamType, c) || SameType(m.ParamType, pattern)) &&
+                                tgtCases.Any(t => SameType(t, m.ReturnType)) &&
+                                !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(m.ParamType))))
                     .GroupBy(m => m.Name + "|" + TypeNames.Identity(m.ReturnType), StringComparer.Ordinal)
                     .Select(g => g.First())
                     .ToList();
@@ -361,8 +361,7 @@ namespace DwarfMapper.Generator.Pipeline
                 out var needsCtx,
                 out var paramType,
                 acc.NestedRegistry,
-                allowInterfaceSrc: true,
-                reservedConverters: decls.MapperReservedConverters);
+                allowInterfaceSrc: true);
             return resolved ? new UnionArmPlan(pattern, targetCase, converter ?? "", paramType, needsCtx) : null;
         }
 

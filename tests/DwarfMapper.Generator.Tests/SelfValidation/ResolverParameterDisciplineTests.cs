@@ -134,8 +134,10 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // three coverage/element-wise emitters take MapperPolicy in place of two policy bools each. Was 64 when this scan was written: CollectionConverter's seven collection emitters were
             // paid off in the commit that added CollectionEmit, and this list shrank by exactly the seven rows
             // the shrink-only test named. That is the ratchet doing its job - the debt is deleted, not edited.
-            "MapperExtractor.Members.cs::ResolveMembers = 26",
-            "MapperExtractor.Conversions.cs::TryResolveConversion = 17",
+            // Round 37 (M-13): the reserved converter names moved into ResolutionSettings; ResolveMembers (26 -> 25) and
+            // TryResolveConversion (17 -> 16) lost the parameter for them, which was optional and left out at four sites.
+            "MapperExtractor.Members.cs::ResolveMembers = 25",
+            "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
             "MapperExtractor.Members.cs::ResolveConstructorArguments = 12",
             "DictionaryConverter.cs::Synthesize = 18",

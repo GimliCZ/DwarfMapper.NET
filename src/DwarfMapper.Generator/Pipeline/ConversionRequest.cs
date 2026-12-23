@@ -49,11 +49,11 @@ namespace DwarfMapper.Generator.Pipeline
             bool AllowInterfaceSrc,
             bool IsSetNull,
             bool ImplicitConversions,
-            IReadOnlyCollection<string>? ReservedConverters)
+            HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
             /// <summary>
             ///     The conversion-relevant settings this request carries, for the recursive arms (round 31 T08). Only the
-            ///     eight values TryResolveConversion reads are populated; the member-matching flags stay at their defaults
+            ///     nine values TryResolveConversion reads are populated; the member-matching flags stay at their defaults
             ///     because nothing on this path consults them.
             /// </summary>
             public ResolutionSettings Settings => new(Compilation,
@@ -66,7 +66,8 @@ namespace DwarfMapper.Generator.Pipeline
                     IsPreserve = IsPreserve,
                     IsSetNull = IsSetNull,
                     ImplicitConversions = ImplicitConversions,
-                });
+                },
+                ReservedConverters);
         }
     }
 }

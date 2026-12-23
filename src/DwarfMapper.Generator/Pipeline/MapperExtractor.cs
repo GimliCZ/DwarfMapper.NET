@@ -293,11 +293,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             var synthesized = new Dictionary<string, SynthesizedMethod>(StringComparer.Ordinal);
             var allMethods = CollectMethods(classSymbol);
-
-            // Converters dedicated to a specific member by Use=, anywhere on this mapper. Collected once at
-            // MAPPER scope, not per method: a helper written for one method's member must not be
-            // auto-adopted by a different method either, and a per-method set cannot see that.
-            var mapperReservedConverters = CollectReservedConverterNames(classSymbol);
             var mapperMethods = CollectMapperMethods(classSymbol);
 
             // ── [GenerateMap<S,T>] pairs, collected HERE rather than at their emission loop far below ──────────
@@ -320,6 +315,8 @@ namespace DwarfMapper.Generator.Pipeline
             var hostDirectives = separateEmit
                 ? ReadCoLocatedHostDirectives(classSymbol, genPairs, diagnostics)
                 : EmptyHostDirectives;
+            var mapperReservedConverters = CollectReservedConverters(
+                MethodsNamedForOneUse(classSymbol, pairProps, pairConstructors, genPairs, hostDirectives), allMethods, ctx.SemanticModel.Compilation, allowNonPublic);
 
             ExpandWrapperMaps(classSymbol, genPairs, diagnostics, genLoc);
 
@@ -482,6 +479,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── Preserve: a declared map that another map calls keeps identity in the caller's map ──
             if (isPreserveMode)
             {
+                KeepMapsNamedByUseApart(methods, mapperReservedConverters);
                 ShareTheIdentityMapWithDeclaredMaps(methods, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
             }
 

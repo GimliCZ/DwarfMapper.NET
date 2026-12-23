@@ -38,10 +38,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///         members the argument positions have to be checked too.
         ///     </para>
         ///     <para>
-        ///         Three of <c>ResolveMembers</c>' parameters are deliberately absent: <c>flattenRoots</c>,
-        ///         <c>mapPropertyExtras</c> and <c>mapperReservedConverters</c> are consumed by the prologue to
-        ///         build <see cref="MemberLookups" /> and no pass reads them again. A bundle that carries fields
-        ///         nobody reads teaches a reader the wrong thing about what resolution depends on.
+        ///         Two of <c>ResolveMembers</c>' parameters are deliberately absent: <c>flattenRoots</c> and
+        ///         <c>mapPropertyExtras</c> are consumed by the prologue to build <see cref="MemberLookups" /> and no
+        ///         pass reads them again. A bundle that carries fields nobody reads teaches a reader the wrong thing
+        ///         about what resolution depends on.
         ///     </para>
         ///     <para>
         ///         This is NOT <c>ResolveMembers</c>' own signature refactored -- that method still takes its
@@ -85,10 +85,11 @@ namespace DwarfMapper.Generator.Pipeline
             bool RequiredMembersAlreadySatisfied,
             IReadOnlyCollection<string>? FactoryExcludedMembers,
             // Source members disowned by [MapIgnoreSource]; read only by the DWARF064 shadow rule. Empty, never null.
-            HashSet<string> IgnoredSourceMembers)
+            HashSet<string> IgnoredSourceMembers,
+            HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
             /// <summary>This resolution's policy half, for the conversion resolvers (round 31 T08).</summary>
-            public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options);
+            public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters);
         }
 
         /// <summary>
@@ -96,12 +97,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Nothing writes to these after construction.
         /// </summary>
         /// <remarks>
-        ///     <para>
-        ///         <c>ReservedConverters</c> is the field worth naming: it looks mutable, and it is -- but its only
-        ///         three write-sites are in the prologue, so it is settled before any pass runs and belongs on this
-        ///         side of the line. That was established by grepping write-sites, which is also how
-        ///         <c>diagnostics</c> was kept OUT of this record.
-        ///     </para>
         ///     <para>
         ///         A BUNDLE OVER THE CALLER'S OWN INSTANCES, not a copy. <c>ResolveMembers</c> keeps using its
         ///         locals directly and hands the passes this view of them; the collections are the same objects,
@@ -114,7 +109,6 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, ITypeSymbol> WritableByName,
             Dictionary<string, List<(string Name, ITypeSymbol Type)>> SourceGroups,
             List<(string Root, IReadOnlyList<(string Name, ITypeSymbol Type)> Leaves, bool NullableHop)> FlattenInfos,
-            HashSet<string> ReservedConverters,
             Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>
                 ExtrasByTarget);
 

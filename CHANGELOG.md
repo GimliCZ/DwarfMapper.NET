@@ -136,6 +136,20 @@ section must stay under 125,000 characters.
   its `Use` with it, and `Text` got the source member of its own name. Nothing reported it. The parameter now takes the
   directive under either name; two directives for one parameter are `DWARF011`. A positional record, whose parameter and
   member are spelled alike, was not affected. Fix: if a mapper relied on the dropped directive, remove it.
+- **A method a member names with `Use` is for the members that name it, wherever a value is converted.** A method named
+  with `Use`, or as a `[MapConstructor]` factory, is not taken for another member whose types it fits. Constructor
+  parameters matched by name, dotted targets and the leaves of a `[FlattenGraph]` node took it all the same, and every
+  member did when a `MapConfig` method named it: with a `string Mask(int)` named for one member, a record's `string`
+  parameter got the mask of its `int`, where a property of the same types got the number. When the method named is a
+  mapping method, its own `[MapIgnore]`, `[MapProperty]` and other directives also applied to every other member and
+  element of its pair, so what it leaves out was left out there too. A factory could also make a record's parameter
+  ambiguous (`DWARF013`). A conversion that had only such a method to go by is now `DWARF005`, as it already was for a
+  property. Fix: name the method on each member it is meant for, or on none; a method no `Use` names is found by its
+  types.
+- **A `Use` holds back the overload it means and no other.** Every method of the name was kept from other members, so an
+  `InDto Conv(In i)` beside the `string Conv(int i)` a member names was never asked for an `In`: the object was mapped
+  member by member, or it was `DWARF005`. Such a method is found by its types again. Fix: if a mapper relied on that,
+  give the method another name.
 
 ### New diagnostics
 

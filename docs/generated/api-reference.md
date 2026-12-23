@@ -334,7 +334,7 @@ Explicitly maps a source member to a differently-named destination member, overr
 | `Source` | `String` | — | Name of the source member to read from. |
 | `StringFormat` | `String` | — | Optional .NET format string applied when converting the source to a string destination — emitted as source.ToString(format, CultureInfo.InvariantCulture). E.g. "yyyy-MM-dd" for a DateTime, "F2" for a decimal, "N0" for an int. The provider is always InvariantCulture — by design, so the formatted output is stable across deployments and threads rather than shifting with the ambient culture (the same reason every generated Parse/ToString is invariant). Only valid when the destination member is string and the source is IFormattable, and not combinable with Use; otherwise DWARF073. |
 | `Target` | `String` | — | Name of the destination member to assign. |
-| `Use` | `String` | — | Optional name of a conversion method declared in the mapper class used to transform the source value into the destination type. The method must take the source member type and return the destination member type. |
+| `Use` | `String` | — | Optional name of a conversion method declared in the mapper class used to transform the source value into the destination type. The method must take the source member type and return the destination member type. It is then for the members that name it: no other member is converted by it. |
 | `When` | `String` | — | Optional name of a bool-returning predicate method on the mapper that takes the source; the assignment is emitted only when it returns true (if (Predicate(src)) target.Member = …;), otherwise the destination keeps its default. An invalid predicate is DWARF050. |
 
 ### attribute `MapPropertyAttribute<TSource, TTarget>`
@@ -348,7 +348,7 @@ Configures a member mapping for a specific (TSource → TTarget) pair from the c
 | `NullSubstitute` | `Object` | — | Optional constant coalesced onto a nullable source — emitted as source ?? value. The value must be assignable to the destination type, else DWARF049 (same validation as the method-level twin). |
 | `Source` | `String` | — | Name of the source member to read from. |
 | `Target` | `String` | — | Name of the destination member to assign. |
-| `Use` | `String` | — | Optional name of a conversion method on the mapper that transforms the source value into the destination type (takes the source member type, returns the destination member type). |
+| `Use` | `String` | — | Optional name of a conversion method on the mapper that transforms the source value into the destination type (takes the source member type, returns the destination member type). It is then for the members that name it: no other member is converted by it. |
 | `When` | `String` | — | Optional bool-returning predicate method (takes the source) that guards the assignment. An invalid predicate is DWARF050 (same validation as the method-level twin). |
 
 ### attribute `MapShareAttribute`

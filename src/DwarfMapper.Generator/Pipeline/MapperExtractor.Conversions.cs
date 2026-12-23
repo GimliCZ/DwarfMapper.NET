@@ -69,8 +69,7 @@ namespace DwarfMapper.Generator.Pipeline
             out bool converterNeedsCtx,
             out string? converterParamTypeFqn,
             NestedMappingRegistry nestedRegistry,
-            bool allowInterfaceSrc = false,
-            IReadOnlyCollection<string>? reservedConverters = null)
+            bool allowInterfaceSrc = false)
         {
             // The settings' values under the names this body has always used (round 31 T08).
             var compilation = settings.Compilation;
@@ -111,7 +110,7 @@ namespace DwarfMapper.Generator.Pipeline
                 allowInterfaceSrc,
                 isSetNull,
                 implicitConversions,
-                reservedConverters);
+                settings.ReservedConverters);
 
             if (useMethod is not null)
             {
@@ -411,16 +410,11 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType)? found, out bool ambiguous)
         {
-            static bool IsReserved(IReadOnlyCollection<string>? reserved, string name)
-            {
-                return reserved is not null && reserved.Contains(name, StringComparer.Ordinal);
-            }
-
             found = null;
             ambiguous = false;
 
             foreach (var c in req.AutoCandidates)
-                if (!IsReserved(req.ReservedConverters, c.Name) && Fits(req.Compilation, c, req.SrcType, req.TgtType))
+                if (Fits(req.Compilation, c, req.SrcType, req.TgtType) && !req.ReservedConverters.Contains((c.Name, TypeNames.Identity(c.ParamType))))
                 {
                     ambiguous |= found is not null;
                     found ??= (c.Name, c.ParamType);
@@ -429,18 +423,13 @@ namespace DwarfMapper.Generator.Pipeline
             // Also search all non-partial user methods (scalar converters not declared as partial mappers).
             foreach (var m in req.AllMethods)
             {
-                if (IsReserved(req.ReservedConverters, m.Name))
-                {
-                    continue;
-                }
-
                 // Skip methods that are already in AutoCandidates (partial mapper methods).
                 if (req.AutoCandidates.Any(ac => string.Equals(ac.Name, m.Name, StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(ac.ParamType, m.ParamType) && SymbolEqualityComparer.Default.Equals(ac.ReturnType, m.ReturnType)))
                 {
                     continue;
                 }
 
-                if (Fits(req.Compilation, m, req.SrcType, req.TgtType))
+                if (Fits(req.Compilation, m, req.SrcType, req.TgtType) && !req.ReservedConverters.Contains((m.Name, TypeNames.Identity(m.ParamType))))
                 {
                     ambiguous |= found is not null;
                     found ??= (m.Name, m.ParamType);
@@ -920,52 +909,83 @@ namespace DwarfMapper.Generator.Pipeline
             return false;
         }
 
-        private static HashSet<string> CollectReservedConverterNames(INamedTypeSymbol classSymbol)
+        /// <summary>
+        ///     The methods the mapper names for one use of them, each by its name and the type it takes: the converter a <c>Use</c>
+        ///     names for a member, and the factory a <c>[MapConstructor]</c> names for a pair. They are found once for the whole
+        ///     mapper, because a method written for a member of one map must not be taken by another map either.
+        /// </summary>
+        /// <remarks>
+        ///     A factory is held back for the same reason as a converter and with more force. It only constructs the target of its
+        ///     pair, and the pair assigns the members after that. Taken for a converter of elements it gave objects with nothing
+        ///     filled in, for a whole collection and with a green build.
+        ///     <para>
+        ///         Of overloads, the one that takes the value is meant (<see cref="OverloadsTaking" />). When nothing takes it, or the
+        ///         path names no member, the directive is an error of its own, and all of them are held back.
+        ///     </para>
+        /// </remarks>
+        /// <param name="named">What names a method: the method's name, the source type, and the path of the member in it.</param>
+        /// <param name="allMethods">The mapper's own methods.</param>
+        /// <param name="compilation">The compilation the types belong to.</param>
+        /// <param name="allowNonPublic">Whether a path may go through a non-public member.</param>
+        private static HashSet<(string Name, string ParameterType)> CollectReservedConverters(
+            IEnumerable<(string Name, ITypeSymbol Source, string Path)> named,
+            List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods,
+            Compilation compilation,
+            bool allowNonPublic)
         {
-            var reserved = new HashSet<string>(StringComparer.Ordinal);
-
-            static void Scan(HashSet<string> into, ImmutableArray<AttributeData> attrs)
+            var reserved = new HashSet<(string Name, string ParameterType)>();
+            foreach (var (name, source, path) in named)
             {
-                foreach (var a in attrs)
-                foreach (var na in a.NamedArguments)
-                    if (string.Equals(na.Key, "Use", StringComparison.Ordinal) && na.Value.Value is string s && !string.IsNullOrEmpty(s))
-                    {
-                        into.Add(s);
-                    }
-            }
-
-            // [MapConstructor<S,T>("Factory")] names the factory as a CONSTRUCTOR argument, not a named one,
-            // so the Use= scan above cannot see it. It must be reserved for the same reason and with more
-            // force: a factory only CONSTRUCTS its pair's target, after which the pair assigns members.
-            // Adopted as a general element converter it produces an object with nothing filled in — the
-            // collection case that surfaced this returned an Empty singleton, so a whole collection mapped
-            // to blanks, silently and with a green build.
-            static void ScanCtorFactories(HashSet<string> into, ImmutableArray<AttributeData> attrs)
-            {
-                foreach (var a in attrs)
+                var given = source;
+                var meant = path.Length == 0 || TryResolveSourcePath(source, path, compilation, allowNonPublic, out given, out _, out _)
+                    ? OverloadsTaking(compilation, allMethods, name, given)
+                    : [];
+                foreach (var m in meant.Count > 0 ? meant : allMethods.FindAll(m => string.Equals(m.Name, name, StringComparison.Ordinal)))
                 {
-                    if (!string.Equals(KnownNames.AttributeSimpleName(a.AttributeClass), KnownNames.MapConstructor, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    foreach (var ca in a.ConstructorArguments)
-                        if (ca.Value is string s && !string.IsNullOrEmpty(s))
-                        {
-                            into.Add(s);
-                        }
+                    reserved.Add((m.Name, TypeNames.Identity(m.ParamType)));
                 }
             }
 
-            Scan(reserved, classSymbol.GetAttributes());
-            ScanCtorFactories(reserved, classSymbol.GetAttributes());
-            foreach (var member in classSymbol.GetMembers())
-            {
-                Scan(reserved, member.GetAttributes());
-                ScanCtorFactories(reserved, member.GetAttributes());
-            }
-
             return reserved;
+        }
+
+        /// <summary>
+        ///     Everything on the mapper that names a method for itself, from the same readers the maps are built with: a
+        ///     <c>[MapProperty(Use = ...)]</c> on a method, one for a pair on the class or in a <c>MapConfig</c> method, one on a
+        ///     member of a type that hosts its own maps, and the factory of a pair. A <c>[MapValue]</c> names a method without a
+        ///     parameter, which converts nothing.
+        /// </summary>
+        private static IEnumerable<(string Name, ITypeSymbol Source, string Path)> MethodsNamedForOneUse(
+            INamedTypeSymbol classSymbol,
+            List<PairProp> pairProps,
+            List<PairConstructor> pairConstructors,
+            List<(ITypeSymbol Src, ITypeSymbol Tgt)> pairs,
+            Dictionary<int, HostPairDirectives> hostDirectives)
+        {
+            foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.Parameters.Length > 0))
+            foreach (var map in ReadExplicitMaps(method))
+                if (map.Use is not null)
+                {
+                    yield return (map.Use, method.Parameters[0].Type, map.Source);
+                }
+
+            foreach (var prop in pairProps)
+                if (prop.Use is not null)
+                {
+                    yield return (prop.Use, prop.Source, prop.SrcMember);
+                }
+
+            foreach (var host in hostDirectives)
+            foreach (var map in host.Value.Explicit)
+                if (map.Use is not null)
+                {
+                    yield return (map.Use, pairs[host.Key].Src, map.Source);
+                }
+
+            foreach (var factory in pairConstructors)
+            {
+                yield return (factory.Method, factory.Source, "");
+            }
         }
 
         /// <summary>
@@ -973,8 +993,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     take it, the closest one, which is C#'s own choice. All that take it when none is closest.
         /// </summary>
         /// <remarks>
-        ///     A <c>Use</c> was answered with the first one declared, so a map was worked out for a method C# does not call
-        ///     (round 37, M-17).
+        ///     A <c>Use</c> asks this twice: which method converts the member, and which one is therefore that member's own. The first
+        ///     was answered with the first one declared, so a map was worked out for a method C# does not call. The second was
+        ///     answered with everything of that name, so a declared map lost its pair to a namesake (round 37, M-12 and M-17).
         /// </remarks>
         private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> OverloadsTaking(
             Compilation compilation,

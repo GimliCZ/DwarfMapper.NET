@@ -29,7 +29,7 @@ namespace DwarfMapper.Generator.Pipeline
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> MapperMethods,
             List<string> ClassIgnores,
             List<string> ClassIgnoreSources,
-            HashSet<string> MapperReservedConverters,
+            HashSet<(string Name, string ParameterType)> MapperReservedConverters,
             List<(string Name, ITypeSymbol ReturnType)> ValueProviders,
             List<PairProp> PairProps,
             List<PairIgnore> PairIgnores,

@@ -656,6 +656,30 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     <c>ReferenceHandling = Preserve</c>: what a map of a struct makes for the member that names it with <c>Use</c> is that
+        ///     member's own.
+        /// </summary>
+        /// <remarks>
+        ///     The identity map finds what an object became by the type of it, which says enough while a pair of types has one map.
+        ///     <c>Use</c> gives a member another: a second member of the same two types, with a map of its own or none, would get what
+        ///     the first one's made. Only a struct can be named there (a class is DWARF032), and copies of it are nobody's object.
+        ///     The objects inside it are shared as everywhere.
+        /// </remarks>
+        private static void KeepMapsNamedByUseApart(List<MapMethodModel> methods, HashSet<(string Name, string ParameterType)> namedByUse)
+        {
+            for (var i = 0; i < methods.Count; i++)
+            {
+                if (!methods[i].ReturnIsReferenceType && namedByUse.Contains((methods[i].MethodName, methods[i].ParameterTypeFullName)))
+                {
+                    methods[i] = methods[i] with
+                    {
+                        IsUnshared = true
+                    };
+                }
+            }
+        }
+
+        /// <summary>
         ///     <c>ReferenceHandling = Preserve</c>: a declared map that another map calls shares that map's identity map. It
         ///     takes its source alone and opens an identity map of its own, so an object the caller had mapped already was
         ///     mapped again, into a second object (round 37, M-08). It is called through its depth companion instead, as a map
@@ -694,7 +718,7 @@ namespace DwarfMapper.Generator.Pipeline
             // dispatch that of the arms that lead to no map.
             static bool KeepsAnIdentity(MapMethodModel m)
             {
-                return (m.ParameterIsReferenceType && m.DerivedTypeArms.Count == 0 && !m.IsTopLevelCollectionConversion) ||
+                return (m.ParameterIsReferenceType && !m.IsUnshared && m.DerivedTypeArms.Count == 0 && !m.IsTopLevelCollectionConversion) ||
                        m.Members.Concat(m.ConstructorArguments).Any(member => member.ConverterNeedsDepthCtx) ||
                        m.DerivedTypeArms.Any(arm => arm.KeptByDispatch);
             }
@@ -1294,7 +1318,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // are acc.Synthesized correctly. The DWARF033 guard is suppressed here because the
                     // user explicitly opted in via the attribute.
                     var resolved = TryResolveConversion(
-                        PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
+                        PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
                         derivedSrc,
                         derivedTgt,
                         null,
@@ -1312,9 +1336,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var armNeedsCtx,
                         out var armParamType,
                         acc.NestedRegistry,
-                        allowInterfaceSrc: true,
-                        // An arm is not an invitation to reuse a converter dedicated to some other pair.
-                        reservedConverters: decls.MapperReservedConverters);
+                        allowInterfaceSrc: true);
 
                     if (!resolved || armConverter is null)
                     {
@@ -1452,7 +1474,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var tlCandidates = CandidatesForAWholePair(decls, ctx.SemanticModel.Compilation, sourceType, targetType);
                 var tlResolved = TryResolveConversion(
-                    PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
+                    PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
                     sourceType,
                     targetType,
                     null,
@@ -1470,15 +1492,7 @@ namespace DwarfMapper.Generator.Pipeline
                     out var tlNull,
                     out var tlNeedsCtx,
                     out _,
-                    acc.NestedRegistry,
-                    // WITHOUT this the ELEMENT conversion adopts a method dedicated to one pair. Found in a
-                    // real consumer: `[MapConstructor<DbCommand, UserCommand>(nameof(CreateUserCommand))]`
-                    // plus `partial ICollection<UserCommand> ToUserCommands(List<DbCommand>)` emitted
-                    // `result.Add(CreateUserCommand(i))` — the bare factory, without the member assignments
-                    // the real element map performs, and that factory ignores its argument. A list of blank
-                    // objects, silently. The [GenerateMap] path was fixed for this; the DECLARED-METHOD path
-                    // was the same bug at the other door.
-                    reservedConverters: decls.MapperReservedConverters);
+                    acc.NestedRegistry);
 
                 // A scalar pair this route cannot emit as `return helper(value);` - a null to handle first, or no
                 // helper because the value is assigned as it is - is refused by name (DWARF117). It used to be a
@@ -1690,7 +1704,8 @@ namespace DwarfMapper.Generator.Pipeline
                         policy.IsPreserveMode,
                         policy.ImplicitConversions,
                         policy.AllowNonPublic,
-                        rawDerivedPairs),
+                        rawDerivedPairs,
+                        decls.MapperReservedConverters),
                     acc.Diagnostics,
                     acc.Synthesized,
                     flattenGraphConsumed);
@@ -1722,7 +1737,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 if (!ResolveConstructorArguments(ctor,
                         sourceType,
-                        PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
+                        PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
                         methodLocation,
                         acc.Diagnostics,
                         explicitMaps,
@@ -1757,7 +1772,7 @@ namespace DwarfMapper.Generator.Pipeline
                     SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, sourceType, targetType, policy.SkipNullSrc),
                     AllowNonPublic: policy.AllowNonPublic,
                     ExplicitOnly: policy.ExplicitOnly,
-                    IgnoreObsolete: policy.IgnoreObsolete)),
+                    IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 methodLocation,
                 acc.Diagnostics,
                 explicitMaps,
@@ -1766,7 +1781,6 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Synthesized,
                 flattenRoots,
                 reinterpretMembers,
-                decls.MapperReservedConverters,
                 consumedParams,
                 requiredMustInitialize,
                 acc.NestedRegistry,
@@ -1855,7 +1869,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                if (!TryResolveConversion(PolicySettings(policy, asComp, asAutoNest).ForElementEndpoint(),
+                if (!TryResolveConversion(PolicySettings(policy, decls, asComp, asAutoNest).ForElementEndpoint(),
                         asSrcElem,
                         asDstElem,
                         null,
@@ -1869,8 +1883,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var asNull,
                         out var asNeedsCtx,
                         out var asParamType,
-                        acc.NestedRegistry,
-                        reservedConverters: decls.MapperReservedConverters))
+                        acc.NestedRegistry))
                 {
                     return true; // element pair not mappable → diagnostic already added
                 }
@@ -2081,7 +2094,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, projSource, projTargetNamed, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete)),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     methodLocation,
                     acc.Diagnostics,
                     projExplicitMaps,
@@ -2301,7 +2314,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, updSrc, updTgt, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete)),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     methodLocation,
                     acc.Diagnostics,
                     updExplicit,
@@ -2310,7 +2323,6 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Synthesized,
                     updFlatten,
                     updReinterpret,
-                    decls.MapperReservedConverters,
                     null,
                     null,
                     acc.NestedRegistry,
@@ -2676,7 +2688,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var spanNeedsCtx = false;
                 string? spanParamType = null;
                 if (!spanCopiesInlineArrays &&
-                    !TryResolveConversion(PolicySettings(policy, spanComp, spanAutoNest).ForElementEndpoint(),
+                    !TryResolveConversion(PolicySettings(policy, decls, spanComp, spanAutoNest).ForElementEndpoint(),
                         spanSrcElem,
                         spanDstElem,
                         null,
@@ -2690,10 +2702,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out spanNull,
                         out spanNeedsCtx,
                         out spanParamType,
-                        acc.NestedRegistry,
-                        // Reservation is mapper-wide: a converter dedicated by Use=, or a [MapConstructor]
-                        // factory, must not be adopted as this element's converter either.
-                        reservedConverters: decls.MapperReservedConverters))
+                        acc.NestedRegistry))
                     // Element pair not mappable → diagnostic (e.g. DWARF005) already added.
                 {
                     return true;
@@ -3040,7 +3049,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var gCandidates = CandidatesForAWholePair(decls, genComp, genSrc, genTgt);
                     var gResolved = TryResolveConversion(
-                        PolicySettings(policy, genComp, policy.ClassAutoNest),
+                        PolicySettings(policy, decls, genComp, policy.ClassAutoNest),
                         genSrc,
                         genTgt,
                         null,
@@ -3054,11 +3063,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var gNull,
                         out var gNeedsCtx,
                         out _,
-                        acc.NestedRegistry,
-                        // Without this the ELEMENT conversion for a collection pair can adopt a method
-                        // dedicated to one pair — a [MapConstructor] factory over the same types matches by
-                        // signature and wins, so the loop constructs each element and assigns nothing.
-                        reservedConverters: decls.MapperReservedConverters);
+                        acc.NestedRegistry);
 
                     // The same refusal the declared method gets: a scalar pair that needs null handling, or no
                     // conversion at all (which generated nothing here and said nothing).
@@ -3201,7 +3206,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     if (!ResolveConstructorArguments(genCtor,
                             genSrc,
-                            PolicySettings(policy, genComp, policy.ClassAutoNest),
+                            PolicySettings(policy, decls, genComp, policy.ClassAutoNest),
                             genLoc,
                             acc.Diagnostics,
                             genExplicit,
@@ -3236,7 +3241,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, null, genSrc, genTgt, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete)),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     genLoc,
                     acc.Diagnostics,
                     genExplicit,
@@ -3245,7 +3250,6 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Synthesized,
                     Array.Empty<string>(),
                     new List<string>(),
-                    decls.MapperReservedConverters,
                     genConsumed,
                     genRequiredInit,
                     acc.NestedRegistry,
@@ -3304,13 +3308,19 @@ namespace DwarfMapper.Generator.Pipeline
         ///     is none. Two declarations of one pair are not arbitrated here: a nested use of such a pair is DWARF013
         ///     before any helper for it matters (NestedDeclaredPairDirectiveTests).
         /// </summary>
+        /// <remarks>
+        ///     A method a member names with <c>Use</c> is not the pair's: it is for that member, nothing else is mapped by it, and
+        ///     naming it is how two declarations of one pair stop being ambiguous. Its directives went to every nested map of the
+        ///     pair, in every mode, so a member it ignores was lost there without a report (round 37, M-12).
+        /// </remarks>
         private static IMethodSymbol? DeclaredPartialFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
         {
             return decls.ClassSymbol.GetMembers()
                         .OfType<IMethodSymbol>()
                         .FirstOrDefault(m => m.IsPartialDefinition && m.Parameters.Length == 1 &&
                                              SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
-                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt));
+                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
+                                             !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
         }
 
         // ── Drain the NestedMappingRegistry queue ────────────────────────────────
@@ -3529,7 +3539,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
                 if (!ResolveConstructorArguments(nestedCtor,
                         nestedSrc,
-                        PolicySettings(policy, ctx.SemanticModel.Compilation, pairAutoNest),
+                        PolicySettings(policy, decls, ctx.SemanticModel.Compilation, pairAutoNest),
                         nestedLocation,
                         acc.Diagnostics,
                         nestedExplicit,
@@ -3578,7 +3588,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // IgnoreObsolete DOES propagate, unlike ExplicitOnly: skipping an obsolete nested
                     // member just leaves it at its default — safe and consistent, with no "unmappable"
                     // hazard.
-                    IgnoreObsolete: policy.IgnoreObsolete)),
+                    IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 nestedLocation,
                 acc.Diagnostics,
                 nestedExplicit, // pair-scoped [MapProperty<S,T>] (empty when none declared)
@@ -3589,7 +3599,6 @@ namespace DwarfMapper.Generator.Pipeline
                 nestedReinterpret, // empty unless the pair's declared partial names some
                 // A synthesized nested mapper must not adopt a dedicated converter either — the author never wrote
                 // this pair, so they certainly did not offer it one.
-                decls.MapperReservedConverters,
                 nestedConsumed,
                 nestedRequiredMustInit,
                 acc.NestedRegistry,

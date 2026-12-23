@@ -111,7 +111,6 @@ namespace DwarfMapper.Generator.Pipeline
             // REQUIRED, like mapValues below, because every caller has one to pass and always did: as optional
             // parameters their `null` defaults were never taken, and each carried a null branch no input reached
             // (ISSUE-044's reason, the other way round — a default nobody uses is a guard nobody tests).
-            IReadOnlyCollection<string> mapperReservedConverters,
             HashSet<string>? consumedCtorParams,
             HashSet<string>? requiredMustInitialize,
             NestedMappingRegistry nestedRegistry,
@@ -225,25 +224,6 @@ namespace DwarfMapper.Generator.Pipeline
             var consumedFlattenRoots = new HashSet<string>(StringComparer.Ordinal);
 
             // EXPLICIT: [MapProperty] pairs take precedence and are matched by exact name.
-            // Methods dedicated to one member by [MapProperty(Use = …)] / [MapValue(Use = …)]. They are
-            // withheld from signature-based auto-adoption: naming a converter for a specific member says it
-            // belongs to that member, not that it is a general-purpose converter for those types. Without
-            // this, such a method is silently reused for every member whose types happen to line up.
-            // Seeded with the mapper-wide set so a helper dedicated on ANOTHER method is withheld here too,
-            // then topped up from this method's own attributes.
-            var reservedConverters = new HashSet<string>(mapperReservedConverters, StringComparer.Ordinal);
-            foreach (var em in explicitMaps)
-                if (em.Use is not null)
-                {
-                    reservedConverters.Add(em.Use);
-                }
-
-            foreach (var mv in mapValues)
-                if (mv.Use is not null)
-                {
-                    reservedConverters.Add(mv.Use);
-                }
-
             // Where THIS call's diagnostics start. `diagnostics` is the mapper CLASS's list and every method on
             // the class appends to it, so the dense post-pass — which reads the list back to avoid reporting a
             // second, vaguer refusal about a member it already refused precisely — must not see another
@@ -288,13 +268,13 @@ namespace DwarfMapper.Generator.Pipeline
                 stringFormats,
                 requiredMembersAlreadySatisfied,
                 factoryExcludedMembers,
-                ignoredSourceMembers);
+                ignoredSourceMembers,
+                settings.ReservedConverters);
             var lookups = new MemberLookups(comparer,
                 flexible,
                 writableByName,
                 sourceGroups,
                 flattenInfos,
-                reservedConverters,
                 extrasByTarget);
             var acc = new MemberAccumulators(result,
                 diagnostics,
@@ -681,15 +661,6 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            // Same reservation rule as ResolveMembers: a converter named for one constructor parameter is
-            // not offered up for signature-based auto-adoption by the others.
-            var reservedConverters = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var em in explicitMaps)
-                if (em.Use is not null)
-                {
-                    reservedConverters.Add(em.Use);
-                }
-
             var readableByName = ReadableMembers(sourceType, compilation, allowNonPublic)
                 .GroupBy(m => m.Name, comparer)
                 .ToDictionary(g => g.Key, g => g.ToList(), comparer);
@@ -766,8 +737,7 @@ namespace DwarfMapper.Generator.Pipeline
                             out var eNull,
                             out var eNeedsCtx,
                             out var eConvParamType,
-                            nestedRegistry,
-                            reservedConverters: reservedConverters))
+                            nestedRegistry))
                     {
                         args.Add(new MemberMap(param.Name,
                             explicitInfo.Source,

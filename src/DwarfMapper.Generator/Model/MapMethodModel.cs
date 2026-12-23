@@ -264,6 +264,10 @@ namespace DwarfMapper.Generator.Model
     ///     <c>[MapDerivedType]</c> dispatch over a class hierarchy, otherwise how a C# 15 union dispatch ends after its
     ///     case arms (round 35 T23; built by the Roslyn 5.12 build only).
     /// </param>
+    /// <param name="IsUnshared">
+    ///     Whether what this map makes stays out of the identity map of a <c>Preserve</c> mapper: a map of a struct that members
+    ///     name with <c>Use</c> (see <c>MapperExtractor.KeepMapsNamedByUseApart</c>).
+    /// </param>
     public sealed record MapMethodModel(
         string MethodName,
         string Accessibility,
@@ -312,7 +316,8 @@ namespace DwarfMapper.Generator.Model
         string? ProjectionExpressionName = null,
         bool SpanMapWidens = false,
         bool ChecksStack = false,
-        UnionEmptyArm UnionEmpty = UnionEmptyArm.NotUnion) : IEquatable<MapMethodModel>
+        UnionEmptyArm UnionEmpty = UnionEmptyArm.NotUnion,
+        bool IsUnshared = false) : IEquatable<MapMethodModel>
     {
         /// <summary><see cref="MethodName" /> as it must be written into emitted C#.</summary>
         /// <remarks>
