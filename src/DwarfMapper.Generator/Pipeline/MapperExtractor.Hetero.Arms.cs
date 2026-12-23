@@ -143,7 +143,9 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // 5. Build the __DwarfMap_FlatNode_<TypeName>_<hash> helper for this concrete type
-                var armHashKey = TypeNames.Identity(derivedSrc) + "=>" + TypeNames.Identity(derivedTgt) + "@FG";
+                // Told apart by the type the walk is over as well: that is what settles which members are nodes, to be left out
+                // here, and which are values (round 37, FG-11).
+                var armHashKey = TypeNames.Identity(derivedSrc) + "=>" + TypeNames.Identity(derivedTgt) + "@" + TypeNames.Identity(nav.NodeType);
                 // A leaf can go through a helper that this map has for itself.
                 var armHash = StableHash.Fnv1a(armHashKey) + req.NestedRegistry.Ending;
                 var typeName = derivedSrc.Name;
@@ -206,7 +208,7 @@ namespace DwarfMapper.Generator.Pipeline
                             continue;
                         }
 
-                        RecordFlatLeafCall(req, leaf.Name, leafConv, leafParamType);
+                        req.NestedRegistry.RecordFlattenLeafCall(perTypeHelperName, leaf.Name, leafConv, leafParamType);
                         foreach (var kv in leafThrowAwaySynth)
                             if (!acc.Synthesized.ContainsKey(kv.Key))
                             {
@@ -263,23 +265,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///         leaf loop cannot repeat that.
         ///     </para>
         /// </remarks>
-        /// <summary>
-        ///     Tells the registry what a flat-node helper calls for a leaf it does emit, in both leaf loops: the call
-        ///     graph cannot see into the helper's text, and DWARF118 has to know whether the call leads back.
-        /// </summary>
-        private static void RecordFlatLeafCall(FlattenGraphRequest req, string leafName, string? leafConv, string? leafParamType)
-        {
-            if (leafConv is not null)
-            {
-                req.NestedRegistry.RecordFlattenLeafCall(
-                    TypeNames.Identity(req.SourceType),
-                    TypeNames.Identity(req.TargetType),
-                    leafName,
-                    leafConv,
-                    leafParamType);
-            }
-        }
-
         private static bool FlatLeafBlockedUnderPreserve(
             FlattenGraphRequest req,
             FlattenGraphAccumulators acc,

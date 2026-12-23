@@ -308,13 +308,13 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var m in WritableMembers(nodeDtoType, req.Compilation, req.AllowNonPublic))
                 dtoWritable[m.Name] = m.Type;
 
-            // 8. Build hash key and helper names
-            var hashKey = TypeNames.Identity(nodeType) + "=>" + TypeNames.Identity(nodeDtoType);
-            // A leaf can go through a helper that this map has for itself.
-            var hash = StableHash.Fnv1a(hashKey) + req.NestedRegistry.Ending;
-
-            var flatNodeHelperName = GeneratedNames.FlatNode + hash;
-            var traversalHelperName = GeneratedNames.FlattenGraph + hash;
+            // 8. Build the helper names. A leaf can go through a helper that this map has for itself, hence the ending. A node is
+            // built the same way for every walk that meets it; a walk is told apart by what it takes as well, since one from a
+            // list of nodes is not one from a node (round 37, FG-10).
+            var nodePair = TypeNames.Identity(nodeType) + "=>" + TypeNames.Identity(nodeDtoType);
+            var flatNodeHelperName = GeneratedNames.FlatNode + StableHash.Fnv1a(nodePair) + req.NestedRegistry.Ending;
+            var walkHash = StableHash.Fnv1a(nav.EntryType + "=>" + nodePair) + req.NestedRegistry.Ending;
+            var traversalHelperName = GeneratedNames.FlattenGraph + walkHash;
 
             // 9. Synthesize __DwarfMap_FlatNode_HASH (maps one TNode leaf-only → TNodeDto)
             if (!acc.Synthesized.ContainsKey(flatNodeHelperName))
@@ -392,7 +392,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    RecordFlatLeafCall(req, leaf.Name, leafConv, leafParamType);
+                    req.NestedRegistry.RecordFlattenLeafCall(flatNodeHelperName, leaf.Name, leafConv, leafParamType);
 
                     // Safe: emit the leaf member.  Merge any non-complex throw-away entries
                     // (numeric, enum, parsable helpers that are never force-marked 3-param).
@@ -549,7 +549,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (needsToArray)
             {
                 var dtoFq = TypeNames.Identity(nodeDtoType);
-                var wrapperName = GeneratedNames.FlattenGraphArr + hash;
+                var wrapperName = GeneratedNames.FlattenGraphArr + walkHash;
                 if (!acc.Synthesized.ContainsKey(wrapperName))
                 {
                     var sb = new StringBuilder();
@@ -568,6 +568,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // 12. Mark target collection as consumed (ResolveMembers must skip it)
             acc.ConsumedTargets.Add(tgtCollName);
+            req.NestedRegistry.RecordFlattenWalk(converterHelperName, [flatNodeHelperName]);
 
             // 13. Build a MemberMap for the injection — emitter handles it like any other member
             //     SourceIsNullableRef=true ensures '!' is added if needed (the traversal helper handles null internally)

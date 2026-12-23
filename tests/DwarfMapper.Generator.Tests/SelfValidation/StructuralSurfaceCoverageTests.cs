@@ -60,7 +60,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // FlattenGraphGeneratorTests.cs (generator) and FlattenGraphAdversarialTests.cs (runtime).
         // 21 -> 22: `IsUnshared` (round 37, M-11). An INTERNAL CODEGEN FLAG: a map of a struct that members name with Use
         // under Preserve neither asks the identity map nor adds to it. Anchored by PreserveSharedObjectTests.cs.
-        private const int MapMethodModelBoolFlagBaseline = 22;
+        // 22 -> 21: `HasFlattenGraph` is gone (round 37, FG-12). DWARF118 asks each member's walk for its leaves instead of
+        // asking the method whether it walks at all.
+        private const int MapMethodModelBoolFlagBaseline = 21;
         private static readonly Assembly GeneratorAssembly = typeof(DwarfGenerator).Assembly;
 
         // The signature-triggered map modes, each mapped to the test files that must exercise it. There is no

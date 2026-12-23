@@ -144,7 +144,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",
             "MapperExtractor.Projection.cs::ResolveProjectionMembers = 13",
             "CollectionConverter.cs::EmitBody = 14",
-            "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 12",
+            "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 11",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",
             "MapperExtractor.Projection.cs::ResolveProjectionNestedObjectExpr = 7",
             "CollectionConverter.cs::Synthesize = 11",

@@ -92,7 +92,10 @@ namespace DwarfMapper.Generator.Pipeline
         // costs a fast path and never a value.
         private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
 
-        private readonly List<(string FlattenSourceFqn, string FlattenTargetFqn, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
+        private readonly List<(string NodeHelper, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
+
+        // The flat-node helpers of each [FlattenGraph] walk.
+        private readonly Dictionary<string, IReadOnlyList<string>> _nodeHelpersOfWalk = new(StringComparer.Ordinal);
 
         // Cached result; empty until ComputeRecursionCapability() replaces it.
         private HashSet<string> _recursionCapable = new(StringComparer.Ordinal);
@@ -134,19 +137,42 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>The recorded helper → element-method edges (see <see cref="RecordHelperElementEdge" />).</summary>
         public IReadOnlyList<(string HelperName, string ElemMethod, string? ElemParamTypeFqn)> HelperElementEdges => _helperElementEdges;
 
-        /// <summary>The recorded flat-node leaf conversions (see <see cref="RecordFlattenLeafCall" />).</summary>
-        public IReadOnlyList<(string FlattenSourceFqn, string FlattenTargetFqn, string LeafName, string Converter, string? ConverterParamTypeFqn)> FlattenLeafCalls => _flattenLeafCalls;
+        /// <summary>The <c>[FlattenGraph]</c> walks of the mapper, by the names their members call them by.</summary>
+        public IReadOnlyCollection<string> FlattenWalks => _nodeHelpersOfWalk.Keys;
 
         /// <summary>
-        ///     Records that the <c>[FlattenGraph]</c> method mapping <paramref name="flattenSourceFqn" /> to
-        ///     <paramref name="flattenTargetFqn" /> converts the node member <paramref name="leafName" /> by calling
-        ///     <paramref name="converter" />. The call is made from inside a flat-node helper, which is emitted as text
-        ///     and is no node of the call graph - so, like a collection helper's element call, it has to be recorded to
-        ///     be seen (DWARF118 asks whether it leads back to the method).
+        ///     What the nodes that <paramref name="walk" /> visits are converted with, member by member
+        ///     (<see cref="RecordFlattenLeafCall" />); nothing when it is not the name of a <c>[FlattenGraph]</c> walk.
         /// </summary>
-        public void RecordFlattenLeafCall(string flattenSourceFqn, string flattenTargetFqn, string leafName, string converter, string? converterParamTypeFqn)
+        /// <remarks>
+        ///     Asked by the walk a method calls. They were once kept by the types of the method the helper was built for, but
+        ///     that is the first of several over such nodes, and not the only one of its types (round 37, FG-12).
+        /// </remarks>
+        public IEnumerable<(string LeafName, string Converter, string? ConverterParamTypeFqn)> FlattenLeafCallsOf(string? walk)
         {
-            _flattenLeafCalls.Add((flattenSourceFqn, flattenTargetFqn, leafName, converter, converterParamTypeFqn));
+            return walk is not null && _nodeHelpersOfWalk.TryGetValue(walk, out var helpers)
+                ? _flattenLeafCalls.Where(leaf => helpers.Contains(leaf.NodeHelper, StringComparer.Ordinal)).Select(leaf => (leaf.LeafName, leaf.Converter, leaf.ConverterParamTypeFqn))
+                : [];
+        }
+
+        /// <summary>
+        ///     Records that the flat-node helper <paramref name="nodeHelper" /> converts the node member
+        ///     <paramref name="leafName" /> by calling <paramref name="converter" />, or assigns it when that is null. The helper
+        ///     is emitted as text and is no node of the call graph - so, like a collection helper's element call, its call has to
+        ///     be recorded to be seen (DWARF118 asks whether it leads back to the method that walks).
+        /// </summary>
+        public void RecordFlattenLeafCall(string nodeHelper, string leafName, string? converter, string? converterParamTypeFqn)
+        {
+            if (converter is not null)
+            {
+                _flattenLeafCalls.Add((nodeHelper, leafName, converter, converterParamTypeFqn));
+            }
+        }
+
+        /// <summary>Records that the walk a member is mapped with, <paramref name="walk" />, builds its nodes with <paramref name="nodeHelpers" />.</summary>
+        public void RecordFlattenWalk(string walk, IReadOnlyList<string> nodeHelpers)
+        {
+            _nodeHelpersOfWalk[walk] = nodeHelpers;
         }
 
         /// <summary>

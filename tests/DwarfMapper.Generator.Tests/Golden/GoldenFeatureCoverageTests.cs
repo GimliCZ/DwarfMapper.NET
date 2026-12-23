@@ -265,6 +265,10 @@ namespace DwarfMapper.Generator.Tests.Golden
                 },
                 {
                     "HeteroFlattenGraphIntoArray", "    private global::Demo.FsNodeDto[] __DwarfMap_FlattenGraphArr_"
+                },
+                {
+                    // The walk from the list, beside the two from a node.
+                    "SeveralWalks", "(global::System.Collections.Generic.IEnumerable<global::Demo.Node>? entry)"
                 }
             };
         }

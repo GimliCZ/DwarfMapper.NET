@@ -1157,6 +1157,36 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                              public partial TreeDto Map(Tree t);
                                                          }
                                                          """, "DwarfGenerator");
+
+            // Walks of one mapper over the same nodes: from a node and from a list of them, and with arms of their own. Each has a
+            // helper of its own, and those of a node are shared.
+            yield return ("SeveralWalks", """
+                                          using DwarfMapper;
+                                          using System.Collections.Generic;
+                                          namespace Demo;
+                                          public abstract class Node { public int Id { get; set; } }
+                                          public class Leaf : Node { public Node? Next { get; set; } }
+                                          public class Twig : Node { public int Size { get; set; } }
+                                          public abstract class NodeDto { public int Id { get; set; } }
+                                          public class LeafDto : NodeDto { }
+                                          public class TwigDto : NodeDto { public int Size { get; set; } }
+                                          public class Tree { public Node? Root { get; set; } public List<Node> Roots { get; set; } = new(); }
+                                          public class TreeDto { public List<NodeDto> One { get; set; } = new(); public List<NodeDto> All { get; set; } = new(); }
+                                          public class LeavesDto { public List<NodeDto> One { get; set; } = new(); }
+                                          [DwarfMapper]
+                                          public partial class M
+                                          {
+                                              [FlattenGraph(nameof(Tree.Root), nameof(TreeDto.One))]
+                                              [FlattenGraph(nameof(Tree.Roots), nameof(TreeDto.All))]
+                                              [MapDerivedType<Leaf, LeafDto>]
+                                              [MapDerivedType<Twig, TwigDto>]
+                                              public partial TreeDto ToTree(Tree t);
+
+                                              [FlattenGraph(nameof(Tree.Root), nameof(LeavesDto.One))]
+                                              [MapDerivedType<Leaf, LeafDto>]
+                                              public partial LeavesDto ToLeaves(Tree t);
+                                          }
+                                          """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

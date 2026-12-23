@@ -168,19 +168,24 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(Drifts(source.Replace("AliasDto Map(", "AliasDto ToAlias(", StringComparison.Ordinal)));
         }
 
-        /// <summary>A flattened graph fills a member as any directive does.</summary>
-        [Fact]
-        public void A_member_a_flattened_graph_fills_is_compared()
+        /// <summary>A flattened graph fills a member as any directive does. A map that a member names with Use has a walk of its own.</summary>
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("", "[MapProperty(\"One\", \"One\", Use = nameof(Flat))] public partial BoxDto Open(Box b);")]
+        [InlineData("[MapDerivedType<Node, NodeDto>]", "")]
+        [InlineData("[MapDerivedType<Node, NodeDto>]", "[MapProperty(\"One\", \"One\", Use = nameof(Flat))] public partial BoxDto Open(Box b);")]
+        public void A_member_a_flattened_graph_fills_is_compared(string arms, string named)
         {
             const string Targets = "public class Node { public int Id { get; set; } public List<Node> Children { get; set; } = new(); } public class NodeDto { public int Id { get; set; } } " +
                                    "public class Tree { public Node? Root { get; set; } public List<NodeDto> Nodes { get; set; } = new(); } public class Oak : Tree { public string Alias { get; set; } = \"\"; } " +
-                                   "public class TreeDto { public List<NodeDto> Nodes { get; set; } = new(); } public class OakDto : TreeDto { public string Alias { get; set; } = \"\"; }";
-            const string Flattened = "[FlattenGraph(\"Root\", \"Nodes\")]";
+                                   "public class TreeDto { public List<NodeDto> Nodes { get; set; } = new(); } public class OakDto : TreeDto { public string Alias { get; set; } = \"\"; } " +
+                                   "public class Box { public Tree One { get; set; } = new(); } public class BoxDto { public TreeDto One { get; set; } = new(); }";
+            var flattened = "[FlattenGraph(\"Root\", \"Nodes\")] " + arms;
 
-            Assert.Empty(Drifts(Trees(Flattened)));
+            Assert.Empty(Drifts(Trees(flattened)));
             Assert.Contains("maps Nodes differently", Assert.Single(Drifts(Trees(""))), StringComparison.Ordinal);
 
-            string Trees(string ofTheDerived) => Mapper(Targets, $"{Flattened} public partial TreeDto Map(Tree t); {ofTheDerived} public partial OakDto Map(Oak o);")
+            string Trees(string ofTheDerived) => Mapper(Targets, $"{flattened} public partial TreeDto Flat(Tree t); {ofTheDerived} public partial OakDto Map(Oak o); {named}")
                 .Replace("RestatesBase<AliasCommand, AliasDto>", "RestatesBase<Oak, OakDto>", StringComparison.Ordinal);
         }
 
