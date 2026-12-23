@@ -136,7 +136,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // TryResolveConversion (17 -> 16) lost the parameter for them, which was optional and left out at four sites.
             // Round 37 (C-29): a converter travels as one ConverterCall in place of its name and three bools, which took two
             // rows off the list and 20 parameters off the five that stay.
-            "MapperExtractor.Members.cs::ResolveMembers = 25",
+            "MapperExtractor.Members.cs::ResolveMembers = 16",
             "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
             "MapperExtractor.Members.cs::ResolveConstructorArguments = 11",

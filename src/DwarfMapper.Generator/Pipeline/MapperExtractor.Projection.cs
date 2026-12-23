@@ -378,11 +378,8 @@ namespace DwarfMapper.Generator.Pipeline
                     ? StringComparer.OrdinalIgnoreCase
                     : StringComparer.Ordinal;
             // Without the directives' other parts, which this endpoint refuses before it comes to an argument (DWARF028).
-            var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
-                ignores,
+            var ctorDirectives = DirectivesForTheConstructor(new PairDirectives([.. explicitMaps], [], null, ignores, [], [], [], [], [], []),
                 IgnorableMembers(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)),
-                null,
-                null,
                 RetiredMembers(options.IgnoreObsolete, MemberFacts.Named(targetType, compilation, ProjectionPublicOnly), explicitMaps, mapValues)) with { Convention = comparer };
 
             // IgnoreObsoleteMembers, target side: fold obsolete destination members into the ignore set,
@@ -1656,11 +1653,8 @@ namespace DwarfMapper.Generator.Pipeline
             // scoring this constructor against maps that can never reach it. What the options say holds here as well:
             // a retired member is left out, and nothing at this level can name one to map it all the same.
             var retired = RetiredMembers(req.IgnoreObsolete, NamedOrHidden(tgtType, req.Compilation, ProjectionPublicOnly), [], []);
-            var directives = DirectivesForTheConstructor([],
-                [],
+            var directives = DirectivesForTheConstructor(new PairDirectives([], [], null, [], [], [], [], [], [], []),
                 IgnorableMembers(tgtType, req.Compilation, ProjectionPublicOnly, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)),
-                null,
-                null,
                 RetiredMembers(req.IgnoreObsolete, MemberFacts.Named(tgtType, req.Compilation, ProjectionPublicOnly), [], [])) with { Convention = req.Comparer };
             var (ctorDecided, usesNestedCtorProjection, bestCtor) = ChooseProjectionConstructor(
                 tgtType,

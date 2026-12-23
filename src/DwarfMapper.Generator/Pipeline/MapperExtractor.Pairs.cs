@@ -373,6 +373,87 @@ namespace DwarfMapper.Generator.Pipeline
             return false;
         }
 
+        /// <summary>
+        ///     What the mapper says about <paramref name="source" /> → <paramref name="target" />, for the map of the pair that
+        ///     follows <paramref name="method" />: what that method says, then what the class says of the pair where the method is
+        ///     silent about a member, and the class's own <c>[MapIgnore]</c>s when it declares the pair.
+        /// </summary>
+        /// <param name="decls">What the class declares.</param>
+        /// <param name="method">The method, or <see langword="null" /> for a pair none is declared for.</param>
+        /// <param name="named">The <c>[MapProperty]</c> directives of the method, with those it inherits.</param>
+        /// <param name="source">The pair's source.</param>
+        /// <param name="target">The pair's destination.</param>
+        /// <remarks>
+        ///     Every kind of map asks here. Each collected these by itself, and a directive that one of them did not read was lost
+        ///     there without a word (round 37, item D).
+        /// </remarks>
+        private static PairDirectives DirectivesOf(
+            MapperDeclarations decls,
+            IMethodSymbol? method,
+            List<(string Source, string Target, string? Use, bool AllowNull)> named,
+            ITypeSymbol source,
+            ITypeSymbol target)
+        {
+            var (pairNamed, pairExtras) = MatchPairProps(decls.PairProps, source, target);
+            var ignored = MatchPairIgnores(decls.PairIgnores, target);
+            var pairValues = MatchPairValues(decls.PairValues, target);
+            if (method is not null || Declares(decls, source, target))
+            {
+                ignored.UnionWith(decls.ClassIgnores);
+            }
+
+            if (method is null)
+            {
+                return new PairDirectives(pairNamed, pairExtras, null, ignored, pairValues, [], [], [], [], ClassIgnoredSources(decls));
+            }
+
+            ignored.UnionWith(ReadIgnores(method));
+            return new PairDirectives(WithThoseOfThePair(named, pairNamed, map => map.Target),
+                WithThoseOfThePair(ReadMapPropertyExtras(method), pairExtras, extra => extra.Target),
+                ReadStringFormats(method),
+                ignored,
+                WithThoseOfThePair(ReadMapValues(method), pairValues, value => value.Target),
+                ReadFlattenRoots(method),
+                ReadReinterpretMembers(method),
+                ReadShareMembers(method),
+                ReadDenseEnumKeys(method),
+                IgnoredSourcesFor(decls, method));
+        }
+
+        /// <summary>The <paramref name="own" /> directives of a method, and those <paramref name="ofThePair" /> for a member it does not name.</summary>
+        private static List<T> WithThoseOfThePair<T>(List<T> own, List<T> ofThePair, Func<T, string> target)
+        {
+            var named = new HashSet<string>(own.Select(target), StringComparer.Ordinal);
+            own.AddRange(ofThePair.Where(directive => named.Add(target(directive))));
+            return own;
+        }
+
+        /// <summary>What the mapper says about one pair of types, for one map of it (<see cref="DirectivesOf" />).</summary>
+        /// <param name="Named">The <c>[MapProperty]</c> directives, those a <c>[ReverseMap]</c> brings included.</param>
+        /// <param name="Extras">What they say about a null and a guard, by the name each gives its target.</param>
+        /// <param name="Formats">Their <c>StringFormat</c>s, by the same name; <see langword="null" /> where no method or member could state one.</param>
+        /// <param name="Ignored">The destination's members that are left out.</param>
+        /// <param name="Values">The <c>[MapValue]</c> directives.</param>
+        /// <param name="FlattenRoots">The source members a <c>[Flatten]</c> names.</param>
+        /// <param name="Reinterpreted">The members a <c>[Reinterpret]</c> names.</param>
+        /// <param name="Shared">The members a <c>[MapShare]</c> names.</param>
+        /// <param name="Dense">The members a <c>[MapDenseEnumKeys]</c> names, each with the offset it states.</param>
+        /// <param name="IgnoredSources">
+        ///     The source members a <c>[MapIgnoreSource]</c> disowns. One rule reads them: DWARF064, whose message offers that
+        ///     attribute as the way to say that a value shadows a source member on purpose.
+        /// </param>
+        private sealed record PairDirectives(
+            List<(string Source, string Target, string? Use, bool AllowNull)> Named,
+            List<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras,
+            Dictionary<string, string>? Formats,
+            HashSet<string> Ignored,
+            List<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> Values,
+            List<string> FlattenRoots,
+            List<string> Reinterpreted,
+            List<string> Shared,
+            List<(string Member, int Offset)> Dense,
+            HashSet<string> IgnoredSources);
+
         // ── Pair-scoped member config: [MapProperty<S,T>] / [MapIgnore<T>] declared on the class ──────────────
         // These give a [GenerateMap] pair (or an auto-synthesized nested pair) member config without a partial
         // method. The non-generic readers above match on the exact display string KnownNames.MapPropertyFqn

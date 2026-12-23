@@ -238,6 +238,11 @@ section must stay under 125,000 characters.
   left to its default, a member the `[MapConstructor]` factory sets, one put together from dotted targets, a `[MapProperty]`
   with `Use`, `When`, `NullSubstitute` or `StringFormat` beside it, or two of the three directives for one member. Fix:
   remove the directive where you want the copy the member had.
+- **A directive for a pair of collections or of values is reported beside a `[GenerateMap]` too (`DWARF056`, Warning).** A
+  collection is mapped by its elements and a value is converted, so `[MapIgnore<List<OrderDto>>("Capacity")]` has no member
+  to leave out. Beside a method that maps the list it was reported; beside `[GenerateMap<List<Order>, List<OrderDto>>]` it
+  was taken for followed, as a `[MapProperty<List<Order>, List<OrderDto>>]` was. Fix: write the directive for the pair of
+  the elements, or remove it.
 - **`[RestatesBase]` compares what a constructor sets and what the base pair ignores too, and so reports drift it passed
   over (`DWARF085`, Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
   `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived

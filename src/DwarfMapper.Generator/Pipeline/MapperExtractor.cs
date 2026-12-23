@@ -901,23 +901,18 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The directives of a map as its target's constructor reads them. Of the ignores, those that name one of
         ///     <paramref name="members" /> (<see cref="IgnorableMembers" />): any other excludes nothing, and is reported
         ///     for it (<c>DWARF095</c>). A copy, because <c>[FlattenGraph]</c> later adds the members it fills to
-        ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever. Of the
+        ///     them, and a parameter that sets one of those is given its value as ever. Of the
         ///     <paramref name="retired" /> members (<see cref="RetiredMembers" />) as well: a private field can bear a parameter's name.
         /// </summary>
-        private static ConstructorDirectives DirectivesForTheConstructor(
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
-            HashSet<string> ignores,
-            Dictionary<string, ISymbol> members,
-            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras,
-            IReadOnlyDictionary<string, string>? formats,
-            List<string> retired)
+        private static ConstructorDirectives DirectivesForTheConstructor(PairDirectives said, Dictionary<string, ISymbol> members, List<string> retired)
         {
             return new ConstructorDirectives(members,
-                explicitMaps,
-                ignores.Where(members.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToList(),
-                ExtrasByTarget(extras),
-                formats,
-                retired.Where(members.ContainsKey).ToList());
+                said.Named,
+                said.Ignored.Where(members.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToList(),
+                ExtrasByTarget(said.Extras),
+                said.Formats,
+                retired.Where(members.ContainsKey).ToList())
+                .Copying(said.Reinterpreted, said.Shared, said.Dense);
         }
 
         /// <summary>
