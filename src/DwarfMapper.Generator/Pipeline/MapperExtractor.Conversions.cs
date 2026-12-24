@@ -312,7 +312,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Wired AFTER autoCandidates (explicit Use= and auto-conversion methods still win) and BEFORE
             // EnumConverter (enum↔string routes through EnumConverter's by-name switch; ParsableConverter
             // guards against enum operands explicitly).
-            var parsableMethod = ParsableConverter.TryCreate(compilation, srcType, tgtType, synthesized);
+            var parsableMethod = ParsableConverter.TryCreate(nestedRegistry.Place, srcType, tgtType, synthesized);
             if (parsableMethod is not null)
             {
                 converterMethod = parsableMethod;

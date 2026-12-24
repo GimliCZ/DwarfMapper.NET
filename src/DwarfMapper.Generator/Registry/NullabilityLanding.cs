@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
@@ -78,14 +79,12 @@ namespace DwarfMapper.Generator.Registry
                 return NullLanding.None;
             }
 
-            var parameters = named.OriginalDefinition.TypeParameters;
             var result = NullLanding.None;
-            for (var i = 0; i < parameters.Length; i++)
+            foreach (var landing in ArgumentsOf(view).Zip(ArgumentsOf(named), (from, to) => Position(from.Argument,
+                         to.Argument,
+                         to.Parameter.Variance,
+                         to.Parameter.Ordinal == 1 && IsDictionary(named) ? NullLanding.DictionaryValue : NullLanding.Element)))
             {
-                var landing = Position(view.TypeArguments[i],
-                    named.TypeArguments[i],
-                    parameters[i].Variance,
-                    i == 1 && IsDictionary(named) ? NullLanding.DictionaryValue : NullLanding.Element);
                 // The first position a null lands at names the diagnostic; a mere warning never outranks one.
                 if (landing > NullLanding.WarnsOnly)
                 {
@@ -99,6 +98,14 @@ namespace DwarfMapper.Generator.Registry
             }
 
             return result;
+        }
+
+        /// <summary>The type arguments of a type, and those of the types it is nested in: <c>string</c> of an <c>Out&lt;string&gt;.In</c>.</summary>
+        private static IEnumerable<(ITypeSymbol Argument, ITypeParameterSymbol Parameter)> ArgumentsOf(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? t = type; t is not null; t = t.ContainingType)
+                foreach (var parameter in t.OriginalDefinition.TypeParameters)
+                    yield return (t.TypeArguments[parameter.Ordinal], parameter);
         }
 
         /// <summary>

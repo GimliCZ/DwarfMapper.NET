@@ -141,6 +141,9 @@ namespace DwarfMapper.Generator.Tests
                                                        "public record Id : Base, System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + "}",
             ["methods that are retired"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " +
                                            "[System.Obsolete(\"another\")] " + OpenToText + "[System.Obsolete(\"another\")] " + OpenToValue + "}",
+            ["a method that says a retired one anew"] = "public abstract record Base { [System.Obsolete(\"another\")] public virtual string ToString(string? format, System.IFormatProvider? provider) => \"another\"; } " +
+                                                        "public abstract record Middle : Base { public override string ToString(string? format, System.IFormatProvider? provider) => \"another\"; } " +
+                                                        "public record Id : Middle, System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + OpenToText.Replace("public string", "public override string", StringComparison.Ordinal) + OpenToValue + "}",
             ["methods that take less"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
                                          "public string ToString(string? format) => \"another\"; public static Id Parse(string text) => new(); }",
             ["methods that nobody else can call"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
@@ -200,6 +203,103 @@ namespace DwarfMapper.Generator.Tests
             var declaration = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + own + " } public record Five : Id;";
             foreach (var form in Forms)
                 Assert.Equal((form, expected), (form, GeneratorTestHarness.RunProbe(ThereAndBack(form, "Demo.Id", "new() { Number = 5 }", declaration))));
+        }
+
+        /// <summary>A type with two methods of its own, beside the ones that implement the interfaces and give another text and another value.</summary>
+        private static string Twofold(string name, string own = "public")
+        {
+            return $"class {name} : System.IFormattable, System.IParsable<{name}> {{ public string From = \"new\"; " +
+                   $"{own} string ToString(string? format, System.IFormatProvider? provider) => \"own\"; {own} static {name} Parse(string text, System.IFormatProvider? provider) => new() {{ From = \"own\" }}; " +
+                   $"string System.IFormattable.ToString(string? format, System.IFormatProvider? provider) => \"interface\"; static {name} System.IParsable<{name}>.Parse(string text, System.IFormatProvider? provider) => new() {{ From = \"interface\" }}; " +
+                   $"static bool System.IParsable<{name}>.TryParse(string? text, System.IFormatProvider? provider, out {name} result) {{ result = new(); return false; }} }}";
+        }
+
+        private static readonly Dictionary<string, (string Types, string Id)> OnlyTheMapperSees = new(StringComparer.Ordinal)
+        {
+            ["a type that is hidden in the one around it"] = ("public partial class Outer { private " + Twofold("Id") + " }", "Id"),
+            ["a type that is hidden in a base class of that one"] = ("public partial class Outer : Base { } public class Base { protected " + Twofold("Id") + " }", "Id"),
+            ["a type made of a hidden one"] = ("public partial class Outer { private class Key { } } public " + Twofold("Id<T>"), "Id<Key>"),
+            ["methods that are hidden in the type around it"] = ("public partial " + Twofold("Outer", "private"), "Outer")
+        };
+
+        public static TheoryData<string> WhatOnlyTheMapperSees()
+        {
+            var data = new TheoryData<string>();
+            foreach (var what in OnlyTheMapperSees.Keys)
+                data.Add(what);
+            return data;
+        }
+
+        /// <summary>
+        ///     C# is asked where the generated code will stand. At the start of a file, where it was asked, nothing is seen of what a
+        ///     type hides, so the interface was called for a type that is <c>private</c> in the one around the mapper.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(WhatOnlyTheMapperSees))]
+        public void What_only_the_mapper_sees_is_called_too(string what)
+        {
+            var (types, id) = OnlyTheMapperSees[what];
+            foreach (var mapper in new[]
+                     {
+                         "[DwarfMapper][GenerateMap<Src, Dst>][GenerateMap<Dst, Src>] private partial class M;",
+                         "[DwarfMapper][GenerateMap<Dst, Src>] private partial class M { [MapProperty(\"Value\", \"Value\", StringFormat = \"F\")] public partial Dst Map(Src s); }"
+                     })
+                Assert.Equal((mapper, "own own"), (mapper, GeneratorTestHarness.RunProbe($$"""
+                    #nullable enable
+                    using DwarfMapper;
+                    namespace Demo;
+                    {{types}}
+                    public partial class Outer
+                    {
+                        private class Src { public {{id}} Value { get; set; } = new(); }
+                        private class Dst { public string Value { get; set; } = ""; }
+                        {{mapper}}
+                        public static string Run() { var there = new M().Map(new Src()); return there.Value + " " + new M().Map(there).Value.From; }
+                    }
+                    public static class Probe { public static string Run() => Outer.Run(); }
+                    """)));
+        }
+
+        /// <summary>What the mapper itself hides is seen from every part of it, one without a body included.</summary>
+        [Fact]
+        public void What_the_mapper_hides_itself_is_called()
+        {
+            Assert.Equal("own own", GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                [DwarfMapper] public partial class M;
+                public partial class M
+                {
+                    private {{Twofold("Id")}}
+                    private class Src { public Id Value { get; set; } = new(); }
+                    private class Dst { public string Value { get; set; } = ""; }
+                    private partial Dst There(Src s);
+                    private partial Src Back(Dst d);
+                    public string Run() { var there = There(new Src()); return there.Value + " " + Back(there).Value.From; }
+                }
+                public static class Probe { public static string Run() => new M().Run(); }
+                """));
+        }
+
+        /// <summary>
+        ///     The mapper of a type that hosts its maps is another class, beside it, and sees nothing that the type hides. That holds
+        ///     where the type is the first thing in its file too.
+        /// </summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("#nullable enable\n")]
+        public void What_a_host_hides_is_not_called(string start)
+        {
+            Assert.Equal("interface interface", GeneratorTestHarness.RunProbe(start + $$"""
+                [DwarfMapper.GenerateMap<Src, Dst>][DwarfMapper.GenerateMap<Dst, Src>] public {{Twofold("Id", "private")}}
+                public class Src { public Id Value { get; set; } = new(); }
+                public class Dst { public string Value { get; set; } = ""; }
+                namespace Demo
+                {
+                    public static class Probe { public static string Run() { var there = new IdMapper().Map(new Src()); return there.Value + " " + new IdMapper().Map(there).Value.From; } }
+                }
+                """));
         }
 
         /// <summary>An extension method is none of the type's own: the generated file does not see what the user's imports.</summary>

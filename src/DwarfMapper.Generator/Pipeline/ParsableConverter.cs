@@ -34,7 +34,7 @@ namespace DwarfMapper.Generator.Pipeline
     ///         </item>
     ///     </list>
     ///     A type for which C# finds no such method, because it implements the interface explicitly, is asked through the
-    ///     interface (<see cref="TypeInterfaces.CanBeCalledByName" />).
+    ///     interface (<see cref="CodePlace.Finds" />).
     ///     Both paths are concrete static/instance calls — reflection-free and AOT/trim-safe.
     ///     This converter is wired AFTER <see cref="NumericConverter" /> and BEFORE
     ///     <see cref="EnumConverter" /> (enum↔string still routes through EnumConverter's by-name
@@ -48,15 +48,15 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Never intercepts enum↔string (enums are NOT IParsable and are guarded by TypeKind check).
         /// </summary>
         public static string? TryCreate(
-            Compilation compilation,
+            CodePlace place,
             ITypeSymbol src,
             ITypeSymbol tgt,
             Dictionary<string, SynthesizedMethod> synthesized)
         {
             // ── string → T (T : IParsable<T>) ────────────────────────────────────────
-            if (src.SpecialType == SpecialType.System_String && tgt.TypeKind != TypeKind.Enum && TypeInterfaces.ImplementsIParsable(compilation, tgt))
+            if (src.SpecialType == SpecialType.System_String && tgt.TypeKind != TypeKind.Enum && TypeInterfaces.ImplementsIParsable(place.File.Compilation, tgt))
             {
-                return AddStringToT(compilation, synthesized, tgt);
+                return AddStringToT(place, synthesized, tgt);
             }
 
             // ── T → string (T : IFormattable, or bool/char which are culture-invariant) ───
@@ -68,14 +68,14 @@ namespace DwarfMapper.Generator.Pipeline
                 var isBoolOrChar = src.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char;
                 if (isBoolOrChar || TypeInterfaces.ImplementsIFormattable(src))
                 {
-                    return AddTToString(compilation, synthesized, src);
+                    return AddTToString(place, synthesized, src);
                 }
             }
 
             return null;
         }
 
-        private static string AddStringToT(Compilation compilation, Dictionary<string, SynthesizedMethod> synth, ITypeSymbol tgt)
+        private static string AddStringToT(CodePlace place, Dictionary<string, SynthesizedMethod> synth, ITypeSymbol tgt)
         {
             var name = MethodName("StrParse", tgt);
             if (!synth.ContainsKey(name))
@@ -103,7 +103,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     code = $"    private static {fqTgt} {name}(string v) => {fqTgt}.Parse(v);\n";
                 }
-                else if (TypeInterfaces.CanBeCalledByName(compilation, tgt, fqTgt + ".Parse(default(string), global::System.Globalization.CultureInfo.InvariantCulture)", tgt))
+                else if (place.Finds(tgt, fqTgt + ".Parse(default(string), global::System.Globalization.CultureInfo.InvariantCulture)", tgt))
                     // Most types (int, Guid, decimal, TimeSpan, …) expose a public
                     // static Parse(string, IFormatProvider) — use it with InvariantCulture.
                     // e.g.: global::System.Int32.Parse(v, global::System.Globalization.CultureInfo.InvariantCulture)
@@ -124,7 +124,7 @@ namespace DwarfMapper.Generator.Pipeline
             return name;
         }
 
-        private static string AddTToString(Compilation compilation, Dictionary<string, SynthesizedMethod> synth, ITypeSymbol src)
+        private static string AddTToString(CodePlace place, Dictionary<string, SynthesizedMethod> synth, ITypeSymbol src)
         {
             var name = MethodName("FmtToStr", src);
             if (!synth.ContainsKey(name))
@@ -137,7 +137,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // A date or a time has the ISO 8601 round-trip format "o", because the standard format, which null asks for,
                     // leaves something out: the fraction of a second and the kind (DateTime), the fraction (DateTimeOffset), the
                     // seconds (TimeOnly). For a DateOnly it leaves nothing out, but writes the month first.
-                    : InTheInvariantCulture(compilation, name, src, IsDateOrTime(src) ? "\"o\"" : "null");
+                    : InTheInvariantCulture(place, name, src, IsDateOrTime(src) ? "\"o\"" : "null");
             }
 
             return name;
@@ -148,11 +148,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     the invariant culture, so that the text does not depend on where it is written ('.' as decimal separator). As the
         ///     value of a type parameter, a struct is asked through the interface without being boxed.
         /// </summary>
-        private static SynthesizedMethod InTheInvariantCulture(Compilation compilation, string name, ITypeSymbol src, string format)
+        private static SynthesizedMethod InTheInvariantCulture(CodePlace place, string name, ITypeSymbol src, string format)
         {
             var call = $".ToString({format}, global::System.Globalization.CultureInfo.InvariantCulture)";
             return new SynthesizedMethod(name,
-                TypeInterfaces.CanBeCalledByName(compilation, src, $"default({Fq(src)}){call}", compilation.GetSpecialType(SpecialType.System_String))
+                place.Finds(src, $"default({Fq(src)}){call}", place.File.Compilation.GetSpecialType(SpecialType.System_String))
                     ? $"    private static string {name}({Fq(src)} v) => v{call};\n"
                     : $"    private static string {name}({Fq(src)} v)\n    {{\n        return __Format(v);\n" +
                       $"        static string __Format<TValue>(TValue value) where TValue : global::System.IFormattable => value{call};\n    }}\n");
@@ -189,7 +189,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     formatted output must not shift with the ambient culture.
         /// </summary>
         public static string AddFormattedToString(
-            Compilation compilation,
+            CodePlace place,
             Dictionary<string, SynthesizedMethod> synth,
             ITypeSymbol src,
             string format)
@@ -202,7 +202,7 @@ namespace DwarfMapper.Generator.Pipeline
                        StableHash.Fnv1a("FmtStrF|" + Fq(src) + "|" + format);
             if (!synth.ContainsKey(name))
             {
-                synth[name] = InTheInvariantCulture(compilation, name, src, SymbolDisplay.FormatLiteral(format, true));
+                synth[name] = InTheInvariantCulture(place, name, src, SymbolDisplay.FormatLiteral(format, true));
             }
 
             return name;

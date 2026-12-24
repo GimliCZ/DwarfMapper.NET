@@ -273,6 +273,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("KeyValuePair<int, string?>", "KeyValuePair<int, string>", "Dst")]
         [InlineData("ImmutableArray<string?>?", "ImmutableArray<string>?", "Dst")]
         [InlineData("System.Func<string?[]>", "System.Func<string[]>", "Dst")]
+        [InlineData("Out<string?>.In", "Out<string>.In", "Dst")]
         [InlineData("string", "string?", "Src")]
         [InlineData("string", "object?", "Src")]
         [InlineData("string", "System.Net.IPAddress?", "Src")]
@@ -285,11 +286,13 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "Src")]
         [InlineData("ImmutableArray<string>?", "ImmutableArray<string?>?", "Src")]
         [InlineData("System.Func<string[]>", "System.Func<string?[]>", "Src")]
+        [InlineData("Out<string>.In", "Out<string?>.In", "Src")]
         [InlineData("string", "string?", "")]
         [InlineData("Doc", "DocDto?", "")]
         [InlineData("List<string>", "List<string?>", "")]
         [InlineData("ImmutableList<string>", "ImmutableList<string?>", "")]
         [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "")]
+        [InlineData("Out<string>.In", "Out<string?>.In", "")]
         public void Where_no_null_is_forbidden_nothing_warns_and_nothing_is_reported(string from, string to, string without)
         {
             (string From, string To)[] shapes =
@@ -309,6 +312,7 @@ namespace DwarfMapper.Generator.Tests
                 namespace T;
                 public class Doc { public int N { get; set; } }
                 public class DocDto { public int N { get; set; } }
+                public class Out<TValue> { public class In { } }
                 {{Without("Src")}}
                 [MapTo(typeof(Dst))] public class Src { {{Members(from, shape => shape.From)}} }
                 {{Without("Dst")}}
@@ -360,12 +364,15 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("Lazy<FrozenDictionary<string, @>>", "element")]
         [InlineData("FrozenDictionary<string, @>", "value")]
         [InlineData("FrozenDictionary<string, ImmutableList<@>>", "value")]
+        [InlineData("Func<int, @>", "element")]
+        [InlineData("ImmutableList<@>.Enumerator", "element")]
+        [InlineData("Lazy<ImmutableList<@>.Builder>", "element")]
         public void A_null_inside_what_is_assigned_whole_is_reported_where_it_stands(string type, string place)
         {
             ArgumentNullException.ThrowIfNull(type);
             var source = "using System;\nusing System.Collections.Frozen;\nusing System.Collections.Immutable;\nusing DwarfMapper;\nnamespace T;\n" +
-                         "[MapTo(typeof(Dst))] public class Src { public " + type.Replace("@", "string?", StringComparison.Ordinal) + " Tag { get; set; } = null!; }\n" +
-                         "public class Dst { public " + type.Replace("@", "string", StringComparison.Ordinal) + " Tag { get; set; } = null!; }\n";
+                         "[MapTo(typeof(Dst))] public class Src { public " + type.Replace("@", "string?", StringComparison.Ordinal) + " Tag { get; set; } = default!; }\n" +
+                         "public class Dst { public " + type.Replace("@", "string", StringComparison.Ordinal) + " Tag { get; set; } = default!; }\n";
 
             var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(source, NullableContextOptions.Enable);
 

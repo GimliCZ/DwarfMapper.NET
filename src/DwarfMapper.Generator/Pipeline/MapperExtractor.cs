@@ -374,7 +374,7 @@ namespace DwarfMapper.Generator.Pipeline
             var publicMethodLocs = new Dictionary<int, LocationInfo?>();
 
             // NestedMappingRegistry: local to this Extract call (contains ISymbol — never stored in model).
-            var nestedRegistry = new NestedMappingRegistry();
+            var nestedRegistry = new NestedMappingRegistry { Place = separateEmit ? CodePlace.Beside(ctx.SemanticModel) : CodePlace.In(ctx.SemanticModel, classSyntax) };
 
             // A map of a collection, and one that dispatches, resolves no member itself: its elements and arms go to
             // helpers, and a helper does not answer for its source. So RequiredMapping = Both said nothing at these. They are

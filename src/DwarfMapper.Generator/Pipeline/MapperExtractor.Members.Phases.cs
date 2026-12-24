@@ -465,7 +465,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                     // StringFormat and NullSubstitute. One that does not fit is reported there and the member is added all the same: no
                     // map is generated, and a member left out would be reported a second time.
-                    TryApplyModifiers(value, ref converter, out var nullSubLit, acc.Synthesized, req.Compilation, acc.Diagnostics);
+                    TryApplyModifiers(value, ref converter, out var nullSubLit, acc.Synthesized, req.NestedRegistry.Place, acc.Diagnostics);
 
                     // When: a guarded assignment, and the default it may leave in place.
                     string? whenPred = null;

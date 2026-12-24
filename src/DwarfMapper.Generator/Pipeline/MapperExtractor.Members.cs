@@ -656,7 +656,7 @@ namespace DwarfMapper.Generator.Pipeline
                             nestedRegistry))
                     {
                         var converter = (Method: eConv, Parameter: eConvParameter);
-                        if (!TryApplyModifiers(value, ref converter, out var substitute, synthesized, compilation, diagnostics))
+                        if (!TryApplyModifiers(value, ref converter, out var substitute, synthesized, nestedRegistry.Place, diagnostics))
                         {
                             allOk = false;
                             continue;
@@ -1099,7 +1099,7 @@ namespace DwarfMapper.Generator.Pipeline
             ref (string? Method, ConverterParameter? Parameter) converter,
             out string? substitute,
             Dictionary<string, SynthesizedMethod> synthesized,
-            Compilation compilation,
+            CodePlace place,
             List<DiagnosticInfo> diagnostics)
         {
             var fits = true;
@@ -1116,7 +1116,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // B17: the helpers the resolution made for this value are taken back, because the format has replaced them and
                     // nothing would call them. Only what it ADDED: a helper an earlier member needed stays, and a later member
                     // that needs one of these makes it again.
-                    var format = ParsableConverter.AddFormattedToString(compilation, synthesized, value.SourceType, formatted.Format);
+                    var format = ParsableConverter.AddFormattedToString(place, synthesized, value.SourceType, formatted.Format);
                     converter = (format, null);
                     foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(format), StringComparer.Ordinal).ToList())
                         synthesized.Remove(orphan);
@@ -1139,7 +1139,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     substitute = value.Extras.NullSubLiteral;
                 }
-                else if (TryFormatConstant(value.Extras.NullSub, value.TargetType, compilation, out var literal, out var why))
+                else if (TryFormatConstant(value.Extras.NullSub, value.TargetType, place.File.Compilation, out var literal, out var why))
                 {
                     substitute = literal;
                 }

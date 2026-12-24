@@ -137,7 +137,7 @@ namespace DwarfMapper.Generator.Registry
             var assemblyOptions = AssemblyConfiguration.OptionsFor(compilation);
             var explicitOnly = !MapperExtractor.ReadAutoMatchMembers(assemblyOptions);
             var nullAsNull = MapperExtractor.ReadNullCollections(assemblyOptions) == NullCollectionsBehavior.AsNull;
-            var resolver = new Resolver(compilation, diags, location, nullAsNull);
+            var resolver = new Resolver(CodePlace.Beside(ctx.SemanticModel), diags, location, nullAsNull);
 
             // Declared targets across all [MapTo] attributes, in declaration order.
             var targets = new List<INamedTypeSymbol>();
@@ -673,6 +673,7 @@ namespace DwarfMapper.Generator.Registry
         {
             public readonly Dictionary<string, SynthesizedMethod> Synth = new(StringComparer.Ordinal);
             private readonly Compilation _comp;
+            private readonly CodePlace _place;
             private readonly List<DiagnosticInfo> _diags;
             private readonly HashSet<string> _inProgress = new(StringComparer.Ordinal);
 
@@ -683,9 +684,10 @@ namespace DwarfMapper.Generator.Registry
             private readonly LocationInfo? _loc;
             private readonly bool _nullAsNull;
 
-            public Resolver(Compilation comp, List<DiagnosticInfo> diags, LocationInfo? loc, bool nullAsNull)
+            public Resolver(CodePlace place, List<DiagnosticInfo> diags, LocationInfo? loc, bool nullAsNull)
             {
-                _comp = comp;
+                _place = place;
+                _comp = place.File.Compilation;
                 _diags = diags;
                 _loc = loc;
                 _nullAsNull = nullAsNull;
@@ -783,7 +785,7 @@ namespace DwarfMapper.Generator.Registry
                     return $"{n}({srcExpr})";
                 }
 
-                var p = ParsableConverter.TryCreate(_comp, srcType, tgtType, Synth);
+                var p = ParsableConverter.TryCreate(_place, srcType, tgtType, Synth);
                 if (p is not null)
                 {
                     return Call(p, srcType, tgtType, srcExpr);
@@ -1219,12 +1221,15 @@ namespace DwarfMapper.Generator.Registry
                 }
                 else if (assignable)
                 {
+                    // Where the type does not tell what the source holds, no destination takes it.
+                    var instead = CollectionConverter.TryGetEnumerableElement(from, out _, out _)
+                        ? "make the destination a type it can build, such as T[], List<T>, HashSet<T>, Dictionary<K, V>, ImmutableList<T>, " +
+                          "ImmutableDictionary<K, V> or a generic collection interface, or "
+                        : "";
                     _diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoConversion,
                         _loc,
                         $"{edge.Route}; the registry cannot build a '{tgtType.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString()}', and to hand " +
-                        "over the source's own would leave one collection in both objects (make the destination a type it can build, such as T[], List<T>, " +
-                        "HashSet<T>, Dictionary<K, V>, ImmutableList<T>, ImmutableDictionary<K, V> or a generic collection interface, or use the " +
-                        "[DwarfMapper] class model with a method that copies it)"));
+                        $"over the source's own would leave one collection in both objects ({instead}use the [DwarfMapper] class model with a method that copies it)"));
                     RefusalReported = true;
                 }
 

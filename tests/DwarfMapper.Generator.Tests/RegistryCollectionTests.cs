@@ -284,8 +284,6 @@ namespace DwarfMapper.Generator.Tests
             { "ObservableCollection<int>", "Collection<int>", "System.Collections.ObjectModel.Collection<int>" },
             { "ConcurrentDictionary<string, int>", "ConcurrentDictionary<string, int>", "System.Collections.Concurrent.ConcurrentDictionary<string, int>" },
             { "Tags", "Tags", "Demo.Tags" },
-            { "int[,]", "int[,]", "int[*,*]" },
-            { "ArrayList", "IList", "System.Collections.IList" },
             { "ArraySegment<int>", "ArraySegment<int>", "System.ArraySegment<int>" },
             // What makes an immutable one can be changed.
             { "ImmutableList<int>.Builder", "ImmutableList<int>.Builder", "System.Collections.Immutable.ImmutableList<int>.Builder" },
@@ -309,6 +307,22 @@ namespace DwarfMapper.Generator.Tests
                 "own would leave one collection in both objects (make the destination a type it can build, such as T[], List<T>, HashSet<T>, " +
                 "Dictionary<K, V>, ImmutableList<T>, ImmutableDictionary<K, V> or a generic collection interface, or use the [DwarfMapper] class " +
                 "model with a method that copies it)",
+                Text(Assert.Single(reports)));
+            Assert.Equal("", code);
+        }
+
+        /// <summary>No destination takes one whose type does not tell what it holds, so none is advised.</summary>
+        [Theory]
+        [InlineData("int[,]", "int[,]", "int[*,*]")]
+        [InlineData("ArrayList", "ArrayList", "System.Collections.ArrayList")]
+        [InlineData("ArrayList", "IList", "System.Collections.IList")]
+        public void A_collection_of_nobody_knows_what_is_refused_without_a_type_to_use_instead(string from, string to, string named)
+        {
+            var (reports, code) = Reported(from, to);
+
+            Assert.Equal(
+                $"DWARFR05: No built-in conversion for 'V' → 'V' on 'Dst'; the registry cannot build a '{named}', and to hand over the source's " +
+                "own would leave one collection in both objects (use the [DwarfMapper] class model with a method that copies it)",
                 Text(Assert.Single(reports)));
             Assert.Equal("", code);
         }
