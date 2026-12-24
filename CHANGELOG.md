@@ -584,6 +584,9 @@ section must stay under 125,000 characters.
 - **`DWARF090` no longer says that a `[MapIgnore]` on the mapper does not reach the elements of a span or stream map when it
   does.** Where the mapper declares a map of the element pair, the ignore holds for the elements too. The warning denied it,
   and advised a `[MapIgnore<Dst>]` for what had been done.
+- **A text in an attribute may hold a line break.** `StringFormat = "HH:mm\ndd.MM."`, and the `[Description]` or
+  `[EnumMember(Value = …)]` of an enum member, was written into the generated file with only a backslash and a quote escaped. A
+  line break in it did not compile (CS1010).
 
 ## [1.1.0-rc.1] - 2026-12-06
 

@@ -10,6 +10,7 @@ using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -580,12 +581,6 @@ namespace DwarfMapper.Generator.Pipeline
                 enumType.Name + "' maps to strings that are not its member identifiers: " + shown + " ('"));
         }
 
-        /// <summary>Escapes a serialized name for emission as a C# string literal.</summary>
-        private static string Escape(string s)
-        {
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        }
-
         private static string AddEnumToString(
             Dictionary<string, SynthesizedMethod> synth,
             INamedTypeSymbol src,
@@ -611,7 +606,7 @@ namespace DwarfMapper.Generator.Pipeline
                         foreach (var m in DistinctValuedMembers(src))
                         {
                             var text = flags ? m.Name : SerializedName(m, stringSource);
-                            w.Line(Fq(src) + "." + Identifiers.Escape(m.Name) + " => \"" + Escape(text) + "\",");
+                            w.Line(Fq(src) + "." + Identifiers.Escape(m.Name) + " => " + SymbolDisplay.FormatLiteral(text, true) + ",");
                         }
 
                         w.Line("_ => v.ToString(),");
@@ -667,7 +662,7 @@ namespace DwarfMapper.Generator.Pipeline
                             continue;
                         }
 
-                        w.Line("\"" + Escape(text) + "\" => " + Fq(tgt) + "." + Identifiers.Escape(m.Name) + ",");
+                        w.Line(SymbolDisplay.FormatLiteral(text, true) + " => " + Fq(tgt) + "." + Identifiers.Escape(m.Name) + ",");
                     }
 
                     w.Line("_ => throw new global::System.ArgumentOutOfRangeException(nameof(v), v, \"Unrecognized enum name\"),");

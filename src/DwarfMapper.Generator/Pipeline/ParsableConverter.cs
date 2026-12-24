@@ -7,6 +7,7 @@ using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -221,8 +222,7 @@ namespace DwarfMapper.Generator.Pipeline
                        StableHash.Fnv1a("FmtStrF|" + Fq(src) + "|" + format);
             if (!synth.ContainsKey(name))
             {
-                var escaped = format.Replace("\\", "\\\\").Replace("\"", "\\\"");
-                var code = $"    private static string {name}({Fq(src)} v) => " + $"v.ToString(\"{escaped}\", global::System.Globalization.CultureInfo.InvariantCulture);\n";
+                var code = $"    private static string {name}({Fq(src)} v) => " + $"v.ToString({SymbolDisplay.FormatLiteral(format, true)}, global::System.Globalization.CultureInfo.InvariantCulture);\n";
                 synth[name] = new SynthesizedMethod(name, code);
             }
 
