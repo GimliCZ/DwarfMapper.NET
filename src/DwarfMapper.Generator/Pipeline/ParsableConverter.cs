@@ -28,7 +28,8 @@ namespace DwarfMapper.Generator.Pipeline
     ///             <term>T → string</term>
     ///             <description>
     ///                 when T : IFormattable (and T is not an enum, not string itself).
-    ///                 Emits <c>v.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture)</c>.
+    ///                 Emits <c>v.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture)</c>, and with
+    ///                 the format <c>"o"</c> for a date or a time, so that what is parsed again is the same value.
     ///                 Uses InvariantCulture for culture-independence (e.g. decimal separator is always '.').
     ///             </description>
     ///         </item>
@@ -165,10 +166,10 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     toStringExpr = "v.ToString()";
                 }
-                else if (src.SpecialType == SpecialType.System_DateTime || IsDateTimeOffset(src))
-                    // DateTime / DateTimeOffset: use ISO-8601 round-trip format "o".
-                    // This preserves sub-second precision and DateTimeKind / UTC offset.
-                    // Plain "G" format (the default when format is null) loses milliseconds/ticks.
+                else if (IsDateOrTime(src))
+                    // The ISO 8601 round-trip format "o", because the standard format, which null asks for, leaves something
+                    // out: the fraction of a second and the kind (DateTime), the fraction (DateTimeOffset), the seconds
+                    // (TimeOnly). For a DateOnly it leaves nothing out, but writes the month first.
                 {
                     toStringExpr = "v.ToString(\"o\", global::System.Globalization.CultureInfo.InvariantCulture)";
                 }
@@ -184,6 +185,13 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return name;
+        }
+
+        /// <summary>True for a struct of <c>System</c> that holds a point in time, a date or a time of day.</summary>
+        private static bool IsDateOrTime(ITypeSymbol t)
+        {
+            return t is { TypeKind: TypeKind.Struct, Name: "DateTime" or "DateTimeOffset" or "DateOnly" or "TimeOnly" } &&
+                   KnownNames.IsNamespace(t.ContainingNamespace, "System");
         }
 
         /// <summary>Returns true when <paramref name="t" /> is System.DateTimeOffset.</summary>

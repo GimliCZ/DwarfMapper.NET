@@ -636,6 +636,22 @@ namespace DwarfMapper.Generator.Tests
             return (null, errors);
         }
 
+        /// <summary>
+        ///     Compiles <paramref name="source" /> with both generators of the package, as a consumer's build does, and returns what
+        ///     its <c>Demo.Probe.Run()</c> answers.
+        /// </summary>
+        public static string RunProbe(string source)
+        {
+            CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator())
+                .RunGeneratorsAndUpdateCompilation(BuildCompilation("FuzzAsm_" + Guid.NewGuid().ToString("N"), source), out var output, out var diagnostics);
+            AssertGeneratedSourceParses(output);
+
+            using var ms = new MemoryStream();
+            var result = ForErrorsOnly(output).Emit(ms);
+            Assert.True(result.Success, "The source did not compile:\n  " + string.Join("\n  ", diagnostics.Concat(result.Diagnostics).Where(d => d.Severity == DiagnosticSeverity.Error)));
+            return Assert.IsType<string>(Assembly.Load(ms.ToArray()).GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
         // ── Shared compilation builder ────────────────────────────────────────────
 
         public static CSharpCompilation BuildCompilation(

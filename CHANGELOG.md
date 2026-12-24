@@ -331,6 +331,10 @@ section must stay under 125,000 characters.
   have done, or a `required` member was left unset, the generated code did not compile (CS0121, CS9035). The default is
   now written into the call where another constructor could take the call without it. Fix: mark the constructor that is wanted
   with `[DwarfMapperConstructor]`.
+- **A `TimeOnly` and a `DateOnly` are written to a string in full.** A `TimeOnly` became `14:35`, without its seconds, and a
+  `DateOnly` became `12/04/2026`, the month first. They get the round-trip format now, as a `DateTime` and a `DateTimeOffset`
+  did before: `14:35:59.1230000` and `2026-12-04`. Either form is read back. Fix, where the short text is wanted:
+  `[MapProperty(…, StringFormat = "HH:mm")]`, or `"MM/dd/yyyy"` for the date.
 
 ### New diagnostics
 
