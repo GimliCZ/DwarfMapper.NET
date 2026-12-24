@@ -2,7 +2,6 @@
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using DwarfMapper.Generator.Core;
@@ -35,11 +34,11 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Resolves an <c>IDwarfMapper.Map</c> call site to the map it calls for, or <c>null</c> when it
+        ///     Resolves an <c>IDwarfMapper.Map</c> call site to a (source, destination) pair, or <c>null</c> when it
         ///     is not a facade call or the source type is not a concrete named type (object / type-parameter / no
         ///     argument — left to an explicit <c>[UsesMap]</c>).
         /// </summary>
-        public static RequiredMap? ExtractFacadeRequire(
+        public static (string Source, string Destination)? ExtractFacadeRequire(
             GeneratorSyntaxContext ctx,
             CancellationToken ct)
         {
@@ -73,7 +72,7 @@ namespace DwarfMapper.Generator.Pipeline
                 destination = method.TypeArguments[1];
             }
 
-            return CalledFor(source, destination, ctx.SemanticModel.Compilation);
+            return ToPair(source, destination);
         }
 
         /// <summary>
@@ -94,17 +93,17 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>Reads assembly-level <c>[UsesMap]</c> (generic and non-generic) from the compilation.</summary>
-        public static IReadOnlyList<RequiredMap> ReadAssemblyUsesMap(
+        public static IReadOnlyList<(string Source, string Destination)> ReadAssemblyUsesMap(
             Compilation compilation,
             CancellationToken _)
         {
-            var result = new List<RequiredMap>();
+            var result = new List<(string, string)>();
             foreach (var attr in compilation.Assembly.GetAttributes())
             {
-                var pair = ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments, compilation);
+                var pair = ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments);
                 if (pair is not null)
                 {
-                    result.Add(pair);
+                    result.Add(pair.Value);
                 }
             }
 
@@ -112,17 +111,17 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>Reads a <c>[UsesMap]</c> applied to a class (via ForAttributeWithMetadataName).</summary>
-        public static IReadOnlyList<RequiredMap> ReadClassUsesMap(
+        public static IReadOnlyList<(string Source, string Destination)> ReadClassUsesMap(
             GeneratorAttributeSyntaxContext ctx,
             CancellationToken _)
         {
-            var result = new List<RequiredMap>();
+            var result = new List<(string, string)>();
             foreach (var attr in ctx.Attributes)
             {
-                var pair = ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments, ctx.SemanticModel.Compilation);
+                var pair = ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments);
                 if (pair is not null)
                 {
-                    result.Add(pair);
+                    result.Add(pair.Value);
                 }
             }
 
@@ -138,10 +137,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     nullable, and every attribute a compilation hands the generator carries one, so the "no class" answer is
         ///     reached only through this method's own test.
         /// </remarks>
-        internal static RequiredMap? ReadUsesMapAttribute(
+        internal static (string Source, string Destination)? ReadUsesMapAttribute(
             INamedTypeSymbol? cls,
-            ImmutableArray<TypedConstant> constructorArguments,
-            Compilation compilation)
+            ImmutableArray<TypedConstant> constructorArguments)
         {
             if (cls is null)
             {
@@ -153,51 +151,35 @@ namespace DwarfMapper.Generator.Pipeline
                 cls.OriginalDefinition.ToDisplayString() ==
                 "DwarfMapper.UsesMapAttribute<TSource, TDestination>")
             {
-                return CalledFor(cls.TypeArguments.ElementAtOrDefault(0), cls.TypeArguments.ElementAtOrDefault(1), compilation);
+                return ToPair(cls.TypeArguments.ElementAtOrDefault(0), cls.TypeArguments.ElementAtOrDefault(1));
             }
 
             // Non-generic: UsesMapAttribute(Type source, Type destination).
             if (cls.ToDisplayString() == KnownNames.UsesMapFqn && constructorArguments.Length == 2)
             {
-                return CalledFor(constructorArguments[0].Value as ITypeSymbol,
-                    constructorArguments[1].Value as ITypeSymbol,
-                    compilation);
+                return ToPair(constructorArguments[0].Value as ITypeSymbol,
+                    constructorArguments[1].Value as ITypeSymbol);
             }
 
             return null;
         }
 
-        /// <summary>The map that <paramref name="source" /> and <paramref name="destination" /> call for, or <c>null</c> where they name no ambient pair.</summary>
-        private static RequiredMap? CalledFor(ITypeSymbol? source, ITypeSymbol? destination, Compilation compilation)
-        {
-            if (!IsAmbientPair(source, destination))
-            {
-                return null;
-            }
-
-            // Only the validation root looks the map up; every other assembly states the pair in its manifest and is done.
-            return AmbientValidator.GetRootConfig(compilation).IsRoot
-                ? RequiredMap.WithItsLookup(source, destination)
-                : new RequiredMap(TypeNames.Identity(source), TypeNames.Identity(destination));
-        }
-
-        /// <summary>Whether the two types can be a key of the ambient registry, which any assembly may name.</summary>
-        internal static bool IsAmbientPair([NotNullWhen(true)] ITypeSymbol? source, [NotNullWhen(true)] ITypeSymbol? destination)
+        internal static (string Source, string Destination)? ToPair(ITypeSymbol? source, ITypeSymbol? destination)
         {
             if (source is null || destination is null)
             {
-                return false;
+                return null;
             }
 
             if (source.TypeKind is TypeKind.TypeParameter or TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Dynamic ||
                 destination.TypeKind is TypeKind.TypeParameter or TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Dynamic)
             {
-                return false;
+                return null;
             }
 
             if (source.SpecialType == SpecialType.System_Object)
             {
-                return false;
+                return null;
             }
 
             // Named types and arrays (of public elements) are valid ambient keys — matching the breadth the
@@ -207,7 +189,12 @@ namespace DwarfMapper.Generator.Pipeline
             // consumption is in-assembly; use the concrete mapper there.
             // The ONE statement of the rule, shared with facade and ambient-registration gating: a second copy lived here
             // and had already drifted from the registration side's walk once it was rewritten.
-            return MapperExtractor.IsEffectivelyPublic(source) && MapperExtractor.IsEffectivelyPublic(destination);
+            if (!MapperExtractor.IsEffectivelyPublic(source) || !MapperExtractor.IsEffectivelyPublic(destination))
+            {
+                return null;
+            }
+
+            return (TypeNames.Identity(source), TypeNames.Identity(destination));
         }
     }
 }

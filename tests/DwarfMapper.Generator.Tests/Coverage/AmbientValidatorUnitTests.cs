@@ -47,7 +47,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void Nothing_consumed_emits_no_Validate_method()
         {
-            Assert.Equal(string.Empty, AmbientValidator.EmitValidateMethod([], autoValidate: true, hasOwnRegistration: true));
+            Assert.Equal(string.Empty, AmbientValidator.EmitValidateMethod(default, autoValidate: true, hasOwnRegistration: true));
         }
     }
 }

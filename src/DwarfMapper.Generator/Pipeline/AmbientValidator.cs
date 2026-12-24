@@ -9,6 +9,7 @@ using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -18,90 +19,6 @@ namespace DwarfMapper.Generator.Pipeline
     ///     pipeline node, where reference equality on the carrier would re-report the diagnostic on every keystroke.
     /// </summary>
     internal sealed record HandWrittenManifest(string AttributeName, LocationInfo? Location);
-
-    /// <summary>
-    ///     A map that is called for through the facade: the type of the value and the type asked for, as the call or a
-    ///     <c>[UsesMap]</c> states them, and the other types under which the registry finds a map that takes the whole value.
-    /// </summary>
-    /// <remarks>
-    ///     There are others for two kinds of value: a nullable one, which is looked up as the value it holds, and a collection,
-    ///     whose elements are all there through a base class or an interface of it as well. An object has none: at run time the
-    ///     map of its base class serves it, but leaves out the members that only its own type has, and to accept that is for the
-    ///     call to say, by passing the value as the base type.
-    /// </remarks>
-    /// <param name="Source">The type of the value.</param>
-    /// <param name="Destination">The type asked for.</param>
-    /// <param name="Classes">The types the registry asks for next, in its order.</param>
-    /// <param name="Interfaces">The interfaces it asks for last. It takes one only if no second one has a map.</param>
-    /// <param name="Wider">
-    ///     The interfaces that take the collection for a base type of its elements (<c>IEnumerable&lt;Animal&gt;</c> for a
-    ///     <c>List&lt;Dog&gt;</c>). To the registry they are such a second one; by themselves they serve no call, for the reason an
-    ///     object has no other types.
-    /// </param>
-    internal sealed record RequiredMap(
-        string Source,
-        string Destination,
-        EquatableArray<string> Classes = default,
-        EquatableArray<string> Interfaces = default,
-        EquatableArray<string> Wider = default)
-    {
-        /// <summary>The map with the types it is looked up under, for the assembly that does so: the validation root.</summary>
-        public static RequiredMap WithItsLookup(ITypeSymbol source, ITypeSymbol destination)
-        {
-            var pair = new RequiredMap(TypeNames.Identity(source), TypeNames.Identity(destination));
-            var value = source;
-            var classes = new List<string>();
-            if (source is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-            {
-                value = nullable.TypeArguments[0];
-                classes.Add(TypeNames.Identity(value));
-            }
-
-            if (!CollectionConverter.TryGetEnumerableElement(value, out _, out _))
-            {
-                return pair with { Classes = EquatableArray.From(classes) };
-            }
-
-            for (var t = value.BaseType; t is not null; t = t.BaseType)
-                classes.Add(TypeNames.Identity(t));
-
-            return pair with
-            {
-                Classes = EquatableArray.From(classes),
-                Interfaces = EquatableArray.From(value.AllInterfaces.Select(TypeNames.Identity)),
-                Wider = EquatableArray.From(new[] { value }.Concat(value.AllInterfaces).SelectMany(WiderThan).Select(TypeNames.Identity))
-            };
-        }
-
-        /// <summary>The source of the provided pair that serves the call, or <see langword="null" /> where none does.</summary>
-        public string? ServedBy(HashSet<(string Source, string Destination)> provided)
-        {
-            foreach (var source in new[] { Source }.Concat(Classes))
-                if (provided.Contains((source, Destination)))
-                {
-                    return source;
-                }
-
-            var interfaces = Interfaces.Where(i => provided.Contains((i, Destination))).Take(2).ToList();
-            return interfaces.Count == 1 && !Wider.Any(i => provided.Contains((i, Destination))) ? interfaces[0] : null;
-        }
-
-        private static IEnumerable<ITypeSymbol> WiderThan(ITypeSymbol type)
-        {
-            // The covariant interfaces of .NET's collections have one parameter, the element.
-            if (type is not INamedTypeSymbol { TypeParameters.Length: 1 } collection || collection.TypeParameters[0].Variance != VarianceKind.Out ||
-                !collection.TypeArguments[0].IsReferenceType)
-            {
-                yield break;
-            }
-
-            for (var t = collection.TypeArguments[0].BaseType; t is not null; t = t.BaseType)
-                yield return collection.OriginalDefinition.Construct(t);
-
-            foreach (var i in collection.TypeArguments[0].AllInterfaces)
-                yield return collection.OriginalDefinition.Construct(i);
-        }
-    }
 
     /// <summary>
     ///     Whole-graph cross-assembly linkage validation, performed ONLY in the compilation marked
@@ -124,10 +41,6 @@ namespace DwarfMapper.Generator.Pipeline
                 var c = string.CompareOrdinal(a.Item1, b.Item1);
                 return c != 0 ? c : string.CompareOrdinal(a.Item2, b.Item2);
             });
-
-        /// <summary><see cref="OrdinalPair" /> for the maps that are called for: two calls for one pair are one.</summary>
-        public static readonly IComparer<RequiredMap> OrdinalRequired =
-            Comparer<RequiredMap>.Create((a, b) => OrdinalPair.Compare((a.Source, a.Destination), (b.Source, b.Destination)));
 
         /// <summary>
         ///     Reads <c>[assembly: DwarfMapperValidationRoot]</c> and its <c>AutoValidate</c> setting. <c>IsRoot</c> is
@@ -164,10 +77,10 @@ namespace DwarfMapper.Generator.Pipeline
         // Keeping the identity here also lets AmbiguousProviders count DISTINCT providers rather than raw
         // occurrences, which is what its message has always claimed to mean.
         public static (ImmutableArray<(string Source, string Destination, string Assembly)> Provided,
-            ImmutableArray<(ITypeSymbol Source, ITypeSymbol Destination)> Required) ReadReferenced(Compilation compilation)
+            ImmutableArray<(string Source, string Destination)> Required) ReadReferenced(Compilation compilation)
         {
             var provided = ImmutableArray.CreateBuilder<(string, string, string)>();
-            var required = ImmutableArray.CreateBuilder<(ITypeSymbol, ITypeSymbol)>();
+            var required = ImmutableArray.CreateBuilder<(string, string)>();
 
             foreach (var asm in compilation.SourceModule.ReferencedAssemblySymbols)
             foreach (var a in asm.GetAttributes())
@@ -176,7 +89,7 @@ namespace DwarfMapper.Generator.Pipeline
                     case KnownNames.DwarfProvidesMapFqn:
                         if (ReadPair(a) is { } p)
                         {
-                            provided.Add((TypeNames.Identity(p.Source), TypeNames.Identity(p.Destination), asm.Name));
+                            provided.Add((p.Item1, p.Item2, asm.Name));
                         }
 
                         break;
@@ -252,7 +165,7 @@ namespace DwarfMapper.Generator.Pipeline
             return !GeneratedSourceExtensions.IsGeneratorAuthored(reference?.SyntaxTree);
         }
 
-        private static (ITypeSymbol Source, ITypeSymbol Destination)? ReadPair(AttributeData a)
+        private static (string Source, string Destination)? ReadPair(AttributeData a)
         {
             if (a.ConstructorArguments.Length != 2)
             {
@@ -265,7 +178,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return (source, destination);
+            return (TypeNames.Identity(source), TypeNames.Identity(destination));
         }
 
         /// <summary>
@@ -273,12 +186,74 @@ namespace DwarfMapper.Generator.Pipeline
         ///     provided pair that serves it. One that nothing in the graph provides has none and becomes a DWARF061.
         ///     Deterministically ordered.
         /// </summary>
-        public static IReadOnlyList<(RequiredMap Map, string? ServedBy)> LookUp(
+        public static IEnumerable<(string Source, string Destination, string? ServedBy)> LookUp(
             IEnumerable<(string Source, string Destination)> provided,
-            IEnumerable<RequiredMap> required)
+            IEnumerable<(string Source, string Destination)> required,
+            Compilation compilation)
         {
-            var pairs = new HashSet<(string Source, string Destination)>(provided);
-            return new SortedSet<RequiredMap>(required, OrdinalRequired).Select(r => (r, r.ServedBy(pairs))).ToList();
+            var sources = provided.Distinct().ToLookup(p => p.Destination, p => p.Source, StringComparer.Ordinal);
+            return new SortedSet<(string Source, string Destination)>(required, OrdinalPair)
+                .Select(r => (r.Source, r.Destination, ServedBy(r, sources[r.Destination].ToList(), compilation)));
+        }
+
+        /// <summary>
+        ///     The source among <paramref name="sources" />, those that are mapped to the destination of the call, whose map the
+        ///     registry finds for the value and which takes the whole value; or null where there is none.
+        /// </summary>
+        /// <remarks>
+        ///     That can be another type than the value's for two kinds of value: a nullable one, which is looked up as the value it
+        ///     holds, and a collection, whose elements are all there through a base class or an interface of it as well. A class
+        ///     that can be enumerated has members besides, so it is a collection only where it is made into one of .NET's, which
+        ///     has no place for them. An object has its own type alone: at run time the map of its base class serves it, but leaves
+        ///     out the members that only its own type has, and to accept that is for the call to say, by passing the value as the
+        ///     base type.
+        /// </remarks>
+        private static string? ServedBy((string Source, string Destination) call, List<string> sources, Compilation compilation)
+        {
+            if (sources.Contains(call.Source))
+            {
+                return call.Source;
+            }
+
+            var value = TypeNamed(call.Source, compilation);
+            if (value is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+            {
+                value = nullable.TypeArguments[0];
+                if (sources.Contains(TypeNames.Identity(value)))
+                {
+                    return TypeNames.Identity(value);
+                }
+            }
+
+            if (value is null || !CollectionConverter.TryGetEnumerableElement(value, out _, out _) ||
+                !(IsCollectionOfDotNet(value) || IsCollectionOfDotNet(TypeNamed(call.Destination, compilation))))
+            {
+                return null;
+            }
+
+            for (var t = value.BaseType; t is not null; t = t.BaseType)
+                if (sources.Contains(TypeNames.Identity(t)))
+                {
+                    return TypeNames.Identity(t);
+                }
+
+            // The registry takes an interface only where no second one takes the value. One that takes it for a base type of its
+            // elements (IEnumerable<Animal> for a List<Dog>) is such a second one, and by itself has the loss of an object.
+            var takers = sources.Where(s => TypeNamed(s, compilation) is { TypeKind: TypeKind.Interface } i && MapperExtractor.HasImplicitConversion(compilation, value, i))
+                .Take(2).ToList();
+            return takers.Count == 1 && value.AllInterfaces.Any(i => TypeNames.Identity(i) == takers[0]) ? takers[0] : null;
+        }
+
+        private static ITypeSymbol? TypeNamed(string name, Compilation compilation)
+        {
+            return compilation.GetSemanticModel(compilation.SyntaxTrees.First())
+                .GetSpeculativeTypeInfo(0, SyntaxFactory.ParseTypeName(name), SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+        }
+
+        private static bool IsCollectionOfDotNet(ITypeSymbol? type)
+        {
+            return type is IArrayTypeSymbol ||
+                   (type is not null && MapperExtractor.IsUnsupportedCollectionTarget(type) && type.ContainingNamespace.ToDisplayString().Split('.')[0] == "System");
         }
 
         /// <summary>
@@ -338,7 +313,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     load. Returns the empty string when nothing is consumed.
         /// </summary>
         public static string EmitValidateMethod(
-            IReadOnlyList<(RequiredMap Map, string? ServedBy)> required,
+            EquatableArray<(string Source, string Destination, string? ServedBy)> required,
             bool autoValidate,
             bool hasOwnRegistration)
         {
@@ -372,10 +347,10 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             sb.AppendLine("        var __missing = new global::System.Collections.Generic.List<string>();");
-            foreach (var (map, servedBy) in required)
-                sb.Append("        if (!global::DwarfMapper.DwarfMapperRegistry.IsProvided(typeof(").Append(servedBy ?? map.Source)
-                    .Append("), typeof(").Append(map.Destination).Append("))) __missing.Add(\"")
-                    .Append(map.Source).Append(" -> ").Append(map.Destination).Append("\");\n");
+            foreach (var (source, destination, servedBy) in required)
+                sb.Append("        if (!global::DwarfMapper.DwarfMapperRegistry.IsProvided(typeof(").Append(servedBy ?? source)
+                    .Append("), typeof(").Append(destination).Append("))) __missing.Add(\"")
+                    .Append(source).Append(" -> ").Append(destination).Append("\");\n");
             sb.AppendLine("        if (__missing.Count > 0)");
             sb.AppendLine("            throw new global::DwarfMapper.DwarfMapValidationException(");
             sb.AppendLine(

@@ -686,7 +686,8 @@ section must stay under 125,000 characters.
   up the way the registry does it at run time, a nullable value as the value it holds, and a root knows the collection shapes
   and the `[ProvidesMap]` methods of its own assembly, so a pair that such a method and another assembly both provide is a
   `DWARF063` too. An object that only the map of its base class or of an interface would take is still reported: that map
-  leaves out what only the object's own type has.
+  leaves out what only the object's own type has. A class of your own that can be enumerated is such an object as well,
+  unless an array or a collection of .NET's is asked for.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

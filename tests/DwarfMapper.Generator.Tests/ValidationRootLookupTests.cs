@@ -26,6 +26,11 @@ namespace DwarfMapper.Generator.Tests
                                      public class Sub : Doc { public int Extra { get; set; } }
                                      public class Cat { public int V { get; set; } }
                                      public class Docs : List<Doc> { }
+                                     public class Both : List<Sub>, IEnumerable<Doc> { IEnumerator<Doc> IEnumerable<Doc>.GetEnumerator() => GetEnumerator(); }
+                                     public class Node : List<Node> { }
+                                     public interface IBasket : IEnumerable<int> { int V { get; } }
+                                     public class Basket : List<int>, IBasket { public int V { get; set; } = 7; }
+                                     public class Gift : Basket { public int Extra { get; set; } }
                                      public struct Point { public int V { get; set; } }
                                      public class Model { public int V { get; set; } }
 
@@ -33,10 +38,12 @@ namespace DwarfMapper.Generator.Tests
 
         private const string One = "[DwarfMapper][GenerateMap<Doc, Model>] public partial class M { }";
 
+        private const string Provides = "public partial class M { [ProvidesMap] public static ";
+
         private static string Program(string maps, string argument, string value, string destination, string call = "Map<@>(Argument!)")
         {
             return $$"""
-                     using System.Collections.Generic; using System.Collections.Immutable; using System.Linq; using DwarfMapper;
+                     using System.Collections.Generic; using System.Collections.Immutable; using System.Collections.ObjectModel; using System.Linq; using DwarfMapper; using Microsoft.Extensions.DependencyInjection;
                      [assembly: DwarfMapperValidationRoot]
                      namespace Demo;
                      {{Types}}{{maps}}
@@ -46,7 +53,7 @@ namespace DwarfMapper.Generator.Tests
                          public static string Run()
                          {
                              string start;
-                             try { DwarfMapper.DwarfMap.Validate(); start = "starts"; } catch (DwarfMapValidationException) { start = "does not start"; }
+                             try { start = new ServiceCollection().ValidateDwarfMaps() is null ? "loses the services" : "starts"; } catch (DwarfMapValidationException) { start = "does not start"; }
                              try { return start + (DwarfMapperFacade.Instance.{{call.Replace("@", destination, StringComparison.Ordinal)}} is null ? ", null" : ", maps"); } catch (DwarfMapMissingException) { return start + ", throws"; }
                          }
                      }
@@ -77,11 +84,20 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[DwarfMapper(RegisterCollectionShapes = false)] public partial class M { public partial List<Model> All(List<Doc> d); }", "Docs", "new()", "List<Model>")]
         [InlineData("[DwarfMapper(RegisterCollectionShapes = false)] public partial class M { public partial List<Model> All(IReadOnlyCollection<Doc> d); }", "List<Doc>", "new()", "List<Model>")]
         [InlineData("[DwarfMapper][GenerateMap<Point, Model>] public partial class M { }", "Point?", "new Point()", "Model")]
+        // The registry does not take a Sub[] for the Doc[] it is as well.
+        [InlineData("[DwarfMapper][GenerateMap<Sub, Model>]" + Provides + "List<Model> All(Doc[] d) => new(); }", "Sub[]", "new Sub[0]", "List<Model>")]
         // Neither of these second maps takes the list: an IList<Sub> is no IList<Doc>, and a value is no object before it is boxed.
         [InlineData("[DwarfMapper][GenerateMap<Sub, Model>] public partial class M { [ProvidesMap] public static List<Model> All(IList<Doc> d) => new(); }", "List<Sub>", "new()", "List<Model>")]
         [InlineData("[DwarfMapper][GenerateMap<Point, Model>] public partial class M { [ProvidesMap] public static List<Model> All(IEnumerable<object> d) => new(); }", "List<Point>", "new()", "List<Model>")]
         [InlineData("[DwarfMapper] public partial class M { [ProvidesMap] public static Model Provide(Doc d) => new() { V = d.V }; }", "Doc", "new()", "Model")]
         [InlineData("[DwarfMapper] public partial class M { [ProvidesMap] public static Model Provide(IEnumerable<Doc> d) => new() { V = d.Count() }; }", "Doc[]", "new Doc[0]", "Model")]
+        // A collection of .NET's has nothing of its own to lose, whatever is made of it, and in a collection of .NET's there is no place for more.
+        [InlineData("[DwarfMapper]" + Provides + "Model Provide(Collection<Doc> d) => new(); }", "ObservableCollection<Doc>", "new()", "Model")]
+        [InlineData("[DwarfMapper]" + Provides + "Model[] Provide(Basket b) => new Model[0]; }", "Gift", "new()", "Model[]")]
+        [InlineData("[DwarfMapper]" + Provides + "List<Model> Provide(IBasket b) => new(); }", "Gift", "new()", "List<Model>")]
+        // One that enumerates two types has a map for either, and one that holds itself is of no end of types.
+        [InlineData("[DwarfMapper][GenerateMap<Doc, Model>] public partial class M { }", "Both", "new()", "List<Model>")]
+        [InlineData("[DwarfMapper]" + Provides + "List<Model> Provide(IEnumerable<Node> d) => new(); }", "Node", "new()", "List<Model>")]
         public void What_the_registry_finds_without_a_loss_is_provided(string maps, string argument, string value, string destination)
         {
             foreach (var call in new[] { "Map<@>(Argument!)", $"Map<{argument}, @>(Argument!)" })
@@ -97,11 +113,13 @@ namespace DwarfMapper.Generator.Tests
         // Nothing of the kind is registered.
         [InlineData(One, "List<Doc>", "new()", "HashSet<Model>", "throws")]
         [InlineData("[DwarfMapper(RegisterCollectionShapes = false)][GenerateMap<Doc, Model>] public partial class M { }", "List<Doc>", "new()", "List<Model>", "throws")]
+        [InlineData("public partial class Holder { [DwarfMapper][GenerateMap<Doc, Model>] private partial class M { } }", "Doc", "new()", "Model", "throws")]
         // The map of the base type or of the interface would take the value and leave out what only its own type has.
         [InlineData(One, "Sub", "new()", "Model", "maps")]
         [InlineData("[DwarfMapper][GenerateMap<IDoc, Model>] public partial class M { }", "Doc", "new()", "Model", "maps")]
         [InlineData(One, "List<Sub>", "new()", "List<Model>", "maps")]
         [InlineData(One, "Sub[]", "new Sub[0]", "Model[]", "maps")]
+        [InlineData("[DwarfMapper]" + Provides + "List<Model> Provide(Doc d) => new(); }", "Sub", "new()", "List<Model>", "maps")]
         // A value of the type may be anything that derives from it.
         [InlineData("[DwarfMapper][GenerateMap<Sub, Model>] public partial class M { }", "Doc", "new Sub()", "Model", "maps")]
         [InlineData("[DwarfMapper][GenerateMap<Sub, Model>] public partial class M { }", "List<Doc>", "new()", "List<Model>", "throws")]
@@ -110,6 +128,19 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[DwarfMapper][GenerateMap<Sub, Model>][GenerateMap<Doc, Model>] public partial class M { }", "List<Sub>", "new()", "List<Model>", "throws")]
         [InlineData("[DwarfMapper][GenerateMap<Doc, Model>][GenerateMap<IDoc, Model>] public partial class M { }", "Doc[]", "new Doc[0]", "List<Model>", "throws")]
         [InlineData("[DwarfMapper][GenerateMap<Sub, Model>] public partial class M { [ProvidesMap] public static List<Model> All(IReadOnlyList<Doc> d) => new(); }", "IReadOnlyList<Sub>", "new List<Sub>()", "List<Model>", "throws")]
+        // An array takes part in it with every interface it has, and an element with every type it is of.
+        [InlineData("[DwarfMapper][GenerateMap<Sub, Model>]" + Provides + "List<Model> All(IList<Doc> d) => new(); }", "Sub[]", "new Sub[0]", "List<Model>", "throws")]
+        [InlineData("[DwarfMapper][GenerateMap<IDoc, Model>]" + Provides + "List<Model> All(IEnumerable<object> d) => new(); }", "List<IDoc>", "new()", "List<Model>", "throws")]
+        [InlineData("[DwarfMapper]" + Provides + "Model A(IEnumerable<Sub[]> d) => new(); [ProvidesMap] public static Model B(IEnumerable<Doc[]> d) => new(); }", "List<Sub[]>", "new()", "Model", "throws")]
+        [InlineData("[DwarfMapper]" + Provides + "Model A(IEnumerable<Sub[]> d) => new(); [ProvidesMap] public static Model B(IList<ICollection<Doc>> d) => new(); }", "Sub[][]", "new Sub[0][]", "Model", "throws")]
+        [InlineData("[DwarfMapper]" + Provides + "Model A(IEnumerable<Sub[,]> d) => new(); [ProvidesMap] public static Model B(IEnumerable<Doc[,]> d) => new(); }", "List<Sub[,]>", "new()", "Model", "throws")]
+        [InlineData("[DwarfMapper]" + Provides + "Model A(IEnumerable<List<Sub>> d) => new(); [ProvidesMap] public static Model B(IEnumerable<IEnumerable<Doc>> d) => new(); }", "List<List<Sub>>", "new()", "Model", "throws")]
+        // One that is an object besides: its elements are not all there is of it.
+        [InlineData("[DwarfMapper]" + Provides + "Model Provide(Basket b) => new(); }", "Gift", "new()", "Model", "maps")]
+        [InlineData("[DwarfMapper]" + Provides + "Model Provide(IBasket b) => new(); }", "Gift", "new()", "Model", "maps")]
+        [InlineData("[DwarfMapper]" + Provides + "Model Provide(IEnumerable<int> b) => new(); }", "Gift", "new()", "Model", "maps")]
+        [InlineData("[DwarfMapper]" + Provides + "Docs Provide(Basket b) => new(); }", "Gift", "new()", "Docs", "maps")]
+        [InlineData("[DwarfMapper]" + Provides + "string Provide(Basket b) => string.Empty; }", "Gift", "new()", "string", "maps")]
         public void What_it_does_not_find_or_finds_with_a_loss_is_reported(string maps, string argument, string value, string destination, string call)
         {
             var source = Program(maps, argument, value, destination);
@@ -187,7 +218,9 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void A_list_that_no_assembly_provides_is_reported_by_the_types_of_the_call()
         {
-            var (diagnostics, validate) = Root(ListCall, Compile("Prov", Provider));
+            // Once, though the root and another assembly both call for it.
+            var provider = Compile("Prov", Provider);
+            var (diagnostics, validate) = Root(ListCall, provider, Compile("Consumer", ListCall, provider));
 
             Assert.Contains("'global::System.Collections.Generic.List<global::Prov.Doc>' -> 'global::System.Collections.Generic.ICollection<global::Prov.Model>'",
                 Assert.Single(Missing(diagnostics)), StringComparison.Ordinal);
@@ -199,9 +232,10 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[DwarfMapper.DwarfMapper] public partial class Own { [DwarfMapper.ProvidesMap] public static Prov.Model Provide(Prov.Doc d) => new(); }")]
         public void A_pair_that_the_root_and_another_assembly_provide_is_reported_once(string own)
         {
-            // Once for the pair, and not again for each of its collection shapes.
-            var (diagnostics, _) = Root(own, Compile("Prov", Provider + Mapper));
+            // Once for the pair, and not again for each of its collection shapes. The two are one map to the lookup.
+            var (diagnostics, _) = Root(own + ListCall, Compile("Prov", Provider + Mapper));
 
+            Assert.Empty(Missing(diagnostics));
             Assert.Contains("'global::Prov.Doc' -> 'global::Prov.Model'",
                 Assert.Single(diagnostics, d => d.Id == "DWARF063").GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }

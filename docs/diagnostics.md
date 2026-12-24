@@ -709,6 +709,10 @@ runtime: under its own type, then the classes it derives from, then its interfac
 map. That is how `mapper.Map<ICollection<Dst>>(list)` is served by the collection shapes every object map registers.
 A nullable value is looked up as the value it holds.
 
+An array and a collection of .NET's are collections in this sense. A class of your own that can be enumerated is one
+where you ask for an array or a collection of .NET's, and an object where you ask for anything else, because it can have
+members of its own besides its elements.
+
 An object is looked up under its own type alone. At runtime the map of its base class, or of an interface, would take
 it as well and leave out the members that only its own type has, so such a call is reported: declare its pair, or pass
 the value as the base type (`mapper.Map<AnimalDto>((Animal)dog)`) to say that the base's map is the one you mean.
