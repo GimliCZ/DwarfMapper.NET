@@ -182,7 +182,7 @@ namespace DwarfMapper.Generator.Registry
         // The registry's DWARF007. Its completeness gate walks the members it can WRITE, so a read-only one was never
         // asked about and the source value meant for it was dropped in silence (round 37, R-08). An Error, as DWARF007
         // is. Message composed at the site ("{0}") because the remedy differs: [MapIgnore] on the source member accepts
-        // the loss at a target, and nothing written on a nested type's member is read here.
+        // the loss at a target, and the class model's pair-scoped one does for a nested type.
         public static readonly DiagnosticDescriptor ReadOnlyDestinationMember = new(
             "DWARFR18",
             "Destination member is read-only",
