@@ -391,6 +391,26 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("its source is not a nullable reference", Message(d), StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void A_registry_AllowNull_is_judged_by_its_own_member()
+        {
+            // The member before it accepts a null, which is no null of this one's.
+            const string source = """
+                                  using DwarfMapper;
+                                  namespace Demo;
+                                  [MapTo(typeof(Dto))] public class Src
+                                  {
+                                      [MapProperty("Name", AllowNull = true)] public string? Name { get; set; }
+                                      [MapProperty("Code", AllowNull = true)] public string Code { get; set; } = "";
+                                  }
+                                  public class Dto { public string Name { get; set; } = ""; public string Code { get; set; } = ""; }
+                                  """;
+
+            var d = Assert.Single(GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable));
+            Assert.Equal("DWARF116", d.Id);
+            Assert.Contains("'Code'", Message(d), StringComparison.Ordinal);
+        }
+
         // Every reason the registry gives, each from the shape that produces it: a nested object (converted, not
         // assigned), a value type, a nullable destination, and an enumerable the registry copies into a List - a
         // conversion again, between two types neither of which is a view of the other.
