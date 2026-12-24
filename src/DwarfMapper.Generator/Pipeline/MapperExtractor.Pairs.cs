@@ -408,8 +408,11 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             ignored.UnionWith(ReadIgnores(method));
+
+            // A guard and a substitute go with the directive they stand in, so with those of the class that the method leaves.
+            var ofTheMethod = new HashSet<string>(named.Select(map => map.Target), StringComparer.Ordinal);
             return new PairDirectives(WithThoseOfThePair(named, pairNamed, map => map.Target),
-                WithThoseOfThePair(ReadMapPropertyExtras(method), pairExtras, extra => extra.Target),
+                [.. ReadMapPropertyExtras(method), .. pairExtras.Where(extra => !ofTheMethod.Contains(extra.Target))],
                 ReadStringFormats(method),
                 ignored,
                 WithThoseOfThePair(ReadMapValues(method), pairValues, value => value.Target),

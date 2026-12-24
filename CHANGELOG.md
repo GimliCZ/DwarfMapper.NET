@@ -512,6 +512,10 @@ section must stay under 125,000 characters.
   customer that refer to each other in two places) doubled the work at every level: the build never finished, and its memory
   grew for as long as it ran. The member is named where it first leads back now (`DWARF028`), and what is wrong with a type
   inside a refused query is said once, not for every way there is to it.
+- **A `[MapProperty]` on a mapping method takes nothing from the one it replaces.** Where the mapper class says how a
+  member of the pair is mapped (`[MapProperty<S, T>(…, When = …)]`) and the pair's method maps the member itself, the
+  method's directive holds. It was given the class's `When` or `NullSubstitute` all the same, so a value the method asks
+  for was left out, or replaced, without a word.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

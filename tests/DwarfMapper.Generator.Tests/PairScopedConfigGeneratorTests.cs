@@ -264,5 +264,43 @@ namespace DwarfMapper.Generator.Tests
             var (diags, _) = GeneratorTestHarness.Run(s);
             Assert.Contains(diags, d => d.Id == "DWARF056");
         }
+
+        /// <summary>
+        ///     A method that maps a member itself takes the place of what the class says of it, and what goes with a directive goes
+        ///     with it. The method's own map was given the guard or the substitute of the one it replaces (round 37, M-54).
+        /// </summary>
+        [Theory]
+        [InlineData("(\"Number\", \"Number\", When = \"Never\")", "(\"Other\", \"Number\")", "7 text")]
+        [InlineData("(\"Text\", \"Text\", NullSubstitute = \"none\")", "(\"Note\", \"Text\")", "5 nothing")]
+        // What the method says besides stays, and so does what the class says of a member the method leaves to it.
+        [InlineData("(\"Number\", \"Number\")", "(\"Other\", \"Number\", When = \"Never\")", "0 text")]
+        [InlineData("(\"Number\", \"Number\", When = \"Never\")", "(\"Note\", \"Text\")", "0 nothing")]
+        public void A_map_that_a_method_has_of_its_own_takes_nothing_from_the_one_it_replaces(string ofTheClass, string ofTheMethod, string expected)
+        {
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Item { public int Number { get; set; } = 5; public int Other { get; set; } = 7; public string? Text { get; set; } = "text"; public string? Note { get; set; } }
+                public class ItemDto { public int Number { get; set; } public string? Text { get; set; } }
+                public class Box { public Item One { get; set; } = new(); }
+                public class BoxDto { public ItemDto One { get; set; } = null!; }
+                [DwarfMapper] [MapProperty<Item, ItemDto>{{ofTheClass}}] public partial class Maps { [MapProperty{{ofTheMethod}}] public partial ItemDto Map(Item i); {{Never}} }
+                [DwarfMapper] [MapProperty<Item, ItemDto>{{ofTheClass}}] public partial class Updates { [MapProperty{{ofTheMethod}}] public partial void Map(Item i, ItemDto into); {{Never}} }
+                // Under Preserve the item inside is mapped by a map of its own, which goes by the declared one.
+                [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)] [MapProperty<Item, ItemDto>{{ofTheClass}}]
+                public partial class Holds { [MapProperty{{ofTheMethod}}] public partial ItemDto Map(Item i); public partial BoxDto Map(Box b); {{Never}} }
+                public static class Probe
+                {
+                    private static string Read(ItemDto d) => d.Number + " " + (d.Text ?? "nothing");
+                    public static string Run() { var into = new ItemDto(); new Updates().Map(new Item(), into); return Read(new Maps().Map(new Item())) + "|" + Read(into) + "|" + Read(new Holds().Map(new Box()).One); }
+                }
+                """);
+            Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+            Assert.Empty(errors);
+            Assert.Equal($"{expected}|{expected}|{expected}", assembly!.GetType("Demo.Probe")!.GetMethod("Run")!.Invoke(null, null));
+        }
+
+        private const string Never = "private static bool Never(Item i) => false;";
     }
 }
