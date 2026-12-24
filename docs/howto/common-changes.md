@@ -87,7 +87,8 @@ public partial class OrderMapper
 }
 ```
 
-- **`[GenerateMap<S,T>]`** emits `public T Map(S src)`, one overload per pair, resolved by **source type**.
+- **`[GenerateMap<S,T>]`** emits `public T Map(S src)`, one overload per pair, resolved by **source type**. Where `S` or `T`
+  is less visible than the mapper, the method is as visible as that type.
   (Two pairs with the *same* source but different targets is the build error `DWARF060` — declare
   those as named `partial` methods instead.)
 - **POCOs stay attribute-free.** You never annotate your `Order` / `OrderDto` classes — only the mapper.

@@ -2902,7 +2902,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         // ── [GenerateMap<TSrc, TTgt>] — low-ceremony attribute-declared mappers ──────
-        // For each [GenerateMap<S,T>] on the mapper class, synthesize a public `T Map(S)` overload
+        // For each [GenerateMap<S,T>] on the mapper class, synthesize a `T Map(S)` overload, seen as far as its types let it be
         // (EmitAsNonPartial → emitted as a full method, not a partial impl) with the SAME completeness
         // gate, conversions, nested/collection handling, constructor mapping, and hooks as a declared
         // partial mapper. Source/target types stay plain POCOs (no attributes on them) — migrating from
@@ -3030,7 +3030,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                     acc.Methods.Add(new MapMethodModel(
                         GeneratedNames.PairMap,
-                        "public",
+                        decls.Own.AccessibilityOfAMap(genSrc, genTgt),
                         TypeNames.Identity(genTgt),
                         TypeNames.Identity(genSrc),
                         "src",
@@ -3223,7 +3223,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 acc.Methods.Add(new MapMethodModel(
                     GeneratedNames.PairMap,
-                    "public",
+                    decls.Own.AccessibilityOfAMap(genSrc, genTgt),
                     TypeNames.Identity(genTgt),
                     TypeNames.Identity(genSrc),
                     "src",

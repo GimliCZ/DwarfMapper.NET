@@ -257,32 +257,34 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         internal static bool IsEffectivelyPublic(ITypeSymbol t)
         {
-            if (t is IArrayTypeSymbol arr)
-            {
-                return IsEffectivelyPublic(arr.ElementType);
-            }
+            return !NotPublicIn(t).Any();
+        }
 
-            // The type itself, then each type that contains it. This walked ContainingSymbol up to the namespace,
-            // which also carried a null exit no symbol can take — every symbol in that chain is public inside a
-            // namespace or fails the accessibility check first — so one branch was untestable by construction.
-            // Containing TYPES are the only symbols whose accessibility decides the question, and the walk over them
-            // ends on null for every top-level type.
-            for (ITypeSymbol? s = t; s is not null; s = s.ContainingType)
-                if (s.DeclaredAccessibility != Accessibility.Public)
+        /// <summary>
+        ///     What is not <c>public</c> in <paramref name="t" />: the type, one that contains it, what an array holds, a type
+        ///     argument of any of them.
+        /// </summary>
+        private static IEnumerable<ITypeSymbol> NotPublicIn(ITypeSymbol t)
+        {
+            var type = t;
+            while (type is IArrayTypeSymbol array)
+                type = array.ElementType;
+
+            // Containing TYPES are the only symbols whose accessibility decides the question, and the walk over them ends on
+            // null for every top-level type.
+            for (; type is not null; type = type.ContainingType)
+            {
+                if (type.DeclaredAccessibility != Accessibility.Public)
                 {
-                    return false;
+                    yield return type;
                 }
 
-            if (t is INamedTypeSymbol named)
-            {
-                foreach (var typeArgument in named.TypeArguments)
-                    if (!IsEffectivelyPublic(typeArgument))
-                    {
-                        return false;
-                    }
+                if (type is INamedTypeSymbol named)
+                {
+                    foreach (var hidden in named.TypeArguments.SelectMany(NotPublicIn))
+                        yield return hidden;
+                }
             }
-
-            return true;
         }
 
         /// <summary>

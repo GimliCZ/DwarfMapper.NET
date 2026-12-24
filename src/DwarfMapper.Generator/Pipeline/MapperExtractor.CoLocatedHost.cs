@@ -45,6 +45,76 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             /// <summary>
+            ///     How far the map generated for a pair is seen: as far as its mapper, and where one of the two types is not seen
+            ///     that far, as far as the type.
+            /// </summary>
+            /// <remarks>
+            ///     A method cannot be seen further than the types it names (CS0050, CS0051), and nobody but the generator can write
+            ///     another modifier there (round 37, G-04). It is <c>public</c> wherever the compiler takes that: an internal mapper
+            ///     implements an interface with it, and the mapper of a host is internal.
+            /// </remarks>
+            public string AccessibilityOfAMap(ITypeSymbol source, ITypeSymbol target)
+            {
+                if (HostMapper is not null)
+                {
+                    return "public";
+                }
+
+                var hidden = NotPublicIn(source).Concat(NotPublicIn(target)).Where(type => !IsSeenNoFurtherThan(type)).ToList();
+                if (hidden.Count == 0)
+                {
+                    return "public";
+                }
+
+                return hidden.TrueForAll(IsSeenInTheAssembly) ? "internal" : "private";
+            }
+
+            /// <summary>
+            ///     Whether <paramref name="type" /> is seen wherever the mapper is. As the compiler asks it: is there a modifier, of
+            ///     the mapper or of a type around it, that hides it as well as the one of <paramref name="type" /> hides that?
+            /// </summary>
+            private bool IsSeenNoFurtherThan(ITypeSymbol type)
+            {
+                for (var around = Declaring; around is not null; around = around.ContainingType)
+                    if (IsHiddenAsWell(around, type))
+                    {
+                        return true;
+                    }
+
+                return false;
+            }
+
+            /// <summary>Whether <paramref name="around" /> is seen nowhere that <paramref name="type" /> is not, going by the modifiers of the two alone.</summary>
+            private static bool IsHiddenAsWell(INamedTypeSymbol around, ITypeSymbol type)
+            {
+                if (IsSeenInTheAssembly(type) && around.DeclaredAccessibility is Accessibility.Private or Accessibility.ProtectedAndInternal or Accessibility.Internal)
+                {
+                    return true;
+                }
+
+                // Declared from the narrowest to the widest. Internal says nothing about the class it stands in, the others do.
+                if (type.DeclaredAccessibility == Accessibility.Internal || around.DeclaredAccessibility > type.DeclaredAccessibility)
+                {
+                    return false;
+                }
+
+                // What is private is seen in the class it stands in alone, so in none but the classes around that one.
+                for (var place = around.ContainingType; place is not null; place = around.DeclaredAccessibility == Accessibility.Private ? place.ContainingType : null)
+                    if (TypeFacts.ViewAs(place, type.ContainingType) is not null)
+                    {
+                        return true;
+                    }
+
+                return false;
+            }
+
+            /// <summary>Whether the whole assembly sees <paramref name="type" />, going by its own modifier.</summary>
+            private static bool IsSeenInTheAssembly(ITypeSymbol type)
+            {
+                return type.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal;
+            }
+
+            /// <summary>
             ///     Whether <paramref name="method" /> declares a map. A type that hosts its maps declares them with
             ///     <c>[GenerateMap]</c>, and a partial method of it is nothing its mapper could implement.
             /// </summary>

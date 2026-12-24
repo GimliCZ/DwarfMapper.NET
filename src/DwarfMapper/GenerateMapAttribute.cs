@@ -28,6 +28,9 @@ namespace DwarfMapper
     ///     <para>
     ///         Overloads are told apart by source type, so two pairs with the same source and different targets on
     ///         one class are the build error <c>DWARF060</c>; declare those as named <c>partial</c> methods instead.
+    ///         A method cannot be seen further than its types: with an <c>internal</c> type on a <c>public</c> mapper it is
+    ///         <c>internal</c>, and with a <c>private</c> or <c>protected</c> one that the mapper stands beside,
+    ///         <c>private</c>.
     ///     </para>
     ///     <para>
     ///         <b>Mode 2 — co-located on a plain class (no <c>[DwarfMapper]</c>, no <c>partial</c>).</b> Placed on a

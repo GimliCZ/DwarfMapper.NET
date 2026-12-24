@@ -641,6 +641,10 @@ section must stay under 125,000 characters.
 - **`[MapClone]` was not read on a map of a whole collection or on a `[MapDerivedType]` method.** `DWARF076` told the reader to
   state the clone on the method, and stating it there changed nothing. It is read now, and the report points at the method,
   where it pointed at no line.
+- **A `[GenerateMap]` pair of `internal` types on a `public` mapper did not compile.** Its `Map` was `public` whatever the
+  types were (CS0050 and CS0051 in the generated file). It is now as visible as the types let it be: `internal`, or `private`
+  where they are private or protected in the class around the mapper, and those get no `ToTarget()` extension. Everything that
+  compiled stays `public`.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

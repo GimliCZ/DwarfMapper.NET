@@ -53,6 +53,7 @@ namespace DwarfMapper.Generator.Tests
                              public partial class M { }
                              """;
 
+            GeneratorAssert.CompilesClean(s);
             var ambient = GeneratorTestHarness.RunAndGetSource(s, "DwarfMapper.AmbientRegistration.g.cs");
             Assert.Equal(string.Empty, ambient);
         }
@@ -92,8 +93,10 @@ namespace DwarfMapper.Generator.Tests
                              namespace Demo;
                              internal class A { public int V { get; set; } }
                              internal class B { public int V { get; set; } }
-                             [DwarfMapper] public partial class M { public partial void Update(A a, B b); }
+                             [DwarfMapper] public partial class M { internal partial void Update(A a, B b); }
                              """;
+
+            GeneratorAssert.CompilesClean(s);
 
             var ambient = GeneratorTestHarness.RunAndGetSource(s, "DwarfMapper.AmbientRegistration.g.cs");
             Assert.Equal(string.Empty, ambient);
