@@ -587,7 +587,8 @@ parameter is `DWARF042`.
 **User methods take precedence over built-in synthesized conversions.** Any non-partial single-parameter method on the
 mapper class that matches a `(srcType → tgtType)` pair is used automatically — at higher priority than `CreateChecked`/
 `Parse`/`ToString` synthesis. This lets you intentionally shadow the built-in with custom logic (e.g. a rounding
-`long→int`). Explicit `Use=` still wins first.
+`long→int`). One whose parameter is the member's own nullable type (`string Describe(int? score)`) is handed the null too, and
+says what becomes of it. Explicit `Use=` still wins first.
 
 **Not automatically handled (require `Use=`):** float/double/decimal → integer (silent fractional truncation is never
 emitted automatically). Declare a custom method and reference it with `[MapProperty(Use=nameof(...))]`.
@@ -612,12 +613,13 @@ so this is opt-in and non-breaking.
 
 **Nullable values.** A nullable value-type source mapped to a non-nullable destination (`int? → int`) is unwrapped per
 `NullStrategy`: **throw on null** (default) or `[DwarfMapper(NullStrategy = NullStrategy.SetDefault)]` to use the
-destination default. A non-nullable source mapped to a nullable-value-type destination (`long → int?`, `string → int?`)
-is handled automatically — the inner conversion (e.g. `CreateChecked`, `Parse`) runs, and the result is implicitly
-lifted to `T?`; overflow and format errors still propagate. Nullable-source + nullable-target (`long?→int?`, `E1?→E2?`)
-is also handled automatically and is null-preserving: a null source maps to a null target, and a non-null value runs the
-inner conversion (out-of-range still throws, e.g. `OverflowException`) — see the `T? → U?` row in the conversion table
-above. The same holds for an object that becomes a string or is parsed from one (`Uri? → string?`, `string? → IPAddress?`).
+destination default; a method of yours that takes the `int?` is asked instead. A non-nullable source mapped to a
+nullable-value-type destination (`long → int?`, `string → int?`) is handled automatically — the inner conversion (e.g.
+`CreateChecked`, `Parse`) runs, and the result is implicitly lifted to `T?`; overflow and format errors still propagate.
+Nullable-source + nullable-target (`long?→int?`, `E1?→E2?`) is also handled automatically and is null-preserving: a null
+source maps to a null target, and a non-null value runs the inner conversion (out-of-range still throws, e.g.
+`OverflowException`) — see the `T? → U?` row in the conversion table above. The same holds for an object that becomes a
+string or is parsed from one (`Uri? → string?`, `string? → IPAddress?`).
 
 **Collections.** `T[]`, `List<T>`, and `HashSet<T>` members map element-by-element, applying the same conversion rules
 per element (nested objects, converters, enums, nullable unwrap, even nested collections). When the element type is

@@ -207,6 +207,19 @@ namespace DwarfMapper.Generator.Pipeline
                 return true; // direct assignment
             }
 
+            // A method written for the nullable value itself gets it, null and all: it says what becomes of a null (round 37,
+            // V-01). The arms below take the value out first and answer the null themselves. They called such a method for the
+            // value alone, or not at all where it gives a nullable value too, which is no conversion for the value inside.
+            // Only the type itself says so: a method that takes any object, or a wider number, would be handed every member
+            // that needs no conversion but for its null.
+            if (IsNullableValue(srcType, out _) &&
+                WrittenByHandFor(req).Any(m => SymbolEqualityComparer.Default.Equals(m.ParamType, srcType)) &&
+                AdoptUserDeclaredConversion(req, diagnostics.Count, diagnostics, out var forTheNull, out nullHandling, out _) is { } asWritten)
+            {
+                (converterMethod, converterParameter) = forTheNull;
+                return asWritten;
+            }
+
             // Nullable-value source into a target that CAN HOLD NULL: T? → U? (both Nullable<>) or T? → U?
             // (a nullable-annotated reference target) with a non-implicit inner T→U. Null-preserving
             // (null → null). Must come before the source-nullable branch so that a nullable source with a

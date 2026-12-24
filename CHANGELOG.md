@@ -335,6 +335,18 @@ section must stay under 125,000 characters.
   `DateOnly` became `12/04/2026`, the month first. They get the round-trip format now, as a `DateTime` and a `DateTimeOffset`
   did before: `14:35:59.1230000` and `2026-12-04`. Either form is read back. Fix, where the short text is wanted:
   `[MapProperty(…, StringFormat = "HH:mm")]`, or `"MM/dd/yyyy"` for the date.
+- **A converter that is written for a nullable value gets the null.** With `string Describe(int? score)` on the mapper, the
+  value of an `int?` member was taken out first. A null threw, stayed a null in a `string?` member, or came out as the text of
+  `0` under `NullStrategy.SetDefault`, and the converter was never asked. One that gives a nullable value too,
+  `Spot? Far(Point? point)`, was not called at all: the struct was mapped member by member. A method whose parameter is the
+  member's own nullable type is called for the null now, also for `int?` to `int` or `long`, which asked no method before, and
+  two such methods for one pair are `DWARF013`. Fix: where the old answer is wanted, let the method take the value that is not
+  nullable, or name it in the `Use` of the member it is meant for.
+- **An object that is null although its type does not say so becomes a null string.** A class that implements `IFormattable`,
+  mapped to a `string`, threw a `NullReferenceException` out of the generated code when it was null at run time. The null is
+  stored now, as it is for a nested object and for a converter of the mapper, and the same goes for a string that is parsed into
+  an object. Declared nullable, such a source still throws where the destination is not. Fix: declare it so where a null has to
+  be noticed.
 
 ### New diagnostics
 
