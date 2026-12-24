@@ -146,7 +146,7 @@ namespace DwarfMapper.Generator.Registry
             var targetCount = targets.Count;
 
             // Per-member directives in source order; each aligns positionally to a [MapTo] target.
-            var members = new List<(ISymbol Sym, ITypeSymbol Type, List<MemberDirective> Directives)>();
+            var members = new List<(ISymbol Symbol, ITypeSymbol Type, List<MemberDirective> Directives)>();
             foreach (var (srcSym, _, srcType) in MemberFacts.Readable(source, RegistryCompilation, RegistryAllowNonPublic))
             {
                 var directives = MemberDirectives.Read(srcSym);
@@ -271,162 +271,13 @@ namespace DwarfMapper.Generator.Registry
                 ReportUnreadConstructorDirective(target, diags, location);
 
                 var targetFqn = TypeNames.Identity(target);
-                var writables = MemberFacts.Writable(target, RegistryCompilation, RegistryAllowNonPublic).ToList();
-                var readOnly = ReadOnlyNames(target);
+                var given = new List<Given>(members.Count);
+                foreach (var m in members) given.Add(new Given(m.Symbol, m.Type, Said(m.Directives, ti)));
 
-                // destName -> chosen source member (resolved per target, independently).
-                var chosen = new Dictionary<string, (ISymbol Sym, ITypeSymbol Type, bool AllowNull)>(StringComparer.Ordinal);
-                // Destinations the trust boundary refused below. Kept so the completeness gate does not go on to
-                // report DWARFR02 about them: "has no source member" would be false — it has one, and refusing to
-                // wire it is the entire point. Two diagnostics about one member, one of them a lie, is how a caller
-                // ends up reading the wrong one.
-                var autoMatchRefused = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var m in members)
-                {
-                    string destName;
-                    // Whether the caller NAMED this destination, as opposed to the names happening to line up.
-                    // That distinction is the trust boundary: an explicit binding is a decision, a by-name match is
-                    // the mass-assignment surface.
-                    var namedByCaller = false;
-                    // Where the caller named it, for DWARFR17 when the name binds nothing.
-                    LocationInfo? namedAt = null;
-                    // [MapProperty("Dest", AllowNull = true)]: the null this member may carry into its destination is
-                    // declared, so DWARFR15 is not reported for it - read off the directive that binds THIS target.
-                    var allowNull = false;
-                    if (m.Directives.Count == 0)
-                    {
-                        destName = m.Sym.Name;
-                    }
-                    else
-                    {
-                        var d = m.Directives.Count == 1 ? m.Directives[0] : m.Directives[ti];
-                        if (d.Ignore)
-                        {
-                            continue;
-                        }
-
-                        allowNull = d.AllowNull;
-
-                        // A [MapProperty] whose one argument is not a usable constant string names nothing (see
-                        // MemberDirectives.Name), so the binding below is still the member's own name — an
-                        // implicit match, and treated as one here rather than credited to the attribute's presence.
-                        if (!string.IsNullOrEmpty(d.Name))
-                        {
-                            destName = d.Name!;
-                            namedByCaller = true;
-                            namedAt = d.Loc;
-                        }
-                        else
-                        {
-                            destName = m.Sym.Name;
-                        }
-                    }
-
-                    var w = writables.FirstOrDefault(x => x.Name == destName);
-                    if (w.Symbol is null)
-                    {
-                        // A name the caller wrote binds nothing: DWARFR17, at the directive. A member's OWN name finding
-                        // nothing is only a source member the target does not use.
-                        if (namedByCaller)
-                        {
-                            diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
-                                namedAt ?? location,
-                                $"'{destName}' on '{target.Name}'"));
-                            hasError = true;
-                        }
-                        else if (readOnly.Contains(destName))
-                        {
-                            diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
-                                location,
-                                ReadOnlyMessage(destName, target, "write [MapIgnore] on the source member if that is intentional")));
-                            hasError = true;
-                        }
-
-                        continue;
-                    }
-
-                    // Explicit-only (trust boundary): the by-name match must NOT silently auto-wire. Exactly the
-                    // rule MapperExtractor applies for [DwarfMapper(AutoMatchMembers = false)] — the completeness
-                    // gate would never notice, because the member IS mapped. Refuse it and make the caller decide.
-                    // Deliberately NOT propagated into SynthNested below, for the same reason the class model does
-                    // not propagate it into an auto-synthesized nested mapper: the boundary guards the pair the
-                    // caller declared, and a synthesized helper has no member-level directives to satisfy it with.
-                    if (explicitOnly && !namedByCaller)
-                    {
-                        diags.Add(new DiagnosticInfo(RegistryDiagnostics.AutoMatchDisabled,
-                            location,
-                            $"'{destName}' on '{target.Name}'"));
-                        hasError = true;
-                        autoMatchRefused.Add(destName);
-                        continue;
-                    }
-
-                    if (chosen.ContainsKey(destName))
-                    {
-                        diags.Add(new DiagnosticInfo(RegistryDiagnostics.ConflictingSource,
-                            location,
-                            $"'{destName}' on '{target.Name}'"));
-                        hasError = true;
-                    }
-                    else
-                    {
-                        chosen[destName] = (m.Sym, m.Type, allowNull);
-                    }
-                }
-
-                // Completeness + conversion: every writable destination must be satisfied by a convertible source.
                 var assignments = new List<Assignment>();
-                foreach (var w in writables)
+                if (!resolver.Fill(new Filled(source, target, false), given, explicitOnly, assignments))
                 {
-                    if (!chosen.TryGetValue(w.Name, out var src))
-                    {
-                        // Already refused by the trust boundary; DWARFR02 would contradict DWARFR10 about the
-                        // same member.
-                        if (autoMatchRefused.Contains(w.Name))
-                        {
-                            continue;
-                        }
-
-                        diags.Add(new DiagnosticInfo(RegistryDiagnostics.UnmappedDestination,
-                            location,
-                            $"'{w.Name}' on '{target.Name}'"));
-                        hasError = true;
-                        continue;
-                    }
-
-                    resolver.ClearRefusalReported();
-                    var expr = resolver.Resolve(src.Type,
-                        w.Type,
-                        "source." + Identifiers.Escape(src.Sym.Name),
-                        w.Name,
-                        "Source member '" + src.Sym.Name + "'",
-                        src.AllowNull);
-                    // An AllowNull the member's own value gave nothing to accept is reported, as the class model
-                    // reports one (DWARF116); a member that did not resolve already has the diagnostic saying why.
-                    if (src.AllowNull && expr is not null && !resolver.NullAccepted)
-                    {
-                        diags.Add(MapperExtractor.IntentMatchesNothing(w.Name,
-                            NothingToAccept(NullabilityLanding.Find(src.Type, w.Type), src.Type),
-                            location));
-                    }
-
-                    if (expr is null)
-                    {
-                        // Silent when the refusal already said why (see Resolver.RefusalReported): the types are
-                        // compatible, so "incompatible member types" would send the caller to fix the wrong thing.
-                        if (!resolver.RefusalReported)
-                        {
-                            diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoConversion,
-                                location,
-                                $"'{src.Sym.Name}' → '{w.Name}' on '{target.Name}'"));
-                        }
-
-                        hasError = true;
-                    }
-                    else
-                    {
-                        assignments.Add(new Assignment(w.Name, expr));
-                    }
+                    hasError = true;
                 }
 
                 plans.Add(new TargetPlan(targetFqn,
@@ -745,6 +596,47 @@ namespace DwarfMapper.Generator.Registry
             EquatableArray<DiagnosticInfo> Diagnostics,
             bool HasError) : IEquatable<Model>;
 
+        /// <summary>A readable member of a source, with what the directives on it say of one target: nothing is <c>null</c>.</summary>
+        private readonly record struct Given(ISymbol Symbol, ITypeSymbol Type, MemberDirective? Said);
+
+        /// <summary>
+        ///     An object the registry fills from the members of another one: the <c>[MapTo]</c> target at the top, the object of
+        ///     a nested pair below it.
+        /// </summary>
+        private sealed record Filled(INamedTypeSymbol Source, INamedTypeSymbol Target, bool Nested)
+        {
+            /// <summary>What the source is called in the body that fills the object.</summary>
+            public string From => Nested ? "s" : "source";
+
+            /// <summary>
+            ///     How a report calls a member of the source. Every registry diagnostic stands at the <c>[MapTo]</c> source, so a
+            ///     bare "Source member 'Name'" of a nested type would point at a member that type may not even have.
+            /// </summary>
+            public string Subject(string member)
+            {
+                return Nested ? "Member '" + member + "' of nested type '" + Source.Name + "'" : "Source member '" + member + "'";
+            }
+
+            /// <summary>What to do about a value that would be lost on the read-only <paramref name="member" /> (DWARFR18).</summary>
+            public string WayOutOfTheLoss(string member)
+            {
+                return Nested
+                    ? "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + Target.Name + ">(\"" + member + "\")] states that losing it is intentional"
+                    : "write [MapIgnore] on the source member if that is intentional";
+            }
+        }
+
+        /// <summary>The directive that holds for the target at <paramref name="slot" />: the one for every target, or the one in its place.</summary>
+        private static MemberDirective? Said(List<MemberDirective> directives, int slot)
+        {
+            return directives.Count switch
+            {
+                0 => null,
+                1 => directives[0],
+                _ => directives[slot]
+            };
+        }
+
         /// <summary>Chains the core conversion engine, then collections, then self-contained nested objects.</summary>
         private sealed class Resolver
         {
@@ -967,6 +859,149 @@ namespace DwarfMapper.Generator.Registry
                        "Fix it at the declaration: " + remedy + ".";
             }
 
+            /// <summary>
+            ///     Gives every writable member of the target the source member that is meant for it, or reports why it has none,
+            ///     and answers whether the object is complete. The one place that decides this, for a <c>[MapTo]</c> target and
+            ///     for the object of a nested pair alike.
+            /// </summary>
+            /// <param name="place">The object to fill.</param>
+            /// <param name="members">The readable members of its source.</param>
+            /// <param name="explicitOnly">
+            ///     The trust boundary: a match by name is refused (<c>DWARFR10</c>), exactly as MapperExtractor does for
+            ///     <c>[DwarfMapper(AutoMatchMembers = false)]</c> - the completeness gate would never notice, because the member IS
+            ///     mapped. Deliberately not asked of a nested pair, as the class model does not propagate it into an
+            ///     auto-synthesized nested mapper either: the boundary guards the pair the caller declared.
+            /// </param>
+            /// <param name="assignments">Receives what is assigned, for an incomplete object as well.</param>
+            public bool Fill(Filled place, List<Given> members, bool explicitOnly, List<Assignment> assignments)
+            {
+                var complete = true;
+                var target = place.Target;
+                var writables = MemberFacts.Writable(target, RegistryCompilation, RegistryAllowNonPublic).ToList();
+                var readOnly = ReadOnlyNames(target);
+
+                // destName -> chosen source member (resolved per target, independently).
+                var chosen = new Dictionary<string, Given>(StringComparer.Ordinal);
+                // Destinations the trust boundary refused below. Kept so the completeness gate does not go on to
+                // report DWARFR02 about them: "has no source member" would be false — it has one, and refusing to
+                // wire it is the entire point. Two diagnostics about one member, one of them a lie, is how a caller
+                // ends up reading the wrong one.
+                var autoMatchRefused = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var m in members)
+                {
+                    if (m.Said is { Ignore: true })
+                    {
+                        continue;
+                    }
+
+                    // Whether the caller NAMED this destination, as opposed to the names happening to line up. That
+                    // distinction is the trust boundary: an explicit binding is a decision, a by-name match is the
+                    // mass-assignment surface. A [MapProperty] whose one argument is not a usable constant string names
+                    // nothing (see MemberDirectives.Name), so its binding is still the member's own name — an implicit
+                    // match, and treated as one here rather than credited to the attribute's presence.
+                    var named = m.Said?.Name is { Length: > 0 } name ? name : null;
+                    var destName = named ?? m.Symbol.Name;
+
+                    if (!writables.Exists(w => w.Name == destName))
+                    {
+                        // A name the caller wrote binds nothing: DWARFR17, at the directive. A member's OWN name finding
+                        // nothing is only a source member the target does not use.
+                        if (named is not null)
+                        {
+                            _diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
+                                m.Said?.Loc ?? _loc,
+                                $"'{destName}' on '{target.Name}'"));
+                            complete = false;
+                        }
+                        else if (readOnly.Contains(destName))
+                        {
+                            _diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
+                                _loc,
+                                ReadOnlyMessage(destName, target, place.WayOutOfTheLoss(destName))));
+                            complete = false;
+                        }
+
+                        continue;
+                    }
+
+                    if (explicitOnly && named is null)
+                    {
+                        _diags.Add(new DiagnosticInfo(RegistryDiagnostics.AutoMatchDisabled,
+                            _loc,
+                            $"'{destName}' on '{target.Name}'"));
+                        complete = false;
+                        autoMatchRefused.Add(destName);
+                        continue;
+                    }
+
+                    if (chosen.ContainsKey(destName))
+                    {
+                        _diags.Add(new DiagnosticInfo(RegistryDiagnostics.ConflictingSource,
+                            _loc,
+                            $"'{destName}' on '{target.Name}'"));
+                        complete = false;
+                    }
+                    else
+                    {
+                        chosen[destName] = m;
+                    }
+                }
+
+                // Completeness + conversion: every writable destination must be satisfied by a convertible source.
+                foreach (var w in writables)
+                {
+                    if (!chosen.TryGetValue(w.Name, out var src))
+                    {
+                        // Already refused by the trust boundary; DWARFR02 would contradict DWARFR10 about the same member.
+                        if (autoMatchRefused.Contains(w.Name))
+                        {
+                            continue;
+                        }
+
+                        _diags.Add(new DiagnosticInfo(RegistryDiagnostics.UnmappedDestination,
+                            _loc,
+                            $"'{w.Name}' on '{target.Name}'"));
+                        complete = false;
+                        continue;
+                    }
+
+                    // [MapProperty("Dest", AllowNull = true)]: the null this member may carry into its destination is
+                    // declared, so DWARFR15 is not reported for it - read off the directive that binds THIS target. Null
+                    // for a nested type's member, on which no such statement can be written.
+                    bool? allowNull = place.Nested ? null : src.Said is { AllowNull: true };
+                    ClearRefusalReported();
+                    var expr = Resolve(src.Type, w.Type, place.From + "." + Identifiers.Escape(src.Symbol.Name), w.Name, place.Subject(src.Symbol.Name), allowNull);
+                    if (expr is null)
+                    {
+                        // Silent when the refusal already said why (see RefusalReported): the types are compatible, so
+                        // "incompatible member types" would send the caller to fix the wrong thing. A recursive nesting
+                        // used to draw one DWARFR05 per level on the way back up.
+                        if (!RefusalReported)
+                        {
+                            _diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoConversion,
+                                _loc,
+                                $"'{src.Symbol.Name}' → '{w.Name}' on '{target.Name}'"));
+                        }
+
+                        complete = false;
+                        continue;
+                    }
+
+                    // An AllowNull the member's own value gave nothing to accept is reported, as the class model reports
+                    // one (DWARF116); a member that did not resolve already has the diagnostic saying why.
+                    if (allowNull == true && !NullAccepted)
+                    {
+                        _diags.Add(MapperExtractor.IntentMatchesNothing(w.Name,
+                            NothingToAccept(NullabilityLanding.Find(src.Type, w.Type), src.Type),
+                            _loc));
+                    }
+
+                    assignments.Add(new Assignment(w.Name, expr));
+                }
+
+                return complete;
+            }
+
             private string? SynthNested(INamedTypeSymbol src, INamedTypeSymbol tgt, string targetName)
             {
                 // DWARF121 (round 37 P-03): the helper below is an object initializer, which reaches an [InlineArray]
@@ -1055,62 +1090,11 @@ namespace DwarfMapper.Generator.Registry
                     return false;
                 }
 
-                var members = new List<(string Name, string Expr)>();
-                var ok = true;
-                var readable = MemberFacts.Readable(src, RegistryCompilation, RegistryAllowNonPublic).ToList();
-                foreach (var w in MemberFacts.Writable(tgt, RegistryCompilation, RegistryAllowNonPublic))
-                {
-                    var sm = readable.FirstOrDefault(r => r.Symbol.Name == w.Name);
-                    if (sm.Symbol is null)
-                    {
-                        _diags.Add(new DiagnosticInfo(RegistryDiagnostics.UnmappedDestination,
-                            _loc,
-                            $"'{w.Name}' on '{tgt.Name}'"));
-                        ok = false;
-                        continue;
-                    }
+                var given = new List<Given>();
+                foreach (var (symbol, _, type) in MemberFacts.Readable(src, RegistryCompilation, RegistryAllowNonPublic)) given.Add(new Given(symbol, type, null));
 
-                    ClearRefusalReported();
-                    // Named with its type: every registry diagnostic is located at the [MapTo] source, so a bare
-                    // "Source member 'Name'" would point at a member that type may not even have.
-                    var expr = Resolve(sm.Type,
-                        w.Type,
-                        "s." + Identifiers.Escape(sm.Symbol.Name),
-                        w.Name,
-                        "Member '" + sm.Symbol.Name + "' of nested type '" + src.Name + "'",
-                        null);
-                    if (expr is null)
-                    {
-                        // Same rule one level down — and the level that made the cascade visible: a recursive
-                        // nesting used to draw one DWARFR05 per level on the way back up.
-                        if (!RefusalReported)
-                        {
-                            _diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoConversion,
-                                _loc,
-                                $"'{sm.Symbol.Name}' → '{w.Name}' on '{tgt.Name}'"));
-                        }
-
-                        ok = false;
-                    }
-                    else
-                    {
-                        members.Add((w.Name, expr));
-                    }
-                }
-
-                var readOnly = ReadOnlyNames(tgt);
-                foreach (var lost in readable.Where(r => readOnly.Contains(r.Name)))
-                {
-                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
-                        _loc,
-                        ReadOnlyMessage(lost.Name,
-                            tgt,
-                            "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + tgt.Name + ">(\"" + lost.Name +
-                            "\")] states that losing it is intentional")));
-                    ok = false;
-                }
-
-                if (!ok)
+                var assignments = new List<Assignment>();
+                if (!Fill(new Filled(src, tgt, true), given, false, assignments))
                 {
                     // Every reason is reported by now, at the nested type it belongs to; DWARFR05 about the member that
                     // led here would call the two types incompatible, which they are not.
@@ -1134,7 +1118,7 @@ namespace DwarfMapper.Generator.Registry
                     bodyWriter.Line("{");
                     using (bodyWriter.Indent())
                     {
-                        foreach (var m in members) bodyWriter.Line($"{Identifiers.Escape(m.Name)} = {m.Expr},");
+                        foreach (var a in assignments) bodyWriter.Line($"{a.EmitDestMember} = {a.Expr},");
                     }
 
                     bodyWriter.Line("};");
