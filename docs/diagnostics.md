@@ -336,6 +336,40 @@ So is a member that leads back to a type the query is already building: a node's
 customer of an order. A query has no calls, everything in it is written out, and this one would have no end. **Fix:** leave
 the member out with `[MapIgnore]`, give it a destination type that ends the chain, or map the type with `Map`.
 
+**An object inside the query is held to the same rules**, and the report names the way to its member (`Orders.Label`). It is
+written out where it stands, so nothing of its pair's map is called; what the mapper says of the pair holds all the same,
+member by member: what a query for that pair says goes first, then what its map says, then the class. A `Use =`, a `When =`, a
+`NullSubstitute`, a value provider or a null skip that the map has is therefore refused in a query over the object that holds
+it. **Fix:** say on a query for the pair how that one member is filled there. For the others the map still holds.
+
+<!-- snippet: projection-inside -->
+```csharp
+[DwarfMapper]
+public partial class CustomerMapper
+{
+    [MapProperty(nameof(Order.Code), nameof(OrderLineDto.Label), Use = nameof(InBrackets))]
+    public partial OrderLineDto ToLine(Order order);
+
+    // A query cannot call InBrackets. This says what to take instead, here and for the orders of a customer.
+    [MapProperty(nameof(Order.Code), nameof(OrderLineDto.Label))]
+    public partial IQueryable<OrderLineDto> Lines(IQueryable<Order> orders);
+
+    public partial IQueryable<CustomerDto> Customers(IQueryable<Customer> customers);
+
+    private static string InBrackets(string code)
+    {
+        return $"[{code}]";
+    }
+}
+```
+<!-- endsnippet -->
+
+Two maps of one pair that say different things about its members are refused inside a query, and so are two queries: to follow
+one of them would be to drop what the other says. **Fix:** give them the same directives, or move one to another mapper.
+
+What only a map can follow is refused too, for the query alone: a `[MapProperty]` into an object inside the destination
+(`"Address.City"`), and a directive that names a non-public member, which `AllowNonPublic` opens to a map.
+
 **Nullable members are not among the reasons.** A nullable source mapped to a target that **can hold the null**
 projects as a null-preserving conditional (`s.M == null ? null : new D { … }`, or the `HasValue` form for a
 `Nullable<T>` source), for **every** combination of source and destination kind — struct, record struct, class,
@@ -571,8 +605,8 @@ split it into several mappers, or suppress it project-wide in a `.globalconfig`.
 A class-level pair-scoped attribute — `[MapProperty<TSource, TTarget>(…)]`, `[MapIgnore<TTarget>(…)]`, `[MapValue<TTarget>(…)]`, or `[MapConstructor<TSource, TTarget>(…)]` —
 matched no mapped pair, so it silently does nothing (usually a typo'd type argument or a missing
 `[GenerateMap]`). A pair-scoped linkage applies wherever its `(TSource → TTarget)` pair is actually mapped —
-a top-level `[GenerateMap]` pair, an auto-synthesized nested/collection-element pair, or an update-into of the
-pair. It is about the pair's members, so a pair of collections, enums or numbers has nothing for it to
+a top-level `[GenerateMap]` pair, an auto-synthesized nested/collection-element pair, an update-into of the
+pair, or a query over it. It is about the pair's members, so a pair of collections, enums or numbers has nothing for it to
 configure: write it for the pair of the elements. **Fix:** add the
 `[GenerateMap<TSource, TTarget>]` (or the mapping that nests it), correct the type arguments, or remove the
 attribute.
@@ -1123,8 +1157,7 @@ default does not help either, since an expression tree can leave no argument out
 
 **`IgnoreObsoleteMembers`** leaves an `[Obsolete]` member out as a `[MapIgnore]` does, so one that is `required`, or
 that a parameter without a default sets, is reported as well. Besides the ways above, a `[MapProperty]` that names the
-member maps it all the same. It cannot name a member of an object inside a projected one: map that type at runtime, or
-mark a constructor that does without the member.
+member maps it all the same.
 
 ---
 
@@ -1569,18 +1602,18 @@ the declaration it sits on, and never arrives:
 <!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
 ```csharp
 [DwarfMapper]
-[MapIgnore("Id")]                                  // reaches Map and Update, not MapSpan — DWARF090
+[MapIgnore("Id")]                                  // DWARF090 — nothing here declares a map of Src to Dst
 public partial class M
 {
-    public partial Dst Map(Src s);                 // Id excluded here
-
     [MapProperty("Id", "Name")]                    // DWARF090 — dropped element-wise
     public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);
 }
 ```
 
-Left unreported, one mapper would exclude a member on three of its overloads and copy it on the other two,
-saying nothing.
+A `[MapIgnore]` on the mapper class does reach the elements where the class declares a map of their pair, by a mapping
+method, a query or a `[GenerateMap]`: it holds for such a pair wherever the pair is met, and nothing is reported.
+
+Left unreported, the same line would leave a member out of one map and let the next one copy it, saying nothing.
 
 The same rule reaches a third directive, `[MapNullSkip]`, for the same reason and with the same remedy. The
 null-skip policy of an element pair comes from the synthesized mapper, so a `[MapNullSkip]` on the span or
@@ -1630,7 +1663,7 @@ every synthesized pair, this element pair included, and apply at both endpoints:
 
 | You wrote | Write instead | Result |
 |---|---|---|
-| `[MapIgnore("Id")]` on the method or the class | `[MapIgnore<Dst>("Id")]` on the class | applied |
+| `[MapIgnore("Id")]` on the method, or on a class that declares no map of the pair | `[MapIgnore<Dst>("Id")]` on the class | applied |
 | `[MapProperty("Id", "Name")]` on the method | `[MapProperty<Src, Dst>("Id", "Name")]` on the class | applied; also reports `DWARF038`, about the `int → string` conversion the rename produces |
 | `[MapNullSkip(false)]` on the method | `[MapNullSkip<Src, Dst>(false)]` on the class | applied. The value is repeated in the message rather than the bare form quoted back, because copying out a remedy without it would invert the semantics you asked for. `[DwarfMapper(SkipNullSourceMembers = …)]` reaches the element pair too, if the policy is meant to be the whole mapper's |
 | `[MapValue("Name", "api-v2")]` on the method | `[MapValue<Dst>("Name", "api-v2")]` on the class | applied — the constant is assigned in the element map. The written form is echoed rather than normalized, so a `Use =` you wrote comes back as a `Use =` |

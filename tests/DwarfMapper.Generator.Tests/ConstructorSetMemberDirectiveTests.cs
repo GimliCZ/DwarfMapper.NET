@@ -44,6 +44,16 @@ namespace DwarfMapper.Generator.Tests
             };
         }
 
+        private const string Outers = "public partial IQueryable<Outer> Project(IQueryable<OuterSrc> s);";
+        private const string OfAnOuter = "m.Project(new[] { new OuterSrc() }.AsQueryable()).First().Item";
+
+        /// <summary>The forms that map the pair in a query: its own, or one over an object that holds it.</summary>
+        internal static readonly string[] Queries =
+            ["projection", "projection, for its pair", "nested projection", "nested projection, by its map", "nested projection, by its query"];
+
+        /// <summary>Those of them in which nothing but the query maps the pair, so what is wrong with it is said once.</summary>
+        internal static readonly string[] QueriesAlone = ["projection", "projection, for its pair", "nested projection"];
+
         /// <summary>A mapper of <c>Src</c> to <paramref name="target" /> in one form, with a probe that reads one member of what it makes.</summary>
         internal static string Source(string form, string target, string directives, string member = "Text")
         {
@@ -65,7 +75,10 @@ namespace DwarfMapper.Generator.Tests
                 "nested" => (scoped, "public partial Outer Map(OuterSrc s);", "m.Map(new OuterSrc()).Item"),
                 "element" => (scoped, "public partial List<Dst> Map(List<Src> s);", "m.Map(new List<Src> { new() })[0]"),
                 "projection" => ("", directives + " public partial IQueryable<Dst> Project(IQueryable<Src> s);", "m.Project(new[] { new Src() }.AsQueryable()).First()"),
-                "nested projection" => ("", directives + " public partial IQueryable<Outer> Project(IQueryable<OuterSrc> s);", "m.Project(new[] { new OuterSrc() }.AsQueryable()).First().Item"),
+                "projection, for its pair" => (scoped, "public partial IQueryable<Dst> Project(IQueryable<Src> s);", "m.Project(new[] { new Src() }.AsQueryable()).First()"),
+                "nested projection" => (scoped, Outers, OfAnOuter),
+                "nested projection, by its map" => ("", directives + " public partial Dst Map(Src s); " + Outers, OfAnOuter),
+                "nested projection, by its query" => ("", directives + " public partial IQueryable<Dst> Items(IQueryable<Src> s); " + Outers, OfAnOuter),
                 _ => throw new System.ArgumentOutOfRangeException(nameof(form), form, null)
             };
             return $$"""
@@ -89,13 +102,13 @@ namespace DwarfMapper.Generator.Tests
         public static TheoryData<string, string, string, string> Renames()
         {
             var data = new TheoryData<string, string, string, string>();
-            foreach (var form in new[] { "declared", "generated", "nested", "element", "projection" })
+            foreach (var form in new[] { "declared", "generated", "nested", "element" }.Concat(Queries))
                 foreach (var shape in new[] { "properties", "positional", "get-only", "settable", "optional", "required" })
                 {
                     data.Add(form, shape, "[MapProperty(nameof(Src.Other), nameof(Dst.Text))]", "other");
                     data.Add(form, shape, "[MapProperty(\"Inner.Text\", nameof(Dst.Text))]", "deep");
                     data.Add(form, shape, "[MapProperty(nameof(Src.Maybe), nameof(Dst.Text), AllowNull = true)]", "maybe");
-                    if (form != "projection")
+                    if (!Queries.Contains(form))
                     {
                         data.Add(form, shape, "[MapProperty(nameof(Src.Number), nameof(Dst.Text), Use = \"Hash\")]", "#7");
                     }
@@ -119,6 +132,10 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("nested")]
         [InlineData("element")]
         [InlineData("projection")]
+        [InlineData("projection, for its pair")]
+        [InlineData("nested projection")]
+        [InlineData("nested projection, by its map")]
+        [InlineData("nested projection, by its query")]
         public void The_constructor_is_chosen_with_what_the_directives_supply(string form)
         {
             var target = TwoConstructors.Replace("string text)", "string label)", System.StringComparison.Ordinal)
@@ -147,6 +164,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("generated")]
         [InlineData("nested")]
         [InlineData("projection")]
+        [InlineData("projection, for its pair")]
+        [InlineData("nested projection")]
         public void A_required_member_is_named_by_its_own_name(string form)
         {
             GeneratorAssert.Reports(Source(form, Required, "[MapProperty(nameof(Src.Other), \"text\")]"), "DWARF008");
@@ -168,6 +187,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("generated")]
         [InlineData("nested")]
         [InlineData("projection")]
+        [InlineData("projection, for its pair")]
+        [InlineData("nested projection")]
         public void A_parameter_named_by_two_directives_is_reported(string form)
         {
             const string twice = "[MapProperty(nameof(Src.Other), \"text\")] [MapProperty(\"Inner.Text\", nameof(Dst.Text))]";
@@ -226,8 +247,12 @@ namespace DwarfMapper.Generator.Tests
                 data.Add(form, "two constructors", "short");
             }
 
-            data.Add("projection", "properties", "");
-            data.Add("projection", "two constructors", "short");
+            foreach (var form in Queries)
+            {
+                data.Add(form, "properties", "");
+                data.Add(form, "two constructors", "short");
+            }
+
             return data;
         }
 
@@ -285,7 +310,7 @@ namespace DwarfMapper.Generator.Tests
         public static TheoryData<string, string> Needed()
         {
             var data = new TheoryData<string, string>();
-            foreach (var form in MapForms.Append("projection"))
+            foreach (var form in MapForms.Concat(QueriesAlone))
                 foreach (var shape in new[] { "positional", "get-only", "settable", "required" })
                     data.Add(form, shape);
 
@@ -303,15 +328,19 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(form == "declared, shared" ? 2 : 1, reports.Count);
             var reported = reports[0];
             var message = reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Contains("'Text'", message, System.StringComparison.Ordinal);
+            Assert.Contains(form == "nested projection" ? "'Item.Text' cannot be ignored" : "'Text' cannot be ignored", message, System.StringComparison.Ordinal);
             Assert.Contains(shape == "positional" ? "parameter 'Text'" : "parameter 'text'", message, System.StringComparison.Ordinal);
-            Assert.EndsWith(
-                ". Give the parameter a default, map it from another source member with [MapProperty], or mark a constructor without it [DwarfMapperConstructor]; an ignore meant for another map " +
+
+            // A default is no way out of a query, which has to name every argument.
+            Assert.EndsWith((QueriesAlone.Contains(form) ? ". Map it" : ". Give the parameter a default, map it") +
+                " from another source member with [MapProperty], or mark a constructor without it [DwarfMapperConstructor]; an ignore meant for another map " +
                 "belongs on the method of that map, or in [MapIgnore<TTarget>(\"Text\")]",
                 message,
                 System.StringComparison.Ordinal);
-            Assert.True(reported.Properties.TryGetValue("Member", out var member));
-            Assert.Equal("Text", member);
+
+            // What a code fix could write on the method is for a member of the method's own pair.
+            Assert.Equal(form != "nested projection", reported.Properties.TryGetValue("Member", out var member));
+            Assert.Equal(form == "nested projection" ? null : "Text", member);
             Assert.DoesNotContain(diagnostics, d => d.Id is "DWARF001" or "DWARF024" or "DWARF095");
         }
 
@@ -338,11 +367,11 @@ namespace DwarfMapper.Generator.Tests
         public static TheoryData<string, string, string> IgnoredAndMapped()
         {
             var data = new TheoryData<string, string, string>();
-            foreach (var form in new[] { "declared", "class-wide", "generated", "nested", "projection" })
+            foreach (var form in new[] { "declared", "class-wide", "generated", "nested" }.Concat(QueriesAlone))
                 foreach (var shape in new[] { "properties", "positional", "get-only", "optional", "required" })
                     data.Add(form, shape, "nameof(Dst.Text)");
 
-            foreach (var form in new[] { "declared", "generated", "nested", "projection" })
+            foreach (var form in new[] { "declared", "generated", "nested" }.Concat(QueriesAlone))
                 foreach (var shape in new[] { "get-only", "optional" })
                     data.Add(form, shape, "\"text\"");
 
@@ -367,12 +396,15 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("params")]
         public void A_projection_cannot_leave_an_ignored_parameter_out(string shape)
         {
-            var (diagnostics, _) = GeneratorTestHarness.Run(Source("projection", Shape(shape), Ignore("projection")));
-            var reported = Assert.Single(diagnostics, d => d.Id == "DWARF028");
-            Assert.Equal("Projection member 'Text' cannot be translated to SQL: [MapIgnore] would leave the constructor's parameter 'Text' to its default, and an expression tree cannot leave an " +
-                         "argument out (CS0854); map this type at runtime, or mark a constructor without the parameter [DwarfMapperConstructor].",
-                reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), ignoreCase: true);
-            Assert.DoesNotContain(diagnostics, d => d.Id is "DWARF024" or "DWARF079");
+            foreach (var form in QueriesAlone)
+            {
+                var (diagnostics, _) = GeneratorTestHarness.Run(Source(form, Shape(shape), Ignore(form)));
+                var reported = Assert.Single(diagnostics, d => d.Id == "DWARF028");
+                Assert.Equal($"Projection member '{(form == "nested projection" ? "Item." : "")}Text' cannot be translated to SQL: [MapIgnore] would leave the constructor's parameter 'Text' to its " +
+                             "default, and an expression tree cannot leave an argument out (CS0854); map this type at runtime, or mark a constructor without the parameter [DwarfMapperConstructor].",
+                    reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), ignoreCase: true);
+                Assert.DoesNotContain(diagnostics, d => d.Id is "DWARF024" or "DWARF079");
+            }
         }
 
         /// <summary>An ignore names a member. One that names the parameter instead is reported as excluding nothing, and excludes nothing.</summary>
@@ -383,6 +415,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("generated")]
         [InlineData("nested")]
         [InlineData("projection")]
+        [InlineData("projection, for its pair")]
+        [InlineData("nested projection")]
         public void An_ignore_that_names_the_parameter_itself_is_reported(string form)
         {
             var source = Source(form, Optional, "[MapIgnore(\"text\")]");
@@ -393,7 +427,7 @@ namespace DwarfMapper.Generator.Tests
         public static TheoryData<string, bool> Internal()
         {
             var data = new TheoryData<string, bool>();
-            foreach (var form in new[] { "declared", "generated", "nested", "projection" })
+            foreach (var form in new[] { "declared", "generated", "nested" }.Concat(QueriesAlone))
             {
                 data.Add(form, true);
                 data.Add(form, false);

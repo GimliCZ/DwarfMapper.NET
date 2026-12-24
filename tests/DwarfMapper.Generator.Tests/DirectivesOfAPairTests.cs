@@ -86,7 +86,29 @@ namespace DwarfMapper.Generator.Tests
             ["a map of a span"] = ("", "", "public partial void MapS(ReadOnlySpan<Item> s, Span<Dst> d);", "{ var into = new Dst[1]; new Mapper().MapS(new Item[] { new() }, into); return into[0]; }"),
             ["a map of a stream"] = ("", "", "public partial IAsyncEnumerable<Dst> MapA(IAsyncEnumerable<Item> s);", "Read.First(new Mapper().MapA(Read.Stream())).GetAwaiter().GetResult()"),
             ["an arm of a dispatch"] = ("", "", "[MapDerivedType(typeof(Item), typeof(Dst))] public partial object MapO(Item i);", "new Mapper().MapO(new Item())"),
+            ["the pair, in a query"] = ("", "", "public partial IQueryable<Dst> MapQ(IQueryable<Item> q);", "new Mapper().MapQ(new[] { new Item() }.AsQueryable()).First()"),
+            ["a member, in a query"] = InAQuery(Holding("Item", "new()", "Dst", "")),
+            ["a member that may be null, in a query"] = InAQuery(Holding("Item?", "new()", "Dst?", "")),
+            ["a member of a member, in a query"] = InAQuery(("public class H { public In P { get; set; } = new(); } public class HDto { public InDto P { get; set; } = default!; } " +
+                                                             "public class In { public Item Q { get; set; } = new(); } public class InDto { public Dst Q { get; set; } = default!; }",
+                "", Whole, "new Mapper().MapH(new H()).P.Q")),
+            ["a constructor's argument, in a query"] = InAQuery(("public class H { public Item P { get; set; } = new(); } public record HDto(Dst P);", "", Whole, "new Mapper().MapH(new H()).P")),
+            ["an element of a list, in a query"] = InAQuery(Holding("List<Item>", "[new()]", "List<Dst>", "[0]")),
         };
+
+        private const string Whole = "public partial HDto MapH(H h);";
+
+        /// <summary>The same kind of place, in a query over the object that holds it.</summary>
+        private static (string Types, string OnClass, string Declared, string Mapped) InAQuery((string Types, string OnClass, string Declared, string Mapped) map)
+        {
+            return (map.Types, map.OnClass, map.Declared.Replace(Whole, "public partial IQueryable<HDto> MapQ(IQueryable<H> q);", StringComparison.Ordinal),
+                map.Mapped.Replace("MapH(new H())", "MapQ(new[] { new H() }.AsQueryable()).First()", StringComparison.Ordinal));
+        }
+
+        private static bool IsInAQuery(string map)
+        {
+            return map.EndsWith(", in a query", StringComparison.Ordinal);
+        }
 
         /// <summary>
         ///     The forms of a directive about <c>Number</c>, which holds 5 where none is followed: what stands on the mapper class,
@@ -111,12 +133,21 @@ namespace DwarfMapper.Generator.Tests
             ("guarded for the pair", "[MapProperty<Item, Dst>(\"Number\", \"Number\", When = \"Never\")]", Never, 0),
             ("guarded for the pair a method declares", "[MapProperty<Item, Dst>(\"Number\", \"Number\", When = \"Never\")]", "public partial Dst One(Item i);" + Never, 0),
             (ByItsMethod + "guarded", "", "[MapProperty(\"Number\", \"Number\", When = \"Never\")] public partial Dst One(Item i);" + Never, 0),
+            ("ignored for the pair a query declares", "[MapIgnore<Dst>(\"Number\")]", Query, 0),
+            ("ignored on the mapper, a query declares the pair", "[MapIgnore(\"Number\")]", Query, 0),
+            ("named for the pair a query declares", "[MapProperty<Item, Dst>(\"Other\", \"Number\")]", Query, 7),
+            (ByItsMethod + "ignored, and a query says nothing", "", "[MapIgnore(\"Number\")] public partial Dst One(Item i); " + Query, 0),
+            (ByItsQuery + "ignored", "", "[MapIgnore(\"Number\")] " + Query, 0),
+            (ByItsQuery + "named", "", "[MapProperty(\"Other\", \"Number\")] " + Query, 7),
+            (ByItsQuery + "given a value", "", "[MapValue(\"Number\", 3)] " + Query, 3),
         ];
 
         /// <summary>What a constructor's parameter does not take: a value (DWARF042) and a guard (DWARF050).</summary>
         private static readonly string[] OnlyForSettable = ["a value", "guarded"];
 
         private const string ByItsMethod = "by the pair's method: ";
+        private const string ByItsQuery = "by the pair's query: ";
+        private const string Query = "public partial IQueryable<Dst> Query(IQueryable<Item> q);";
         private const string Value = "[MapValue<Dst>(\"Number\", 3)]";
         private const string Twice = " private static int Twice(int n) => 2 * n;";
         private const string Never = " private static bool Never(Item i) => false;";
@@ -133,8 +164,13 @@ namespace DwarfMapper.Generator.Tests
             foreach (var map in Maps.Keys)
             {
                 rows.Add(map, "ItemDto", Default);
-                rows.Add(map, "ItemDto", SetNull);
-                rows.Add(map, "ItemDto", Preserve);
+
+                // A query keeps no track of the objects it makes, and is refused in a mapper that does.
+                if (!IsInAQuery(map))
+                {
+                    rows.Add(map, "ItemDto", SetNull);
+                    rows.Add(map, "ItemDto", Preserve);
+                }
 
                 // Only a class can be written into, member by member.
                 if (map != "the pair, into an object")
@@ -154,20 +190,47 @@ namespace DwarfMapper.Generator.Tests
             ArgumentNullException.ThrowIfNull(map);
             var (types, onClass, declared, mapped) = Maps[map];
 
-            var forms = Forms.Where(form => destination != "ItemRecord" || !OnlyForSettable.Any(kind => form.Form.Contains(kind, StringComparison.Ordinal))).ToArray();
+            var forms = Forms.Where(form => CanBeFollowed(form.Form, map, destination, mode)).ToArray();
             var mappers = forms.Select((form, i) =>
                 // The wrapper's map declares the pair by itself, and an attribute may do that once.
                 $"{mode} {onClass} {(onClass.Length > 0 && onClass.Contains("<Item, Dst>", StringComparison.Ordinal) ? form.OnClass.Replace("[GenerateMap<Item, Dst>]", "", StringComparison.Ordinal) : form.OnClass)}\n" +
                 $"public partial class M{Text(i)} {{ {declared} {form.Declared} }}\n");
             var reads = forms.Select((form, i) => $"\"{form.Form}: \" + Read.Number(() => {mapped.Replace("Mapper", "M" + Text(i), StringComparison.Ordinal)})");
-            var source = Head + (types + "\n" + string.Concat(mappers) + "public static class Probe { public static string Run() => string.Join(\"\\n\", " + string.Join(",\n", reads) + "); }")
+            // A query asks for a decision about each reference that may be null, so there the types say which are not.
+            var source = (IsInAQuery(map) ? "#nullable enable\n" : "") + Head + (types + "\n" + string.Concat(mappers) + "public static class Probe { public static string Run() => string.Join(\"\\n\", " + string.Join(",\n", reads) + "); }")
                 .Replace("Dst", destination, StringComparison.Ordinal);
 
             // The method of a pair speaks for its own map. Another map of the pair has attributes of its own.
             var itsOwn = map.StartsWith("the pair, ", StringComparison.Ordinal);
-            var expected = forms.Select(form => $"{form.Form}: {Text(itsOwn && form.Form.StartsWith(ByItsMethod, StringComparison.Ordinal) ? 5 : form.Number)}");
+            var expected = forms.Select(form =>
+            {
+                var isOfAnother = (itsOwn && form.Form.StartsWith(ByItsMethod, StringComparison.Ordinal)) ||
+                                  // Only a query goes by what a query says.
+                                  ((itsOwn || !IsInAQuery(map)) && form.Form.StartsWith(ByItsQuery, StringComparison.Ordinal));
+                return $"{form.Form}: {Text(isOfAnother ? 5 : form.Number)}";
+            });
 
             Assert.Equal(string.Join("\n", expected), Run(source));
+        }
+
+        /// <summary>Whether a form has a meaning there. One that has none is refused, which other rows are about.</summary>
+        private static bool CanBeFollowed(string form, string map, string destination, string mode)
+        {
+            bool Says(string what) => form.Contains(what, StringComparison.Ordinal);
+
+            if (destination == "ItemRecord" && OnlyForSettable.Any(Says))
+            {
+                return false;
+            }
+
+            // An expression tree calls no method of ours, and cannot leave an argument out.
+            if (IsInAQuery(map) && (Says("converted") || Says("guarded")))
+            {
+                return false;
+            }
+
+            return !(destination == "ItemRecord" && Says("ignored") && (IsInAQuery(map) || Says("query"))) &&
+                   (mode == Default || !Says("query"));
         }
 
         public static TheoryData<string, string, string> Wholes()

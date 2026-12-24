@@ -324,7 +324,7 @@ the build error `DWARF060` — declare those as named `partial` methods instead.
 `[MapProperty<TSource, TTarget>(...)]`, `[MapIgnore<TTarget>(...)]` and `[MapValue<TTarget>(...)]` declared on the
 class configure a `[GenerateMap]` pair — or an auto-synthesized nested or collection-element pair — wherever that pair
 is mapped, so a fully configured mapper, nested renames included, needs no `partial` method at all. An update-into of
-the pair follows them too. An attribute that matches no mapped pair is `DWARF056`.
+the pair and a query over it follow them too. An attribute that matches no mapped pair is `DWARF056`.
 
 <!-- snippet: nested-list-config-ergonomic -->
 ```csharp
@@ -734,6 +734,13 @@ inlined into the expression tree. Only members needing a runtime conversion — 
 custom `Use=`, a non-translatable collection/dictionary target (`HashSet`/`ISet`/immutable/`Dictionary`), or reference
 handling — and those that lead back to a type already being built are rejected as `DWARF028` (with a reason); do those with
 a runtime mapper instead.
+
+**What the mapper says of a pair holds in a query.** The projected object goes by the attributes of its own method, then by
+those of the class. An object inside it goes, member by member, by a query for its pair
+(`partial IQueryable<TInnerDto> Inner(IQueryable<TInner> q)`), then by the pair's map, then by the class. So where a map
+uses something that a query cannot, such as `Use =`, a query for the pair can name another source for that one member, and
+the rest of what the map says still holds. Two maps of one pair that say different things about it, or two queries, are
+`DWARF028`.
 
 The tree is built once per process, and every projection also exposes it as a static `{Method}Expression`
 (`OrderMapper.ProjectExpression`), so you can compose it into your own query:

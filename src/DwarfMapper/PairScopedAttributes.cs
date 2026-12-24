@@ -18,9 +18,9 @@ namespace DwarfMapper
     /// </code>
     ///     <para>
     ///         The linkage applies <b>wherever</b> the <c>(TSource → TTarget)</c> pair is mapped — a top-level
-    ///         <c>[GenerateMap]</c> pair, an auto-synthesized nested/collection-element pair, <b>or</b> an update-into of
-    ///         the pair — unless a declared <c>partial</c> method for that pair overrides it. A pair-scoped attribute that
-    ///         matches no mapped pair is <c>DWARF056</c>.
+    ///         <c>[GenerateMap]</c> pair, an auto-synthesized nested/collection-element pair, an update-into of the pair,
+    ///         <b>or</b> a query over it — unless a declared <c>partial</c> method for that pair overrides it. A pair-scoped
+    ///         attribute that matches no mapped pair is <c>DWARF056</c>.
     ///     </para>
     /// </summary>
     /// <typeparam name="TSource">The source type of the pair this linkage configures.</typeparam>

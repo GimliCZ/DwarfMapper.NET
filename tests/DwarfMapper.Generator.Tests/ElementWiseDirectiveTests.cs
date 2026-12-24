@@ -49,8 +49,8 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>
         ///     The other side of the same filter: where the class-level ignore DOES name a member of the element
-        ///     pair's target, the caller has excluded it on three overloads and not on this one, and that is the
-        ///     divergence <c>DWARF090</c> exists to state. Without this test the fix above could be "never report
+        ///     pair's target and the class declares no map of that pair, the elements are copied whole, and that is what
+        ///     <c>DWARF090</c> exists to state. Without this test the fix above could be "never report
         ///     the class site", which would silently re-open finding D1's class-site half.
         /// </summary>
         [Fact]
@@ -66,7 +66,6 @@ namespace DwarfMapper.Generator.Tests
                              [MapIgnore("Id")]
                              public partial class M
                              {
-                                 public partial Dst Map(Src s);
                                  public partial void MapSpan(ReadOnlySpan<Src> src, Span<Dst> dst);
                              }
                              """;
@@ -74,6 +73,54 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("[MapIgnore<Dst>(\"Id\")]",
                 reported[0].GetMessage(CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     Where the class declares a map of the element pair, its ignore holds for that pair wherever it is met, and for the
+        ///     elements of a span or a stream too. The report said that it did not reach them, and offered the form that names the
+        ///     pair for something that was done already (round 37, M-37).
+        /// </summary>
+        [Theory]
+        [InlineData("", "public partial Dst One(Src s);", "MapSpan")]
+        [InlineData("[GenerateMap<Src, Dst>]", "", "MapSpan")]
+        [InlineData("", "public partial void Put(Src s, Dst into);", "MapSpan")]
+        [InlineData("", "public partial Dst With(Src s, string text);", "MapSpan")]
+        [InlineData("", "public partial IQueryable<Dst> Project(IQueryable<Src> q);", "MapSpan")]
+        [InlineData("", "public partial Dst One(Src s);", "MapStream")]
+        public void Class_level_MapIgnore_is_not_reported_where_the_class_declares_the_element_pair(string onClass, string declared, string map)
+        {
+            var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit($$"""
+                using System;
+                using System.Collections.Generic;
+                using System.Linq;
+                using System.Threading.Tasks;
+                using DwarfMapper;
+                namespace Demo;
+                public class Src { public int Id { get; set; } = 5; public string Name { get; set; } = "name"; }
+                public class Dst { public int Id { get; set; } public string Name { get; set; } = ""; }
+                [DwarfMapper] [MapIgnore("Id")] {{onClass}}
+                public partial class M
+                {
+                    {{declared}}
+                    public partial {{(map == "MapSpan" ? "void MapSpan(ReadOnlySpan<Src> src, Span<Dst> dst)" : "IAsyncEnumerable<Dst> MapStream(IAsyncEnumerable<Src> src)")}};
+                }
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        {{(map == "MapSpan"
+                            ? "var made = new Dst[1]; new M().MapSpan(new Src[] { new() }, made); var one = made[0];"
+                            : "var one = First(new M().MapStream(One())).GetAwaiter().GetResult();")}}
+                        return one.Id + " " + one.Name;
+                    }
+                    private static async IAsyncEnumerable<Src> One() { await Task.Yield(); yield return new Src(); }
+                    private static async Task<Dst> First(IAsyncEnumerable<Dst> all) { await foreach (var one in all) return one; throw new InvalidOperationException(); }
+                }
+                """);
+
+            Assert.Empty(errors);
+            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF090");
+            Assert.Equal("0 name", assembly!.GetType("Demo.Probe")!.GetMethod("Run")!.Invoke(null, null));
         }
 
         /// <summary>
@@ -138,6 +185,28 @@ namespace DwarfMapper.Generator.Tests
                              }
                              """;
             GeneratorAssert.Reports(s, "DWARF090");
+        }
+
+        /// <summary>And also where the class declares a map of the element pair: only what stands on the class holds for that.</summary>
+        [Fact]
+        public void Method_level_MapIgnore_on_the_span_method_is_reported_where_the_class_declares_the_element_pair()
+        {
+            const string s = """
+                             using System;
+                             using DwarfMapper;
+                             namespace Demo;
+                             public class Src { public int Id { get; set; } }
+                             public class Dst { public int Id { get; set; } }
+                             [DwarfMapper]
+                             public partial class M
+                             {
+                                 public partial Dst One(Src s);
+                                 [MapIgnore("Id")]
+                                 public partial void MapSpan(ReadOnlySpan<Src> src, Span<Dst> dst);
+                             }
+                             """;
+            Assert.StartsWith("[MapIgnore(\"Id\")] on this mapping method does not reach 'MapSpan'",
+                Assert.Single(GeneratorAssert.Reports(s, "DWARF090")).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         /// <summary>

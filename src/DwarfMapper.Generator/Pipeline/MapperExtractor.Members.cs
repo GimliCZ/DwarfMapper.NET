@@ -721,7 +721,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    diagnostics.Add(ignored is not null ? IgnoredParameter(param, ignored, location)
+                    diagnostics.Add(ignored is not null ? IgnoredParameter(param, ignored, location, "Give the parameter a default, map it")
                         : retired is not null ? RetiredParameter(param, retired, location, "Give the parameter a default, name the member in a [MapProperty] to map it all the same")
                         : new DiagnosticInfo(DiagnosticDescriptors.ConstructorParameterUnmapped, location, param.Name));
                     allOk = false;
@@ -903,34 +903,29 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.</summary>
         private static DiagnosticInfo IgnoredRequired(string member, LocationInfo? location)
         {
-            return RequiredLeftOut(member, location, $"Supply a placeholder with [MapValue(\"{member}\", …)], map it");
-        }
-
-        /// <summary>The same for any member that is left out, with the <paramref name="ways" /> out where it is.</summary>
-        private static DiagnosticInfo RequiredLeftOut(string member, LocationInfo? location, string ways)
-        {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
                 location,
                 member,
                 MemberName: member,
-                MessageArg2: $"it is `required`, so an object initializer that omits it does not compile (CS9035). {ways}, or drop `required` " +
-                             "from the member");
+                MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). Supply a placeholder with " +
+                             $"[MapValue(\"{member}\", …)], map it, or drop `required` from the member");
         }
 
         /// <summary>
         ///     DWARF079 for an ignored member that a constructor's <paramref name="parameter" /> sets. C# has no call that leaves
-        ///     out a parameter without a default, and a value made up for it would be a mapping nobody wrote.
+        ///     out a parameter without a default, and a value made up for it would be a mapping nobody wrote. The other ways out differ
+        ///     by where the call stands (<paramref name="ways" />).
         /// </summary>
-        private static DiagnosticInfo IgnoredParameter(IParameterSymbol parameter, string member, LocationInfo? location)
+        private static DiagnosticInfo IgnoredParameter(IParameterSymbol parameter, string member, LocationInfo? location, string ways)
         {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
                 location,
                 member,
                 MemberName: member,
-                MessageArg2: $"the constructor of '{parameter.ContainingType.ToDisplayString()}' has to be given its parameter '{parameter.Name}'. Give the " +
-                             "parameter a default, map it from another source member with [MapProperty], or mark a constructor without it " +
+                MessageArg2: $"the constructor of '{parameter.ContainingType.ToDisplayString()}' has to be given its parameter '{parameter.Name}'. {ways} " +
+                             "from another source member with [MapProperty], or mark a constructor without it " +
                              "[DwarfMapperConstructor]; an ignore meant for another map belongs on the method of that map, or in " +
                              $"[MapIgnore<TTarget>(\"{member}\")]");
         }

@@ -394,41 +394,123 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol source,
             ITypeSymbol target)
         {
-            var (pairNamed, pairExtras) = MatchPairProps(decls.PairProps, source, target);
-            var ignored = MatchPairIgnores(decls.PairIgnores, target);
-            var pairValues = MatchPairValues(decls.PairValues, target);
-            if (method is not null || Declares(decls, source, target))
+            return WithThoseOfTheClass(decls, method is null ? null : DirectivesOn(method, named), source, target);
+        }
+
+        /// <summary>
+        ///     The same for an object of the pair inside a query: what a query for the pair says of a member, else what the pair's map says
+        ///     of it, else the class.
+        /// </summary>
+        /// <param name="decls">What the class declares.</param>
+        /// <param name="query">A query for the pair, or <see langword="null" /> when the mapper has none.</param>
+        /// <param name="map">The pair's map, or <see langword="null" /> when none is declared.</param>
+        /// <param name="source">The pair's source.</param>
+        /// <param name="target">The pair's destination.</param>
+        /// <remarks>
+        ///     Member by member. What a query cannot do is refused, and the way out is to say on a query for the pair what holds in one.
+        ///     Were that said in place of everything the map says, a directive about one member would fill another that the map leaves out.
+        /// </remarks>
+        private static PairDirectives DirectivesInAQuery(MapperDeclarations decls, IMethodSymbol? query, IMethodSymbol? map, ITypeSymbol source, ITypeSymbol target)
+        {
+            var own = map is null ? null : DirectivesOn(map, NamedOn(decls, map, source, target));
+            if (query is not null)
             {
-                ignored.UnionWith(decls.ClassIgnores);
+                var first = DirectivesOn(query, ReadExplicitMaps(query));
+                own = own is null ? first : Over(first, own);
             }
 
-            if (method is null)
+            return WithThoseOfTheClass(decls, own, source, target);
+        }
+
+        /// <summary>What <paramref name="upper" /> says, and what <paramref name="lower" /> says of the members that it does not speak of.</summary>
+        private static PairDirectives Over(PairDirectives upper, PairDirectives lower)
+        {
+            var spokenOf = new HashSet<string>(upper.Ignored, StringComparer.Ordinal);
+            spokenOf.UnionWith(upper.Named.Select(map => map.Target));
+            spokenOf.UnionWith(upper.Values.Select(value => value.Target));
+
+            // To speak of an object is to speak of what a path leads to inside it.
+            bool IsLeft(string target) => !spokenOf.Contains(target.Split('.')[0]);
+
+            return lower with
             {
-                return new PairDirectives(pairNamed, pairExtras, null, ignored, pairValues, [], [], [], [], ClassIgnoredSources(decls));
-            }
+                Named = [.. upper.Named, .. lower.Named.Where(map => IsLeft(map.Target))],
+                Extras = [.. upper.Extras, .. lower.Extras.Where(extra => IsLeft(extra.Target))],
+                Ignored = new HashSet<string>(upper.Ignored.Concat(lower.Ignored.Where(IsLeft)), IgnoreNameComparer),
+                Values = [.. upper.Values, .. lower.Values.Where(value => IsLeft(value.Target))],
 
-            ignored.UnionWith(ReadIgnores(method));
+                // For a member that both could give, the object the first one flattens is asked, and the other is no second candidate.
+                FlattenRoots = upper.FlattenRoots.Count > 0 ? upper.FlattenRoots : lower.FlattenRoots,
+                IgnoredSources = new HashSet<string>(upper.IgnoredSources.Concat(lower.IgnoredSources), StringComparer.Ordinal)
+            };
+        }
 
-            // A guard and a substitute go with the directive they stand in, so with those of the class that the method leaves.
-            var ofTheMethod = new HashSet<string>(named.Select(map => map.Target), StringComparer.Ordinal);
-            return new PairDirectives(WithThoseOfThePair(named, pairNamed, map => map.Target),
-                [.. ReadMapPropertyExtras(method), .. pairExtras.Where(extra => !ofTheMethod.Contains(extra.Target))],
+        /// <summary>
+        ///     The <c>[MapProperty]</c> directives of a declared map, with those a <c>[ReverseMap]</c> brings. What these have to
+        ///     report is reported at the method.
+        /// </summary>
+        private static List<(string Source, string Target, string? Use, bool AllowNull)> NamedOn(MapperDeclarations decls, IMethodSymbol map, ITypeSymbol source, ITypeSymbol target)
+        {
+            var named = ReadExplicitMaps(map);
+            named.AddRange(CollectReverseRenames(decls.ClassSymbol, map, source, target, named, new List<DiagnosticInfo>(), null));
+            return named;
+        }
+
+        /// <summary>What stands on a method, whose <c>[MapProperty]</c> directives are <paramref name="named" />.</summary>
+        private static PairDirectives DirectivesOn(IMethodSymbol method, List<(string Source, string Target, string? Use, bool AllowNull)> named)
+        {
+            return new PairDirectives(named,
+                ReadMapPropertyExtras(method),
                 ReadStringFormats(method),
-                ignored,
-                WithThoseOfThePair(ReadMapValues(method), pairValues, value => value.Target),
+                new HashSet<string>(ReadIgnores(method), IgnoreNameComparer),
+                ReadMapValues(method),
                 ReadFlattenRoots(method),
                 ReadReinterpretMembers(method),
                 ReadShareMembers(method),
                 ReadDenseEnumKeys(method),
-                IgnoredSourcesFor(decls, method));
+                new HashSet<string>(ReadIgnoreSources(method), StringComparer.Ordinal));
+        }
+
+        /// <summary>
+        ///     What the methods of a pair say (<paramref name="own" />, <see langword="null" /> when it has none), and what the class says of
+        ///     the pair where they are silent about a member.
+        /// </summary>
+        private static PairDirectives WithThoseOfTheClass(MapperDeclarations decls, PairDirectives? own, ITypeSymbol source, ITypeSymbol target)
+        {
+            var (pairNamed, pairExtras) = MatchPairProps(decls.PairProps, source, target);
+            var ignored = MatchPairIgnores(decls.PairIgnores, target);
+            var pairValues = MatchPairValues(decls.PairValues, target);
+            if (ClassIgnoresSpeakOf(decls, source, target))
+            {
+                ignored.UnionWith(decls.ClassIgnores);
+            }
+
+            var ignoredSources = new HashSet<string>(decls.ClassIgnoreSources, StringComparer.Ordinal);
+            if (own is null)
+            {
+                return new PairDirectives(pairNamed, pairExtras, null, ignored, pairValues, [], [], [], [], ignoredSources);
+            }
+
+            ignored.UnionWith(own.Ignored);
+            ignoredSources.UnionWith(own.IgnoredSources);
+
+            // A guard and a substitute go with the directive they stand in, so with those of the class that the method leaves.
+            var ofTheMethod = new HashSet<string>(own.Named.Select(map => map.Target), StringComparer.Ordinal);
+            return own with
+            {
+                Named = WithThoseOfThePair(own.Named, pairNamed, map => map.Target),
+                Extras = [.. own.Extras, .. pairExtras.Where(extra => !ofTheMethod.Contains(extra.Target))],
+                Ignored = ignored,
+                Values = WithThoseOfThePair(own.Values, pairValues, value => value.Target),
+                IgnoredSources = ignoredSources
+            };
         }
 
         /// <summary>The <paramref name="own" /> directives of a method, and those <paramref name="ofThePair" /> for a member it does not name.</summary>
         private static List<T> WithThoseOfThePair<T>(List<T> own, List<T> ofThePair, Func<T, string> target)
         {
             var named = new HashSet<string>(own.Select(target), StringComparer.Ordinal);
-            own.AddRange(ofThePair.Where(directive => !named.Contains(target(directive))));
-            return own;
+            return [.. own, .. ofThePair.Where(directive => !named.Contains(target(directive)))];
         }
 
         /// <summary>What the mapper says about one pair of types, for one map of it (<see cref="DirectivesOf" />).</summary>

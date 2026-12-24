@@ -1116,30 +1116,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The source members this mapper disowns for <paramref name="method" /> — class-level
-        ///     <c>[MapIgnoreSource]</c> plus the method's own, by their REAL source spelling. Read by the DWARF064
-        ///     shadow rule, whose message names <c>[MapIgnoreSource]</c> as the way to declare a shadow
-        ///     intentional; until it was threaded through, that remedy was inert. Same construction as the
-        ///     source-coverage set in <c>EmitSourceCoverage</c>, so the two rules agree on what "disowned" means.
-        /// </summary>
-        private static HashSet<string> IgnoredSourcesFor(MapperDeclarations decls, IMethodSymbol method)
-        {
-            var set = new HashSet<string>(decls.ClassIgnoreSources, StringComparer.Ordinal);
-            foreach (var s in ReadIgnoreSources(method))
-                set.Add(s);
-            return set;
-        }
-
-        /// <summary>
-        ///     Class-level <c>[MapIgnoreSource]</c> only — for synthesized pairs, which have no declared method
-        ///     to read a method-level set from.
-        /// </summary>
-        private static HashSet<string> ClassIgnoredSources(MapperDeclarations decls)
-        {
-            return new HashSet<string>(decls.ClassIgnoreSources, StringComparer.Ordinal);
-        }
-
-        /// <summary>
         ///     Everything <c>ExtractCore</c> does for ONE declared method of the mapper — the body of its
         ///     per-method loop, which was 1,386 lines inline.
         /// </summary>
@@ -1846,7 +1822,7 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics);
                 if (ReportElementWiseDirectiveGaps(method,
-                        decls.ClassSymbol,
+                        decls,
                         asSrcElem,
                         asDstElem,
                         policy,
@@ -1963,7 +1939,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            if (method.Parameters.Length == 1 && IsQueryable(method.ReturnType, out var projTarget) && IsQueryable(method.Parameters[0].Type, out var projSource) && projTarget is INamedTypeSymbol projTargetNamed)
+            if (IsQuery(method, out var projSource, out var projTarget) && projTarget is INamedTypeSymbol projTargetNamed)
             {
                 // Everything this projection method reports lands at or after this index, and that is what
                 // makes a refusal ATTRIBUTABLE to one method rather than to the class (TASKS.md I14 — see
@@ -1980,8 +1956,6 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics);
 
-                var projIgnores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-                foreach (var i in ReadIgnores(method)) projIgnores.Add(i);
                 JudgeUnscopedIgnores(decls.ClassIgnores,
                     acc.LiveClassIgnores,
                     method,
@@ -2035,30 +2009,11 @@ namespace DwarfMapper.Generator.Pipeline
                 // the option entirely before this.
                 var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
                 var projConsumedSources = new HashSet<string>(StringComparer.Ordinal);
-                // Both [Flatten] and [MapValue] are threaded, and they arrive from opposite
-                // directions worth keeping distinct. A flattened leaf is `__s.Root.Leaf`, the navigation
-                // access every query provider translates (D10). A [MapValue] constant becomes a literal
-                // in the SELECT, and the object-initializer argument that makes SkipNullSourceMembers
-                // untranslatable below does NOT reach it: a constant assignment reads nothing
-                // from the destination, so there is no "current value" it could need. Its Use= form is
-                // the one part a provider cannot take, and that is refused rather than dropped.
-                var said = new PairDirectives(ReadExplicitMaps(method),
-                    ReadMapPropertyExtras(method),
-                    null,
-                    projIgnores,
-                    ReadMapValues(method),
-                    ReadFlattenRoots(method),
-                    [],
-                    [],
-                    [],
-                    IgnoredSourcesFor(decls, method));
-                var projDiagnosticsStart = acc.Diagnostics.Count;
-                var projMembers = ResolveProjectionMembers(
-                    projSource,
-                    projTargetNamed,
-                    said,
-                    new ProjectionPlace("__s", "", 0),
-                    new ProjectionRequest(new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
+                // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
+                // item D). What a provider cannot take of it is refused member by member, never dropped.
+                var ownMaps = ReadExplicitMaps(method);
+                var said = DirectivesOf(decls, method, ownMaps, projSource, projTargetNamed);
+                var projRequest = new ProjectionRequest(new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                         CaseInsensitive: policy.CaseInsensitive,
                         AutoNest: projAutoNest,
                         // I19: the FIFTH reader of NullCollections, and the endpoint that never read it.
@@ -2095,14 +2050,26 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, projSource, projTargetNamed, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters), methodLocation, projDiagStart,
-                        new Dictionary<string, bool>(StringComparer.Ordinal) { [PairOf(projSource, projTargetNamed)] = true }),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
+                    decls,
+                    policy.SkipNullSrc,
+                    methodLocation,
+                    projDiagStart,
+                    new ProjectionPlace("__s", "", 0),
+                    method);
+                projRequest.Pairs[PairOf(projSource, projTargetNamed)] = true;
+                var projDiagnosticsStart = acc.Diagnostics.Count;
+                var projMembers = ResolveProjectionMembers(
+                    projSource,
+                    projTargetNamed,
+                    said,
+                    projRequest,
                     projConsumedSources,
                     acc.Diagnostics);
 
                 // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
                 // reports in this window, and this is the one place they all pass through.
-                SettleProjectionNullReports(said.Named, acc.Diagnostics, projDiagnosticsStart, methodLocation);
+                SettleProjectionNullReports(ownMaps, projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
 
                 // Source-side completeness for projection. The resolver already knows which source members it
                 // read, so this needed tracking rather than new analysis — it was simply never asked.
@@ -2166,8 +2133,7 @@ namespace DwarfMapper.Generator.Pipeline
             string? reason = null;
             var projectionsOfThisName = 0;
             foreach (var m in method.ContainingType.GetMembers(method.Name))
-                if (m is IMethodSymbol candidate && candidate.Parameters.Length == 1 &&
-                    IsQueryable(candidate.ReturnType, out _) && IsQueryable(candidate.Parameters[0].Type, out _))
+                if (m is IMethodSymbol candidate && IsQuery(candidate, out _, out _))
                 {
                     projectionsOfThisName++;
                 }
@@ -2645,7 +2611,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
                 if (ReportElementWiseDirectiveGaps(method,
-                        decls.ClassSymbol,
+                        decls,
                         spanSrcElem,
                         spanDstElem,
                         policy,
@@ -3293,12 +3259,50 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static IMethodSymbol? DeclaredPartialFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
         {
+            return DeclaredMapsFor(decls, src, tgt).FirstOrDefault();
+        }
+
+        /// <summary>Every declared map that can be the pair's (<see cref="DeclaredPartialFor" />), in the order of the declarations.</summary>
+        private static IEnumerable<IMethodSymbol> DeclaredMapsFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
             return decls.ClassSymbol.GetMembers()
                         .OfType<IMethodSymbol>()
-                        .FirstOrDefault(m => decls.Own.IsMap(m) && m.Parameters.Length == 1 &&
-                                             SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
-                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
-                                             !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
+                        .Where(m => decls.Own.IsMap(m) && m.Parameters.Length == 1 &&
+                                    SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
+                                    SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
+                                    !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
+        }
+
+        /// <summary>The mapper's queries over the pair, in the order of the declarations.</summary>
+        private static IEnumerable<IMethodSymbol> QueriesFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return decls.ClassSymbol.GetMembers()
+                        .OfType<IMethodSymbol>()
+                        .Where(m => decls.Own.IsMap(m) && IsQuery(m, out var read, out var made) &&
+                                    SymbolEqualityComparer.Default.Equals(read, src) && SymbolEqualityComparer.Default.Equals(made, tgt));
+        }
+
+        /// <summary>
+        ///     Why none of <paramref name="methods" />, which map one pair, speaks for it: two of them say different things about its
+        ///     members, and to take one would be to drop what the other says. <see langword="null" /> when they agree.
+        /// </summary>
+        private static string? WhyNoneSpeaksForThePair(List<IMethodSymbol> methods, string mapped)
+        {
+            var other = methods.Find(method => !StringComparer.Ordinal.Equals(SaidOfMembers(method), SaidOfMembers(methods[0])));
+            return other is null
+                ? null
+                : $"{mapped} by '{methods[0].Name}' and '{other.Name}', which say different things about its members; give them the same " +
+                  "directives, or move one to another mapper";
+
+            // What an expression tree could follow, or has to refuse. The order the directives are written in says nothing.
+            static string SaidOfMembers(IMethodSymbol method)
+            {
+                return string.Join("\n", method.GetAttributes()
+                    .Where(attribute => KnownNames.AttributeClassName(attribute.AttributeClass) is
+                        KnownNames.MapPropertyFqn or KnownNames.MapIgnoreFqn or KnownNames.MapValueFqn or KnownNames.FlattenFqn or KnownNames.Ns + "." + KnownNames.MapNullSkip)
+                    .Select(attribute => attribute.ToString())
+                    .OrderBy(text => text, StringComparer.Ordinal));
+            }
         }
 
         /// <summary>
@@ -3416,6 +3420,15 @@ namespace DwarfMapper.Generator.Pipeline
                        Same(UpdatedTarget(method) ?? method.ReturnType, target));
 
             static bool Same(ITypeSymbol a, ITypeSymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
+        }
+
+        /// <summary>
+        ///     Whether a <c>[MapIgnore]</c> on the class speaks of this pair wherever it is met: the class declares a map of it
+        ///     (<see cref="Declares" />), or a query over it.
+        /// </summary>
+        private static bool ClassIgnoresSpeakOf(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            return Declares(decls, source, target) || QueriesFor(decls, source, target).Any();
         }
 
         // ── Drain the NestedMappingRegistry queue ────────────────────────────────
@@ -3594,16 +3607,11 @@ namespace DwarfMapper.Generator.Pipeline
             // mapped, with no diagnostic.
             var declaredPartial = DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, nestedSrc, nestedTgt);
             var isGeneratedPair = IsGeneratedPair(decls, nestedSrc, nestedTgt);
-            List<(string Source, string Target, string? Use, bool AllowNull)> named = [];
-            if (declaredPartial is not null)
-            {
-                named = ReadExplicitMaps(declaredPartial);
-                // Inherited [ReverseMap] renames too; what they have to report was reported at the method.
-                named.AddRange(CollectReverseRenames(decls.ClassSymbol, declaredPartial, nestedSrc, nestedTgt,
-                    named, new List<DiagnosticInfo>(), nestedOrigin));
-            }
-
-            var said = DirectivesOf(decls, declaredPartial, named, nestedSrc, nestedTgt);
+            var said = DirectivesOf(decls,
+                declaredPartial,
+                declaredPartial is null ? [] : NamedOn(decls, declaredPartial, nestedSrc, nestedTgt),
+                nestedSrc,
+                nestedTgt);
 
             // Inform the registry that we are now building this pair's body,
             // so subsequent GetOrReserve calls record edges in the dependency graph.

@@ -1020,7 +1020,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         /// <param name="method">The span or async-stream mapping method.</param>
-        /// <param name="classSymbol">Its mapper class, whose class-scoped directives are dropped here too.</param>
+        /// <param name="decls">What its mapper class declares, and says of a pair that it declares no map of.</param>
         /// <param name="srcElement">The element pair's source type, named in the remedy.</param>
         /// <param name="tgtElement">
         ///     The element pair's target type. Named in the remedy, and — for the CLASS site — the type whose
@@ -1047,7 +1047,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </returns>
         private static bool ReportElementWiseDirectiveGaps(
             IMethodSymbol method,
-            INamedTypeSymbol classSymbol,
+            MapperDeclarations decls,
             ITypeSymbol srcElement,
             ITypeSymbol tgtElement,
             MapperPolicy policy,
@@ -1074,10 +1074,17 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var (symbol, site) in new[]
                      {
-                         ((ISymbol)method, "mapping method"), (classSymbol, "mapper class")
+                         ((ISymbol)method, "mapping method"), (decls.ClassSymbol, "mapper class")
                      })
             {
                 var isClassSite = !ReferenceEquals(symbol, method);
+
+                // What the class leaves out of a pair that it declares is left out of the elements as well.
+                if (isClassSite && ClassIgnoresSpeakOf(decls, srcElement, tgtElement))
+                {
+                    continue;
+                }
+
                 foreach (var ignored in ReadIgnores(symbol))
                 {
                     // A class-level [MapIgnore] is class-WIDE, and being tolerated where it matches nothing is how

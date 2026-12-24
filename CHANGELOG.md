@@ -278,6 +278,17 @@ section must stay under 125,000 characters.
   empty one where it was shared or copied in one block, and threw where its elements were converted. It is no more a
   value to take over than a null is. Fix: where the destination is to be emptied, set the source to
   `ImmutableArray<T>.Empty`.
+- **What the mapper says of a pair holds in a query of the pair, and for an object of the pair inside a query.** A query
+  followed what stands on its own method, and nothing else. What the class says of the pair with
+  `[MapProperty<Order, OrderDto>]`, `[MapIgnore<OrderDto>]` or `[MapValue<OrderDto>]` was reported as matching no pair
+  (`DWARF056`), and an object inside the query was filled by the names of its members alone, whatever its map or the class
+  says. The projected object now goes by its method, then by the class. An object inside goes, member by member, by a query
+  for its pair, then by the pair's map, then by the class. A `[MapIgnore]` on the class holds for a pair that only a query
+  declares as well. What a query cannot do is refused inside as it is for the projected object: a `Use =`, a `When =`, a
+  `NullSubstitute`, a value provider, a null skip and an ignored parameter that has a default are `DWARF028`, an ignored
+  parameter without one is `DWARF079`. Two maps of one pair that say different things about its members, or two queries, are
+  `DWARF028` there. Fix: say on a query for the pair how the member is filled in queries, which goes before the map and the
+  class.
 
 ### New diagnostics
 
@@ -516,6 +527,15 @@ section must stay under 125,000 characters.
   member of the pair is mapped (`[MapProperty<S, T>(…, When = …)]`) and the pair's method maps the member itself, the
   method's directive holds. It was given the class's `When` or `NullSubstitute` all the same, so a value the method asks
   for was left out, or replaced, without a word.
+- **What only a map can follow is refused for the query, not for the mapper.** On a projection method, a `[MapProperty]` into
+  an object inside the destination (`"Address.City"`), and under `AllowNonPublic` a directive that names a non-public member,
+  was reported as a name that does not exist (`DWARF008`, `DWARF009`, `DWARF016`, `DWARF042`). That was not true, and it kept
+  the whole mapper from being generated. It is `DWARF028` now, which withholds that query alone.
+- **A report about a member of an object inside a query names the way to it.** `DWARF010`, `DWARF017`, `DWARF024`, `DWARF028`
+  and `DWARF079` gave the member's name alone, `Id` for `One.Id`, which may be a name of the projected object too.
+- **`DWARF090` no longer says that a `[MapIgnore]` on the mapper does not reach the elements of a span or stream map when it
+  does.** Where the mapper declares a map of the element pair, the ignore holds for the elements too. The warning denied it,
+  and advised a `[MapIgnore<Dst>]` for what had been done.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

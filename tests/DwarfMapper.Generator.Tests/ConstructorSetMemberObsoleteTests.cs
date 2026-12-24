@@ -105,10 +105,9 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Contains("constructor of 'Demo.Dst'", text, StringComparison.Ordinal);
                 Assert.Contains("[DwarfMapperConstructor]", text, StringComparison.Ordinal);
                 Assert.DoesNotContain("[MapIgnore", text, StringComparison.Ordinal);
-                // No default helps in an expression tree, and no directive reaches an object inside one.
+                // No default helps in an expression tree. A directive does, for an object inside one as well.
                 Assert.Equal(!Projected.Contains(form), text.Contains("a default", StringComparison.Ordinal));
-                Assert.Equal(form != "nested projection", text.Contains("[MapProperty]", StringComparison.Ordinal));
-                Assert.Equal(form == "nested projection", text.Contains("at runtime", StringComparison.Ordinal));
+                Assert.Contains("[MapProperty]", text, StringComparison.Ordinal);
             }
 
             Assert.Empty(Reports(source, "DWARF024"));
@@ -117,7 +116,7 @@ namespace DwarfMapper.Generator.Tests
         public static TheoryData<string, string, string> OptedIn()
         {
             var data = new TheoryData<string, string, string>();
-            foreach (var form in Created.Append("projection"))
+            foreach (var form in Created.Concat(Queries))
             {
                 foreach (var shape in new[] { "properties", "positional", "get-only", "settable", "optional", "positional, optional", "required", "two constructors", "record struct" })
                     data.Add(form, shape, "nameof(Dst.Text)");
@@ -156,7 +155,7 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("declared", "'Text'", "[MapValue(\"Text\", …)]")]
         [InlineData("projection", "'Text'", "[MapValue(\"Text\", …)]")]
-        [InlineData("nested projection", "'Item.Text'", "Map this type at runtime")]
+        [InlineData("nested projection", "'Item.Text'", "[MapValue(\"Text\", …)]")]
         public void A_retired_member_the_initializer_has_to_name_is_reported(string form, string named, string remedy)
         {
             var source = Retired(form, "required, no constructor", "");

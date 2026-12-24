@@ -91,44 +91,34 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Settles a projection method's DWARF070 reports once the method is resolved - the method's own window of
-        ///     the class-wide list, from <paramref name="start" />. Two rules, in this order. A report for a member whose
-        ///     <c>[MapProperty]</c> states <c>AllowNull = true</c> is dropped: the null is declared. The rest are kept
-        ///     ONE PER SOURCE MEMBER, the first, exactly as the report-time probe this replaced kept them, so the
-        ///     initializer and constructor bindings of one member - or a rename beside the auto-match - still say it
-        ///     once. The order is the point: deduplicating first let an accepted binding's report stand in for an
-        ///     unaccepted one's, and accepting it then silenced both.
+        ///     the class-wide list, from <paramref name="start" />. They are kept ONE PER SOURCE MEMBER, the first, so the
+        ///     initializer and constructor bindings of one member - or a rename beside the auto-match - say it once. One that a
+        ///     <c>[MapProperty(AllowNull = true)]</c> accepts was not reported (<see cref="ProjectionRequest.AllowedNulls" />),
+        ///     so none stands in for another that nobody accepted.
         /// </summary>
+        /// <param name="ownMaps">The <c>[MapProperty]</c> directives of the method itself.</param>
+        /// <param name="allowedNulls">The members whose null is accepted, each with whether one came.</param>
+        /// <param name="diagnostics">The class's reports.</param>
+        /// <param name="start">Where those about the members of this method begin.</param>
+        /// <param name="location">The method's declaration.</param>
         /// <remarks>
-        ///     An <c>AllowNull</c> no report reached is DWARF116 - but only when the method resolved without an error,
+        ///     An <c>AllowNull</c> no null came for is DWARF116 - but only when the method resolved without an error,
         ///     which is what proves every explicit binding was made. A binding that failed already has the error that
-        ///     says so, and a stale-statement warning on top of it would be about a member that was never mapped.
+        ///     says so, and a stale-statement warning on top of it would be about a member that was never mapped. And only
+        ///     one that stands on this method: what the class or a map says of the pair is for its maps, where a null may come.
         /// </remarks>
         private static void SettleProjectionNullReports(
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
+            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> ownMaps,
+            Dictionary<string, bool> allowedNulls,
             List<DiagnosticInfo> diagnostics,
             int start,
             LocationInfo? location)
         {
-            var allowNull = AllowNullTargets(explicitMaps);
-            var accepted = new HashSet<string>(StringComparer.Ordinal);
-            var resolvedClean = true;
             for (var i = start; i < diagnostics.Count; i++)
             {
                 var d = diagnostics[i];
-                if ((d.SeverityOverride ?? d.Descriptor.DefaultSeverity) == DiagnosticSeverity.Error)
-                {
-                    resolvedClean = false;
-                }
-
                 if (!ReferenceEquals(d.Descriptor, DiagnosticDescriptors.NullableRefSourceToNonNullableTarget))
                 {
-                    continue;
-                }
-
-                if (d.MemberName is { } member && allowNull.Contains(member))
-                {
-                    accepted.Add(member);
-                    diagnostics.RemoveAt(i--);
                     continue;
                 }
 
@@ -143,12 +133,13 @@ namespace DwarfMapper.Generator.Pipeline
                     }
             }
 
-            if (!resolvedClean)
+            if (HasErrorSince(diagnostics, start))
             {
                 return;
             }
 
-            foreach (var target in allowNull.Where(t => !accepted.Contains(t)).OrderBy(t => t, StringComparer.Ordinal))
+            var ownStatements = AllowNullTargets(ownMaps);
+            foreach (var target in allowedNulls.Where(allowed => !allowed.Value && ownStatements.Contains(allowed.Key)).Select(allowed => allowed.Key).OrderBy(t => t, StringComparer.Ordinal))
                 diagnostics.Add(IntentMatchesNothing(target, "nothing in this projection writes a nullable reference straight into it", location));
         }
 
@@ -160,14 +151,36 @@ namespace DwarfMapper.Generator.Pipeline
         ///     stays a separate parameter because it is a SINK, exactly as MemberResolutionContext keeps it out.
         /// </summary>
         /// <param name="Settings">The mapper's policy, as every other kind of map is given it.</param>
+        /// <param name="Decls">What the mapper declares, where each pair that the projection meets is looked up.</param>
+        /// <param name="SkipsNulls">The mapper's <c>SkipNullSourceMembers</c>, for a pair of which nothing else is said.</param>
         /// <param name="Location">The declaration site every diagnostic raised here is reported at.</param>
         /// <param name="Since">Where the projection's reports begin in the sink.</param>
-        /// <param name="Pairs">
-        ///     The one thing here that grows: the pairs of objects the projection has met (<see cref="PairOf" />), each with
-        ///     whether it is being written still.
+        /// <param name="Place">Where the object stands whose members are resolved.</param>
+        /// <param name="Query">
+        ///     The query that speaks for that object: the projection method for the projected one, and for one inside it the mapper's
+        ///     query for its pair, or <see langword="null" /> when there is none.
         /// </param>
-        private sealed record ProjectionRequest(ResolutionSettings Settings, LocationInfo? Location, int Since, Dictionary<string, bool> Pairs)
+        private sealed record ProjectionRequest(
+            ResolutionSettings Settings,
+            MapperDeclarations Decls,
+            bool SkipsNulls,
+            LocationInfo? Location,
+            int Since,
+            ProjectionPlace Place,
+            IMethodSymbol? Query)
         {
+            /// <summary>
+            ///     The pairs of objects the projection has met (<see cref="PairOf" />), each with whether it is being written still.
+            ///     This and <see cref="AllowedNulls" /> grow, one of each for the whole projection.
+            /// </summary>
+            public Dictionary<string, bool> Pairs { get; } = new(StringComparer.Ordinal);
+
+            /// <summary>
+            ///     The members whose <c>[MapProperty]</c> states <c>AllowNull = true</c>, by the way to each
+            ///     (<see cref="ProjectionPlace.Path" />), with whether a null has come for it.
+            /// </summary>
+            public Dictionary<string, bool> AllowedNulls { get; } = new(StringComparer.Ordinal);
+
             /// <summary>
             ///     The compilation every type question is asked against — implicit conversions,
             ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
@@ -198,13 +211,18 @@ namespace DwarfMapper.Generator.Pipeline
                 : StringComparer.Ordinal;
 
             /// <summary>
-            ///     For an object inside the projected one. <c>AutoMatchMembers = false</c> and <c>SkipNullSourceMembers</c> are for the
-            ///     pair of the projection alone, as is the hint about a non-public member.
+            ///     For the object at <paramref name="place" />, inside the projected one. <c>AutoMatchMembers = false</c> is for the pair of
+            ///     the projection alone.
             /// </summary>
-            public ProjectionRequest Inside => this with
+            public ProjectionRequest At(ProjectionPlace place, IMethodSymbol? query, bool skipsNulls)
             {
-                Settings = Settings with { Options = Options with { ExplicitOnly = false, SkipNullSourceMembers = false, AllowNonPublic = false } }
-            };
+                return this with
+                {
+                    Place = place,
+                    Query = query,
+                    Settings = Settings with { Options = Options with { ExplicitOnly = false, SkipNullSourceMembers = skipsNulls } }
+                };
+            }
         }
 
         /// <summary>Where in a projection an object is built.</summary>
@@ -213,20 +231,42 @@ namespace DwarfMapper.Generator.Pipeline
         ///     it <c>__s.Order</c> or the parameter of a <c>.Select</c>, such as <c>__i0</c>. Every deeper access is appended to it,
         ///     so the whole projection is one expression rooted here.
         /// </param>
-        /// <param name="Path">
-        ///     The way to it, ending in a dot, as a report names its members (<c>Order.</c>); empty for the projected object itself.
+        /// <param name="Member">
+        ///     The member it fills, with the way to that (<c>Order.Buyer</c>); empty for the projected object itself.
         /// </param>
         /// <param name="Depth">
         ///     How many nesting levels down it stands. It bounds the recursion (<c>ProjectionMaxDepth</c>) and names the element
         ///     lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        private readonly record struct ProjectionPlace(string Source, string Path, int Depth)
+        private readonly record struct ProjectionPlace(string Source, string Member, int Depth)
         {
             /// <summary>Whether it is part of another object.</summary>
-            public bool IsInside => Path.Length > 0;
+            public bool IsInside => Member.Length > 0;
+
+            /// <summary>What a report puts in front of the name of a member of it.</summary>
+            public string Path => IsInside ? Member + "." : "";
 
             /// <summary>The level its members are read at. The projected object itself is none.</summary>
             public int OfMembers => IsInside ? Depth + 1 : 0;
+
+            /// <summary>
+            ///     A report about one of its members, by the way to that. What a code fix writes, it writes on the method, so it is
+            ///     given only what is the method's own.
+            /// </summary>
+            public DiagnosticInfo Report(DiagnosticInfo report)
+            {
+                return IsInside ? report with { MessageArg = Path + report.MessageArg, MemberName = null } : report;
+            }
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="method" /> is a query: it takes the objects of one type and nothing else, and gives those of
+        ///     another.
+        /// </summary>
+        private static bool IsQuery(IMethodSymbol method, out ITypeSymbol source, out ITypeSymbol target)
+        {
+            source = method.ReturnType;
+            return IsQueryable(method.ReturnType, out target) && method.Parameters.Length == 1 && IsQueryable(method.Parameters[0].Type, out source);
         }
 
         private static bool IsQueryable(ITypeSymbol type, out ITypeSymbol element)
@@ -260,21 +300,19 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static Dictionary<string, (string Name, ITypeSymbol Type)> BuildProjectionSourceLookup(
             ITypeSymbol sourceType,
-            StringComparer comparer,
-            Compilation compilation,
-            LocationInfo? location,
+            ProjectionRequest req,
             List<DiagnosticInfo> diagnostics)
         {
-            var sources = new Dictionary<string, (string Name, ITypeSymbol Type)>(comparer);
+            var sources = new Dictionary<string, (string Name, ITypeSymbol Type)>(req.Comparer);
             // PUBLIC ONLY, deliberately — see ProjectionPublicOnly. Naming the choice at the site rather than
             // inheriting a default is the point of ISSUE-044.
-            foreach (var group in ReadableMembers(sourceType, compilation, ProjectionPublicOnly)
-                         .GroupBy(m => m.Name, comparer))
+            foreach (var group in ReadableMembers(sourceType, req.Compilation, ProjectionPublicOnly)
+                         .GroupBy(m => m.Name, req.Comparer))
             {
                 var members = group.ToList();
                 if (members.Count > 1)
                 {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousMatch, location, group.Key));
+                    diagnostics.Add(req.Place.Report(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousMatch, req.Location, group.Key)));
                     continue;
                 }
 
@@ -313,8 +351,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     cannot express is refused rather than dropped. Of the sources disowned by <c>[MapIgnoreSource]</c> the DWARF064
         ///     shadow rule is told, which this endpoint shares with the create map.
         /// </param>
-        /// <param name="place">Where the object is built.</param>
-        /// <param name="req">The projection method's read-only facts.</param>
+        /// <param name="req">The projection method's read-only facts, and where the object is built.</param>
         /// <param name="consumedSources">
         ///     The set the source names actually read are added to, so the caller can run source-side
         ///     completeness over the projection under <c>RequiredMappingStrategy.Both</c>. A dotted path marks its
@@ -328,12 +365,12 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol sourceType,
             INamedTypeSymbol targetType,
             PairDirectives said,
-            ProjectionPlace place,
             ProjectionRequest req,
             HashSet<string> consumedSources,
             List<DiagnosticInfo> diagnostics)
         {
             var start = diagnostics.Count;
+            var place = req.Place;
             var compilation = req.Compilation;
             var location = req.Location;
             var options = req.Options;
@@ -380,18 +417,19 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            var sources = BuildProjectionSourceLookup(sourceType, comparer, compilation, location, diagnostics);
+            var sources = BuildProjectionSourceLookup(sourceType, req, diagnostics);
 
             // [Flatten] roots, through the SAME walk the runtime resolver uses — one refusal of an invalid root
-            // rather than two that can disagree. PUBLIC ONLY (ProjectionPublicOnly) because a leaf the provider
-            // cannot read is not a leaf this endpoint can pull up, and warnNullableHop: false because DWARF044
+            // rather than two that can disagree. With what AllowNonPublic lets a map read, so a root that the map beside this
+            // one follows is not called a mistake; a leaf that only a map can read is refused at the member it would fill.
+            // warnNullableHop: false because DWARF044
             // describes a null dereference in emitted C#, which a translated path does not perform (the dotted
             // [MapProperty] source below already makes that call, in the same words).
             var flattenInfos = ResolveFlattenInfos(said.FlattenRoots,
                 sourceType,
                 comparer,
                 compilation,
-                ProjectionPublicOnly,
+                options.AllowNonPublic,
                 false,
                 location,
                 diagnostics);
@@ -405,6 +443,30 @@ namespace DwarfMapper.Generator.Pipeline
                 .OrderBy(m => m.Name, StringComparer.Ordinal)
                 .ToList();
 
+            // A member that AllowNonPublic lets a map set, and that no expression tree can.
+            bool IsSetByMapsAlone(string name)
+            {
+                return options.AllowNonPublic && !writableByName.ContainsKey(name) &&
+                       WritableMembers(targetType, compilation, true).Any(m => StringComparer.Ordinal.Equals(m.Name, name));
+            }
+
+            const string setByMapsAlone = "it is non-public and AllowNonPublic is not honoured by projection (an expression tree is built from " +
+                                          "the public surface); map this member at runtime, or make it public";
+
+            // What the query that speaks for the object says itself. That is the thing to change when it asks for more than an expression
+            // tree can do; what a map or the class asks for may be right for every map, and a query for the pair can say otherwise.
+            var ofTheQuery = new HashSet<string>(StringComparer.Ordinal);
+            if (req.Query is { } query)
+            {
+                ofTheQuery.UnionWith(ReadExplicitMaps(query).Select(map => map.Target));
+                ofTheQuery.UnionWith(ReadMapValues(query).Select(value => value.Target));
+            }
+
+            void RefuseWhatIsAsked(string member, string reason, string directive)
+            {
+                EmitDwarf028(diagnostics, location, place.Path + member, reason + OrOnAQuery(ofTheQuery.Contains(member), $"a [{directive}] for the member"));
+            }
+
             // The constructor this projection will actually call, decided BEFORE the explicit maps are read
             // because a [MapProperty] may target one of its parameters. R18-32: the parameters used to bind by
             // NAME only, so an explicit map aimed at one was ignored — and then DWARF024 recommended
@@ -413,8 +475,7 @@ namespace DwarfMapper.Generator.Pipeline
                 targetType,
                 sourceType,
                 writableMembers.Count,
-                compilation,
-                location,
+                req,
                 diagnostics,
                 ctorDirectives);
             // Selection reported a BLOCKING DWARF025/DWARF026 and has no constructor to offer. Resolving members
@@ -448,7 +509,7 @@ namespace DwarfMapper.Generator.Pipeline
             var ctorArgTargets = new HashSet<string>(StringComparer.Ordinal);
 
             // ── Explicit maps ([MapProperty]) ────────────────────────────────────
-            foreach (var (srcName, tgtName, use, _) in said.Named)
+            foreach (var (srcName, tgtName, use, allowNull) in said.Named)
             {
                 if (!explicitSeen.Add(tgtName))
                 {
@@ -480,22 +541,39 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
+                // A map builds the object inside first and sets its member then. Here each object is written out in one go.
+                if (tgtName.IndexOf('.') > 0)
+                {
+                    var whole = tgtName.Substring(0, tgtName.IndexOf('.'));
+                    handled.Add(whole);
+                    EmitDwarf028(diagnostics,
+                        location,
+                        place.Path + tgtName,
+                        $"a [MapProperty] into an object inside the destination is not supported in projection; map '{whole}' as a whole, or map this member at runtime");
+                    continue;
+                }
+
                 // A member C# requires in the initializer beside its parameter is named by its own name alone, as it is for
                 // .Map: the parameter's would leave the initializer to the member of the same name on the source.
                 var isInitialized = ctorParam is null || requiredMustInitialize.Contains(tgtName);
                 if (!writableByName.TryGetValue(tgtName, out var tgtType) && isInitialized)
                 {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapPropertyUnknownTarget, location, tgtName));
+                    if (IsSetByMapsAlone(tgtName))
+                    {
+                        EmitDwarf028(diagnostics, location, place.Path + tgtName, setByMapsAlone);
+                    }
+                    else
+                    {
+                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapPropertyUnknownTarget, location, tgtName));
+                    }
+
                     continue;
                 }
 
                 // A custom converter (Use=) cannot run inside a provider-translated projection.
                 if (use is not null)
                 {
-                    EmitDwarf028(diagnostics,
-                        location,
-                        tgtName,
-                        "custom converter (Use=) is not translatable in projection; remove Use= or map at runtime");
+                    RefuseWhatIsAsked(tgtName, "custom converter (Use=) is not translatable in projection; remove Use= or map at runtime", "MapProperty");
                     continue;
                 }
 
@@ -505,7 +583,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // different data depending on which method you called. Same rule as Use= above.
                 if (UntranslatableModifierReason(extrasByTarget, tgtName) is { } modifierReason)
                 {
-                    EmitDwarf028(diagnostics, location, tgtName, modifierReason);
+                    RefuseWhatIsAsked(tgtName, modifierReason, "MapProperty");
                     continue;
                 }
 
@@ -532,8 +610,24 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (sm is null)
                 {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapPropertyUnknownSource, location, srcName));
+                    if (MemberFacts.TryResolvePath(sourceType, srcName, compilation, options.AllowNonPublic, out _, out _, out _))
+                    {
+                        RefuseWhatIsAsked(tgtName,
+                            $"the source member '{srcName}' is non-public and AllowNonPublic is not honoured by projection (an expression tree is built " +
+                            "from the public surface); map this member at runtime, or make the source member public",
+                            "MapProperty");
+                    }
+                    else
+                    {
+                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.MapPropertyUnknownSource, location, srcName));
+                    }
+
                     continue;
+                }
+
+                if (allowNull)
+                {
+                    req.AllowedNulls[place.Path + tgtName] = false;
                 }
 
                 var srcExprForExplicit = place.Source + "." + Identifiers.EscapePath(srcName);
@@ -567,6 +661,12 @@ namespace DwarfMapper.Generator.Pipeline
             // source lookup, and the constructor the projection actually calls.
             foreach (var mv in said.Values)
             {
+                if (IsSetByMapsAlone(mv.Target))
+                {
+                    EmitDwarf028(diagnostics, location, place.Path + mv.Target, setByMapsAlone);
+                    continue;
+                }
+
                 if (ValidateMapValueTarget(mv.Target,
                         handled,
                         ignores,
@@ -605,10 +705,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // provider translates an expression tree into a query and cannot call back into managed code
                     // to ask what the value should be. Same wording shape as the [MapProperty(Use=)] refusal
                     // twenty lines up, so a caller who hits both is not told two different stories.
-                    EmitDwarf028(diagnostics,
-                        location,
-                        mv.Target,
-                        "[MapValue(Use = ...)] is not translatable in projection (a query provider cannot call a " + "method inside an expression tree); assign a constant instead, or map this member at " + "runtime");
+                    RefuseWhatIsAsked(mv.Target,
+                        "[MapValue(Use = ...)] is not translatable in projection (a query provider cannot call a " + "method inside an expression tree); assign a constant instead, or map this member at " + "runtime",
+                        "MapValue");
                 }
                 else
                 {
@@ -638,20 +737,18 @@ namespace DwarfMapper.Generator.Pipeline
 
                     EmitDwarf028(diagnostics,
                         location,
-                        place.IsInside ? place.Path.TrimEnd('.') : targetType.Name,
+                        place.IsInside ? place.Member : targetType.Name,
                         $"{(place.IsInside ? "nested" : "destination")} type '{TypeNames.Identity(targetType)}' has no writable members and no usable constructor");
                     return null;
                 }
 
-                RefuseLeftOutArguments(projectionCtor, ctorDirectives, place.Path, ctorArgTargets, location, diagnostics);
+                RefuseLeftOutArguments(projectionCtor, ctorDirectives, ctorArgTargets, req, diagnostics);
 
                 var ctorExpr = ResolveProjectionCtorExpr(
                     projectionCtor,
                     sources,
-                    place,
                     req,
                     diagnostics,
-                    targetType,
                     ctorArgExprs,
                     ctorArgTargets);
                 if (ctorExpr is null)
@@ -669,7 +766,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // What an argument reads is read. One that a [MapProperty] names was recorded with it.
                     if (!ctorArgTargets.Contains(p.Name))
                     {
-                        TryBindProjectionCtorParam(p.Name, sources, location, diagnostics, out var read);
+                        TryBindProjectionCtorParam(p.Name, sources, req, diagnostics, out var read);
                         consumedSources.Add(read.Name);
                     }
                 }
@@ -691,9 +788,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // CS9035 in the generated file, as it would be for .Map (ResolveAutoMatchedMembers).
                     if (!setsRequiredMembers && IsRequiredMember(targetType, target.Name))
                     {
-                        diagnostics.Add(place.IsInside
-                            ? RequiredLeftOut(place.Path + target.Name, location, "Map this type at runtime")
-                            : IgnoredRequired(target.Name, location));
+                        diagnostics.Add(place.Report(IgnoredRequired(target.Name, location)));
                     }
 
                     continue;
@@ -705,12 +800,11 @@ namespace DwarfMapper.Generator.Pipeline
                     // [DwarfMapper(AllowNonPublic = true)]; projection enumerates public members only, so the
                     // generic "no matching source member" would send the reader hunting for a member that is
                     // plainly there. Name the real reason instead.
+                    const string readByMapsAlone = "the matching source member is non-public and AllowNonPublic is not honoured by projection (an " +
+                                                   "expression tree is built from the public surface); map this member at runtime, or make the source member public";
                     if (options.AllowNonPublic && ReadableMembers(sourceType, compilation, true).Any(m => comparer.Equals(m.Name, target.Name)))
                     {
-                        EmitDwarf028(diagnostics,
-                            location,
-                            target.Name,
-                            "the matching source member is non-public and AllowNonPublic is not honoured by " + "projection (an expression tree is built from the public surface); map this member " + "at runtime, or make the source member public");
+                        EmitDwarf028(diagnostics, location, place.Path + target.Name, readByMapsAlone);
                         continue;
                     }
 
@@ -720,18 +814,23 @@ namespace DwarfMapper.Generator.Pipeline
                     // disagree with .Map about which source wins, which is the class of defect this whole
                     // resolver's comments are about.
                     var flatMatches = new List<(string Root, string Leaf, ITypeSymbol LeafType)>();
+                    var isFlattenedByMapsAlone = false;
                     foreach (var fi in flattenInfos)
-                    foreach (var leaf in fi.Leaves)
-                        if (comparer.Equals(leaf.Name, target.Name))
+                    foreach (var leaf in fi.Leaves.Where(leaf => comparer.Equals(leaf.Name, target.Name)))
+                        if (MemberFacts.TryResolvePath(sourceType, fi.Root + "." + leaf.Name, compilation, ProjectionPublicOnly, out var leafType, out _, out _))
                         {
-                            flatMatches.Add((fi.Root, leaf.Name, leaf.Type));
+                            flatMatches.Add((fi.Root, leaf.Name, leafType));
+                        }
+                        else
+                        {
+                            isFlattenedByMapsAlone = true;
                         }
 
                     if (flatMatches.Count > 1)
                     {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousFlatten,
+                        diagnostics.Add(place.Report(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousFlatten,
                             location,
-                            target.Name));
+                            target.Name)));
                         continue;
                     }
 
@@ -758,11 +857,13 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    // Only a member of the projected object itself is one a code fix can name.
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnmappedMember,
-                        location,
-                        place.Path + target.Name,
-                        MemberName: place.IsInside ? null : target.Name));
+                    if (isFlattenedByMapsAlone)
+                    {
+                        EmitDwarf028(diagnostics, location, place.Path + target.Name, readByMapsAlone);
+                        continue;
+                    }
+
+                    diagnostics.Add(place.Report(new DiagnosticInfo(DiagnosticDescriptors.UnmappedMember, location, target.Name, MemberName: target.Name)));
                     continue;
                 }
 
@@ -792,8 +893,9 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     EmitDwarf028(diagnostics,
                         location,
-                        target.Name,
-                        "SkipNullSourceMembers is not translatable in projection (an object initializer always " + "assigns, so a null source would overwrite the target's default instead of keeping it); " + "map this member at runtime, or drop the option for this mapper");
+                        place.Path + target.Name,
+                        "SkipNullSourceMembers is not translatable in projection (an object initializer always " + "assigns, so a null source would overwrite the target's default instead of keeping it); " +
+                        "map this member at runtime, or drop the option for this mapper" + OrOnAQuery(req.Query is { } speaker && ReadMapNullSkip(speaker) is not null, "[MapNullSkip(false)]"));
                     continue;
                 }
 
@@ -1045,28 +1147,25 @@ namespace DwarfMapper.Generator.Pipeline
                     // generated file, in an expression tree the consumer can edit even less than a method body.
                     // Null-forgiven here, and DWARF070 carries the signal against the DTO — once per source
                     // member per method, whichever binding (initializer or constructor) reached it first.
-                    ReportProjectionNullRefIntoNonNullable(diagnostics, req.Location, srcExpr, depth == 0 ? targetMemberName : null);
+                    // A [MapProperty(AllowNull = true)] accepts it for the member it names - for the member's OWN value, because an
+                    // element or nested-object access reuses the member's name on its way down, and a statement about the member must
+                    // never accept a null inside it.
+                    if (depth == req.Place.OfMembers && req.AllowedNulls.ContainsKey(targetMemberName))
+                    {
+                        req.AllowedNulls[targetMemberName] = true;
+                    }
+                    else
+                    {
+                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
+                            req.Location,
+                            NullSourceLabel(srcExpr.Substring(srcExpr.LastIndexOf('.') + 1).TrimStart('@')),
+                            MemberName: depth == 0 ? targetMemberName : null));
+                    }
+
                     return srcExpr + "!";
                 }
 
                 return srcExpr;
-            }
-
-            // DWARF070 for the projection endpoint. Every binding reports; SettleProjectionNullReports keeps one per
-            // source member once the method is resolved and drops the ones a [MapProperty(AllowNull = true)] accepts.
-            // The member is named only at depth 0 - the member's OWN value - because an element or nested-object access
-            // reuses the member's name on its way down, and a statement about the member must never accept a null
-            // inside it.
-            static void ReportProjectionNullRefIntoNonNullable(
-                List<DiagnosticInfo> diagnostics,
-                LocationInfo? location,
-                string srcExpr,
-                string? memberName)
-            {
-                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
-                    location,
-                    NullSourceLabel(srcExpr.Substring(srcExpr.LastIndexOf('.') + 1).TrimStart('@')),
-                    MemberName: memberName));
             }
 
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
@@ -1172,15 +1271,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return null;
                 }
 
-                // C4: pass comparer into nested object resolver.
-                return ResolveProjectionNestedObjectExpr(
-                    namedSrc,
-                    namedTgt,
-                    srcExpr,
-                    depth,
-                    req,
-                    diagnostics,
-                    targetMemberName);
+                return ResolveProjectionNestedObjectExpr(namedSrc, namedTgt, new ProjectionPlace(srcExpr, targetMemberName, depth), req, diagnostics);
             }
 
             // ── Nullable-value source T? → a target that CAN hold null, or one that cannot ───────────────────────
@@ -1412,17 +1503,16 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many members of the target member-init could set. Zero means member-init cannot express the
         ///     mapping at all, however the target is constructed.
         /// </param>
-        /// <param name="compilation">The compilation the selector's accessibility checks run against.</param>
-        /// <param name="location">
-        ///     The declaration site the selector's <c>DWARF025</c> / <c>DWARF026</c> are reported at.
+        /// <param name="req">
+        ///     The projection method's read-only facts: the compilation the selector's accessibility checks run against, and the
+        ///     declaration site its <c>DWARF025</c> / <c>DWARF026</c> are reported at.
         /// </param>
         /// <param name="diagnostics">
         ///     Diagnostic sink, passed straight through to the selector — this function raises nothing of its own.
         /// </param>
         /// <param name="directives">
-        ///     What the method's directives say about constructor parameters, so selection scores one fed only by a rename as
-        ///     satisfiable and one whose member is ignored or retired as not. No directive reaches a nested target, only the
-        ///     option that retires its obsolete members.
+        ///     What is said about constructor parameters, so selection scores one fed only by a rename as
+        ///     satisfiable and one whose member is ignored or retired as not.
         /// </param>
         /// <returns>
         ///     <c>Ok</c> is <see langword="false" /> when selection reported a blocking <c>DWARF025</c> /
@@ -1435,8 +1525,7 @@ namespace DwarfMapper.Generator.Pipeline
             INamedTypeSymbol targetType,
             ITypeSymbol sourceType,
             int writableMemberCount,
-            Compilation compilation,
-            LocationInfo? location,
+            ProjectionRequest req,
             List<DiagnosticInfo> diagnostics,
             ConstructorDirectives directives)
         {
@@ -1444,10 +1533,10 @@ namespace DwarfMapper.Generator.Pipeline
                 c.DeclaredAccessibility == Accessibility.Public && !c.IsStatic && c.Parameters.Length == 0);
             var memberInitIsExpressible = writableMemberCount > 0 && hasParameterlessCtor;
 
-            var selected = ConstructorSelector.Select(compilation,
+            var selected = ConstructorSelector.Select(req.Compilation,
                 targetType,
                 diagnostics,
-                location,
+                req.Location,
                 out _,
                 ProjectionPublicOnly,
                 sourceType,
@@ -1556,78 +1645,79 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The nested destination object being built — by member initializer, or through a constructor when
         ///     <c>ChooseProjectionConstructor</c> says the target cannot be member-initialized.
         /// </param>
-        /// <param name="srcExpr">
-        ///     The C# expression that reads the source at this point — <c>__s.Order</c> at the top level, or a
-        ///     <c>.Select</c> lambda parameter such as <c>__i0</c> one level in. Every deeper access is appended
-        ///     to it, so the whole projection is one expression rooted here.
-        /// </param>
-        /// <param name="depth">
-        ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
-        ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
-        /// </param>
+        /// <param name="place">Where it is built.</param>
         /// <param name="req">
-        ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them. Its comparer finds the source member
-        ///     each target member of the nested object is read from.
+        ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them, still for the object that
+        ///     holds this one.
         /// </param>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
         ///     than emit a projection missing a member.
         /// </param>
-        /// <param name="targetMemberName">
-        ///     Name of the TOP-LEVEL destination member this whole expression fills. Quoted by every
-        ///     <c>DWARF028</c> raised beneath it, so a refusal deep inside a nested object still names the member
-        ///     the reader actually wrote.
-        /// </param>
         private static string? ResolveProjectionNestedObjectExpr(
             INamedTypeSymbol srcType,
             INamedTypeSymbol tgtType,
-            string srcExpr,
-            int depth,
+            ProjectionPlace place,
             ProjectionRequest req,
-            List<DiagnosticInfo> diagnostics,
-            string targetMemberName)
+            List<DiagnosticInfo> diagnostics)
         {
             // A query has no calls: every object in it is written out, inside the one that holds it. One that leads back to its own
             // pair has no end, and one that does so in two members took twice the work at every level down.
             var pair = PairOf(srcType, tgtType);
-            if (req.Pairs.TryGetValue(pair, out var isBeingWritten))
+            var hasBeenMet = req.Pairs.TryGetValue(pair, out var isBeingWritten);
+            if (isBeingWritten)
             {
-                if (isBeingWritten)
-                {
-                    var named = tgtType.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-                    EmitDwarf028(diagnostics,
-                        req.Location,
-                        targetMemberName,
-                        $"it leads back to '{named}', which is being built already, and a query is " +
-                        "written out in full, so this one would have no end; leave the member out with [MapIgnore], or map at runtime");
-                    return null;
-                }
-
-                // Nothing is written of a query that is refused, and what is wrong with this pair was said where it was met first.
-                if (HasErrorSince(diagnostics, req.Since))
-                {
-                    return null;
-                }
+                EmitDwarf028(diagnostics,
+                    req.Location,
+                    place.Member,
+                    $"it leads back to '{Written(tgtType)}', which is being built already, and a query is " +
+                    "written out in full, so this one would have no end; leave the member out with [MapIgnore], or map at runtime");
+                return null;
             }
 
-            req.Pairs[pair] = true;
-            var tgtFqn = TypeNames.Identity(tgtType);
+            // Nothing is written of a query that is refused, and what is wrong with this pair was said where it was met first.
+            if (hasBeenMet && HasErrorSince(diagnostics, req.Since))
+            {
+                return null;
+            }
 
-            // [MapProperty] and its kind on the projection method name members of the OUTER pair, so nothing is said of this one here.
-            // (Its own: what the options say of it holds, a retired member is left out.)
+            // The object is written out here, so what the methods that map its pair say has to be followed here.
+            var queries = QueriesFor(req.Decls, srcType, tgtType).ToList();
+            var maps = DeclaredMapsFor(req.Decls, srcType, tgtType).ToList();
+            if ((WhyNoneSpeaksForThePair(queries, "projected") ?? WhyNoneSpeaksForThePair(maps, "mapped")) is { } contradiction)
+            {
+                req.Pairs[pair] = false;
+                EmitDwarf028(diagnostics, req.Location, place.Member, $"'{Written(srcType)}' to '{Written(tgtType)}' is {contradiction}");
+                return null;
+            }
+
+            var query = queries.FirstOrDefault();
+            var map = maps.FirstOrDefault();
+            var skipsNulls = (query is null ? null : ReadMapNullSkip(query)) ?? ResolveNullSkip(req.Decls.PairNullSkips, map, srcType, tgtType, req.SkipsNulls);
+
+            req.Pairs[pair] = true;
+            var start = diagnostics.Count;
             var members = ResolveProjectionMembers(srcType,
                 tgtType,
-                new PairDirectives([], [], null, [], [], [], [], [], [], []),
-                new ProjectionPlace(srcExpr, targetMemberName + ".", depth),
-                req.Inside,
+                DirectivesInAQuery(req.Decls, query, map, srcType, tgtType),
+                req.At(place, query, skipsNulls),
                 new HashSet<string>(StringComparer.Ordinal),
                 diagnostics);
             req.Pairs[pair] = false;
+
+            // What is said of the pair is as wrong here as where the pair was met before; what is wrong with a member differs by the way to it.
+            if (hasBeenMet)
+            {
+                DiagnosticInfo.DropRepeats(diagnostics, start);
+            }
+
             if (members is null)
             {
                 return null;
             }
+
+            var tgtFqn = TypeNames.Identity(tgtType);
 
             // The constructor's call, or `new T`, and what is assigned beside it.
             var call = members.Count > 0 && members[0].TargetName.Length == 0 ? members[0].InlineExpr : null;
@@ -1653,15 +1743,20 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     EmitDwarf028(diagnostics,
                         req.Location,
-                        targetMemberName,
+                        place.Member,
                         $"a nullable source mapped to the value-type target '{tgtFqn}' needs a null decision, and " + "NullStrategy is not translatable in projection; make the target nullable, or map this " + "member at runtime");
                     return null;
                 }
 
-                return $"{NullGuardOperand(srcExpr, srcType)} == null ? null : {innerBodyExpr}";
+                return $"{NullGuardOperand(place.Source, srcType)} == null ? null : {innerBodyExpr}";
             }
 
             return innerBodyExpr;
+
+            static string Written(INamedTypeSymbol type)
+            {
+                return type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            }
         }
 
         /// <summary>
@@ -1671,16 +1766,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="ctor">The constructor the projection calls.</param>
         /// <param name="directives">What leaves a member out: a <c>[MapIgnore]</c>, or <c>IgnoreObsoleteMembers</c>.</param>
-        /// <param name="path">The way to the object, ending in a dot; empty at the top level, the one a directive reaches.</param>
         /// <param name="settled">The parameters a <c>[MapProperty]</c> names.</param>
-        /// <param name="location">Where to report.</param>
+        /// <param name="req">Where the object is built, and where to report.</param>
         /// <param name="diagnostics">What is reported.</param>
         private static void RefuseLeftOutArguments(
             IMethodSymbol ctor,
             ConstructorDirectives directives,
-            string path,
             HashSet<string> settled,
-            LocationInfo? location,
+            ProjectionRequest req,
             List<DiagnosticInfo> diagnostics)
         {
             foreach (var p in ctor.Parameters)
@@ -1694,17 +1787,18 @@ namespace DwarfMapper.Generator.Pipeline
                 if (p.HasExplicitDefaultValue || p.IsParams)
                 {
                     EmitDwarf028(diagnostics,
-                        location,
-                        path + member,
+                        req.Location,
+                        req.Place.Path + member,
                         $"{(ignored is null ? "IgnoreObsoleteMembers" : "[MapIgnore]")} would leave the constructor's parameter '{p.Name}' to its " +
                         "default, and an expression tree cannot leave an argument out (CS0854); map this type at runtime, or mark a constructor " +
                         "without the parameter [DwarfMapperConstructor]");
                 }
                 else
                 {
-                    diagnostics.Add(ignored is null
-                        ? RetiredParameter(p, path + member, location, path.Length == 0 ? "Name the member in a [MapProperty] to map it all the same" : "Map this type at runtime")
-                        : IgnoredParameter(p, member, location));
+                    // A default would not help: see above.
+                    diagnostics.Add(req.Place.Report(ignored is null
+                        ? RetiredParameter(p, member, req.Location, "Name the member in a [MapProperty] to map it all the same")
+                        : IgnoredParameter(p, member, req.Location, "Map it")));
                 }
             }
         }
@@ -1718,14 +1812,15 @@ namespace DwarfMapper.Generator.Pipeline
         ///     binds its parameters and renders the <c>new</c> expression.
         /// </param>
         /// <param name="sources">The members of the source object, by the name each is matched under.</param>
-        /// <param name="place">Where the object is built; its source is what each argument is read from.</param>
-        /// <param name="req">The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them.</param>
+        /// <param name="req">
+        ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them, and where the object is
+        ///     built: its source is what each argument is read from.
+        /// </param>
         /// <param name="diagnostics">
         ///     Diagnostic sink. A construct no query provider can translate appends <c>DWARF028</c> with the
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
         ///     than emit a projection missing a member.
         /// </param>
-        /// <param name="tgtType">The type being constructed; its fully-qualified name is what <c>new</c> names.</param>
         /// <param name="explicitArgExprs">
         ///     Argument expressions already resolved from a <c>[MapProperty]</c> whose target names a parameter,
         ///     keyed by parameter name (ordinal, matching <c>ResolveConstructorArguments</c>).
@@ -1738,15 +1833,11 @@ namespace DwarfMapper.Generator.Pipeline
         private static string? ResolveProjectionCtorExpr(
             IMethodSymbol ctor,
             Dictionary<string, (string Name, ITypeSymbol Type)> sources,
-            ProjectionPlace place,
             ProjectionRequest req,
             List<DiagnosticInfo> diagnostics,
-            INamedTypeSymbol tgtType,
             Dictionary<string, string> explicitArgExprs,
             HashSet<string> explicitArgTargets)
         {
-            var tgtFqn = TypeNames.Identity(tgtType);
-
             var argParts = new List<string>();
             var anyFailed = false;
 
@@ -1769,7 +1860,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (!TryBindProjectionCtorParam(param.Name,
                         sources,
-                        req.Location,
+                        req,
                         diagnostics,
                         out var srcMember))
                 {
@@ -1777,15 +1868,15 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                var paramSrcExpr = place.Source + "." + Identifiers.Escape(srcMember.Name);
+                var paramSrcExpr = req.Place.Source + "." + Identifiers.Escape(srcMember.Name);
                 var paramInlineExpr = ResolveProjectionExpr(
                     srcMember.Type,
                     param.Type,
                     paramSrcExpr,
-                    place.Depth + 1,
+                    req.Place.Depth + 1,
                     req,
                     diagnostics,
-                    param.Name);
+                    req.Place.Path + param.Name);
 
                 if (paramInlineExpr is null)
                 {
@@ -1802,7 +1893,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return $"new {tgtFqn}({string.Join(", ", argParts)})";
+            return $"new {TypeNames.Identity(ctor.ContainingType)}({string.Join(", ", argParts)})";
         }
 
         /// <summary>
@@ -1825,7 +1916,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool TryBindProjectionCtorParam(
             string paramName,
             Dictionary<string, (string Name, ITypeSymbol Type)> srcReadable,
-            LocationInfo? location,
+            ProjectionRequest req,
             List<DiagnosticInfo> diagnostics,
             out (string Name, ITypeSymbol Type) srcMember)
         {
@@ -1845,11 +1936,21 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            diagnostics.Add(insensitive.Count > 1
-                ? new DiagnosticInfo(DiagnosticDescriptors.AmbiguousMatch, location, paramName)
-                : new DiagnosticInfo(DiagnosticDescriptors.ConstructorParameterUnmapped, location, paramName));
+            diagnostics.Add(req.Place.Report(new DiagnosticInfo(
+                insensitive.Count > 1 ? DiagnosticDescriptors.AmbiguousMatch : DiagnosticDescriptors.ConstructorParameterUnmapped,
+                req.Location,
+                paramName)));
             srcMember = default;
             return false;
+        }
+
+        /// <summary>
+        ///     How the refusal of something that a query cannot do ends: with the way out that a query for the pair is, unless it
+        ///     is that query that asks for it.
+        /// </summary>
+        private static string OrOnAQuery(bool isAskedByTheQuery, string directive)
+        {
+            return isAskedByTheQuery ? "" : $", or write {directive} on a query for its pair, which goes before what a map or the class says";
         }
 
         /// <summary>

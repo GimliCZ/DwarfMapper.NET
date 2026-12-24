@@ -40,11 +40,9 @@ namespace DwarfMapper.Generator.Tests
             var data = new TheoryData<string, string, string, string>();
             foreach (var target in TwoMembers.Keys)
             {
-                foreach (var form in new[] { "declared", "declared, for its pair", "generated", "nested", "element", "projection" })
+                foreach (var form in new[] { "declared", "declared, for its pair", "generated", "nested", "element" }.Concat(ConstructorSetMemberDirectiveTests.Queries))
                     foreach (var (directives, expected) in Said)
                         data.Add(target, form, directives, expected);
-
-                data.Add(target, "nested projection", "", "text/text");
             }
 
             return data;
@@ -174,15 +172,18 @@ namespace DwarfMapper.Generator.Tests
         public void A_query_takes_what_is_said_of_a_member_to_the_parameter_the_convention_finds(string parameter, string members, string directives, string expected)
         {
             System.ArgumentNullException.ThrowIfNull(expected);
-            var source = Flexible("projection", parameter, members, directives);
-            if (!expected.StartsWith("DWARF", System.StringComparison.Ordinal))
+            foreach (var form in ConstructorSetMemberDirectiveTests.QueriesAlone)
             {
-                Assert.Equal(expected, Run(source));
-                return;
-            }
+                var source = Flexible(form, parameter, members, directives);
+                if (!expected.StartsWith("DWARF", System.StringComparison.Ordinal))
+                {
+                    Assert.Equal(expected, Run(source));
+                    continue;
+                }
 
-            var report = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == expected);
-            Assert.Contains("'Text'", report.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+                var report = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == expected);
+                Assert.Contains(form == "nested projection" ? "'Item.Text'" : "'Text'", report.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
+            }
         }
 
         private static string Flexible(string form, string parameter, string members, string? directives)
