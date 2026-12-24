@@ -193,8 +193,13 @@ namespace DwarfMapper.Generator.Tests.Round31
             // reassignable static and this scan, which pins reassignable statics, correctly no longer finds it. The
             // growth now happens in InterfaceBucket.Entries, an instance field, published under the registry gate.
             // ExactPairSlot._map and ExactUpdateSlot._map were declared here until round 31 T26: the facade's cache
-            // slots were deleted when Dwarf.Map calls started being bound at compile time, and the runtime has no
-            // reassignable static left.
+            // slots were deleted when Dwarf.Map calls started being bound at compile time.
+            ["DwarfRefContext._typeNumbers"] =
+                "Gives every target type of a Preserve map a number, drawn the first time the type is asked for. The number "
+                + "stands in an entry of the identity map where the type itself would take twice the room: 24 bytes an entry "
+                + "instead of 32, for every object of a graph. It is no cache. A type keeps its number for as long as it is "
+                + "loaded, so there is nothing to invalidate, and two types of one number are an InvalidCastException in "
+                + "DwarfRefContextIdentityMapTests.",
         };
 
         [Fact]

@@ -32,24 +32,41 @@ arms map the same graph in one process.
 
 - `Published`: the map and the context of 1.1.0-rc.1, word for word. One target for each object, so an object that became two
   types threw `InvalidCastException`.
-- `TwoMaps`: the first repair, a second dictionary for further targets. It was never published.
-- `Now`: the generated map.
+- `TypeInKey`: the first repair that was kept, a dictionary with the object and the type as its key. It was never published.
+- `Now`: the generated map. The context has a table of its own, where a number stands for the type.
 - `Mapperly`: 4.3.1 with `UseReferenceHandling`.
 
 | N | Arm | Mean | Ratio | Allocated | Ratio |
 |---:|---|---:|---:|---:|---:|
-| 16 | Published | 672.7 ns | 1.00 | 3.19 KB | 1.00 |
-| 16 | TwoMaps | 651.0 ns | 0.97 | 3.20 KB | 1.00 |
-| 16 | **Now** | **687.9 ns** | **1.02** | **3.70 KB** | **1.16** |
-| 16 | Mapperly | 2,193.7 ns | 3.26 | 2.84 KB | 0.89 |
-| 1,024 | Published | 38.26 µs | 1.00 | 163.98 KB | 1.00 |
-| 1,024 | TwoMaps | 44.23 µs | 1.16 | 163.98 KB | 1.00 |
-| 1,024 | **Now** | **38.84 µs** | **1.02** | **192.35 KB** | **1.17** |
-| 1,024 | Mapperly | 136.77 µs | 3.58 | 164.70 KB | 1.00 |
+| 1 | Published | 68.98 ns | 1.00 | 440 B | 1.00 |
+| 1 | TypeInKey | 74.31 ns | 1.08 | 464 B | 1.05 |
+| 1 | **Now** | **63.62 ns** | **0.92** | **440 B** | **1.00** |
+| 1 | Mapperly | 292.82 ns | 4.25 | 1,176 B | 2.67 |
+| 16 | Published | 642.7 ns | 1.00 | 3,264 B | 1.00 |
+| 16 | TypeInKey | 649.3 ns | 1.01 | 3,776 B | 1.16 |
+| 16 | **Now** | **626.2 ns** | **0.97** | **2,560 B** | **0.78** |
+| 16 | Mapperly | 2,140.1 ns | 3.33 | 2,912 B | 0.89 |
+| 900 | Published | 31.14 µs | 1.00 | 105,856 B | 1.00 |
+| 900 | TypeInKey | 34.35 µs | 1.10 | 119,456 B | 1.13 |
+| 900 | **Now** | **31.52 µs** | **1.01** | **91,480 B** | **0.86** |
+| 900 | Mapperly | 117.69 µs | 3.78 | 106,592 B | 1.01 |
+| 1,024 | Published | 37.38 µs | 1.00 | 167,912 B | 1.00 |
+| 1,024 | TypeInKey | 40.93 µs | 1.09 | 196,960 B | 1.17 |
+| 1,024 | **Now** | **38.36 µs** | **1.03** | **132,328 B** | **0.79** |
+| 1,024 | Mapperly | 135.20 µs | 3.62 | 168,648 B | 1.00 |
 
-**The time is the published one's within 2 %, and a map allocates a sixth more**: an entry of the dictionary holds two
-references as its key and is 32 bytes long, not 24. It keeps the lead over Mapperly's reference handling (3.2 and 3.5 times).
-The dictionary beside the first one, which `TwoMaps` has, saves those bytes and costs 16 % of the time on a large graph.
+**A map takes the published one's time, from 8 % less to 3 % more, and allocates as much or less.** The types are known when
+the mapper is compiled, so telling them apart need not cost a byte. With the type in its key an entry of the dictionary is 32
+bytes long, not 24, and every object of a graph paid for that. The table keeps a number for the type where a dictionary keeps
+the hash code, and its entries stand in blocks that are never copied. The lead over Mapperly's reference handling stays, 3.4
+to 4.6 times.
+
+The table by itself, without the objects of the map: over 894 sizes from 1 to 131,072 entries it takes 0.61 of the memory of
+the published dictionary on average. It takes more right behind a power of two, where it has just grown and the dictionary has
+not: 1.38 times as much at 17 entries, 1.20 from 33 to 37, at most 1.16 from 65 on.
+
+A second dictionary for further targets was tried before both and not kept: it allocated what the published map did, and took
+16 % more time at N = 1,024.
 
 ## The generator itself
 

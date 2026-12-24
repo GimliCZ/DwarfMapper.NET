@@ -29,14 +29,19 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 89 | 7 | 39,474 | 2,656 | **6.7 %** | 95.7 % |
-| `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 587 | 0 | **0 %** | — |
-| `DwarfMapper` (runtime) | 47 | 8 | 4,198 | 1,403 | **33.4 %** | 73.9 %† |
+| `DwarfMapper.Generator` | 89 | 7 | 41,578 | 2,691 | **6.5 %** | 95.7 % |
+| `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 591 | 0 | **0 %** | — |
+| `DwarfMapper` (runtime) | 47 | 8 | 4,363 | 1,535 | **35.2 %** | 73.9 %† |
 | `DwarfMapper.DocTooling` | 11 | 5 | 1,301 | 701 | **53.9 %** | 97.4 % |
 | `DwarfMapper.CodeFixes` | 5 | 4 | 1,371 | 723 | **52.7 %** | 96.8 % |
 | `DwarfMapper.Testing` | 9 | 5 | 2,298 | 397 | **17.3 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **164** | **29** | **49,280** | **5,880** | **11.9 %** | |
+| **all** | **164** | **29** | **51,553** | **6,047** | **11.7 %** | |
+
+Re-measured 2026-12-24 (round 37, the table of `Preserve`): the runtime's `DwarfRefContext.cs`, inside the runtime leg's
+`mutate` globs, holds the identity map itself where it held a `Dictionary`, so the runtime's share rose 33.4 % -> 35.2 % and
+past the scan's one-point tolerance. Every other row moved by line growth since 2026-12-14 and was re-measured with it. The
+line-coverage column is not re-measured here.
 
 Re-measured 2026-12-23 (files only, round 37 C-29): the generator gains `Model/ConverterCall.cs` and
 `Model/ConverterParameter.cs` (files 87 -> 89), how the call of a converter is written and which overload it means, outside

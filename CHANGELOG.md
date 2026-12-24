@@ -410,6 +410,9 @@ section must stay under 125,000 characters.
   model does; it knew arrays and lists. A dictionary or a set tells its keys apart as the source's does
   (`StringComparer.OrdinalIgnoreCase`), where the type of the source shows it: an interface and a sorted collection do not. An
   array of converted elements is allocated once; it was a list that was copied.
+- **A map under `ReferenceHandling = Preserve` allocates less.** What it keeps of the objects that are mapped already is a table
+  of its own now, not a `Dictionary`, and takes 0.6 of the memory on average over the sizes of a graph. Right behind a power of
+  two it can take more, 1.4 times as much for 17 objects. The time is the same.
 
 ### Fixed
 
