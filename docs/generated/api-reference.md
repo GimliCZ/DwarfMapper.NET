@@ -292,7 +292,7 @@ Excludes a member from mapping. Two placements: On a mapping method or class (cl
 
 ### attribute `MapIgnoreAttribute<TTarget>`
 
-Ignores a destination member of TTarget from the class, for any pair that maps to TTarget — the pair-scoped counterpart of the method-level MapIgnoreAttribute. Use it to suppress the completeness error (DWARF001) for a member of a [GenerateMap] or nested pair without writing a partial method. A node of a [FlattenGraph] follows it too. A pair-scoped attribute that matches no mapped pair is DWARF056.
+Ignores a destination member of TTarget from the class, for any pair that maps to TTarget — the pair-scoped counterpart of the method-level MapIgnoreAttribute. Use it to suppress the completeness error (DWARF001) for a member of a [GenerateMap] or nested pair without writing a partial method. A node of a [FlattenGraph] follows it too. A pair-scoped attribute that matches no mapped pair is DWARF056. It is for every source, also where an update-into or a query could take the member from its own. For the maps of one source alone, put [MapIgnore] on the partial method that maps it.
 
 | Member | Type | Default | Summary |
 |---|---|---|---|

@@ -327,6 +327,9 @@ is mapped, so a fully configured mapper, nested renames included, needs no `part
 the pair and a query over it follow them too, and a node of a `[FlattenGraph]` follows a `[MapIgnore<TTarget>]`, though not
 the other two. An attribute that matches no mapped pair is `DWARF056`.
 
+A `[MapIgnore<TTarget>]` names no source, so it leaves the member out of every map into `TTarget`, also where the source has it.
+An ignore that is meant for one source goes on the `partial` method that maps that source.
+
 <!-- snippet: nested-list-config-ergonomic -->
 ```csharp
 [DwarfMapper]
