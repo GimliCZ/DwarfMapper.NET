@@ -200,6 +200,28 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(3, diagnostics.Count(d => d.Id == "DWARF056"));
         }
 
+        /// <summary>
+        ///     Of two directives on the class for one member of a pair one can hold. Beside a method that maps the pair the second
+        ///     was left out without a word: it was taken for one that the method overrides.
+        /// </summary>
+        [Theory]
+        [InlineData("[GenerateMap<Item, ItemDto>]", "")]
+        [InlineData("", "public partial ItemDto One(Item i);")]
+        [InlineData("", "public partial void Put(Item i, ItemDto into);")]
+        [InlineData("", "public partial Dictionary<int, ItemDto> All(Dictionary<int, Item> d);")]
+        public void Two_directives_of_the_class_for_one_member_are_reported(string onClass, string declared)
+        {
+            string[] Reported(string directives) =>
+            [
+                .. GeneratorTestHarness.Run(Head + $$"""
+                    [DwarfMapper] {{directives}} {{onClass}} public partial class M { {{declared}} }
+                    """).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error && d.Id != "DWARF078").Select(d => d.Id).Distinct()
+            ];
+
+            Assert.Equal(["DWARF011"], Reported("""[MapProperty<Item, ItemDto>("Number", "Number")] [MapProperty<Item, ItemDto>("Other", "Number")]"""));
+            Assert.Equal(["DWARF042"], Reported("""[MapValue<ItemDto>("Number", 3)] [MapValue<ItemDto>("Number", 4)]"""));
+        }
+
         /// <summary>A value beside a source member of the same name is reported once, and not where the class disowns that member.</summary>
         [Theory]
         [InlineData("[GenerateMap<Item, ItemDto>]", "")]

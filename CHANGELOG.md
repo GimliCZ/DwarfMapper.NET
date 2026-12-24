@@ -249,6 +249,10 @@ section must stay under 125,000 characters.
   said to match none (`DWARF056`). They are followed now. Where the method has a `[MapProperty]` or `[MapValue]` of its own
   for the member, that one holds. Fix: to have the update differ, write the directive on the methods of the other maps in
   place of the class.
+- **Two directives on the mapper class for one member of a pair are reported beside a mapping method too.** Two
+  `[MapProperty<Order, OrderDto>]` for the same member are `DWARF011` (Error) and two `[MapValue<OrderDto>]` are `DWARF042`
+  (Error). Where a method maps the pair the second one was dropped, and nothing said which of the two held. Fix: remove the
+  one that is not meant.
 - **`[RestatesBase]` compares what a constructor sets and what the base pair ignores too, and so reports drift it passed
   over (`DWARF085`, Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
   `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived

@@ -424,7 +424,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static List<T> WithThoseOfThePair<T>(List<T> own, List<T> ofThePair, Func<T, string> target)
         {
             var named = new HashSet<string>(own.Select(target), StringComparer.Ordinal);
-            own.AddRange(ofThePair.Where(directive => named.Add(target(directive))));
+            own.AddRange(ofThePair.Where(directive => !named.Contains(target(directive))));
             return own;
         }
 
