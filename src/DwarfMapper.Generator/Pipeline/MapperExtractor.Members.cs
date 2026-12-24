@@ -287,7 +287,8 @@ namespace DwarfMapper.Generator.Pipeline
             // [DwarfMapper(SkipNullSourceMembers = true)]: a null source member must keep the destination's
             // default rather than overwrite it. Mark each simple, nullable-source, post-construction-settable
             // member so the emitter guards it with `if (src.X is not null) dst.X = …;`. Non-nullable value-type
-            // sources (never null) and required/init-only/read-only targets (cannot be deferred) are left as-is.
+            // sources (never null) and init-only/read-only targets (cannot be deferred) are left as-is, and so is a
+            // required one where the object initializer has to set it.
             ApplySkipNullSourceMembers(req, lookups, acc);
 
             // A converter-argument DWARF070 (ForgiveNestedNullableArg) is reported where the conversion is chosen -

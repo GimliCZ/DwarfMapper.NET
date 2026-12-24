@@ -629,6 +629,10 @@ section must stay under 125,000 characters.
 - **A member that hides one of a base class counts, and not the one it hides.** With `public new int Id { get; set; }` over an
   `init`-only `Id`, an update said that the member is read-only (`DWARF007`), and a map with a factory left it out. With a
   settable `Id` hidden by an `init`-only one, the generated file did not compile under `SkipNullSourceMembers` (`CS8852`).
+- **A null is skipped for a `required` member too, where nothing has to set it.** Under `SkipNullSourceMembers` or
+  `[MapNullSkip]`, an update-into wrote a null over the value of a `required string?` member, and threw for a `required int`
+  whose source is an `int?`. So did a map whose constructor has `[SetsRequiredMembers]`. The member keeps its value now, as
+  any other does. Where an object initializer has to set it, the null is still written.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

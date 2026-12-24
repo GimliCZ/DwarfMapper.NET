@@ -213,6 +213,39 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("'Note'", d070.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
+        /// <summary>
+        ///     An update makes no object, so it need not set a <c>required</c> member, and a constructor with
+        ///     <c>[SetsRequiredMembers]</c> has set it. A null is skipped for it there as for any other. It was written: a
+        ///     <c>required string?</c> lost its value, and for a <c>required int</c> the map threw (round 37, M-62).
+        /// </summary>
+        [Theory]
+        [InlineData("[DwarfMapper(SkipNullSourceMembers = true)]", "public partial void Map(Dto s, Entity t);", "{ get; set; }")]
+        [InlineData("[DwarfMapper(SkipNullSourceMembers = true)]", "public partial void Map(Dto s, Entity t);", ";")]
+        [InlineData("[DwarfMapper(SkipNullSourceMembers = true, ReferenceHandling = ReferenceHandlingStrategy.Preserve)]", "public partial void Map(Dto s, Entity t);", "{ get; set; }")]
+        [InlineData("[DwarfMapper]", "[MapNullSkip] public partial void Map(Dto s, Entity t);", "{ get; set; }")]
+        [InlineData("[DwarfMapper] [MapNullSkip<Dto, Entity>]", "public partial void Map(Dto s, Entity t);", "{ get; set; }")]
+        [InlineData("[DwarfMapper(SkipNullSourceMembers = true)]", "public partial Entity Map(Dto s);", "{ get; set; }")]
+        [InlineData("[DwarfMapper(SkipNullSourceMembers = true)]", "public partial Entity Map(Dto s);", ";")]
+        public void A_required_member_is_skipped_where_nothing_has_to_set_it(string mapper, string map, string member)
+        {
+            var call = $"{map}".Contains("void", StringComparison.Ordinal) ? "var t = new Entity(); new M().Map(new Dto(), t);" : "var t = new M().Map(new Dto());";
+            Assert.Equal("old 7", GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using System.Diagnostics.CodeAnalysis;
+                using DwarfMapper;
+                namespace Demo;
+                public class Dto { public string? Name { get; set; } public int? N { get; set; } }
+                public class Entity
+                {
+                    public required string? Name {{member}}
+                    public required int N {{member}}
+                    [SetsRequiredMembers] public Entity() { Name = "old"; N = 7; }
+                }
+                {{mapper}} public partial class M { {{map}} }
+                public static class Probe { public static string Run() { {{call}} return t.Name + " " + t.N; } }
+                """));
+        }
+
         [Fact]
         public void An_init_only_target_is_not_deferred_and_keeps_its_DWARF070()
         {

@@ -78,7 +78,8 @@ namespace DwarfMapper.Generator.Pipeline
         // default rather than overwrite it. Mark each simple, nullable-source, post-construction-settable
         // member so the emitter guards it with `if (src.X is not null) dst.X = …;`. Non-nullable value-type
         // sources (never null; but an ImmutableArray<T> may be unset, which is no value either) and
-        // required/init-only/read-only targets (cannot be deferred) are left as-is, and so
+        // init-only/read-only targets (cannot be deferred) are left as-is, a required one where the
+        // object initializer has to set it (an update makes no object), and so
         // is a member whose own NullSubstitute already says what a null becomes.
         /// <remarks>
         ///     Certified separable before it moved: bracing the span in place and building reported no escaping
@@ -97,7 +98,8 @@ namespace DwarfMapper.Generator.Pipeline
                     srcTypeByName[sName] = sType;
 
                 var deferrableTargets = new HashSet<string>(MemberFacts.Writable(req.TargetType, req.Compilation, req.Options.AllowNonPublic)
-                    .Where(m => m.Symbol is IPropertySymbol { IsRequired: false, SetMethod.IsInitOnly: false } or IFieldSymbol { IsRequired: false })
+                    .Where(m => m.Symbol is not IPropertySymbol { SetMethod.IsInitOnly: true } &&
+                                (req.RequiredMembersAlreadySatisfied || m.Symbol is not (IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })))
                     .Select(m => m.Name), StringComparer.Ordinal);
 
                 for (var i = 0; i < acc.Result.Count; i++)
