@@ -243,6 +243,12 @@ section must stay under 125,000 characters.
   to leave out. Beside a method that maps the list it was reported; beside `[GenerateMap<List<Order>, List<OrderDto>>]` it
   was taken for followed, as a `[MapProperty<List<Order>, List<OrderDto>>]` was. Fix: write the directive for the pair of
   the elements, or remove it.
+- **What the mapper class says of a pair holds for an update-into of the pair.** `void Put(Order o, OrderDto into)` read
+  the directives on the method, and of those on the class the plain `[MapIgnore]` alone. A `[MapProperty<Order, OrderDto>]`,
+  a `[MapIgnore<OrderDto>]` or a `[MapValue<OrderDto>]` was not followed there, and where no other map had the pair it was
+  said to match none (`DWARF056`). They are followed now. Where the method has a `[MapProperty]` or `[MapValue]` of its own
+  for the member, that one holds. Fix: to have the update differ, write the directive on the methods of the other maps in
+  place of the class.
 - **`[RestatesBase]` compares what a constructor sets and what the base pair ignores too, and so reports drift it passed
   over (`DWARF085`, Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
   `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived

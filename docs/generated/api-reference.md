@@ -339,7 +339,7 @@ Explicitly maps a source member to a differently-named destination member, overr
 
 ### attribute `MapPropertyAttribute<TSource, TTarget>`
 
-Configures a member mapping for a specific (TSource → TTarget) pair from the class, with no partial method to attach to. This is the pair-scoped counterpart of the method-level MapPropertyAttribute: apply it next to a [GenerateMap<TSource, TTarget>] so a fully-configured mapper can be declared with no methods at all. The linkage applies wherever the (TSource → TTarget) pair is mapped — a top-level [GenerateMap] pair or an auto-synthesized nested/collection-element pair — unless a declared partial method for that pair overrides it. A pair-scoped attribute that matches no mapped pair is DWARF056.
+Configures a member mapping for a specific (TSource → TTarget) pair from the class, with no partial method to attach to. This is the pair-scoped counterpart of the method-level MapPropertyAttribute: apply it next to a [GenerateMap<TSource, TTarget>] so a fully-configured mapper can be declared with no methods at all. The linkage applies wherever the (TSource → TTarget) pair is mapped — a top-level [GenerateMap] pair, an auto-synthesized nested/collection-element pair, or an update-into of the pair — unless a declared partial method for that pair overrides it. A pair-scoped attribute that matches no mapped pair is DWARF056.
 
 | Member | Type | Default | Summary |
 |---|---|---|---|

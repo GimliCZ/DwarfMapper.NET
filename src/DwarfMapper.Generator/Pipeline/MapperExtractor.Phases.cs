@@ -2252,29 +2252,26 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
-                var said = new PairDirectives(ReadExplicitMaps(method),
-                    ReadMapPropertyExtras(method),
-                    ReadStringFormats(method),
-                    new HashSet<string>(decls.ClassIgnores.Concat(ReadIgnores(method)), IgnoreNameComparer),
-                    ReadMapValues(method),
-                    ReadFlattenRoots(method),
-                    ReadReinterpretMembers(method),
-                    ReadShareMembers(method),
-                    ReadDenseEnumKeys(method),
-                    IgnoredSourcesFor(decls, method));
+                var said = DirectivesOf(decls, method, ReadExplicitMaps(method), updSrc, updTgt);
                 var updAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
 
                 // KeepDefault accepts DWARF066, and an update-into never reports DWARF066 (taken back below: a false
                 // guard keeps the CURRENT value here, not a default). So the statement accepts nothing on this endpoint
                 // - reported once, here, and cleared before resolution, where it would otherwise read as accepting the
-                // very report this site then drops.
+                // very report this site then drops. Of the class's directives for the pair it is cleared alone: they are for every
+                // map of the pair, and one that creates the object may need it.
+                var ofTheMethod = new HashSet<string>(ReadMapPropertyExtras(method).Select(extra => extra.Target), StringComparer.Ordinal);
                 for (var i = 0; i < said.Extras.Count; i++)
                     if (said.Extras[i].KeepDefault)
                     {
-                        acc.Diagnostics.Add(KeepDefaultMatchesNothing(said.Extras[i].Target,
-                            "this is an update-into, where a false When guard keeps the member's current value rather " +
-                            "than a default",
-                            methodLocation));
+                        if (ofTheMethod.Contains(said.Extras[i].Target))
+                        {
+                            acc.Diagnostics.Add(KeepDefaultMatchesNothing(said.Extras[i].Target,
+                                "this is an update-into, where a false When guard keeps the member's current value rather " +
+                                "than a default",
+                                methodLocation));
+                        }
+
                         said.Extras[i] = said.Extras[i] with { KeepDefault = false };
                     }
 

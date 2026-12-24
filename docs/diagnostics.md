@@ -567,7 +567,9 @@ split it into several mappers, or suppress it project-wide in a `.globalconfig`.
 A class-level pair-scoped attribute — `[MapProperty<TSource, TTarget>(…)]`, `[MapIgnore<TTarget>(…)]`, `[MapValue<TTarget>(…)]`, or `[MapConstructor<TSource, TTarget>(…)]` —
 matched no mapped pair, so it silently does nothing (usually a typo'd type argument or a missing
 `[GenerateMap]`). A pair-scoped linkage applies wherever its `(TSource → TTarget)` pair is actually mapped —
-a top-level `[GenerateMap]` pair or an auto-synthesized nested/collection-element pair. **Fix:** add the
+a top-level `[GenerateMap]` pair, an auto-synthesized nested/collection-element pair, or an update-into of the
+pair. It is about the pair's members, so a pair of collections, enums or numbers has nothing for it to
+configure: write it for the pair of the elements. **Fix:** add the
 `[GenerateMap<TSource, TTarget>]` (or the mapping that nests it), correct the type arguments, or remove the
 attribute.
 

@@ -15,7 +15,8 @@ namespace DwarfMapper.Generator.Tests
     ///         A directive can be written for the pair on the mapper class (<c>[MapIgnore&lt;TTarget&gt;]</c>,
     ///         <c>[MapProperty&lt;TSource, TTarget&gt;]</c>, <c>[MapValue&lt;TTarget&gt;]</c>), for the whole mapper
     ///         (<c>[MapIgnore]</c> on the class), or on the pair's own mapping method. Each kind of map collected what
-    ///         concerns it by itself.
+    ///         concerns it by itself, and some collected less than others: an update left out what is written for its pair on
+    ///         the class, and said that the directive matches no pair.
     ///     </para>
     ///     <para>
     ///         A row is one kind of map and one kind of destination. In it every form of a directive has a mapper of its
@@ -80,6 +81,7 @@ namespace DwarfMapper.Generator.Tests
             ["a member beside a further parameter"] = ("public class H { public Item P { get; set; } = new(); } public class HDto { public Dst P { get; set; } = default!; public int More { get; set; } }",
                 "", "public partial HDto MapH(H h, int more);", "new Mapper().MapH(new H(), 3).P"),
             ["the pair, with a further parameter"] = ("", "", "public partial Dst MapX(Item i, int id);", "new Mapper().MapX(new Item(), 3)"),
+            ["the pair, into an object"] = ("", "", "public partial void Put(Item i, Dst into);", "{ var into = new Dst(); new Mapper().Put(new Item(), into); return into; }"),
             ["a map of a list"] = ("", "", "public partial List<Dst> MapL(List<Item> l);", "new Mapper().MapL([new()])[0]"),
             ["a map of a span"] = ("", "", "public partial void MapS(ReadOnlySpan<Item> s, Span<Dst> d);", "{ var into = new Dst[1]; new Mapper().MapS(new Item[] { new() }, into); return into[0]; }"),
             ["a map of a stream"] = ("", "", "public partial IAsyncEnumerable<Dst> MapA(IAsyncEnumerable<Item> s);", "Read.First(new Mapper().MapA(Read.Stream())).GetAwaiter().GetResult()"),
@@ -133,8 +135,13 @@ namespace DwarfMapper.Generator.Tests
                 rows.Add(map, "ItemDto", Default);
                 rows.Add(map, "ItemDto", SetNull);
                 rows.Add(map, "ItemDto", Preserve);
-                rows.Add(map, "ItemRecord", Default);
-                rows.Add(map, "ItemStruct", Default);
+
+                // Only a class can be written into, member by member.
+                if (map != "the pair, into an object")
+                {
+                    rows.Add(map, "ItemRecord", Default);
+                    rows.Add(map, "ItemStruct", Default);
+                }
             }
 
             return rows;
@@ -191,6 +198,22 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
             Assert.Equal(3, diagnostics.Count(d => d.Id == "DWARF056"));
+        }
+
+        /// <summary>A value beside a source member of the same name is reported once, and not where the class disowns that member.</summary>
+        [Theory]
+        [InlineData("[GenerateMap<Item, ItemDto>]", "")]
+        [InlineData("", "public partial ItemDto One(Item i);")]
+        [InlineData("", "public partial void Put(Item i, ItemDto into);")]
+        [InlineData("", "public partial List<ItemDto> All(List<Item> l);")]
+        public void A_value_shadows_no_source_member_that_the_class_disowns(string onClass, string declared)
+        {
+            int Shadowed(string disowned) => GeneratorTestHarness.Run(Head + $$"""
+                [DwarfMapper] {{disowned}} {{onClass}} [MapValue<ItemDto>("Number", 3)] public partial class M { {{declared}} }
+                """).Diagnostics.Count(d => d.Id == "DWARF064");
+
+            Assert.Equal(1, Shadowed(""));
+            Assert.Equal(0, Shadowed("[MapIgnoreSource(\"Number\")]"));
         }
 
         private static string Text(int number)

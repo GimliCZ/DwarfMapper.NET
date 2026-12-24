@@ -323,8 +323,8 @@ the build error `DWARF060` — declare those as named `partial` methods instead.
 
 `[MapProperty<TSource, TTarget>(...)]`, `[MapIgnore<TTarget>(...)]` and `[MapValue<TTarget>(...)]` declared on the
 class configure a `[GenerateMap]` pair — or an auto-synthesized nested or collection-element pair — wherever that pair
-is mapped, so a fully configured mapper, nested renames included, needs no `partial` method at all. An attribute that
-matches no mapped pair is `DWARF056`.
+is mapped, so a fully configured mapper, nested renames included, needs no `partial` method at all. An update-into of
+the pair follows them too. An attribute that matches no mapped pair is `DWARF056`.
 
 <!-- snippet: nested-list-config-ergonomic -->
 ```csharp
@@ -774,7 +774,7 @@ public partial class Mapper
 <!-- endsnippet -->
 
 Settable members are assigned from the source; the same completeness gate (`DWARF001`), conversions, `[MapProperty]`/
-`[MapIgnore]`, and hooks apply. Both parameters are null-guarded (loud `ArgumentNullException`). Nested members and
+`[MapIgnore]` (on the method, or for the pair on the class), and hooks apply. Both parameters are null-guarded (loud `ArgumentNullException`). Nested members and
 collections are **replaced** (mapped fresh / assigned), not merged, unless `[MapCollectionKey]` opts a `List<T>` member
 into a merge by key. The target must be a reference type (a struct passed
 by value couldn't observe the mutation). Recursion-capable nested members are depth-guarded as usual.
