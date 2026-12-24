@@ -375,6 +375,8 @@ namespace DwarfMapper.Generator.Pipeline
                     methods.Add(m with
                     {
                         MethodName = GeneratedNames.Depth + m.MethodName,
+                        // Two parameters of its own stand after this one, and the author may have named theirs as one of them.
+                        ParameterName = m.ParameterName is "ctx" or "depth" ? "src" : m.ParameterName,
                         Accessibility = "private",
                         IsPartial = false,
                         IsRecursionCapable = true,

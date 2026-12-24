@@ -645,6 +645,8 @@ section must stay under 125,000 characters.
   types were (CS0050 and CS0051 in the generated file). It is now as visible as the types let it be: `internal`, or `private`
   where they are private or protected in the class around the mapper, and those get no `ToTarget()` extension. Everything that
   compiled stays `public`.
+- **A map whose parameter is named `ctx` or `depth` did not compile when its types lead back to it** (CS0100 in the generated
+  file). The private copy that counts the depth has two parameters of its own by those names.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
