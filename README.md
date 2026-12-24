@@ -617,7 +617,7 @@ is handled automatically — the inner conversion (e.g. `CreateChecked`, `Parse`
 lifted to `T?`; overflow and format errors still propagate. Nullable-source + nullable-target (`long?→int?`, `E1?→E2?`)
 is also handled automatically and is null-preserving: a null source maps to a null target, and a non-null value runs the
 inner conversion (out-of-range still throws, e.g. `OverflowException`) — see the `T? → U?` row in the conversion table
-above.
+above. The same holds for an object that becomes a string or is parsed from one (`Uri? → string?`, `string? → IPAddress?`).
 
 **Collections.** `T[]`, `List<T>`, and `HashSet<T>` members map element-by-element, applying the same conversion rules
 per element (nested objects, converters, enums, nullable unwrap, even nested collections). When the element type is

@@ -858,13 +858,13 @@ namespace DwarfMapper.Generator.Registry
                 var p = ParsableConverter.TryCreate(_comp, srcType, tgtType, Synth);
                 if (p is not null)
                 {
-                    return $"{p}({srcExpr})";
+                    return Call(p, srcType, tgtType, srcExpr);
                 }
 
                 var e = EnumConverter.TryCreate(srcType, tgtType, EnumPolicy.Default, Synth, _loc, targetName, _diags);
                 if (e is not null)
                 {
-                    return $"{e}({srcExpr})";
+                    return Call(e, srcType, tgtType, srcExpr);
                 }
 
                 var coll = TryCollection(srcType, tgtType, srcExpr, targetName);
@@ -879,15 +879,35 @@ namespace DwarfMapper.Generator.Registry
                     IsObjectType(nt))
                 {
                     var m = SynthNested(ns, nt, targetName);
-                    // A nullable-reference source into the helper's non-nullable parameter: the helper
-                    // null-propagates (`s is null ? default! : …`), so the argument is null-forgiven rather than
-                    // left as a CS8604 the consumer cannot suppress in a generated file — one element or member
-                    // at a time, exactly as the class model's emitter does for its synthesized helpers.
-                    var forgive = srcType.IsReferenceType && srcType.NullableAnnotation == NullableAnnotation.Annotated ? "!" : "";
-                    return m is null ? null : $"{m}({srcExpr}{forgive})";
+                    // The helper null-propagates (`s is null ? default! : …`).
+                    return m is null ? null : $"{m}({Forgiven(srcType, srcExpr)})";
                 }
 
                 return null;
+            }
+
+            /// <summary>
+            ///     The call of <paramref name="helper" />, which makes a value of a text or a text of a value and takes no null. The null
+            ///     of a reference that becomes a reference stays one, as in the class model.
+            /// </summary>
+            private static string Call(string helper, ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr)
+            {
+                return MapperExtractor.NullGuardOf(srcType, tgtType) switch
+                {
+                    NullHandling.NullableProjectRef => $"{srcExpr} is null ? null : {helper}({srcExpr})",
+                    NullHandling.NullableProjectRefForgiving => $"{srcExpr} is null ? null! : {helper}({srcExpr})",
+                    _ => $"{helper}({Forgiven(srcType, srcExpr)})"
+                };
+            }
+
+            /// <summary>
+            ///     <paramref name="srcExpr" /> as the argument of a helper whose parameter is not nullable: a nullable reference is
+            ///     null-forgiven rather than left as a CS8604 the consumer cannot suppress in a generated file — one element or
+            ///     member at a time, exactly as the class model's emitter does for its synthesized helpers.
+            /// </summary>
+            private static string Forgiven(ITypeSymbol srcType, string srcExpr)
+            {
+                return srcType.IsReferenceType && srcType.NullableAnnotation == NullableAnnotation.Annotated ? srcExpr + "!" : srcExpr;
             }
 
             /// <summary>

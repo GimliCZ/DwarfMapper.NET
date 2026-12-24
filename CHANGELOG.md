@@ -597,6 +597,12 @@ section must stay under 125,000 characters.
   asked now. The same holds for a method that a base class implements (`CS7036`) and for a retired one (`CS0618`).
 - **`StringFormat` on an enum no longer gives `CS0618` in the generated file, and on a `char` it is `DWARF073`.** A `char` takes
   no notice of a format; the generated code did not compile (`CS1501`).
+- **A null object that becomes a string stays null, and so does a null string that is parsed into an object.** With a class that
+  implements `IFormattable`, or `IParsable<T>`, the null went into the generated conversion and came out as a
+  `NullReferenceException`, although the member could hold it. That goes for members, elements, dictionary values and
+  constructor arguments, with a `StringFormat` too. The null is kept now, as `string?` to `int?` and a nested object keep it.
+  A nullable source whose destination is not nullable still throws. At the `[MapTo]` registry every nullable source of such a
+  conversion, `string?` to `int` included, was `CS8604` in the generated file.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
