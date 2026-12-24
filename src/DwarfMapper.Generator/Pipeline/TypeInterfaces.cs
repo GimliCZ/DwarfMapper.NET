@@ -59,6 +59,21 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Whether what implements <paramref name="method" /> of an interface of <c>System</c> for <paramref name="t" /> can be
+        ///     called by its name. An explicit implementation cannot, and a method that stands in the open beside it, under the
+        ///     same name, is another one. A retired method is CS0618 in a file that the consumer cannot change; called through the
+        ///     interface it is not.
+        /// </summary>
+        internal static bool ImplementsInTheOpen(ITypeSymbol t, string @interface, string method)
+        {
+            return t.AllInterfaces
+                // IFormattable, or IParsable<T>: a base class may implement IParsable for itself.
+                .Where(i => i.Name == @interface && KnownNames.IsNamespace(i.ContainingNamespace, "System") && i.TypeArguments.All(a => SymbolEqualityComparer.Default.Equals(a, t)))
+                .SelectMany(i => i.GetMembers(method))
+                .Any(m => t.FindImplementationForInterfaceMember(m) is { DeclaredAccessibility: Accessibility.Public } implementation && !MapperExtractor.IsObsolete(implementation));
+        }
+
+        /// <summary>
         ///     Returns true for the integral set (sufficient for our generic-math scope).
         ///     Also walks AllInterfaces for robustness on exotic types, but the SpecialType
         ///     short-circuit is authoritative for all built-in integral types.

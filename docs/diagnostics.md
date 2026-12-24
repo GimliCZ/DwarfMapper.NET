@@ -950,7 +950,8 @@ or structurally required; only the implicit by-name matching of settable members
 A `StringFormat` was given where it cannot apply. It formats a value into a string —
 `source.ToString(format, InvariantCulture)` — so it is valid **only** when the destination member is `string`
 and the source implements `System.IFormattable` (`int`, `decimal`, `DateTime`, `Guid`, `TimeSpan`, …), and
-**not** alongside `Use=` (the converter already produces the value).
+**not** alongside `Use=` (the converter already produces the value). A `char` implements the interface and takes no
+notice of the format, so it is refused as a `bool` is, which does not implement it.
 
 <!-- fence-exempt: attribute fragments shown to contrast StringFormat targets; not a compilable unit -->
 ```csharp

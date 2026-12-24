@@ -18,9 +18,8 @@ namespace DwarfMapper.Generator.Pipeline
     ///             <term>string → T</term>
     ///             <description>
     ///                 when T : IParsable&lt;T&gt; (and T is not an enum).
-    ///                 Emits <c>T.Parse(v, global::System.Globalization.CultureInfo.InvariantCulture)</c> when the
-    ///                 type exposes a public <c>Parse(string, IFormatProvider)</c> static method, or
-    ///                 <c>T.Parse(v)</c> for types (bool, char) whose IParsable implementation is explicit only.
+    ///                 Emits <c>T.Parse(v, global::System.Globalization.CultureInfo.InvariantCulture)</c>, or
+    ///                 <c>T.Parse(v)</c> for <c>bool</c> and <c>char</c>, which no culture changes.
     ///                 Throws <c>FormatException</c> / <c>OverflowException</c> on bad input.
     ///             </description>
     ///         </item>
@@ -34,6 +33,8 @@ namespace DwarfMapper.Generator.Pipeline
     ///             </description>
     ///         </item>
     ///     </list>
+    ///     A type that keeps the method to itself, because it implements the interface explicitly, is asked through the
+    ///     interface (<see cref="TypeInterfaces.ImplementsInTheOpen" />).
     ///     Both paths are concrete static/instance calls — reflection-free and AOT/trim-safe.
     ///     This converter is wired AFTER <see cref="NumericConverter" /> and BEFORE
     ///     <see cref="EnumConverter" /> (enum↔string still routes through EnumConverter's by-name
@@ -95,7 +96,14 @@ namespace DwarfMapper.Generator.Pipeline
                     code =
                         $"    private static {fqTgt} {name}(string v) => {fqTgt}.Parse(v, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind);\n";
                 }
-                else if (HasPublicParseWithFormatProvider(tgt))
+                else if (tgt.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char)
+                    // bool and char implement IParsable<T> explicitly; their public Parse only
+                    // takes a single string argument (culture-independent by nature).
+                    // e.g.: global::System.Boolean.Parse(v)
+                {
+                    code = $"    private static {fqTgt} {name}(string v) => {fqTgt}.Parse(v);\n";
+                }
+                else if (TypeInterfaces.ImplementsInTheOpen(tgt, "IParsable", "Parse"))
                     // Most types (int, Guid, decimal, TimeSpan, …) expose a public
                     // static Parse(string, IFormatProvider) — use it with InvariantCulture.
                     // e.g.: global::System.Int32.Parse(v, global::System.Globalization.CultureInfo.InvariantCulture)
@@ -104,51 +112,16 @@ namespace DwarfMapper.Generator.Pipeline
                         $"    private static {fqTgt} {name}(string v) => {fqTgt}.Parse(v, global::System.Globalization.CultureInfo.InvariantCulture);\n";
                 }
                 else
-                    // bool and char implement IParsable<T> explicitly; their public Parse only
-                    // takes a single string argument (culture-independent by nature).
-                    // e.g.: global::System.Boolean.Parse(v)
+                    // A static method of an interface can be called on a type parameter only.
                 {
-                    code = $"    private static {fqTgt} {name}(string v) => {fqTgt}.Parse(v);\n";
+                    code = $"    private static {fqTgt} {name}(string v)\n    {{\n        return __Parse<{fqTgt}>(v);\n" +
+                           "        static TValue __Parse<TValue>(string text) where TValue : global::System.IParsable<TValue> => TValue.Parse(text, global::System.Globalization.CultureInfo.InvariantCulture);\n    }\n";
                 }
 
                 synth[name] = new SynthesizedMethod(name, code);
             }
 
             return name;
-        }
-
-        /// <summary>
-        ///     Returns true when the type exposes a public static <c>Parse(string, IFormatProvider)</c>
-        ///     method (not just an explicit IParsable implementation). Uses Roslyn symbol inspection
-        ///     to avoid reflection at generator time.
-        /// </summary>
-        private static bool HasPublicParseWithFormatProvider(ITypeSymbol t)
-        {
-            // Check by SpecialType first for the known built-ins (fast path).
-            // bool (System_Boolean) and char (System_Char) implement IParsable<T> explicitly;
-            // their public Parse only takes a single string argument on .NET 10.
-            if (t.SpecialType == SpecialType.System_Boolean || t.SpecialType == SpecialType.System_Char)
-            {
-                return false;
-            }
-
-            // For numeric SpecialTypes we know the two-arg overload exists — skip the member walk.
-            if (t.SpecialType is
-                SpecialType.System_SByte or SpecialType.System_Byte or
-                SpecialType.System_Int16 or SpecialType.System_UInt16 or
-                SpecialType.System_Int32 or SpecialType.System_UInt32 or
-                SpecialType.System_Int64 or SpecialType.System_UInt64 or
-                SpecialType.System_Single or SpecialType.System_Double or
-                SpecialType.System_Decimal)
-            {
-                return true;
-            }
-
-            // For other types (Guid, DateTime, DateTimeOffset, TimeSpan, …), walk members.
-            // IFormatProvider parameter may be nullable (IFormatProvider?) so compare by
-            // OriginalDefinition / fully-qualified name without nullable annotation.
-            return t.GetMembers("Parse").OfType<IMethodSymbol>().Any(m =>
-                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 2 && m.Parameters[0].Type.SpecialType == SpecialType.System_String && (m.Parameters[1].Type.ToDisplayString() == "System.IFormatProvider" || m.Parameters[1].Type.ToDisplayString() == "System.IFormatProvider?"));
         }
 
         private static string AddTToString(Dictionary<string, SynthesizedMethod> synth, ITypeSymbol src)
@@ -156,35 +129,33 @@ namespace DwarfMapper.Generator.Pipeline
             var name = MethodName("FmtToStr", src);
             if (!synth.ContainsKey(name))
             {
-                var fqSrc = Fq(src);
-                string toStringExpr;
-
-                if (src.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char)
+                synth[name] = src.SpecialType is SpecialType.System_Boolean or SpecialType.System_Char
                     // bool and char are culture-invariant by nature; their public ToString()
                     // takes no arguments. The 2-arg ToString(string, IFormatProvider) is only
                     // an explicit IFormattable implementation and is NOT publicly callable.
-                {
-                    toStringExpr = "v.ToString()";
-                }
-                else if (IsDateOrTime(src))
-                    // The ISO 8601 round-trip format "o", because the standard format, which null asks for, leaves something
-                    // out: the fraction of a second and the kind (DateTime), the fraction (DateTimeOffset), the seconds
-                    // (TimeOnly). For a DateOnly it leaves nothing out, but writes the month first.
-                {
-                    toStringExpr = "v.ToString(\"o\", global::System.Globalization.CultureInfo.InvariantCulture)";
-                }
-                else
-                    // All other IFormattable types (int, decimal, Guid, TimeSpan, …):
-                    // use InvariantCulture for culture-independence (e.g. '.' as decimal separator).
-                {
-                    toStringExpr = "v.ToString(null, global::System.Globalization.CultureInfo.InvariantCulture)";
-                }
-
-                var code = $"    private static string {name}({fqSrc} v) => {toStringExpr};\n";
-                synth[name] = new SynthesizedMethod(name, code);
+                    ? new SynthesizedMethod(name, $"    private static string {name}({Fq(src)} v) => v.ToString();\n")
+                    // A date or a time has the ISO 8601 round-trip format "o", because the standard format, which null asks for,
+                    // leaves something out: the fraction of a second and the kind (DateTime), the fraction (DateTimeOffset), the
+                    // seconds (TimeOnly). For a DateOnly it leaves nothing out, but writes the month first.
+                    : InTheInvariantCulture(name, src, IsDateOrTime(src) ? "\"o\"" : "null");
             }
 
             return name;
+        }
+
+        /// <summary>
+        ///     The method <paramref name="name" /> that writes a value with <paramref name="format" />, a literal or <c>null</c>, and
+        ///     the invariant culture, so that the text does not depend on where it is written ('.' as decimal separator). As the
+        ///     value of a type parameter, a struct is asked through the interface without being boxed.
+        /// </summary>
+        private static SynthesizedMethod InTheInvariantCulture(string name, ITypeSymbol src, string format)
+        {
+            var call = $".ToString({format}, global::System.Globalization.CultureInfo.InvariantCulture)";
+            return new SynthesizedMethod(name,
+                TypeInterfaces.ImplementsInTheOpen(src, "IFormattable", "ToString")
+                    ? $"    private static string {name}({Fq(src)} v) => v{call};\n"
+                    : $"    private static string {name}({Fq(src)} v)\n    {{\n        return __Format(v);\n" +
+                      $"        static string __Format<TValue>(TValue value) where TValue : global::System.IFormattable => value{call};\n    }}\n");
         }
 
         /// <summary>True for a struct of <c>System</c> that holds a point in time, a date or a time of day.</summary>
@@ -203,12 +174,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     True when a value of <paramref name="src" /> can be formatted with an explicit .NET format string —
         ///     i.e. it implements <see cref="IFormattable" />. <c>bool</c>/<c>char</c> are excluded: they are
-        ///     string-convertible but their public <c>ToString()</c> takes no format, so a format string is
-        ///     meaningless (and would not compile). Drives <c>[MapProperty(StringFormat=)]</c> validity (DWARF073).
+        ///     string-convertible but take no format. A <c>bool</c> is no <see cref="IFormattable" />; a <c>char</c> is one,
+        ///     and takes no notice of the format. Drives <c>[MapProperty(StringFormat=)]</c> validity (DWARF073).
         /// </summary>
         public static bool SupportsStringFormat(ITypeSymbol src)
         {
-            return TypeInterfaces.ImplementsIFormattable(src);
+            return src.SpecialType != SpecialType.System_Char && TypeInterfaces.ImplementsIFormattable(src);
         }
 
         /// <summary>
@@ -230,8 +201,7 @@ namespace DwarfMapper.Generator.Pipeline
                        StableHash.Fnv1a("FmtStrF|" + Fq(src) + "|" + format);
             if (!synth.ContainsKey(name))
             {
-                var code = $"    private static string {name}({Fq(src)} v) => " + $"v.ToString({SymbolDisplay.FormatLiteral(format, true)}, global::System.Globalization.CultureInfo.InvariantCulture);\n";
-                synth[name] = new SynthesizedMethod(name, code);
+                synth[name] = InTheInvariantCulture(name, src, SymbolDisplay.FormatLiteral(format, true));
             }
 
             return name;

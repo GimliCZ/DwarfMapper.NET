@@ -48,7 +48,7 @@ namespace DwarfMapper.Generator.Tests
         ///     A mapper that writes <paramref name="value" /> as a string and reads it again, by the way that <paramref name="form" />
         ///     names. <c>Probe.Run</c> answers the text and whether the value is the one that was given.
         /// </summary>
-        private static string ThereAndBack(string form, string type, string value)
+        private static string ThereAndBack(string form, string type, string value, string declaration = "")
         {
             const string maps = "[DwarfMapper] public partial class M { public partial Dst There(Src s); public partial Src Back(Dst d); }";
             var (types, mapper, there, back, read, text) = form switch
@@ -74,6 +74,7 @@ namespace DwarfMapper.Generator.Tests
                 using DwarfMapper;
                 using T = {{type}};
                 namespace Demo;
+                {{declaration}}
                 {{types}}
                 {{mapper}}
                 public static class Probe
@@ -106,6 +107,166 @@ namespace DwarfMapper.Generator.Tests
         {
             foreach (var form in Forms)
                 Assert.Equal(expected, GeneratorTestHarness.RunProbe(ThereAndBack(form, type, Values[type])));
+        }
+
+        // ── Types that keep the two methods to themselves ──────────────────────────────────────────────────────────
+
+        private const string ToText = "string System.IFormattable.ToString(string? format, System.IFormatProvider? provider) => \"id\" + Number.ToString(format, provider); ";
+
+        private const string ToValue = "static Id System.IParsable<Id>.Parse(string text, System.IFormatProvider? provider) => new() { Number = int.Parse(text.Substring(2), provider) }; " +
+                                       "static bool System.IParsable<Id>.TryParse(string? text, System.IFormatProvider? provider, out Id result) { result = new(); return false; } ";
+
+        private const string OpenToText = "public string ToString(string? format, System.IFormatProvider? provider) => \"id\" + Number.ToString(format, provider); ";
+
+        private const string OpenToValue = "public static Id Parse(string text, System.IFormatProvider? provider) => new() { Number = int.Parse(text.Substring(2), provider) }; " +
+                                           "public static bool TryParse(string? text, System.IFormatProvider? provider, out Id result) { result = new(); return false; } ";
+
+        /// <summary>
+        ///     Declarations of <c>Id</c>, which is written as <c>id5</c>. Only what an interface promises can be relied on: a type may
+        ///     implement it explicitly, and what stands in the open under the same name may be something else.
+        /// </summary>
+        private static readonly Dictionary<string, string> Ids = new(StringComparer.Ordinal)
+        {
+            ["struct"] = "public struct Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + "}",
+            ["class"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + "}",
+            ["abstract class"] = "public abstract record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText +
+                                 "static Id System.IParsable<Id>.Parse(string text, System.IFormatProvider? provider) => new Five(); " +
+                                 "static bool System.IParsable<Id>.TryParse(string? text, System.IFormatProvider? provider, out Id result) { result = new Five(); return false; } } " +
+                                 "public record Five : Id { public Five() { Number = 5; } }",
+            ["methods in the open"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + OpenToText + OpenToValue + "}",
+            ["methods of a base class"] = "public record Base { public int Number { get; init; } " + OpenToText + OpenToValue + "} public record Id : Base, System.IFormattable, System.IParsable<Id>;",
+            ["a base class that is parsable itself"] = "public record Base : System.IParsable<Base> { public static Base Parse(string text, System.IFormatProvider? provider) => new(); " +
+                                                       "public static bool TryParse(string? text, System.IFormatProvider? provider, out Base result) { result = new(); return false; } } " +
+                                                       "public record Id : Base, System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + "}",
+            ["methods that are retired"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " +
+                                           "[System.Obsolete(\"another\")] " + OpenToText + "[System.Obsolete(\"another\")] " + OpenToValue + "}",
+            ["methods for another culture"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                              "public string ToString(string? format, System.Globalization.CultureInfo culture) => \"another\"; public static Id Parse(string text) => new(); }",
+            ["a method with another result"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                               "public int ToString(string? format, System.IFormatProvider? provider) => 7; public static int Parse(string text, System.IFormatProvider? provider) => 7; }",
+            ["methods of the other kind"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                            "public static string ToString(string? format, System.IFormatProvider? provider) => \"another\"; public Id Parse(string text, System.IFormatProvider? provider) => new(); }"
+        };
+
+        public static TheoryData<string, string> EveryIdInEveryForm()
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var declaration in Ids.Keys)
+                foreach (var form in Forms)
+                    data.Add(declaration, form);
+            return data;
+        }
+
+        private static string OfId(string declaration, string form)
+        {
+            return ThereAndBack(form, "Demo.Id", declaration == "abstract class" ? "new Five()" : "new() { Number = 5 }", Ids[declaration]);
+        }
+
+        /// <summary>A type that implements IFormattable or IParsable explicitly did not compile (CS1501, CS0117; round 37, V-05).</summary>
+        [Theory]
+        [MemberData(nameof(EveryIdInEveryForm))]
+        public void What_the_interface_promises_is_what_is_called(string declaration, string form)
+        {
+            Assert.Equal("id5 True", GeneratorTestHarness.RunProbe(OfId(declaration, form)));
+        }
+
+        [Theory]
+        [MemberData(nameof(EveryIdInEveryForm))]
+        public void The_call_gives_no_warning_in_a_file_that_nobody_can_change(string declaration, string form)
+        {
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(OfId(declaration, form), includeRegistry: true));
+        }
+
+        /// <summary>Four types of .NET that implement IFormattable explicitly. Three of them cannot be parsed through IParsable.</summary>
+        [Theory]
+        [InlineData("System.Uri", "new(\"https://example.org/a?b=1\")", "https://example.org/a?b=1")]
+        [InlineData("System.Version", "new(1, 2, 3)", "1.2.3")]
+        [InlineData("System.Text.Rune", "new('\\u017e')", "\u017e")]
+        [InlineData("System.Net.IPAddress", "System.Net.IPAddress.Loopback", "127.0.0.1")]
+        public void A_type_of_dotnet_that_implements_it_explicitly_is_written_too(string type, string value, string expected)
+        {
+            Assert.Equal(expected, GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Src { public {{type}} Value { get; set; } = {{value}}; }
+                public class Dst { public string Value { get; set; } = ""; }
+                [DwarfMapper] public partial class M { public partial Dst Map(Src s); }
+                public static class Probe { public static string Run() => new M().Map(new Src()).Value; }
+                """));
+        }
+
+        /// <summary>An interface that is itself an IFormattable has nothing that implements it.</summary>
+        [Fact]
+        public void A_value_that_is_only_known_as_an_interface_is_written_too()
+        {
+            Assert.Equal("id5", GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public interface IShown : System.IFormattable { }
+                {{Ids["class"].Replace("System.IFormattable, System.IParsable<Id>", "IShown, System.IParsable<Id>", StringComparison.Ordinal)}}
+                public class Src { public IShown Value { get; set; } = new Id { Number = 5 }; }
+                public class Dst { public string Value { get; set; } = ""; }
+                [DwarfMapper] public partial class M { public partial Dst Map(Src s); }
+                public static class Probe { public static string Run() => new M().Map(new Src()).Value; }
+                """));
+        }
+
+        [Fact]
+        public void An_address_is_parsed()
+        {
+            Assert.Equal("::1 True", GeneratorTestHarness.RunProbe(ThereAndBack("member", "System.Net.IPAddress", "System.Net.IPAddress.IPv6Loopback").Replace("T Value { get; set; }", "T Value { get; set; } = System.Net.IPAddress.None;", StringComparison.Ordinal)));
+        }
+
+        // ── StringFormat on them ───────────────────────────────────────────────────────────────────────────────────
+
+        private static string Formatted(string type, string value, string format, string declaration = "")
+        {
+            return $$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                {{declaration}}
+                public class Src { public {{type}} Value { get; set; } = {{value}}; }
+                public class Dst { public string Value { get; set; } = ""; }
+                [DwarfMapper] public partial class M { [MapProperty("Value", "Value", StringFormat = "{{format}}")] public partial Dst Map(Src s); }
+                public static class Probe { public static string Run() => new M().Map(new Src()).Value; }
+                """;
+        }
+
+        [Fact]
+        public void A_format_reaches_the_method_of_the_interface()
+        {
+            foreach (var (name, declaration) in Ids)
+                Assert.Equal((name, "id005"), (name, GeneratorTestHarness.RunProbe(Formatted("Id", name == "abstract class" ? "new Five()" : "new() { Number = 5 }", "D3", declaration))));
+        }
+
+        /// <summary><c>Enum.ToString(string, IFormatProvider)</c> is retired, so an enum gave CS0618 in the generated file.</summary>
+        [Theory]
+        [InlineData("D", "5")]
+        [InlineData("X", "00000005")]
+        [InlineData("G", "High")]
+        public void An_enum_takes_a_format_without_a_warning(string format, string expected)
+        {
+            var source = Formatted("Level", "Level.High", format, "public enum Level { Low, High = 5 }");
+            Assert.Equal(expected, GeneratorTestHarness.RunProbe(source));
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
+        }
+
+        /// <summary>
+        ///     A <c>char</c> is an IFormattable that takes no notice of the format. It was not refused as a <c>bool</c> is, and the
+        ///     generated code did not compile (CS1501).
+        /// </summary>
+        [Theory]
+        [InlineData("char", "'a'")]
+        [InlineData("bool", "true")]
+        [InlineData("string", "\"a\"")]
+        [InlineData("int?", "5")]
+        public void A_type_that_takes_no_format_is_refused(string type, string value)
+        {
+            var report = Assert.Single(GeneratorAssert.Reports(Formatted(type, value, "D3"), "DWARF073"));
+            Assert.Contains($"for 'Value' needs a source that takes a format (IFormattable); '{type}' does not", report.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
     }
 }

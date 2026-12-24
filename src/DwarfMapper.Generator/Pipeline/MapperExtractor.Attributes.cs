@@ -414,7 +414,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Whether a member is obsolete. C# asks the one that an override overrides (CS0612); the attribute on the override
         ///     itself, which C# passes over (CS0809), says as much to a reader and counts here too.
         /// </summary>
-        private static bool IsObsolete(ISymbol symbol)
+        internal static bool IsObsolete(ISymbol symbol)
         {
             for (ISymbol? member = symbol; member is not null; member = (member as IPropertySymbol)?.OverriddenProperty)
                 foreach (var attribute in member.GetAttributes())

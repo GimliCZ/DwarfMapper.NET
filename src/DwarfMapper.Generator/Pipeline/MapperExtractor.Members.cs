@@ -1172,7 +1172,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             return ParsableConverter.SupportsStringFormat(value.SourceType)
                 ? null
-                : $"[MapProperty(StringFormat=…)] for '{value.Target}' needs a source implementing IFormattable; '{value.SourceType.ToDisplayString()}' does not";
+                : $"[MapProperty(StringFormat=…)] for '{value.Target}' needs a source that takes a format (IFormattable); '{value.SourceType.ToDisplayString()}' does not";
         }
 
         /// <summary>
