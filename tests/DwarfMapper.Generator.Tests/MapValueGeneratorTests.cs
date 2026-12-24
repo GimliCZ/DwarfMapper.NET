@@ -387,5 +387,42 @@ namespace DwarfMapper.Generator.Tests
                         """;
             GeneratorAssert.CompilesClean(src, NullableContextOptions.Enable);
         }
+
+        /// <summary>C# has no digits for these numbers, only names. They were written without the type that has them (round 37, C-41).</summary>
+        [Theory]
+        [InlineData("double", "double.NaN", "NaN")]
+        [InlineData("double", "double.PositiveInfinity", "Infinity")]
+        [InlineData("double?", "double.NegativeInfinity", "-Infinity")]
+        [InlineData("double", "float.NaN", "NaN")]
+        [InlineData("float", "float.NaN", "NaN")]
+        [InlineData("float", "float.PositiveInfinity", "Infinity")]
+        [InlineData("float", "float.NegativeInfinity", "-Infinity")]
+        public void A_number_that_has_a_name_alone_is_written_by_it(string type, string constant, string expected)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            var source = $$"""
+                           #nullable enable
+                           using System.Linq;
+                           using DwarfMapper;
+                           namespace Demo;
+                           public class S { public {{type.TrimEnd('?')}}? Given { get; set; } }
+                           public class D { public {{type}} Value { get; set; } public {{type}} Given { get; set; } }
+                           [DwarfMapper] public partial class M
+                           {
+                               [MapValue("Value", {{constant}})] [MapProperty("Given", "Given", NullSubstitute = {{constant}})] public partial D Map(S s);
+                               [MapValue("Value", {{constant}})] [MapIgnore("Given")] public partial IQueryable<D> Project(IQueryable<S> s);
+                           }
+                           public static class Probe
+                           {
+                               public static string Run()
+                               {
+                                   var mapped = new M().Map(new S());
+                                   return System.FormattableString.Invariant($"{mapped.Value} {mapped.Given} {new M().Project(new[] { new S() }.AsQueryable()).Single().Value}");
+                               }
+                           }
+                           """;
+
+            Assert.Equal(string.Join(" ", expected, expected, expected), ConstructorSetMemberDirectiveTests.Run(source));
+        }
     }
 }

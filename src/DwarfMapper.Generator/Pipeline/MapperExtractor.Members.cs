@@ -819,7 +819,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(StaleAllowNull(a, location));
                 }
 
-            ctorArgs = args.ToArray();
+            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args) : [];
             return allOk;
 
             // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
@@ -846,6 +846,41 @@ namespace DwarfMapper.Generator.Pipeline
                 });
                 return true;
             }
+        }
+
+        /// <summary>
+        ///     What the call of <paramref name="ctor" /> is written with: the arguments that are <paramref name="given" />, and the
+        ///     defaults of the other parameters where another constructor could take the call without them.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37 (C-40). C# chooses a constructor for the call that is left, and one that takes no more than what is given comes
+        ///     before the one that the map has chosen; beside one that would do as well there is no choice at all (CS0121). Whether the
+        ///     other can be called from here is not asked: its call would have the same meaning either way.
+        /// </remarks>
+        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given)
+        {
+            var anotherTakesThem = ctor.ContainingType.InstanceConstructors.Any(other =>
+                !SymbolEqualityComparer.Default.Equals(other, ctor) &&
+                given.TrueForAll(argument => other.Parameters.Any(p => StringComparer.Ordinal.Equals(p.Name, argument.TargetName))) &&
+                other.Parameters.All(p => p.IsOptional || p.IsParams || ArgumentFor(p) is not null));
+
+            return anotherTakesThem
+                ? ctor.Parameters.Select(p => ArgumentFor(p) ?? new MemberMap(p.Name, "", ValueExpression: DefaultOf(p))).ToArray()
+                : given.ToArray();
+
+            MemberMap? ArgumentFor(IParameterSymbol parameter) => given.Find(argument => StringComparer.Ordinal.Equals(argument.TargetName, parameter.Name));
+        }
+
+        /// <summary>The default of a parameter that has one, or is an array of its own (<c>params</c>), as an expression of the parameter's type.</summary>
+        private static string DefaultOf(IParameterSymbol parameter)
+        {
+            if (parameter.IsParams)
+            {
+                return parameter.Type is IArrayTypeSymbol array ? $"global::System.Array.Empty<{TypeNames.Declared(array.ElementType)}>()" : "[]";
+            }
+
+            var type = TypeNames.Emitted(parameter.Type);
+            return parameter.ExplicitDefaultValue is { } value ? $"({type})({Literal(value)})" : $"default({type})!";
         }
 
         /// <summary>

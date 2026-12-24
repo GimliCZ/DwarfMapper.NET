@@ -47,8 +47,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     writable[m.Name] = m.Type;
                 }
-                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) &&
-                         !named.InstanceConstructors.Any(ctor => ctor.Parameters.All(p => p.IsOptional) && CtorSetsRequiredMembers(ctor)))
+                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) && !IsMadeWithItsRequiredMembers(named, req.Compilation))
                 {
                     acc.Diagnostics.Add(IgnoredRequired(m.Name, false, req.Location));
                 }
@@ -188,6 +187,20 @@ namespace DwarfMapper.Generator.Pipeline
                 req.Policy.AllowNonPublic);
             said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
             return said.Ignored;
+        }
+
+        /// <summary>
+        ///     Whether the constructor that <c>new T { … }</c> calls says that it sets the <c>required</c> members of
+        ///     <paramref name="type" />. C# calls the one without parameters, and one whose parameters can all be left out where there is
+        ///     none that it could call from here.
+        /// </summary>
+        private static bool IsMadeWithItsRequiredMembers(INamedTypeSymbol type, Compilation compilation)
+        {
+            return type.InstanceConstructors
+                .Where(ctor => ctor.Parameters.All(p => p.IsOptional || p.IsParams) && compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
+                .OrderBy(ctor => ctor.Parameters.Length)
+                .Take(1)
+                .Any(CtorSetsRequiredMembers);
         }
 
         /// <summary>

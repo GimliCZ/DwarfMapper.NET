@@ -695,10 +695,11 @@ public partial class Mapper
 
 Every **mandatory** constructor parameter must be satisfied — if DwarfMapper cannot find a matching source member for a
 non-optional, non-`params` parameter, it emits `DWARF024 ConstructorParameterUnmapped` (a build error). Optional
-parameters and `params` arrays with no matching source are omitted and take their declared default. Positional record
-members that are satisfied by a constructor parameter are not double-assigned in the object initializer. A parameter
-satisfies the member that is spelled as it is or, where the type has none, the one that differs from it in case alone:
-`text` satisfies `Text`. Beside a property `text` of its own, `Text` is a member like any other and has to be mapped.
+parameters and `params` arrays with no matching source take their declared default. The call omits them, or names the default
+where C# would otherwise call another constructor. Positional record members that are satisfied by a constructor parameter are
+not double-assigned in the object initializer. A parameter satisfies the member that is spelled as it is or, where the type
+has none, the one that differs from it in case alone: `text` satisfies `Text`. Beside a property `text` of its own, `Text` is a
+member like any other and has to be mapped.
 
 **Constructor selection policy** (deterministic, in order):
 
@@ -718,8 +719,8 @@ sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other
 `NullSubstitute`, `StringFormat` and `AllowNull` apply to the argument as they do to a member. `When` does not: an argument
 is always passed, so a guard on one is `DWARF050`.
 
-**So does `[MapIgnore]`.** An ignored member has no source, so its parameter is left out of the call and takes its
-default, and a constructor that can do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.
+**So does `[MapIgnore]`.** An ignored member has no source, so its parameter takes its default, and a constructor that can
+do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.
 
 **All conversions apply to constructor parameters.** `CreateChecked` narrowing, `IParsable<T>` string parsing, enum
 conversions, nullable unwrap, and `T?→U?` null-preserving mapping all work identically on constructor parameters.

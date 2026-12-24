@@ -1150,7 +1150,9 @@ line. Say so in a comment — a placeholder that is never observed is fine, one 
 Not reported when the chosen constructor carries `[SetsRequiredMembers]`: it has set the member already, so ignoring it
 is legitimate.
 
-A node of a `[FlattenGraph]` takes no `[MapValue]`, so there the member is mapped, or no longer `required`.
+A node of a `[FlattenGraph]` takes no `[MapValue]`, so there the member is mapped, or no longer `required`. A node is made by
+the constructor without parameters, or by one whose parameters all have a default where there is none. It is that one's
+`[SetsRequiredMembers]` that counts.
 
 **A member that a constructor parameter sets** is reported as well when the parameter has no default, as in every
 positional record: C# has no call that leaves such a parameter out.

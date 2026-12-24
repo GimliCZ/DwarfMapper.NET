@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using DwarfMapper.Generator.Collections;
@@ -1759,22 +1760,37 @@ namespace DwarfMapper.Generator.Pipeline
                 return "null";
             }
 
-            // Roslyn 5.0 annotated SymbolDisplay.FormatPrimitive as returning string? — it answers null for a
-            // value it does not recognise as a primitive. `value is null` is already handled above, so reaching
-            // null here means "not a constant this renderer can spell". Falling back to the `null` literal keeps
-            // the emitted code compilable and matches the early return; callers that can FAIL on assignability
-            // validate before calling (see the summary), so this is the non-failing path by construction.
             if (valueType is { TypeKind: TypeKind.Enum })
             {
-                var enumFqn = TypeNames.Identity(valueType);
-                var enumValue = SymbolDisplay.FormatPrimitive(value, false, false) ?? "null";
-                return $"({enumFqn})({enumValue})";
+                return $"({TypeNames.Identity(valueType)})({Literal(value)})";
             }
 
-            var formatted = SymbolDisplay.FormatPrimitive(value, true, false) ?? "null";
             return targetType.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal
-                ? $"({TypeNames.Identity(targetType)})({formatted})"
-                : formatted;
+                ? $"({TypeNames.Identity(targetType)})({Literal(value)})"
+                : Literal(value);
+        }
+
+        /// <summary>
+        ///     A constant as C# writes it. Its type need not be the constant's own: a <c>byte</c> is written like an <c>int</c>, an
+        ///     enum's value as the number behind it.
+        /// </summary>
+        private static string Literal(object value)
+        {
+            // Roslyn 5.0 annotated SymbolDisplay.FormatPrimitive as returning string? - it answers null for a value it does not
+            // recognise as a primitive, and there is none left. Falling back to the `null` literal keeps the emitted code compilable;
+            // callers that can FAIL on assignability validate before they ask for a literal.
+            return value switch
+            {
+                // These have a name and no digits.
+                double.NaN or float.NaN => "double.NaN",
+                double.PositiveInfinity or float.PositiveInfinity => "double.PositiveInfinity",
+                double.NegativeInfinity or float.NegativeInfinity => "double.NegativeInfinity",
+                // Without its suffix it would be a double, which has fewer digits.
+                decimal number => number.ToString(CultureInfo.InvariantCulture) + "m",
+                // A parameter can have one, by [DateTimeConstant].
+                DateTime time => $"new global::System.DateTime({time.Ticks.ToString(CultureInfo.InvariantCulture)})",
+                _ => SymbolDisplay.FormatPrimitive(value, true, false) ?? "null"
+            };
         }
 
         /// <summary>

@@ -296,12 +296,23 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("", 1)]
         [InlineData("[SetsRequiredMembers] public NodeDto() { Number = 3; }", 0)]
         [InlineData("[SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 0)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(params int[] numbers) { Number = numbers.Length; }", 0)]
         [InlineData("public NodeDto() { } [SetsRequiredMembers] public NodeDto(int number) { Number = number; }", 1)]
-        public void A_required_member_cannot_be_left_out(string constructor, int reported)
+        // The one without parameters is called, wherever it stands and whoever else may not call it.
+        [InlineData("public NodeDto() { } [SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 1)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; } public NodeDto() { }", 1)]
+        [InlineData("internal NodeDto() { } [SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 1)]
+        [InlineData("public NodeDto(int number = 3) { } [SetsRequiredMembers] public NodeDto() { Number = 3; }", 0)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(int number) { Number = number; } public NodeDto(int number = 3, int more = 4) { Number = number + more; }", 1)]
+        // One that nobody can call from here is no constructor to the call.
+        [InlineData("private NodeDto() { } [SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 0)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 1, "struct")]
+        [InlineData("[SetsRequiredMembers] public NodeDto() { Number = 3; }", 0, "struct")]
+        public void A_required_member_cannot_be_left_out(string constructor, int reported, string kind = "class")
         {
             var (diagnostics, _, _, errors) = GeneratorTestHarness.RunAndEmit(Head + $$"""
                 public class Node { public int Id { get; set; } public int Number { get; set; } }
-                public class NodeDto { public int Id { get; set; } public required int Number { get; set; } {{constructor}} }
+                public {{kind}} NodeDto { public int Id { get; set; } public required int Number { get; set; } {{constructor}} }
                 public class Root { public Node Entry { get; set; } = new(); public Node Second { get; set; } = new(); }
                 public class RootDto { public List<NodeDto> All { get; set; } = new(); public NodeDto[] Others { get; set; } = []; }
                 [DwarfMapper] [MapIgnore<NodeDto>("Number")] public partial class M

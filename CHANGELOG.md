@@ -324,6 +324,13 @@ section must stay under 125,000 characters.
   `[MapProperty("Town", "Address.City")]` before it, the map wrote the town into that object, and so into its source. Behind it,
   the path was refused already. For a member that a constructor sets it is not reported yet. Fix: keep one of the two, or give
   the member an object of its own with a converter (`Use`).
+- **The constructor that the map chooses is the one that is called.** A parameter that nothing gives a value was left out of
+  the call, and C# chose a constructor for the call that was left. For `Order(int id, string note = "none")` beside
+  `Order(int id)` it called the second, and for a struct whose parameters all have defaults, the constructor that every struct
+  has, which leaves zeros and nulls. One that `[DwarfMapperConstructor]` marks was passed over in the same way. Where two would
+  have done, or a `required` member was left unset, the generated code did not compile (CS0121, CS9035). The default is
+  now written into the call where another constructor could take the call without it. Fix: mark the constructor that is wanted
+  with `[DwarfMapperConstructor]`.
 
 ### New diagnostics
 
@@ -510,6 +517,8 @@ section must stay under 125,000 characters.
   declared". Either was `DWARF084`, an error, so the mapper got no code at all. A member that one target assigns and the
   other takes through its constructor was `DWARF085` ("does not map"), although both maps gave it the same value. And a
   pair whose own map is refused is no longer called undeclared beside the error that says why.
+- **A constant that is infinite or no number compiles.** `[MapValue("Ratio", double.NaN)]`, and a `NullSubstitute` like it, was
+  written as `NaN`, a name that the generated file does not know.
 - **A projection compiles where the object of a member has a member named with a keyword.** `@class` was written as `class`
   in the initializer of such an object, and the generated file did not parse.
 - **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the

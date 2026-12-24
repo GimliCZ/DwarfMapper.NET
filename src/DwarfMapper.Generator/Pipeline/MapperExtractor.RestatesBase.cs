@@ -302,11 +302,12 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     What <paramref name="map" /> gives each member of its target, in the order it does: through the constructor, under
-        ///     the name of the member the parameter sets, and then by itself - which stays, where it gives a member both.
+        ///     the name of the member the parameter sets, and then by itself - which stays, where it gives a member both. A default that
+        ///     the call names (<see cref="ArgumentsOfTheCall" />) is the constructor's, not the map's.
         /// </summary>
         private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, Dictionary<string, ISymbol> members)
         {
-            return map.ConstructorArguments.Select(argument => (Member: SetBy(argument.TargetName), Value: argument))
+            return map.ConstructorArguments.Where(argument => argument.ValueExpression is null).Select(argument => (Member: SetBy(argument.TargetName), Value: argument))
                 .Concat(map.Members.Select(member => (Member: member.TargetName, Value: member)))
                 .GroupBy(given => given.Member, StringComparer.Ordinal)
                 .Select(given => (given.Key, ByWhatItMakes(given.Last().Value) with { TargetName = given.Key }));
