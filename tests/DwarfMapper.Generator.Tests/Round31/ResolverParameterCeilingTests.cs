@@ -51,7 +51,6 @@ namespace DwarfMapper.Generator.Tests.Round31
         private static readonly Dictionary<string, int> LegacyAllowance = new(StringComparer.Ordinal)
         {
             ["CollectionConverter.cs::ElementExpr"] = 7,
-            ["CollectionConverter.cs::EmitBody"] = 13,
             ["CollectionConverter.cs::Synthesize"] = 8,
             ["CollectionConverter.cs::SynthesizeInPlace"] = 8,
             ["ConstructorSelector.cs::Select"] = 8,

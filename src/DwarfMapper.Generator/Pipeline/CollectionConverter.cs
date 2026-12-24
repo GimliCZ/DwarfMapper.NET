@@ -336,22 +336,10 @@ namespace DwarfMapper.Generator.Pipeline
             // a collection edge — without turning on register-before-fill outside Preserve.
             var threadCtx = registerBeforeFill || elemNeedsCtx;
 
-            var w = new CodeWriter(1);
-            EmitBody(w,
-                name,
-                srcParamType,
-                srcType,
-                srcElem,
-                elemFq,
-                item,
-                shape,
-                identity,
-                threadCtx,
-                registerBeforeFill,
-                tgtElem.IsValueType,
-                itemReadTwice);
+            var e = new CollectionEmit(new CodeWriter(1), name, srcParamType, elemFq, item, identity, shape.NullAsNull, threadCtx, "src " + IsNone(srcType));
+            EmitBody(e, shape, srcType, registerBeforeFill, tgtElem.IsValueType, itemReadTwice);
 
-            synth[name] = new SynthesizedMethod(name, w.ToString()) { RegistersBeforeFill = registerBeforeFill };
+            synth[name] = new SynthesizedMethod(name, e.Writer.ToString()) { RegistersBeforeFill = registerBeforeFill };
             return name;
         }
 
@@ -396,27 +384,14 @@ namespace DwarfMapper.Generator.Pipeline
             // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
             var existing = synth[existingName];
 
-            var w = new CodeWriter(1);
-            EmitBody(w,
-                existingName,
-                srcParamType,
-                srcType,
-                srcElem,
-                elemFq,
-                item,
-                shape,
-                false,
-                true,
-                existing.RegistersBeforeFill,
-                tgtElem.IsValueType,
-                itemReadTwice);
-            synth[existingName] = existing with { Code = w.ToString() };
+            var e = new CollectionEmit(new CodeWriter(1), existingName, srcParamType, elemFq, item, false, shape.NullAsNull, true, "src " + IsNone(srcType));
+            EmitBody(e, shape, srcType, existing.RegistersBeforeFill, tgtElem.IsValueType, itemReadTwice);
+            synth[existingName] = existing with { Code = e.Writer.ToString() };
         }
 
-        /// <summary>Dispatches body emission to the per-shape emitter. Shared by Synthesize / SynthesizeInPlace.</summary>
         /// <summary>
         ///     What every collection emitter is given: the writer, the names it emits into, and the two policy
-        ///     bits every arm honours. Built once in <see cref="EmitBody" /> and passed down, so the arms below
+        ///     bits every arm honours. Built once by whoever asks for a helper and passed down, so the arms below
         ///     differ only in what is genuinely different about them.
         /// </summary>
         /// <remarks>
@@ -463,26 +438,28 @@ namespace DwarfMapper.Generator.Pipeline
             bool Identity,
             bool NullAsNull,
             bool ThreadCtx,
-            string SourceIsNone);
+            string SourceIsNone)
+        {
+            /// <summary>
+            ///     The first line of the helper that returns a <paramref name="built" />, or a null where a null stays one. The
+            ///     parameter admits the null the body answers, and keeps the annotations inside its type.
+            /// </summary>
+            public string Header(string built)
+            {
+                return "private " + built + (NullAsNull ? "? " : " ") + HelperName +
+                       "(" + SrcParamType + " src" + (ThreadCtx ? CtxDepthParams : "") + ")";
+            }
+        }
 
+        /// <summary>Dispatches body emission to the per-shape emitter. Shared by Synthesize / SynthesizeInPlace.</summary>
         private static void EmitBody(
-            CodeWriter w,
-            string name,
-            string srcParamType,
-            ITypeSymbol srcType,
-            ITypeSymbol srcElem,
-            string elemFq,
-            string item,
+            CollectionEmit e,
             Shape shape,
-            bool identity,
-            bool threadCtx,
+            ITypeSymbol srcType,
             bool registerBeforeFill,
             bool tgtElemIsValueType,
             bool itemReadTwice)
         {
-            // Built ONCE, from the values every arm passed identically; the arms below now differ
-            // only in what is actually different about them.
-            var e = new CollectionEmit(w, name, srcParamType, elemFq, item, identity, shape.NullAsNull, threadCtx, "src " + IsNone(srcType));
             switch (shape.Target)
             {
                 case TargetKind.Array:
@@ -511,7 +488,7 @@ namespace DwarfMapper.Generator.Pipeline
                 case TargetKind.IEnumerable:
                     // IEnumerable is lazy — cannot register-before-fill (no concrete instance exists).
                     // Still thread ctx/depth to element if needed (via closure in the Select lambda).
-                    EmitLazyEnumerable(e, srcElem, shape);
+                    EmitLazyEnumerable(e, shape);
                     break;
 
                 case TargetKind.ImmutableArray:
@@ -555,12 +532,9 @@ namespace DwarfMapper.Generator.Pipeline
             bool registerBeforeFill,
             bool itemReadTwice)
         {
-            var retType = e.NullAsNull ? e.Elem + "[]?" : e.Elem + "[]";
-            var paramType = e.SrcParamType; // nullable-aware; null guard inside the body handles it
             var emptyExpr = e.NullAsNull ? "null" : "global::System.Array.Empty<" + e.Elem + ">()";
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
 
-            using (e.Writer.Block("private " + retType + " " + e.HelperName + "(" + paramType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header(e.Elem + "[]")))
             {
                 if (e.Identity && shape.SourceIsArray && !registerBeforeFill && !e.ThreadCtx)
                 {
@@ -672,13 +646,10 @@ namespace DwarfMapper.Generator.Pipeline
             bool tgtElemIsValueType)
         {
             var listFq = "global::System.Collections.Generic.List<" + e.Elem + ">";
-            var retFq = e.NullAsNull ? listFq + "?" : listFq;
             var emptyExpr = e.NullAsNull ? "null" : "new " + listFq + "()";
-            var paramType = e.SrcParamType; // nullable-aware; null guard inside handles it
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
 
             // Return type is always List<T> (concrete); the field type is an interface but assignable.
-            using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + paramType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header(listFq)))
             {
                 if (e.Identity && !registerBeforeFill && !e.ThreadCtx)
                 {
@@ -747,12 +718,9 @@ namespace DwarfMapper.Generator.Pipeline
             bool registerBeforeFill)
         {
             var setFq = "global::System.Collections.Generic.HashSet<" + e.Elem + ">";
-            var retFq = e.NullAsNull ? setFq + "?" : setFq;
             var emptyExpr = e.NullAsNull ? "null" : "new " + setFq + "()";
-            var paramType = e.SrcParamType; // nullable-aware; null guard inside handles it
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
 
-            using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + paramType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header(setFq)))
             {
                 if (e.Identity && IsHashSetType(srcType) && !registerBeforeFill && !e.ThreadCtx)
                 {
@@ -779,7 +747,6 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static void EmitLazyEnumerable(
             CollectionEmit e,
-            ITypeSymbol srcElemType,
             Shape shape)
         {
             // Return type is IEnumerable<T>, MATERIALISED into a fresh List<T>.
@@ -797,20 +764,14 @@ namespace DwarfMapper.Generator.Pipeline
             //
             // Map() returns an independent value; that contract outranks saving one allocation. The zero-alloc
             // paths that are genuinely safe (blit/SIMD into a NEW buffer) are unaffected — they already copy.
-            var ieFq = "global::System.Collections.Generic.IEnumerable<" + e.Elem + ">";
-            var retFq = e.NullAsNull ? ieFq + "?" : ieFq;
             var emptyExpr = e.NullAsNull
                 ? "null"
                 : "global::System.Array.Empty<" + e.Elem + ">()";
-            var paramType = e.SrcParamType; // nullable-aware; null guard inside handles it
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
 
             // One materialising path for both the e.Identity and the converting case: `e.Item` already carries the
             // element conversion (it is just `__item` when no transform is needed), so the fill is the same.
-            _ = e.Identity;
-            _ = srcElemType;
             var cap = CapacityArg(shape);
-            using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + paramType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header("global::System.Collections.Generic.IEnumerable<" + e.Elem + ">")))
             {
                 e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                 if (cap.Length > 0)
@@ -839,19 +800,12 @@ namespace DwarfMapper.Generator.Pipeline
             string srcExpr)
         {
             var tgtFq = "global::System.Collections.Immutable.ImmutableArray<" + e.Elem + ">";
-            var paramType = e.SrcParamType; // nullable-aware; null guard inside handles it
             // ImmutableArray<T> is a value type. Under AsNull, we emit ImmutableArray<T>? (nullable struct)
             // so a null source maps to null (HasValue=false) rather than default(ImmutableArray<T>)
             // which would yield HasValue=true with an empty value — a silent loss.
-            var emptyExpr = e.NullAsNull
-                ? "null"
-                : "global::System.Collections.Immutable.ImmutableArray<" + e.Elem + ">.Empty";
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
+            var emptyExpr = e.NullAsNull ? "null" : tgtFq + ".Empty";
 
-            // Under AsNull, return ImmutableArray<T>? so null source yields null (HasValue=false).
-            var retTypeFq = e.NullAsNull ? tgtFq + "?" : tgtFq;
-
-            using (e.Writer.Block("private " + retTypeFq + " " + e.HelperName + "(" + paramType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header(tgtFq)))
             {
                 if (e.Identity && !e.ThreadCtx)
                 {
@@ -884,12 +838,10 @@ namespace DwarfMapper.Generator.Pipeline
             string srcExpr)
         {
             var tgtFq = "global::System.Collections.Immutable." + immutableType + "<" + e.Elem + ">";
-            var retFq = e.NullAsNull ? tgtFq + "?" : tgtFq;
             var emptyExpr = e.NullAsNull ? "null" : tgtFq + ".Empty";
             var createRange = "global::System.Collections.Immutable." + immutableType + ".CreateRange";
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
 
-            using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + e.SrcParamType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header(tgtFq)))
             {
                 if (e.Identity && !e.ThreadCtx)
                 {
@@ -926,11 +878,9 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var concrete = isStack ? "Stack" : "Queue";
             var tgtFq = "global::System.Collections.Generic." + concrete + "<" + e.Elem + ">";
-            var retFq = e.NullAsNull ? tgtFq + "?" : tgtFq;
             var emptyExpr = e.NullAsNull ? "null" : "new " + tgtFq + "()";
-            var ctxParams = e.ThreadCtx ? CtxDepthParams : "";
 
-            using (e.Writer.Block("private " + retFq + " " + e.HelperName + "(" + e.SrcParamType + " src" + ctxParams + ")"))
+            using (e.Writer.Block(e.Header(tgtFq)))
             {
                 e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
 

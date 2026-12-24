@@ -1044,6 +1044,19 @@ namespace DwarfMapper.Generator.Pipeline
             registry?.PairIsCustomized(srcElem, tgtElem) == true;
 
         /// <summary>
+        ///     Whether a collection or dictionary that is null stays one in a destination of <paramref name="tgtType" />: where
+        ///     the destination can hold it. A nullable reference is given it under AsNull (A3: a non-nullable one gets an empty
+        ///     collection, or the assignment is CS8601); an <c>ImmutableArray&lt;T&gt;?</c> is given it in either mode (A2), and an
+        ///     <c>ImmutableArray&lt;T&gt;</c> in none, for it has no null. This used to be decided in the arm and in
+        ///     <c>TryResolve</c>, which took the option for the immutable array as well: under AsNull its helper returned a
+        ///     <c>T?</c> into the <c>T</c> (CS0266, round 37 C-07).
+        /// </summary>
+        internal static bool KeepsTheNull(ITypeSymbol tgtType, bool nullAsNull)
+        {
+            return IsNullableValue(tgtType, out _) || (nullAsNull && IsNullableReferenceType(tgtType));
+        }
+
+        /// <summary>
         ///     Collections: element-wise conversion, including the in-place and context-threading shapes.
         /// </summary>
         /// <returns>
@@ -1102,17 +1115,8 @@ namespace DwarfMapper.Generator.Pipeline
                 var elemPairIsCustomized = NestedRegistryMarksPairCustomized(req.NestedRegistry, srcElem, tgtElem);
                 var elemPairKeepsTheLoop = elemHasUserConversion || elemPairIsCustomized;
 
-                // Whether a null source stays a null, decided once and before anything asks: where the destination can hold
-                // it. A nullable reference is given it under AsNull (A3: a non-nullable one gets an empty collection, or
-                // the assignment is CS8601); an ImmutableArray<T>? is given it in either mode (A2), and an ImmutableArray<T>
-                // in none, for it has no null. This used to be decided here and in TryResolve, which took the option for the
-                // immutable array as well: under AsNull its helper returned a T? into the T (CS0266, round 37 C-07).
-                collShape = collShape with
-                {
-                    NullAsNull = collShape.Target == CollectionConverter.TargetKind.ImmutableArray
-                        ? IsNullableValue(req.TgtType, out _)
-                        : req.NullAsNull && IsNullableReferenceType(req.TgtType)
-                };
+                // Whether a null source stays a null, decided once and before anything asks.
+                collShape = collShape with { NullAsNull = KeepsTheNull(req.TgtType, req.NullAsNull) };
 
                 // Every fast path below is a STATIC helper - a block copy or a vector widen with no context parameter -
                 // and under Preserve that is a semantic change, not a speed-up: the general helper registers its target
@@ -1515,9 +1519,7 @@ namespace DwarfMapper.Generator.Pipeline
                     out var dictTargetKind))
             {
                 // A3: determine effective null-as-null for the OUTER dict helper based on target nullability.
-                // If req.NullAsNull=true but the target dict type is non-nullable, fall back to AsEmpty
-                // to prevent CS8601 (nullable helper assigned to non-nullable field).
-                var dictEffectiveNullAsNull = req.NullAsNull && IsNullableReferenceType(req.TgtType);
+                var dictEffectiveNullAsNull = KeepsTheNull(req.TgtType, req.NullAsNull);
 
                 // A1: propagate req.NullAsNull to nested key/value converters so nullable elements
                 // (e.g. the value type List<int>? in Dictionary<string, List<int>?>) generate
