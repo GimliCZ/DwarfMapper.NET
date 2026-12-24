@@ -123,7 +123,11 @@ two walks. Both are older than the round, and its questions made them more frequ
 Both are repaired, with the same output to the byte. `GeneratorCompileCostTests` has a budget now: 355 KB for each mapper of
 its corpus, where 340 are allocated and 385 were. It fails with either walk as it was.
 
-**With all that came after the repair** (448eabba, the last commit that changes code) the thousand mappers were measured again:
-six rounds, then fourteen with the versions in either order. Against 1.1.0-rc.1 they took 1.09, 1.08 and 1.03 of the time, and
-1.02 of the memory. `master` took 1.06, 0.99 and 0.98 of the time in the same runs, so a few per cent are the measurement's own.
-The golden cases took 1.04 of both. About 0.05 ms for a mapper is left, for the questions that the fixes ask of the compiler.
+**With all that came after the repair** (448eabba) the thousand mappers were measured again: six rounds, then fourteen with the
+versions in either order. Against 1.1.0-rc.1 they took 1.09, 1.08 and 1.03 of the time, and 1.02 of the memory. `master` took
+1.06, 0.99 and 0.98 of the time in the same runs. The state right after the repair took 1.08 in the first of them, where the
+table has 1.02 for it: that much lies between two runs, and what came after the repair added nothing that can be measured. The
+golden cases took 1.04 of both.
+
+**So the generator is 3 to 9 % slower than the published one**, 0.03 to 0.09 ms for a mapper, for the questions that the fixes
+ask of the compiler. Before the repair it was 12 to 18 %.
