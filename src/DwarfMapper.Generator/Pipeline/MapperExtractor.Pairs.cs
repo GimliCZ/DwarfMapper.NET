@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 
@@ -46,30 +47,14 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Names of the destination members the generator must <b>not</b> assign when a factory constructs the
         ///     target (<c>[MapConstructor]</c>): everything except a plain post-construction-settable member. That is,
         ///     <c>init</c>-only, <c>required</c>, and get-only/read-only members — all of which can only be set at
-        ///     construction time and are therefore the factory's responsibility. Walks the inheritance chain.
+        ///     construction time and are therefore the factory's responsibility. Of members of one name, the one that the name
+        ///     means decides.
         /// </summary>
-        private static HashSet<string> CollectFactoryExcludedMembers(INamedTypeSymbol target)
+        private static HashSet<string> CollectFactoryExcludedMembers(INamedTypeSymbol target, Compilation compilation, bool allowNonPublic)
         {
-            var result = new HashSet<string>(StringComparer.Ordinal);
-            for (ITypeSymbol? t = target; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
-                foreach (var m in t.GetMembers())
-                    if (m is IPropertySymbol p && !p.IsIndexer)
-                    {
-                        // Keep only plain settable properties; exclude required, get-only, and init-only.
-                        if (p.IsRequired || p.SetMethod is null || p.SetMethod.IsInitOnly)
-                        {
-                            result.Add(p.Name);
-                        }
-                    }
-                    else if (m is IFieldSymbol f && !f.IsImplicitlyDeclared)
-                    {
-                        if (f.IsRequired || f.IsReadOnly || f.IsConst)
-                        {
-                            result.Add(f.Name);
-                        }
-                    }
-
-            return result;
+            return new HashSet<string>(MemberFacts.Named(target, compilation, allowNonPublic)
+                .Where(m => m is IPropertySymbol { IsRequired: true } or IPropertySymbol { SetMethod: null or { IsInitOnly: true } } or IFieldSymbol { IsRequired: true } or IFieldSymbol { IsReadOnly: true })
+                .Select(m => m.Name), StringComparer.Ordinal);
         }
 
         private static List<PairProp> ReadPairMapProperties(INamedTypeSymbol classSymbol)

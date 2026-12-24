@@ -783,6 +783,20 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     <c>DWARF007</c> for a member of <paramref name="target" /> that the generated code cannot assign. Of one that an
+        ///     interface inherits twice it says so: that one is read-only in neither.
+        /// </summary>
+        private static DiagnosticInfo NotAssignable(string name, ITypeSymbol target, Compilation compilation, bool allowNonPublic, LocationInfo? location)
+        {
+            return new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
+                location,
+                name,
+                MessageArg2: MemberFacts.InheritedTwice(target, compilation, allowNonPublic).Any(m => StringComparer.Ordinal.Equals(m.Name, name))
+                    ? "is inherited from more than one interface, and C# cannot tell which is meant"
+                    : "is read-only");
+        }
+
+        /// <summary>
         ///     Whether the chosen constructor carries <c>[SetsRequiredMembers]</c>, which makes C# treat every
         ///     <c>required</c> member as already satisfied.
         /// </summary>

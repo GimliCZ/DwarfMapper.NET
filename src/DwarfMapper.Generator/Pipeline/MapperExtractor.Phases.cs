@@ -2224,7 +2224,7 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var (name, _) in ReadOnlyMembers(updTgt, comp, policy.AllowNonPublic))
                     if (!ofTheMethod.Contains(name) && said.Named.RemoveAll(map => map.Target == name) > 0)
                     {
-                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember, methodLocation, name));
+                        acc.Diagnostics.Add(NotAssignable(name, updTgt, comp, policy.AllowNonPublic, methodLocation));
                     }
 
                 var updAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
@@ -2333,13 +2333,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // (they would emit CS8852). Treat them as read-only here: drop them and surface DWARF007
                 // so the user adds [MapIgnore], consistent with get-only members. In a CREATE map init-only
                 // is writable via the object initializer, so this is update-into-specific.
-                var updInitOnly = new HashSet<string>(StringComparer.Ordinal);
-                for (var t = updTgt; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
-                    foreach (var tm in t.GetMembers())
-                        if (tm is IPropertySymbol p && p.SetMethod is { IsInitOnly: true })
-                        {
-                            updInitOnly.Add(p.Name);
-                        }
+                var updInitOnly = new HashSet<string>(MemberFacts.Writable(updTgt, comp, policy.AllowNonPublic)
+                    .Where(m => m.Symbol is IPropertySymbol { SetMethod.IsInitOnly: true })
+                    .Select(m => m.Name), StringComparer.Ordinal);
 
                 if (updInitOnly.Count > 0)
                 {
@@ -2349,10 +2345,7 @@ namespace DwarfMapper.Generator.Pipeline
                         if (updInitOnly.Contains(mm.TargetName) && !said.Ignored.Contains(mm.TargetName))
                         {
                             // A matching source value would be lost — loud, actionable (suggests [MapIgnore]).
-                            acc.Diagnostics.Add(new DiagnosticInfo(
-                                DiagnosticDescriptors.ReadOnlyDestinationMember,
-                                methodLocation,
-                                mm.TargetName));
+                            acc.Diagnostics.Add(NotAssignable(mm.TargetName, updTgt, comp, policy.AllowNonPublic, methodLocation));
                             continue; // cannot assign an init-only property post-construction
                         }
 
@@ -3134,7 +3127,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Factory builds the object; only settable members are assigned afterward, so init-only /
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = CollectFactoryExcludedMembers(genTgtNamed);
+                    genConsumed = CollectFactoryExcludedMembers(genTgtNamed, genComp, policy.AllowNonPublic);
                     genRequiredInit = [];
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
@@ -3687,7 +3680,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // The factory builds the object; only settable members are assigned afterwards, so init-only
                 // and required members are excluded — the factory owns them. Same shape as the declared path.
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
+                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic);
                 nestedRequiredMustInit = [];
             }
             else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,

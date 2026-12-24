@@ -173,6 +173,11 @@ only a constructor sets, too, where the mapper class maps it for the pair (`[Map
 maps follow the directive, and the update cannot. **Fix:** make the member settable, or `[MapIgnore("{member}")]` if dropping it
 is intentional. On an update that leaves the member as it is, and the other maps go on by the class.
 
+The same is reported of a member that the target, an interface, *is inherited from more than one interface*: with
+`interface IOrder : IHasId, IHasKey`, where both declare `Id` and neither inherits the other, C# cannot tell which `Id` of an
+`IOrder` is meant (`CS0229`), and no code can write it. It is reported whether or not the source has a value. **Fix:** declare the
+member on the interface itself (`new int Id { get; set; }`), or `[MapIgnore("Id")]`.
+
 ## dwarf008
 **MapProperty target not found** · Error
 

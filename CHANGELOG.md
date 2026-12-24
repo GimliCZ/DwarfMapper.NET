@@ -347,6 +347,12 @@ section must stay under 125,000 characters.
   stored now, as it is for a nested object and for a converter of the mapper, and the same goes for a string that is parsed into
   an object. Declared nullable, such a source still throws where the destination is not. Fix: declare it so where a null has to
   be noticed.
+- **A member that an interface inherits has to be mapped or ignored.** With `interface IOrder : IEntity`, an update-into of an
+  `IOrder` said nothing of a member of `IEntity` for which the source has no value, and nor did a map whose `[MapConstructor]`
+  factory gives an `IOrder`. It is `DWARF001` (Error), as it is for a member that `IOrder` declares itself. A member that the
+  interface inherits from two others, of which neither inherits the other, is `DWARF007` (Error): C# cannot tell which is meant
+  (`CS0229`), so nothing can write it. Fix: map the member, or put a `[MapIgnore("Id")]` on the method. A member that is
+  inherited twice can be written once `IOrder` declares it itself (`new int Id { get; set; }`).
 
 ### New diagnostics
 
@@ -615,6 +621,14 @@ section must stay under 125,000 characters.
   constructor arguments, with a `StringFormat` too. The null is kept now, as `string?` to `int?` and a nested object keep it.
   A nullable source whose destination is not nullable still throws. At the `[MapTo]` registry every nullable source of such a
   conversion, `string?` to `int` included, was `CS8604` in the generated file.
+- **A map writes the members that an interface inherits.** Where a map writes through an interface, the target of an
+  update-into or what a `[MapConstructor]` factory gives, only the members were seen that the interface declares itself. With
+  `interface IOrder : IEntity`, the `Id` of `IEntity` was called read-only (`DWARF007`). A `[MapProperty]` for it found no
+  target (`DWARF008`), a `[MapValue]` neither (`DWARF042`), and a list there could not be merged with `[MapCollectionKey]`
+  (`DWARF074`).
+- **A member that hides one of a base class counts, and not the one it hides.** With `public new int Id { get; set; }` over an
+  `init`-only `Id`, an update said that the member is read-only (`DWARF007`), and a map with a factory left it out. With a
+  settable `Id` hidden by an `init`-only one, the generated file did not compile under `SkipNullSourceMembers` (`CS8852`).
 
 ## [1.1.0-rc.1] - 2026-12-06
 

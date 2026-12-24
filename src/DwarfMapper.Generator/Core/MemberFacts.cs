@@ -11,11 +11,10 @@ namespace DwarfMapper.Generator.Core
 {
     /// <summary>
     ///     The single implementation of "which members can be read from / written to a type", shared by both
-    ///     engines. Both <see cref="Readable" /> and <see cref="Writable" /> walk the base-type chain and
+    ///     engines. Both <see cref="Readable" /> and <see cref="Writable" /> walk what the type inherits
+    ///     (<see cref="TypeAndBasesBelowObject" />: base types, or for an interface the interfaces it inherits) and
     ///     de-duplicate by name so a shadowing override yields once, and both apply ACCESSOR-level usability rather
-    ///     than merely property-level. Only <see cref="Readable" /> has the extra interface branch — for an
-    ///     interface type it walks that interface plus all transitively inherited interfaces, since interfaces have
-    ///     no <c>BaseType</c> chain to fall back on; <see cref="Writable" /> walks <c>BaseType</c> only.
+    ///     than merely property-level.
     ///     <para>
     ///         This lived privately inside <c>MapperExtractor</c> while <c>MapToGenerator</c> had its own shallower
     ///         copy that never walked base types — so inherited members were invisible to the registry, silently
@@ -110,47 +109,19 @@ namespace DwarfMapper.Generator.Core
                 };
             }
 
-            // Interface types: walk the interface itself plus all transitively inherited interfaces.
-            // Interfaces don't have a BaseType class chain, so the normal loop would only see
-            // the interface's own members and miss parent-interface properties.
-            if (type.TypeKind == TypeKind.Interface && type is INamedTypeSymbol ifaceType)
+            foreach (var current in TypeAndBasesBelowObject(type))
+            foreach (var m in current.GetMembers())
             {
-                foreach (var iface in new[]
-                         {
-                             type
-                         }.Concat(ifaceType.AllInterfaces))
-                foreach (var m in iface.GetMembers())
+                if (m.IsStatic)
                 {
-                    if (m.IsStatic)
-                    {
-                        continue;
-                    }
-
-                    if (Classify(m) is { } r && seen.Add(r.Name))
-                    {
-                        yield return r;
-                    }
+                    continue;
                 }
 
-                yield break;
+                if (Classify(m) is { } r && seen.Add(r.Name))
+                {
+                    yield return r;
+                }
             }
-
-            // Classes and structs: walk the inheritance chain.
-            for (var current = type;
-                 current is not null && current.SpecialType != SpecialType.System_Object;
-                 current = current.BaseType)
-                foreach (var m in current.GetMembers())
-                {
-                    if (m.IsStatic)
-                    {
-                        continue;
-                    }
-
-                    if (Classify(m) is { } r && seen.Add(r.Name))
-                    {
-                        yield return r;
-                    }
-                }
         }
 
         /// <summary>
@@ -218,57 +189,88 @@ namespace DwarfMapper.Generator.Core
             Compilation? compilation,
             bool allowNonPublic)
         {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var current = type;
-                 current is not null && current.SpecialType != SpecialType.System_Object;
-                 current = current.BaseType)
-                foreach (var m in current.GetMembers())
-                {
-                    if (m.IsStatic)
-                    {
-                        continue;
-                    }
-
-                    switch (m)
-                    {
-                        case IPropertySymbol p
-                            when !p.IsIndexer && AccessorUsable(p.SetMethod, compilation, allowNonPublic):
-                            if (seen.Add(p.Name))
-                            {
-                                yield return (p, p.Name,
-                                    WriteType(p.Type, p.GetAttributes(), p.SetMethod!.Parameters[0].GetAttributes()));
-                            }
-
-                            break;
-
-                        case IFieldSymbol f when !f.IsImplicitlyDeclared &&
-                                                 !f.IsReadOnly &&
-                                                 FieldUsable(f, compilation, allowNonPublic):
-                            if (seen.Add(f.Name))
-                            {
-                                yield return (f, f.Name, WriteType(f.Type, f.GetAttributes(), ImmutableArray<AttributeData>.Empty));
-                            }
-
-                            break;
-                    }
-                }
+            return Settable(type, compilation, allowNonPublic)
+                .Where(m => type.TypeKind != TypeKind.Interface || SymbolEqualityComparer.Default.Equals(DeclarerOf(type, m.Name, compilation), m.Symbol.ContainingType));
         }
 
         /// <summary>
-        ///     A type and its base types, stopping before <c>object</c> — and ending early, on null, for a type with no
-        ///     base at all (an interface). The ONE statement of the member-declaring walk that the <c>required</c>-member
-        ///     check, the immutability proof and <see cref="Named" /> all need.
+        ///     The members that <paramref name="type" />, an interface, inherits under one name from two others of which neither
+        ///     inherits the other, where one can be set. C# cannot tell which is meant (CS0229), so the generated code can write
+        ///     none: they are not <see cref="Writable" />.
         /// </summary>
-        /// <remarks>
-        ///     Shared because the required-member check only ever sees classes and structs, whose chain always reaches
-        ///     <c>object</c>: its own copy of this loop carried a null exit no input could take, and so did the proof's,
-        ///     which answers interfaces before walking. <see cref="Named" /> DOES see interfaces (an update-into
-        ///     destination), so one walk has both exits reached by real input.
-        /// </remarks>
+        internal static IEnumerable<(ISymbol Symbol, string Name, ITypeSymbol Type)> InheritedTwice(
+            ITypeSymbol type,
+            Compilation? compilation,
+            bool allowNonPublic)
+        {
+            return type.TypeKind == TypeKind.Interface ? Settable(type, compilation, allowNonPublic).Where(m => DeclarerOf(type, m.Name, compilation) is null) : [];
+        }
+
+        /// <summary>The most derived member of each name that has a setter in reach, or is a field that can be assigned.</summary>
+        private static IEnumerable<(ISymbol Symbol, string Name, ITypeSymbol Type)> Settable(
+            ITypeSymbol type,
+            Compilation? compilation,
+            bool allowNonPublic)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var current in TypeAndBasesBelowObject(type))
+            foreach (var m in current.GetMembers())
+            {
+                if (m.IsStatic)
+                {
+                    continue;
+                }
+
+                switch (m)
+                {
+                    case IPropertySymbol p
+                        when !p.IsIndexer && AccessorUsable(p.SetMethod, compilation, allowNonPublic):
+                        if (seen.Add(p.Name))
+                        {
+                            yield return (p, p.Name,
+                                WriteType(p.Type, p.GetAttributes(), p.SetMethod!.Parameters[0].GetAttributes()));
+                        }
+
+                        break;
+
+                    case IFieldSymbol f when !f.IsImplicitlyDeclared &&
+                                             !f.IsReadOnly &&
+                                             FieldUsable(f, compilation, allowNonPublic):
+                        if (seen.Add(f.Name))
+                        {
+                            yield return (f, f.Name, WriteType(f.Type, f.GetAttributes(), ImmutableArray<AttributeData>.Empty));
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     The interface whose member <paramref name="name" /> means on the interface <paramref name="type" />, as C# looks it up:
+        ///     the most derived one that has a member of that name in reach, of whatever kind, if it inherits every other that has
+        ///     one. If it does not, the name is ambiguous there (CS0229), and the answer is <see langword="null" />.
+        /// </summary>
+        private static ITypeSymbol? DeclarerOf(ITypeSymbol type, string name, Compilation? compilation)
+        {
+            var declaring = TypeAndBasesBelowObject(type)
+                .Where(t => t.GetMembers(name).Any(m => IsMemberReachable(m, m.DeclaredAccessibility, compilation, true)))
+                .ToList();
+            return declaring.Skip(1).All(t => declaring[0].AllInterfaces.Any(inherited => SymbolEqualityComparer.Default.Equals(inherited, t))) ? declaring[0] : null;
+        }
+
+        /// <summary>
+        ///     A type and those it inherits members from, the more derived first: its base types, stopping before <c>object</c>, or
+        ///     for an interface, which has none, the interfaces it inherits. The ONE statement of the member-declaring walk.
+        /// </summary>
         internal static IEnumerable<ITypeSymbol> TypeAndBasesBelowObject(ITypeSymbol type)
         {
             for (ITypeSymbol? t = type; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
                 yield return t;
+            if (type.TypeKind == TypeKind.Interface)
+            {
+                foreach (var inherited in type.AllInterfaces) yield return inherited;
+            }
         }
 
         /// <summary>
@@ -279,8 +281,7 @@ namespace DwarfMapper.Generator.Core
         internal static IEnumerable<ISymbol> Named(ITypeSymbol type, Compilation? compilation, bool allowNonPublic)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            // An interface has no base type. What it inherits stands in AllInterfaces, the more derived ones first.
-            foreach (var declaring in TypeAndBasesBelowObject(type).Concat(type.TypeKind == TypeKind.Interface ? type.AllInterfaces : []))
+            foreach (var declaring in TypeAndBasesBelowObject(type))
             foreach (var m in declaring.GetMembers())
                 if (m is IPropertySymbol or IFieldSymbol && IsMemberReachable(m, m.DeclaredAccessibility, compilation, allowNonPublic) && seen.Add(m.Name))
                 {
@@ -289,16 +290,17 @@ namespace DwarfMapper.Generator.Core
         }
 
         /// <summary>
-        ///     The members of <paramref name="type" /> that can be read and not written. A source value meant for one is
-        ///     lost: <c>DWARF007</c> in the class model, <c>DWARFR18</c> at the <c>[MapTo]</c> registry.
+        ///     The members of <paramref name="type" /> that can be read and not written, and those of a name that it inherits twice
+        ///     (<see cref="InheritedTwice" />). A source value meant for one is lost: <c>DWARF007</c> in the class model,
+        ///     <c>DWARFR18</c> at the <c>[MapTo]</c> registry.
         /// </summary>
         internal static IEnumerable<(ISymbol Symbol, string Name, ITypeSymbol Type)> ReadOnly(
             ITypeSymbol type,
             Compilation? compilation,
             bool allowNonPublic)
         {
-            var writable = new HashSet<string>(Writable(type, compilation, allowNonPublic).Select(m => m.Name), StringComparer.Ordinal);
-            return Readable(type, compilation, allowNonPublic).Where(m => !writable.Contains(m.Name));
+            var taken = new HashSet<string>(Writable(type, compilation, allowNonPublic).Select(m => m.Name), StringComparer.Ordinal);
+            return Readable(type, compilation, allowNonPublic).Concat(InheritedTwice(type, compilation, allowNonPublic)).Where(m => taken.Add(m.Name)).ToList();
         }
 
         /// <summary>

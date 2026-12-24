@@ -233,6 +233,10 @@ namespace DwarfMapper.Generator.Pipeline
             // AUTO: remaining writable targets matched by name under the comparer.
             ResolveAutoMatchedMembers(req, lookups, acc);
 
+            // A name that an interface inherits twice can be set, by a name that the generated code does not have. It is reported
+            // without a matching source too, as every member is that a map would have to assign.
+            var inheritedTwice = new HashSet<string>(MemberFacts.InheritedTwice(targetType, compilation, options.AllowNonPublic).Select(m => m.Name), StringComparer.Ordinal);
+
             // READ-ONLY destinations with a matching source (silent-loss guard).
             // A read-only member satisfied via a constructor parameter is already mapped — no diagnostic. One that a factory
             // has set is not: nothing hands the factory the source's value, so it is lost as an init-only member's is (DWARF080).
@@ -255,13 +259,14 @@ namespace DwarfMapper.Generator.Pipeline
                 // normalize too — every other sourceGroups lookup does (mvTgt, auto-match). Without this the read-only
                 // silent-loss guard NEVER fires under flexible, dropping source data into a get-only destination with
                 // no diagnostic (a "never silent" violation). Audit R7.
-                if (sourceGroups.ContainsKey(flexible ? NormalizeName(readOnly.Name) : readOnly.Name))
+                var lost = sourceGroups.ContainsKey(flexible ? NormalizeName(readOnly.Name) : readOnly.Name);
+                if (setWhileBuilding && lost)
                 {
-                    diagnostics.Add(setWhileBuilding
-                        ? FactoryOwns(readOnly.Name, "the matching source value", null, location)
-                        : new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
-                            location,
-                            readOnly.Name));
+                    diagnostics.Add(FactoryOwns(readOnly.Name, "the matching source value", null, location));
+                }
+                else if (!setWhileBuilding && (lost || inheritedTwice.Contains(readOnly.Name)))
+                {
+                    diagnostics.Add(NotAssignable(readOnly.Name, targetType, compilation, options.AllowNonPublic, location));
                 }
             }
 

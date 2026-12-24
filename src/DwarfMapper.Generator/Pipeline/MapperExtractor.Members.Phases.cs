@@ -96,17 +96,9 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var (sName, sType) in ReadableMembers(req.SourceType, req.Compilation, req.Options.AllowNonPublic))
                     srcTypeByName[sName] = sType;
 
-                var deferrableTargets = new HashSet<string>(StringComparer.Ordinal);
-                for (var t = req.TargetType; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
-                    foreach (var tm in t.GetMembers())
-                        if (tm is IPropertySymbol p && p.SetMethod is { IsInitOnly: false } && !p.IsRequired)
-                        {
-                            deferrableTargets.Add(p.Name);
-                        }
-                        else if (tm is IFieldSymbol f && !f.IsReadOnly && !f.IsConst && !f.IsRequired)
-                        {
-                            deferrableTargets.Add(f.Name);
-                        }
+                var deferrableTargets = new HashSet<string>(MemberFacts.Writable(req.TargetType, req.Compilation, req.Options.AllowNonPublic)
+                    .Where(m => m.Symbol is IPropertySymbol { IsRequired: false, SetMethod.IsInitOnly: false } or IFieldSymbol { IsRequired: false })
+                    .Select(m => m.Name), StringComparer.Ordinal);
 
                 for (var i = 0; i < acc.Result.Count; i++)
                 {
