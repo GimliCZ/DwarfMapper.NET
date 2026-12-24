@@ -389,9 +389,9 @@ public sealed class Gate
 The same completeness gate applies (every destination member must be satisfied, or it's a build error), and the **full
 conversion engine** is reused — numeric widening/narrowing, `string`↔`T` parse/format, enums, nested objects, and the
 collections of the class model (arrays, lists, sets, queues, stacks, dictionaries and the immutable ones, of nested
-objects too) all work, generating the same helpers as the class model. A collection that can change is built again, so
-the two objects do not share it, and a dictionary or a set keeps the comparer of its source; one that nobody can change
-is handed over. A null collection becomes an empty one, unless
+objects too) all work, generating the same helpers as the class model. A collection that can change, in itself or in one
+it holds, is built again, so the two objects do not share it, and a dictionary or a set keeps the comparer of its source
+where the type of its keys stays; one that nobody can change is handed over. A null collection becomes an empty one, unless
 `[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps it. `[MapProperty]` and
 `[MapIgnore]` are the same attributes the mapper class uses — on a source member they take the destination-name (member)
 form.

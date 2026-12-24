@@ -362,20 +362,24 @@ section must stay under 125,000 characters.
 - **An array of two dimensions is not taken for a list of its elements.** `int[,]` into a `List<int>` gave code that does not
   compile, into an `int[]` an `InvalidCastException` for each object mapped, and `[MapTo]` wrote the rows one after another,
   which leaves out how many there are. It is refused as a source now, as it was as a destination: DWARF005, DWARF027, DWARF028
-  in a query, DWARFR05 in the registry. Give the member a converter, or take it into the same type.
+  in a query, DWARFR05 in the registry. Give the mapper a method that converts it, which a `[MapTo]` type needs the class model
+  for; a query can take it into the same type only.
 - **`[MapTo]` builds a collection again instead of handing over the source's own.** Where both sides had one type, or C# assigns
   the one to the other, the two objects held the same list, and what was added to the one stood in the other. An array, a list,
-  a set, a queue, a stack or a dictionary is a new one now, as a mapper has always made it, and so is each collection in it.
-  One that nobody can change (`ImmutableList<T>`, `FrozenDictionary<K, V>`) is still handed over, and so is an object of the
-  destination's own type, in a list as beside it.
+  a set, a queue, a stack or a dictionary is a new one now, as a mapper has always made it, and so is each collection that is an
+  element or a value of it. One that nobody can change, nor what it holds (`ImmutableList<int>`), is still handed over. So is an
+  object of the destination's own type, in a list as beside it, with the collections it holds; a tuple and a `KeyValuePair` are
+  such objects too.
 - **`[MapTo]` makes an empty collection of a null one**, and of an `ImmutableArray<T>` nobody has set. It handed them on as they
   were. `[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps the null where the member can
   hold it. `AllowNull = true` on such a member has nothing left to accept (DWARF116).
-- **`[MapTo]` refuses a collection it cannot build** (DWARFR05) where it handed over the source's own: `SortedSet<T>`,
-  `SortedDictionary<K, V>`, `LinkedList<T>`, `ObservableCollection<T>`, `Collection<T>`, `ReadOnlyCollection<T>`, the concurrent
-  ones, `ArraySegment<T>`, `T[,]`, those that are not generic, and your own. Two different ones of your own that implement only
-  the `IEnumerable` that is not generic were mapped by their members, and what they held was lost. Make the destination a type
-  it builds, or use the class model with a method that copies it.
+- **`[MapTo]` refuses a collection it cannot build** (DWARFR05) where it handed over the source's own: the sorted ones,
+  `LinkedList<T>`, `ObservableCollection<T>`, `Collection<T>`, `ReadOnlyCollection<T>`, `ReadOnlyDictionary<K, V>`, the
+  concurrent ones, `ArraySegment<T>`, `T[,]`, `ILookup<K, V>`, `IGrouping<K, V>`, `IQueryable<T>`, those that are not generic,
+  and your own. A frozen collection, and an immutable queue, stack or sorted one, is refused only where what it holds can change
+  (`FrozenDictionary<string, int[]>`). Two different ones of your own that implement only the `IEnumerable` that is not generic
+  were mapped by their members, and what they held was lost. Make the destination a type it builds, or use the class model with
+  a method that copies it.
 - **`[MapTo]` does not take a `string` for a list of its characters.** `"red"` became `["r", "e", "d"]` in a `string[]` without
   a word. It is DWARFR05 now, as the class model refuses it.
 
@@ -409,8 +413,8 @@ section must stay under 125,000 characters.
   one that does not say how many it holds, so a list grew as it was filled, and the struct was boxed to be asked for an array.
 - **`[MapTo]` maps dictionaries, sets, queues, stacks and immutable collections**, and any of them inside another, as the class
   model does; it knew arrays and lists. A dictionary or a set tells its keys apart as the source's does
-  (`StringComparer.OrdinalIgnoreCase`), where the type of the source shows it: an interface and a sorted collection do not. An
-  array of converted elements is allocated once; it was a list that was copied.
+  (`StringComparer.OrdinalIgnoreCase`), where they are of one type and the type of the source shows how: an interface and a
+  sorted collection do not. An array of converted elements is allocated once; it was a list that was copied.
 - **A map under `ReferenceHandling = Preserve` allocates less.** What it keeps of the objects that are mapped already is a table
   of its own now, not a `Dictionary`, and takes 0.6 of the memory on average over the sizes of a graph. Right behind a power of
   two it can take more, 1.4 times as much for 17 objects. The time is the same.
@@ -661,9 +665,10 @@ section must stay under 125,000 characters.
   `interface IOrder : IEntity`, the `Id` of `IEntity` was called read-only (`DWARF007`). A `[MapProperty]` for it found no
   target (`DWARF008`), a `[MapValue]` neither (`DWARF042`), and a list there could not be merged with `[MapCollectionKey]`
   (`DWARF074`).
-- **A member that hides one of a base class counts, and not the one it hides.** With `public new int Id { get; set; }` over an
-  `init`-only `Id`, an update said that the member is read-only (`DWARF007`), and a map with a factory left it out. With a
-  settable `Id` hidden by an `init`-only one, the generated file did not compile under `SkipNullSourceMembers` (`CS8852`).
+- **A property with a public `set` or `init` counts where it hides one of a base class, and the hidden one does not.** With
+  `public new int Id { get; set; }` over an `init`-only `Id`, an update said that the member is read-only (`DWARF007`), and a
+  map with a factory left it out. With a settable `Id` hidden by an `init`-only one, the generated file did not compile under
+  `SkipNullSourceMembers` (`CS8852`).
 - **A null is skipped for a `required` member too, where nothing has to set it.** Under `SkipNullSourceMembers` or
   `[MapNullSkip]`, an update-into wrote a null over the value of a `required string?` member, and threw for a `required int`
   whose source is an `int?`. So did a map whose constructor has `[SetsRequiredMembers]`. The member keeps its value now, as

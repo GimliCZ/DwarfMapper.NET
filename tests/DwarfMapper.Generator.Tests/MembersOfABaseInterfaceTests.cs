@@ -129,9 +129,9 @@ namespace DwarfMapper.Generator.Tests
             foreach (var source in new[] { "public int Id { get; set; } = 5; ", "" })
             {
                 var declarations = bases + " public interface IOrder : IA, IB { string Name { get; set; } } public class Src { " + source + "public string Name { get; set; } = \"new\"; } public class Order { }";
-                var message = Message(Assert.Single(GeneratorAssert.Reports(Source(form, declarations), "DWARF007")));
-                Assert.Contains("'Id' " + InheritedTwice, message, StringComparison.Ordinal);
-                Assert.Contains("[MapIgnore(\"Id\")]", message, StringComparison.Ordinal);
+                // Whether the source has a value or not, so it speaks of none.
+                Assert.Equal("Destination member 'Id' " + InheritedTwice + ", and C# cannot tell which is meant, so nothing can assign it; declare it on the interface itself (annotate the method with [MapIgnore(\"Id\")] if intentional)",
+                    Message(Assert.Single(GeneratorAssert.Reports(Source(form, declarations), "DWARF007"))));
                 GeneratorAssert.DoesNotReport(Source(form, declarations), "DWARF001");
 
                 var (diagnostics, _) = GeneratorTestHarness.Run(Source(form, declarations, "[MapIgnore(\"Id\")]"));

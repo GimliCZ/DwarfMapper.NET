@@ -291,6 +291,8 @@ namespace DwarfMapper.Generator.Tests
             { "ImmutableList<int>.Builder", "ImmutableList<int>.Builder", "System.Collections.Immutable.ImmutableList<int>.Builder" },
             // Its lists would be one in both.
             { "FrozenDictionary<string, List<int>>", "FrozenDictionary<string, List<int>>", "System.Collections.Frozen.FrozenDictionary<string, System.Collections.Generic.List<int>>" },
+            { "ImmutableQueue<List<int>>", "ImmutableQueue<List<int>>", "System.Collections.Immutable.ImmutableQueue<System.Collections.Generic.List<int>>" },
+            { "ImmutableSortedSet<int[]>", "ImmutableSortedSet<int[]>", "System.Collections.Immutable.ImmutableSortedSet<int[]>" },
             // The collection in a collection is the one named.
             { "List<Tags>", "List<Tags>", "Demo.Tags" },
             { "Dictionary<string, Tags>", "Dictionary<string, Tags>", "Demo.Tags" }
@@ -305,8 +307,8 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(
                 $"DWARFR05: No built-in conversion for 'V' → 'V' on 'Dst'; the registry cannot build a '{named}', and to hand over the source's " +
                 "own would leave one collection in both objects (make the destination a type it can build, such as T[], List<T>, HashSet<T>, " +
-                "Dictionary<K, V>, a generic collection interface or an immutable collection, or use the [DwarfMapper] class model with a method " +
-                "that copies it)",
+                "Dictionary<K, V>, ImmutableList<T>, ImmutableDictionary<K, V> or a generic collection interface, or use the [DwarfMapper] class " +
+                "model with a method that copies it)",
                 Text(Assert.Single(reports)));
             Assert.Equal("", code);
         }

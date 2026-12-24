@@ -1166,9 +1166,9 @@ namespace DwarfMapper.Generator.Registry
             }
 
             /// <summary>
-            ///     Collections. The two objects do not share one that either can change: each is built again, as a mapper builds it.
-            ///     One that nobody can change is handed over, as an object of the destination's own type is. What the registry
-            ///     cannot build is refused where it could only be handed over.
+            ///     Collections. The two objects do not share one that either can change, in itself or in a collection it holds: each is
+            ///     built again, as a mapper builds it. One that nobody can change is handed over, as an object of the destination's own
+            ///     type is. What the registry cannot build is refused where it could only be handed over.
             /// </summary>
             /// <param name="srcType">The type of the source.</param>
             /// <param name="tgtType">The type of the destination.</param>
@@ -1224,8 +1224,8 @@ namespace DwarfMapper.Generator.Registry
                         _loc,
                         $"{edge.Route}; the registry cannot build a '{tgtType.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString()}', and to hand " +
                         "over the source's own would leave one collection in both objects (make the destination a type it can build, such as T[], List<T>, " +
-                        "HashSet<T>, Dictionary<K, V>, a generic collection interface or an immutable collection, or use the [DwarfMapper] class model with " +
-                        "a method that copies it)"));
+                        "HashSet<T>, Dictionary<K, V>, ImmutableList<T>, ImmutableDictionary<K, V> or a generic collection interface, or use the " +
+                        "[DwarfMapper] class model with a method that copies it)"));
                     RefusalReported = true;
                 }
 
