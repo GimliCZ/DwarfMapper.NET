@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using DwarfMapper.Generator.Collections;
+using DwarfMapper.Generator.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -107,8 +108,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var source = method.TypeArguments[0];
             var destination = method.TypeArguments[1];
-            var pair = AmbientRequiresCollector.ToPair(source, destination);
-            if (pair is null || IsAnnotatedReference(source) || IsAnnotatedReference(destination))
+            if (!AmbientRequiresCollector.IsAmbientPair(source, destination) || IsAnnotatedReference(source) || IsAnnotatedReference(destination))
             {
                 return null;
             }
@@ -116,7 +116,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Never null here: the compiler answers null only for an invocation whose target is not a (member-access
             // or simple) name, and IsCandidate admitted nothing else.
             var location = ctx.SemanticModel.GetInterceptableLocation(inv, ct)!;
-            return new DwarfMapCallSite(pair.Value.Source, pair.Value.Destination, method.Parameters.Length == 2,
+            return new DwarfMapCallSite(TypeNames.Identity(source), TypeNames.Identity(destination), method.Parameters.Length == 2,
                 location.Version, location.Data);
         }
 

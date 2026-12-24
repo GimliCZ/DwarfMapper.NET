@@ -356,6 +356,8 @@ namespace DwarfMapper.Generator.Tests
                                    {
                                        public global::Prov2.Model C(global::DwarfMapper.IDwarfMapper m, global::Prov2.Doc d)
                                            => m.Map<global::Prov2.Model>(d);
+                                       public global::System.Collections.Generic.ICollection<global::Prov2.Model> All(global::DwarfMapper.IDwarfMapper m, global::System.Collections.Generic.List<global::Prov2.Doc> d)
+                                           => m.Map<global::System.Collections.Generic.ICollection<global::Prov2.Model>>(d);
                                    }
                                    """;
             AssertEveryTrackedStepCached(

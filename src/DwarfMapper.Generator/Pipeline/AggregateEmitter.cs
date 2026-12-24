@@ -465,22 +465,9 @@ namespace DwarfMapper.Generator.Pipeline
 
             var sb = new StringBuilder();
             sb.Append(Header).Append('\n');
-            foreach (var r in regs)
+            foreach (var (source, dest, _) in ProvidedBy(plan))
                 sb.Append("[assembly: global::DwarfMapper.DwarfProvidesMap(typeof(")
-                    .Append(r.Source).Append("), typeof(").Append(r.Dest).Append("))]").Append('\n');
-
-            // The collection shapes are genuinely provided by this assembly, so the manifest must say so —
-            // otherwise DWARF061 would report a missing map for a pair that IS registered.
-            foreach (var r in collectionRegs)
-                sb.Append("[assembly: global::DwarfMapper.DwarfProvidesMap(typeof(")
-                    .Append(CollectionSourceOf(r.Source)).Append("), typeof(").Append(r.Dest).Append("))]")
-                    .Append('\n');
-
-            // Hand-written [ProvidesMap] pairs belong in the manifest too — they ARE provided, and DWARF061 must
-            // not report a missing map for a pair this assembly registers.
-            foreach (var r in handWrittenRegs)
-                sb.Append("[assembly: global::DwarfMapper.DwarfProvidesMap(typeof(")
-                    .Append(r.Source).Append("), typeof(").Append(r.Dest).Append("))]").Append('\n');
+                    .Append(source).Append("), typeof(").Append(dest).Append("))]").Append('\n');
 
             sb.AppendLine();
             sb.AppendLine("namespace DwarfMapper.Generated;");
@@ -746,8 +733,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///         cannot be boxed); derived-type dispatch and extra-parameter maps (no single (source)-&gt;(dest)
         ///         shape).
         ///     </para>
-        ///     Shared by the registration emitter and <see cref="CollectProvidedPairs" /> so the emitted <c>Provides</c>
-        ///     manifest and the root-validation view never drift.
         /// </summary>
         private static bool IsAmbientRegisterable(MapMethodModel m)
         {
@@ -790,34 +775,23 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The (source, destination) pairs this assembly self-registers into the ambient registry — i.e. the
-        ///     <c>Provides</c> set the validation root treats as available from this compilation. Mirrors exactly what
-        ///     <see cref="EmitAmbientRegistration" /> registers (public-typed maps on parameterless-ctor mappers, first
-        ///     provider per pair).
+        ///     The pairs this assembly registers into the ambient registry: what the validation root takes as provided by its own
+        ///     compilation, whose manifest it cannot read.
         /// </summary>
-        public static IReadOnlyList<(string Source, string Destination)> CollectProvidedPairs(
-            IReadOnlyList<MapperClassModel> models)
+        public static IEnumerable<(string Source, string Destination, bool IsShape)> CollectProvidedPairs(IReadOnlyList<MapperClassModel> models)
         {
-            var pairs = new List<(string, string)>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var model in models.OrderBy(m => m.HintName, StringComparer.Ordinal))
-            {
-                if (!model.HasParameterlessCtor)
-                {
-                    continue;
-                }
+            return ProvidedBy(PlanAmbientRegistration(models));
+        }
 
-                foreach (var method in model.Methods
-                             .Where(IsAmbientRegisterable)
-                             .OrderBy(m => m.ParameterTypeFullName, StringComparer.Ordinal)
-                             .ThenBy(m => m.ReturnTypeFullName, StringComparer.Ordinal))
-                    if (seen.Add(method.ParameterTypeFullName + " " + method.ReturnTypeFullName))
-                    {
-                        pairs.Add((method.ParameterTypeFullName, method.ReturnTypeFullName));
-                    }
-            }
-
-            return pairs;
+        /// <summary>
+        ///     Every create-map that is registered: the maps themselves, their collection shapes, and the methods written by hand.
+        ///     The manifest and the validation root both state this list, so that neither reports a map that is there.
+        /// </summary>
+        private static IEnumerable<(string Source, string Destination, bool IsShape)> ProvidedBy(AmbientRegistrationPlan plan)
+        {
+            return plan.Regs.Select(r => (r.Source, r.Dest, false))
+                .Concat(plan.CollectionRegs.Select(r => (CollectionSourceOf(r.Source), r.Dest, true)))
+                .Concat(plan.HandWrittenRegs.Select(r => (r.Source, r.Dest, false)));
         }
 
         /// <summary>

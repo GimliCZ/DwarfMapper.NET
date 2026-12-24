@@ -9,8 +9,6 @@ using Xunit;
 
 // Unit tests for AmbientValidator answers no compilation reaches (per-branch rule: extract or expose, test directly):
 //   - IsHandWritten without a syntax reference: every attribute of the compilation's own assembly has one;
-//   - EmitValidateDiExtension with nothing consumed: its only caller runs it after EmitValidateMethod, which already
-//     returns empty for an empty set;
 //   - EmitValidateMethod with nothing consumed: a validation root that consumes nothing DOES reach it, but not
 //     deterministically under the test harness. The consumed set includes every referenced assembly's
 //     DwarfRequiresMap manifest, and GeneratorTestHarness builds its shared reference set once from the assemblies
@@ -49,21 +47,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void Nothing_consumed_emits_no_Validate_method()
         {
-            Assert.Equal(string.Empty, AmbientValidator.EmitValidateMethod(Array.Empty<(string, string)>(), autoValidate: true, hasOwnRegistration: true));
-        }
-
-        [Fact]
-        public void Nothing_consumed_emits_no_DI_validation_extension()
-        {
-            Assert.Equal(string.Empty, AmbientValidator.EmitValidateDiExtension(Array.Empty<(string, string)>()));
-        }
-
-        [Fact]
-        public void A_consumed_pair_emits_the_DI_validation_extension()
-        {
-            var source = AmbientValidator.EmitValidateDiExtension([("global::Demo.Src", "global::Demo.Dst")]);
-
-            Assert.Contains("ValidateDwarfMaps(", source, StringComparison.Ordinal);
+            Assert.Equal(string.Empty, AmbientValidator.EmitValidateMethod([], autoValidate: true, hasOwnRegistration: true));
         }
     }
 }

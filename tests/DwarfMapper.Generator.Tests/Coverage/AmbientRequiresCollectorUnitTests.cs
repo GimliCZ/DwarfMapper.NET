@@ -49,7 +49,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         [Fact]
         public void An_attribute_with_no_class_declares_no_pair()
         {
-            Assert.Null(AmbientRequiresCollector.ReadUsesMapAttribute(null, ImmutableArray<TypedConstant>.Empty));
+            Assert.Null(AmbientRequiresCollector.ReadUsesMapAttribute(null, ImmutableArray<TypedConstant>.Empty, Compilation));
         }
 
         [Fact]
@@ -57,8 +57,8 @@ namespace DwarfMapper.Generator.Tests.Coverage
         {
             var attribute = Assert.Single(Compilation.Assembly.GetAttributes(), a => a.AttributeClass?.Name == "UsesMapAttribute");
 
-            Assert.Equal<(string, string)?>(("global::Demo.Doc", "global::Demo.Model"),
-                AmbientRequiresCollector.ReadUsesMapAttribute(attribute.AttributeClass, attribute.ConstructorArguments));
+            Assert.Equal(new RequiredMap("global::Demo.Doc", "global::Demo.Model"),
+                AmbientRequiresCollector.ReadUsesMapAttribute(attribute.AttributeClass, attribute.ConstructorArguments, Compilation));
         }
     }
 }

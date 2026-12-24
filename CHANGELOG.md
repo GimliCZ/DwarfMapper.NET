@@ -650,6 +650,13 @@ section must stay under 125,000 characters.
 - **Two `[MapTo]` sources of one simple name left the whole project without `[MapTo]` extensions.** The same entity in two
   namespaces, or an `Item` in each of two classes, asked for two generated files of one name, and the compiler ended the
   generator with a warning (CS8785). Every file has a name of its own now, and so has the class generated for a nested source.
+- **A validation root reported calls of the facade that work, and refused to start for them.** In an assembly marked
+  `[DwarfMapperValidationRoot]`, the documented `mapper.Map<ICollection<Dst>>(list)` was `DWARF061` and `DwarfMap.Validate()`
+  threw for it, because the types of the call were compared with the provided pairs word for word. A collection is now looked
+  up the way the registry does it at run time, a nullable value as the value it holds, and a root knows the collection shapes
+  and the `[ProvidesMap]` methods of its own assembly, so a pair that such a method and another assembly both provide is a
+  `DWARF063` too. An object that only the map of its base class or of an interface would take is still reported: that map
+  leaves out what only the object's own type has.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

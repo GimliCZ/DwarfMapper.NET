@@ -702,7 +702,18 @@ In the assembly marked `[assembly: DwarfMapperValidationRoot]` (the composition 
 whole graph), DwarfMapper checks that every ambient map consumed through `IDwarfMapper` — auto-detected from
 `Map<TDest>(src)` call sites or declared with `[UsesMap<S,T>]` — is provided by *some* assembly in the graph.
 A pair with no provider would otherwise throw `DwarfMapMissingException` at runtime; this reports it at build
-time. **Fix:** declare `[GenerateMap<S,T>]` in a referenced assembly (it self-registers into the ambient
+time.
+
+The call is looked up by the static type of its argument. A collection is looked up the way the registry does it at
+runtime: under its own type, then the classes it derives from, then its interfaces, of which exactly one may have a
+map. That is how `mapper.Map<ICollection<Dst>>(list)` is served by the collection shapes every object map registers.
+A nullable value is looked up as the value it holds.
+
+An object is looked up under its own type alone. At runtime the map of its base class, or of an interface, would take
+it as well and leave out the members that only its own type has, so such a call is reported: declare its pair, or pass
+the value as the base type (`mapper.Map<AnimalDto>((Animal)dog)`) to say that the base's map is the one you mean.
+
+**Fix:** declare `[GenerateMap<S,T>]` in a referenced assembly (it self-registers into the ambient
 registry via a module initializer), or reference the assembly that already declares it. Only effectively-public
 types participate (internal types have no cross-assembly meaning).
 

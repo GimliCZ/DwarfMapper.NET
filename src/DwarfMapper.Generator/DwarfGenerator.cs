@@ -191,8 +191,7 @@ namespace DwarfMapper.Generator
             var facadeRequires = context.SyntaxProvider
                 .CreateSyntaxProvider(AmbientRequiresCollector.IsFacadeMapCall,
                     AmbientRequiresCollector.ExtractFacadeRequire)
-                .Where(static r => r is not null)
-                .Select(static (r, _) => r!.Value);
+                .SelectMany(static (r, _) => r is null ? ImmutableArray<RequiredMap>.Empty : ImmutableArray.Create(r));
 
             var assemblyUsesMap = context.CompilationProvider
                 .Select(static (compilation, ct) => AmbientRequiresCollector.ReadAssemblyUsesMap(compilation, ct));
@@ -216,7 +215,7 @@ namespace DwarfMapper.Generator
                 .Select(static (data, _) =>
                 {
                     var (((facade, assembly), classLevel), classLevelGeneric) = data;
-                    var all = new SortedSet<(string, string)>(AmbientValidator.OrdinalPair);
+                    var all = new SortedSet<RequiredMap>(AmbientValidator.OrdinalRequired);
                     foreach (var p in facade) all.Add(p);
                     foreach (var p in assembly) all.Add(p);
                     foreach (var list in classLevel)
@@ -233,17 +232,6 @@ namespace DwarfMapper.Generator
 
             context.RegisterSourceOutput(ownRequired.WithTrackingName(RequiresManifestStepName),
                 static (spc, pairs) => EmitRequiresManifest(spc, pairs));
-
-            // This assembly's own provided (registered) ambient pairs — exactly what its module initializer registers.
-            var ownProvided = mappers.Collect().Combine(coLocated.Collect())
-                .Select(static (pair, _) =>
-                {
-                    // Same filter as EmitAggregates' registration, so the manifest never claims a pair it did not register.
-                    var usable = pair.Left.AddRange(pair.Right)
-                        .Where(static m => !m.HasBlockingError && m.IsNameableFromAssembly)
-                        .ToList();
-                    return ImmutableArray.CreateRange(AggregateEmitter.CollectProvidedPairs(usable));
-                });
 
             // Round 31 T26: Dwarf.Map calls whose pair this assembly registers are bound at compile time to the
             // registration's own expression. Kept apart from the aggregate output: an interceptor location carries a
@@ -292,26 +280,41 @@ namespace DwarfMapper.Generator
             // the downstream root-validation SourceOutput re-emits Validate.g.cs on every unrelated edit. The bools
             // are value types; the pair sets are wrapped in EquatableArray (raw ImmutableArray has REFERENCE
             // equality on its backing array). Guarded by Unrelated_edit_leaves_the_root_validation_output_cached.
-            var emptyPairs = EquatableArray.From(Array.Empty<(string, string)>());
-            var emptyProviders = EquatableArray.From(Array.Empty<(string, string, string)>());
+            var noCalls = EquatableArray.From(Array.Empty<RequiredMap>());
+            var emptyProviders = EquatableArray.From(Array.Empty<(string Source, string Destination, string Assembly)>());
             var rootInfo = context.CompilationProvider.Select((compilation, _) =>
             {
                 var (isRoot, autoValidate) = AmbientValidator.GetRootConfig(compilation);
                 if (!isRoot)
                 {
                     return (IsRoot: false, AutoValidate: false, DiAvailable: false,
-                        Provided: emptyProviders, Required: emptyPairs, OwnAssembly: string.Empty);
+                        Provided: emptyProviders, Required: noCalls, OwnAssembly: string.Empty);
                 }
 
                 var (provided, required) = AmbientValidator.ReadReferenced(compilation);
                 var diAvailable = compilation.GetTypeByMetadataName(
                     "Microsoft.Extensions.DependencyInjection.IServiceCollection") is not null;
                 return (IsRoot: true, AutoValidate: autoValidate, DiAvailable: diAvailable,
-                    Provided: EquatableArray.From(provided), Required: EquatableArray.From(required),
+                    Provided: EquatableArray.From(provided),
+                    Required: EquatableArray.From(required.Select(static r => RequiredMap.WithItsLookup(r.Source, r.Destination))),
                     // Carried so DWARF063 can name THIS assembly alongside the referenced ones. A string is
                     // value-equatable, so the incremental cache is unaffected.
                     OwnAssembly: compilation.AssemblyName ?? string.Empty);
             });
+
+            // What this assembly's own module initializer registers; asked in the validation root alone, which cannot read the
+            // manifest it is about to write.
+            var notRegistered = EquatableArray.From(Array.Empty<(string Source, string Destination, bool IsShape)>());
+            var ownProvided = mappers.Collect().Combine(coLocated.Collect()).Combine(rootInfo.Select(static (root, _) => root.IsRoot))
+                .Select((data, _) =>
+                {
+                    var ((own, hosted), isRoot) = data;
+                    // Same filter as EmitAggregates' registration, so no pair is taken as provided that is not registered.
+                    return isRoot
+                        ? EquatableArray.From(AggregateEmitter.CollectProvidedPairs(
+                            own.AddRange(hosted).Where(static m => !m.HasBlockingError && m.IsNameableFromAssembly).ToList()))
+                        : notRegistered;
+                });
 
             context.RegisterSourceOutput(
                 ownProvided.Combine(ownRequired).Combine(rootInfo).WithTrackingName(AmbientRegistrationStepName),
@@ -324,19 +327,20 @@ namespace DwarfMapper.Generator
                     }
 
                     // DWARF061: a consumed ambient map that nothing in the graph provides.
-                    foreach (var (source, destination) in AmbientValidator.MissingRequires(own,
-                                 req,
-                                 root.Provided,
-                                 root.Required))
+                    var consumed = AmbientValidator.LookUp(
+                        own.Select(static p => (p.Source, p.Destination)).Concat(root.Provided.Select(static p => (p.Source, p.Destination))),
+                        req.Concat(root.Required));
+                    foreach (var (map, _) in consumed.Where(static c => c.ServedBy is null))
                         spc.ReportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.RequiredMapNotProvided,
                             Location.None,
-                            source,
-                            destination));
+                            map.Source,
+                            map.Destination));
 
-                    // DWARF063: a pair provided by more than one assembly (first registration wins).
+                    // DWARF063: a pair provided by more than one assembly (first registration wins). Its collection shapes
+                    // have the same two providers, which the report for the pair says already.
                     foreach (var (source, destination, providers) in AmbientValidator.AmbiguousProviders(
-                                 own, root.Provided, root.OwnAssembly))
+                                 own.Where(static p => !p.IsShape).Select(static p => (p.Source, p.Destination)), root.Provided, root.OwnAssembly))
                         spc.ReportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.AmbiguousAmbientProvider,
                             Location.None,
@@ -347,8 +351,7 @@ namespace DwarfMapper.Generator
                     // Runtime fail-fast fallback: DwarfMap.Validate() over every consumed pair (own + referenced).
                     // The checked set IS the consumed link flow, so round-trip vs one-way is covered automatically.
                     // AutoValidate additionally emits a [ModuleInitializer] that calls it on load.
-                    var consumed = req.Concat(root.Required).ToList();
-                    var validate = AmbientValidator.EmitValidateMethod(consumed, root.AutoValidate, own.Length > 0);
+                    var validate = AmbientValidator.EmitValidateMethod(consumed, root.AutoValidate, own.Count > 0);
                     if (validate.Length != 0)
                     {
                         spc.AddNormalizedSource("DwarfMapper.Validate.g.cs", validate);
@@ -357,11 +360,7 @@ namespace DwarfMapper.Generator
                         // check synchronously at the call site (chain it after the AddDwarfMappers that load providers).
                         if (root.DiAvailable)
                         {
-                            var di = AmbientValidator.EmitValidateDiExtension(consumed);
-                            if (di.Length != 0)
-                            {
-                                spc.AddNormalizedSource("DwarfMapper.ValidateDi.g.cs", di);
-                            }
+                            spc.AddNormalizedSource("DwarfMapper.ValidateDi.g.cs", AmbientValidator.EmitValidateDiExtension());
                         }
                     }
                 });
@@ -369,18 +368,18 @@ namespace DwarfMapper.Generator
 
         private static void EmitRequiresManifest(
             SourceProductionContext spc,
-            EquatableArray<(string Source, string Destination)> pairs)
+            EquatableArray<RequiredMap> maps)
         {
-            if (pairs.Count == 0)
+            if (maps.Count == 0)
             {
                 return;
             }
 
             var sb = new StringBuilder();
             sb.Append("// <auto-generated/>\n// SPDX-License-Identifier: GPL-2.0-only\n#nullable enable\n\n");
-            foreach (var (source, destination) in pairs)
+            foreach (var map in maps)
                 sb.Append("[assembly: global::DwarfMapper.DwarfRequiresMap(typeof(")
-                    .Append(source).Append("), typeof(").Append(destination).Append("))]\n");
+                    .Append(map.Source).Append("), typeof(").Append(map.Destination).Append("))]\n");
 
             spc.AddNormalizedSource("DwarfMapper.AmbientRequires.g.cs", sb.ToString());
         }
