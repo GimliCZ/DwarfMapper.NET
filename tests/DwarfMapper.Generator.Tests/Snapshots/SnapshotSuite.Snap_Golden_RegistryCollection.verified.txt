@@ -17,15 +17,19 @@ namespace Demo
             global::System.ArgumentNullException.ThrowIfNull(source);
             return new global::Demo.Dto
             {
-                Xs = __DwarfMapColl_304629b4(source.Xs),
+                Xs = __DwarfMapColl_88b2f64f(source.Xs),
             };
         }
 
-    private static global::System.Collections.Generic.List<long> __DwarfMapColl_304629b4(global::System.Collections.Generic.List<int> s)
+    private static global::System.Collections.Generic.List<long> __DwarfMapColl_88b2f64f(global::System.Collections.Generic.List<int>? src)
     {
-        if (s is null) return new global::System.Collections.Generic.List<long>();
-        var __r = new global::System.Collections.Generic.List<long>(s.Count);
-        foreach (var x in s) __r.Add(x);
+        if (src is null) return new global::System.Collections.Generic.List<long>();
+        var __n = src.Count;
+        var __r = new global::System.Collections.Generic.List<long>(__n);
+        global::System.Runtime.InteropServices.CollectionsMarshal.SetCount(__r, __n);
+        var __d = global::System.Runtime.InteropServices.CollectionsMarshal.AsSpan(__r);
+        var __i = 0;
+        foreach (var __item in src) { __d[__i++] = __item; }
         return __r;
     }
     }

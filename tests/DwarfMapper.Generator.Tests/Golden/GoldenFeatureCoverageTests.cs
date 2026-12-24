@@ -114,6 +114,9 @@ namespace DwarfMapper.Generator.Tests.Golden
                     "RegistryCollection", "__DwarfMapColl_"
                 },
                 {
+                    "RegistryRebuiltCollections", "HashSet<string>(src, src.Comparer);"
+                },
+                {
                     "RegistryNested", "__DwarfMapObj_"
                 },
                 {

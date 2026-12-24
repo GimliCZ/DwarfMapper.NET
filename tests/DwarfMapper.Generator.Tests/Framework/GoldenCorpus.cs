@@ -544,6 +544,39 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                 public class Dto { public List<long> Xs { get; set; } = new(); }
                                                 """, "MapToGenerator");
 
+            // What the registry builds again and what it hands over (round 37, R-04): a list, a dictionary of objects and a set,
+            // each with what tells its keys apart, an array of other elements, and the two guards of what nobody can change.
+            yield return ("RegistryRebuiltCollections", """
+                                                        #nullable enable
+                                                        using DwarfMapper;
+                                                        using System.Collections.Generic;
+                                                        using System.Collections.Immutable;
+                                                        namespace Demo;
+                                                        public class Line { public int V { get; set; } }
+                                                        public class LineDto { public int V { get; set; } }
+                                                        [MapTo(typeof(Dto))]
+                                                        public class Src
+                                                        {
+                                                            public List<Line> Lines { get; set; } = new();
+                                                            public Dictionary<string, Line> ByName { get; set; } = new();
+                                                            public Dictionary<int, List<int>> Groups { get; set; } = new();
+                                                            public HashSet<string> Codes { get; set; } = new();
+                                                            public int[] Counts { get; set; } = new int[0];
+                                                            public ImmutableList<int> Fixed { get; set; } = ImmutableList<int>.Empty;
+                                                            public ImmutableArray<int> Parts { get; set; }
+                                                        }
+                                                        public class Dto
+                                                        {
+                                                            public List<Line> Lines { get; set; } = new();
+                                                            public Dictionary<string, LineDto> ByName { get; set; } = new();
+                                                            public IReadOnlyDictionary<int, IReadOnlyList<int>> Groups { get; set; } = new Dictionary<int, IReadOnlyList<int>>();
+                                                            public ISet<string> Codes { get; set; } = new HashSet<string>();
+                                                            public long[] Counts { get; set; } = new long[0];
+                                                            public ImmutableList<int> Fixed { get; set; } = ImmutableList<int>.Empty;
+                                                            public ImmutableArray<int> Parts { get; set; }
+                                                        }
+                                                        """, "MapToGenerator");
+
             yield return ("RegistryNested", """
                                             using DwarfMapper;
                                             namespace Demo;

@@ -64,7 +64,9 @@ namespace DwarfMapper.Generator.Registry
                 return Position(sourceArray.ElementType, destinationArray.ElementType, VarianceKind.Out, NullLanding.Element);
             }
 
-            if (destination is not INamedTypeSymbol { IsGenericType: true } named || ViewAs(source, named.OriginalDefinition) is not { } view)
+            // A struct goes into a nullable one of its type as it is.
+            if (MapperExtractor.Unwrapped(destination) is not INamedTypeSymbol { IsGenericType: true } named ||
+                ViewAs(MapperExtractor.Unwrapped(source), named.OriginalDefinition) is not { } view)
             {
                 return NullLanding.None;
             }

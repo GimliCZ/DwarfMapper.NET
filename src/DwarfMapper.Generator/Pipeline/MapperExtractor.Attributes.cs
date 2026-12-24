@@ -623,9 +623,10 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Reads <c>[DwarfMapper(NullCollections = ...)]</c>; defaults to <c>AsEmpty</c>.
+        ///     Reads <c>[DwarfMapper(NullCollections = ...)]</c>; defaults to <c>AsEmpty</c>. <c>internal</c> for the reason
+        ///     <see cref="ReadAutoMatchMembers" /> is: the <c>[MapTo]</c> registry reads the assembly's with it.
         /// </summary>
-        private static NullCollectionsBehavior ReadNullCollections(ImmutableArray<AttributeData> attributes)
+        internal static NullCollectionsBehavior ReadNullCollections(ImmutableArray<AttributeData> attributes)
         {
             foreach (var attr in attributes)
             foreach (var named in attr.NamedArguments)

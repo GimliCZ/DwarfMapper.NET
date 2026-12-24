@@ -262,8 +262,8 @@ the unmapped member (`Power`). (The squiggle sits on the `[MapTo]` source type. 
 extension method until the map is complete, so the `DWARFR02` is the real cause, not a missing `using`.) You cannot silently ship an incomplete
 map. Don't want a member mapped? Put `[MapIgnore]` on it.
 
-`[MapTo]` carries the full conversion engine — number/string/enum/date conversions, nested objects, and `T[]`/`List<T>`
-collections — and one source can target several DTOs with per-member control (see [No mapper class —
+`[MapTo]` carries the full conversion engine — number/string/enum/date conversions, nested objects, and collections, from
+arrays to dictionaries — and one source can target several DTOs with per-member control (see [No mapper class —
 `[MapTo]`](#no-mapper-class--mapto) below).
 
 ### When you need a mapper class
@@ -387,14 +387,19 @@ public sealed class Gate
 <!-- endsnippet -->
 
 The same completeness gate applies (every destination member must be satisfied, or it's a build error), and the **full
-conversion engine** is reused — numeric widening/narrowing, `string`↔`T` parse/format, enums, nested objects, and `T[]`/
-`List<T>` collections (including collections of nested objects) all work, generating the same helpers as the class
-model. `[MapProperty]` and `[MapIgnore]` are the same attributes the mapper class uses — on a source member they take
-the destination-name (member) form.
+conversion engine** is reused — numeric widening/narrowing, `string`↔`T` parse/format, enums, nested objects, and the
+collections of the class model (arrays, lists, sets, queues, stacks, dictionaries and the immutable ones, of nested
+objects too) all work, generating the same helpers as the class model. A collection that can change is built again, so
+the two objects do not share it, and a dictionary or a set keeps the comparer of its source; one that nobody can change
+is handed over. A null collection becomes an empty one, unless
+`[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps it. `[MapProperty]` and
+`[MapIgnore]` are the same attributes the mapper class uses — on a source member they take the destination-name (member)
+form.
 
 What stays on the `[DwarfMapper]` class model (`[MapTo]` emits a diagnostic pointing you there): `Use=` custom
-converters, hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, `Dictionary<,>`, and a
-nullable value C# does not convert by itself (`Kind?` to `KindDto?`). The `[MapTo]` diagnostics are listed under
+converters, a collection type only a method of yours can make (`SortedSet<T>`, `ObservableCollection<T>`, one of your
+own), hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, and a nullable value C# does not convert
+by itself (`Kind?` to `KindDto?`). The `[MapTo]` diagnostics are listed under
 [Registry diagnostics](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/diagnostics.md#registry-diagnostics-mapto).
 
 ### Four ways to call a mapper
@@ -674,9 +679,8 @@ signature is `DWARF018`.
 **Dictionaries.** `Dictionary<K,V>` (and `IDictionary<K,V>`/`IReadOnlyDictionary<K,V>` sources) map to a dictionary
 **target** — `Dictionary<K2,V2>`, the `IDictionary`/`IReadOnlyDictionary` interfaces (which resolve to `Dictionary`), or
 `ImmutableDictionary<K2,V2>`/`IImmutableDictionary` — converting **both keys and values** through the same rules as any
-other member (converters, nested mappers, enums, nullable). Mutable/`Dictionary` targets fill via the indexer, so
-post-conversion key collisions overwrite (last wins); an `ImmutableDictionary` target instead throws on a duplicate
-converted key.
+other member (converters, nested mappers, enums, nullable). A target is filled via the indexer, an immutable one
+included, so post-conversion key collisions overwrite (last wins).
 
 ### Constructor & record mapping
 

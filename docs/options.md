@@ -9,7 +9,8 @@ attributes (`[MapTo]`, `[ProvidesMap]`, `[UsesMap]`, `[DwarfMapperValidationRoot
 endpoint is in the [option support matrix](generated/option-support-matrix.md). Defaults are chosen so the out-of-the-box behaviour is the safe, strict one (completeness enforced, null/cycle throw by default).
 
 Set a house style once for the whole assembly with `[assembly: DwarfMapperDefaults(...)]` — every mapper
-inherits those values unless it sets its own. **Precedence: mapper > assembly defaults > built-in default.**
+inherits those values unless it sets its own. **Precedence: mapper > assembly defaults > built-in default.** `[MapTo]`
+takes no options of its own; of these defaults it reads `AutoMatchMembers` and `NullCollections`.
 The policy options layer (`CaseInsensitive`, `NameConvention`, `EnumStrategy`, `EnumStringSource`, `NullStrategy`, `NullCollections`,
 `ImplicitConversions`, `RequiredMapping`, `AllowNonPublic`, `AutoNest`, `AutoMatchMembers`, `IgnoreObsoleteMembers`,
 `SkipNullSourceMembers`, `RegisterCollectionShapes`); per-graph knobs (`MaxDepth`, `ReferenceHandling`, `OnCycle`) stay per-mapper.

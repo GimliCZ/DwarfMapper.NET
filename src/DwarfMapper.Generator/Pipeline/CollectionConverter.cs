@@ -280,7 +280,6 @@ namespace DwarfMapper.Generator.Pipeline
             // Nullable-aware param type: strips outer nullable annotation then re-adds ?, preserving
             // inner nullable type arguments (e.g. Dictionary<string, List<int>?> → Dictionary<string, List<int>?>?).
             var srcParamType = TypeNames.AdmittingNull(srcType);
-            var nullTag = shape.NullAsNull ? "_nn" : "";
             // Helper-name tag encodes which body variant is emitted (find-or-build memoizes by name):
             //   "_p" = Preserve (threads ctx AND register-before-fill) — UNCHANGED from before.
             //   "_c" = ctx-threaded only, NO register-before-fill — the None/SetNull recursive-element
@@ -290,42 +289,15 @@ namespace DwarfMapper.Generator.Pipeline
             var preserveTag = isPreserve && (IsMutableReferenceCollection(shape.Target) || elemNeedsCtx) ? "_p"
                 : elemNeedsCtx ? "_c" : "";
 
-            // Keyed on the container the body BUILDS and returns, not on the declared destination, as the dictionary
-            // helpers already are (DictionaryConverter keys on retTypeFq). EmitBody fills every list-like kind into a
-            // List<T>, every set-like kind into a HashSet<T> and each immutable interface into its concrete type, and
-            // that concrete type is the helper's return type, assignable to each interface. Keyed on the declared kind,
-            // a source mapped to List<T>, IList<T> and IReadOnlyList<T> got three identical helpers (seven duplicates
-            // in this repository's IntegrationTests, found by the generated-code complexity pass;
-            // CollectionHelperPerEmittedShapeTests). The concrete kinds keep the names they always had.
-            var targetTag = shape.Target switch
-            {
-                TargetKind.Array => elemFq + "[]",
-                TargetKind.List or TargetKind.ICollection or TargetKind.IList or TargetKind.IReadOnlyList or TargetKind.IReadOnlyCollection =>
-                    "List<" + elemFq + ">",
-                TargetKind.HashSet or TargetKind.ISet or TargetKind.IReadOnlySet => "HashSet<" + elemFq + ">",
-                TargetKind.Queue => "Queue<" + elemFq + ">",
-                TargetKind.Stack => "Stack<" + elemFq + ">",
-                TargetKind.IEnumerable => "IEnumerable<" + elemFq + ">",
-                TargetKind.ImmutableArray => "ImmutableArray<" + elemFq + ">",
-                TargetKind.ImmutableList or TargetKind.IImmutableList => "ImmutableList<" + elemFq + ">",
-                // ImmutableHashSet and IImmutableSet, the two kinds left.
-                _ => "ImmutableHashSet<" + elemFq + ">"
-            };
-
-            // Keyed on the source as the helper's parameter declares it, inner annotations included. `List<string?>` and
-            // `List<string>` print alike in the plain format, yet their bodies differ (the nullable one null-tests each
-            // element) and so do their parameter types. Keyed on the plain name, the member mapped first wrote the helper
-            // for both (round 37, C-01). A source without an inner annotation prints as it did, so its helper keeps its name.
-            //
             // The types say which converter the elements go through, save for one that a declared map has for itself.
-            var name = GeneratedNames.Collection + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + targetTag + nullTag + preserveTag) + GeneratedNames.EndingOf(elemConverter?.Method);
+            var name = HelperName(srcType, shape, elemFq, preserveTag) + GeneratedNames.EndingOf(elemConverter?.Method);
             if (synth.ContainsKey(name))
             {
                 return name;
             }
 
             var identity = SymbolEqualityComparer.Default.Equals(srcElem, tgtElem) && elemConverter is null && elemNull == NullHandling.None;
-            var item = ElementExpr("__item", elemConverter, elemNull, elemFq, srcElemIsNullableRef);
+            var item = ElementExpr(ItemLocal, elemConverter, elemNull, elemFq, srcElemIsNullableRef);
             var itemReadTwice = ElementExprReadsItemTwice(elemNull);
 
             // Effective preserve: are we emitting register-before-fill for THIS collection? (Preserve only.)
@@ -341,6 +313,72 @@ namespace DwarfMapper.Generator.Pipeline
 
             synth[name] = new SynthesizedMethod(name, e.Writer.ToString()) { RegistersBeforeFill = registerBeforeFill };
             return name;
+        }
+
+        /// <summary>
+        ///     The same helper for the <c>[MapTo]</c> registry (round 37, R-04), which writes it into a static class, and which
+        ///     has decided what becomes of an element: an expression of the <c>__item</c> in the body.
+        /// </summary>
+        public static string SynthesizeStatic(Dictionary<string, SynthesizedMethod> synth, ITypeSymbol srcType, Shape shape, Converted element)
+        {
+            var elemFq = TypeNames.Declared(element.To);
+            var name = HelperName(srcType, shape, elemFq, "");
+            if (!synth.ContainsKey(name))
+            {
+                var identity = element.Expr == ItemLocal && SymbolEqualityComparer.Default.Equals(element.From, element.To);
+                var e = new CollectionEmit(new CodeWriter(1), name, TypeNames.AdmittingNull(srcType), elemFq, element.Expr, identity, shape.NullAsNull, false, "src " + IsNone(srcType))
+                {
+                    Static = true,
+                    Comparer = ComparerOf(srcType, element)
+                };
+                EmitBody(e, shape, srcType, false, element.To.IsValueType, true);
+                synth[name] = new SynthesizedMethod(name, e.Writer.ToString());
+            }
+
+            return name;
+        }
+
+        /// <summary>
+        ///     The name of the helper that makes the container <paramref name="shape" /> of <paramref name="elemFq" /> from a
+        ///     <paramref name="srcType" />.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         Keyed on the container the body BUILDS and returns, not on the declared destination, as the dictionary
+        ///         helpers already are (DictionaryConverter keys on retTypeFq). EmitBody fills every list-like kind into a
+        ///         <c>List&lt;T&gt;</c>, every set-like kind into a <c>HashSet&lt;T&gt;</c> and each immutable interface into its
+        ///         concrete type, and that concrete type is the helper's return type, assignable to each interface. Keyed on the
+        ///         declared kind, a source mapped to <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c> and <c>IReadOnlyList&lt;T&gt;</c>
+        ///         got three identical helpers (seven duplicates in this repository's IntegrationTests, found by the
+        ///         generated-code complexity pass; CollectionHelperPerEmittedShapeTests). The concrete kinds keep the names they
+        ///         always had.
+        ///     </para>
+        ///     <para>
+        ///         Keyed on the source as the helper's parameter declares it, inner annotations included. <c>List&lt;string?&gt;</c>
+        ///         and <c>List&lt;string&gt;</c> print alike in the plain format, yet their bodies differ (the nullable one
+        ///         null-tests each element) and so do their parameter types. Keyed on the plain name, the member mapped first
+        ///         wrote the helper for both (round 37, C-01). A source without an inner annotation prints as it did, so its
+        ///         helper keeps its name.
+        ///     </para>
+        /// </remarks>
+        private static string HelperName(ITypeSymbol srcType, Shape shape, string elemFq, string preserveTag)
+        {
+            var targetTag = shape.Target switch
+            {
+                TargetKind.Array => elemFq + "[]",
+                TargetKind.List or TargetKind.ICollection or TargetKind.IList or TargetKind.IReadOnlyList or TargetKind.IReadOnlyCollection =>
+                    "List<" + elemFq + ">",
+                TargetKind.HashSet or TargetKind.ISet or TargetKind.IReadOnlySet => "HashSet<" + elemFq + ">",
+                TargetKind.Queue => "Queue<" + elemFq + ">",
+                TargetKind.Stack => "Stack<" + elemFq + ">",
+                TargetKind.IEnumerable => "IEnumerable<" + elemFq + ">",
+                TargetKind.ImmutableArray => "ImmutableArray<" + elemFq + ">",
+                TargetKind.ImmutableList or TargetKind.IImmutableList => "ImmutableList<" + elemFq + ">",
+                // ImmutableHashSet and IImmutableSet, the two kinds left.
+                _ => "ImmutableHashSet<" + elemFq + ">"
+            };
+
+            return GeneratedNames.Collection + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + targetTag + (shape.NullAsNull ? "_nn" : "") + preserveTag);
         }
 
         /// <summary>
@@ -377,7 +415,7 @@ namespace DwarfMapper.Generator.Pipeline
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
             var srcParamType = TypeNames.AdmittingNull(srcType);
             // Recursion-capable element → identity fast-path is never applicable; element call threads ctx.
-            var item = ElementExpr("__item", ctxElementConverter, elemNull, elemFq, srcElemIsNullableRef);
+            var item = ElementExpr(ItemLocal, ctxElementConverter, elemNull, elemFq, srcElemIsNullableRef);
             // Threaded for uniformity with Synthesize, not because it can be observed here: this overload always
             // passes threadCtx: true, and the array fast path that consumes the flag requires !threadCtx.
             var itemReadTwice = ElementExprReadsItemTwice(elemNull);
@@ -440,13 +478,19 @@ namespace DwarfMapper.Generator.Pipeline
             bool ThreadCtx,
             string SourceIsNone)
         {
+            /// <summary>Whether the helper goes into a static class, which the registry's is.</summary>
+            public bool Static { get; init; }
+
+            /// <summary>What tells the elements of a set apart, or null for the default comparer. Only the registry says it.</summary>
+            public string? Comparer { get; init; }
+
             /// <summary>
             ///     The first line of the helper that returns a <paramref name="built" />, or a null where a null stays one. The
             ///     parameter admits the null the body answers, and keeps the annotations inside its type.
             /// </summary>
             public string Header(string built)
             {
-                return "private " + built + (NullAsNull ? "? " : " ") + HelperName +
+                return (Static ? "private static " : "private ") + built + (NullAsNull ? "? " : " ") + HelperName +
                        "(" + SrcParamType + " src" + (ThreadCtx ? CtxDepthParams : "") + ")";
             }
         }
@@ -524,6 +568,12 @@ namespace DwarfMapper.Generator.Pipeline
                 CountKind.Count => shape.SourceExpr + ".Count",
                 _ => ""
             };
+        }
+
+        /// <summary>The arguments of a constructor, of which either can be missing.</summary>
+        internal static string Arguments(string first, string? second)
+        {
+            return second is null ? first : first.Length == 0 ? second : first + ", " + second;
         }
 
         private static void EmitArray(
@@ -724,7 +774,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 if (e.Identity && IsHashSetType(srcType) && !registerBeforeFill && !e.ThreadCtx)
                 {
-                    e.Writer.Line("return " + e.SourceIsNone + " ? " + emptyExpr + " : new " + setFq + "(" + shape.SourceExpr + ");");
+                    e.Writer.Line("return " + e.SourceIsNone + " ? " + emptyExpr + " : new " + setFq + "(" + Arguments(shape.SourceExpr, e.Comparer) + ");");
                 }
                 else if (registerBeforeFill)
                 {
@@ -738,7 +788,7 @@ namespace DwarfMapper.Generator.Pipeline
                 else
                 {
                     e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
-                    e.Writer.Line("var __r = new " + setFq + "(" + CapacityArg(shape) + ");");
+                    e.Writer.Line("var __r = new " + setFq + "(" + Arguments(CapacityArg(shape), e.Comparer) + ");");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
                     e.Writer.Line("return __r;");
                 }
@@ -840,6 +890,7 @@ namespace DwarfMapper.Generator.Pipeline
             var tgtFq = "global::System.Collections.Immutable." + immutableType + "<" + e.Elem + ">";
             var emptyExpr = e.NullAsNull ? "null" : tgtFq + ".Empty";
             var createRange = "global::System.Collections.Immutable." + immutableType + ".CreateRange";
+            var comparer = immutableType == "ImmutableHashSet" && e.Comparer is not null ? e.Comparer + ", " : "";
 
             using (e.Writer.Block(e.Header(tgtFq)))
             {
@@ -848,14 +899,14 @@ namespace DwarfMapper.Generator.Pipeline
                     // The element type is STATED, as in EmitImmutableArray: inferring it from the source drops a
                     // target-only `?` and makes the return CS8619.
                     e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
-                    e.Writer.Line("return " + createRange + "<" + e.Elem + ">(" + srcExpr + ");");
+                    e.Writer.Line("return " + createRange + "<" + e.Elem + ">(" + comparer + srcExpr + ");");
                 }
                 else
                 {
                     e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("var __buf = new global::System.Collections.Generic.List<" + e.Elem + ">();");
                     e.Writer.Line("foreach (var __item in " + srcExpr + ") { __buf.Add(" + e.Item + "); }");
-                    e.Writer.Line("return " + createRange + "(__buf);");
+                    e.Writer.Line("return " + createRange + "(" + comparer + "__buf);");
                 }
             }
         }
@@ -1698,6 +1749,51 @@ namespace DwarfMapper.Generator.Pipeline
             ///     shape: the arm that asked for the shape sets it.
             /// </summary>
             public bool NullAsNull { get; init; }
+        }
+
+        /// <summary>
+        ///     What becomes of an element, a key or a value of type <paramref name="From" /> that goes into a container of
+        ///     <paramref name="To" />: <paramref name="Expr" />, written with the name it has in the body of the helper.
+        /// </summary>
+        internal readonly record struct Converted(ITypeSymbol From, ITypeSymbol To, string Expr);
+
+        /// <summary>What a helper calls the element at hand.</summary>
+        internal const string ItemLocal = "__item";
+
+        /// <summary>
+        ///     What the collection <c>src</c> of a helper tells its elements or its keys apart by, or null where its type does not
+        ///     show it, and where <paramref name="key" /> becomes a value of another type, which that comparer cannot compare.
+        /// </summary>
+        internal static string? ComparerOf(ITypeSymbol collection, Converted key)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(key.From, key.To))
+            {
+                return null;
+            }
+
+            for (var t = collection; t is not null; t = t.BaseType)
+                if (ComparerIn(t) is { } comparer)
+                {
+                    // Asked of the platform's own type, for one derived from it can have another member of that name. The
+                    // comparer of a string is not one of a string? to C# (CS8620), though it compares both.
+                    return (ReferenceEquals(t, collection) ? "src" : "((" + TypeNames.Emitted(t) + ")src)") + "." + comparer +
+                           (TypeNames.Declared(key.From) == TypeNames.Declared(key.To) ? "" : "!");
+                }
+
+            return null;
+        }
+
+        /// <summary>The member of a set or a dictionary of the platform that shows what it was made with.</summary>
+        private static string? ComparerIn(ITypeSymbol type)
+        {
+            return type.Name switch
+            {
+                "Dictionary" or "OrderedDictionary" or "HashSet" when KnownNames.IsNamespace(type.ContainingNamespace, "System.Collections.Generic") => "Comparer",
+                "ConcurrentDictionary" when KnownNames.IsNamespace(type.ContainingNamespace, "System.Collections.Concurrent") => "Comparer",
+                "FrozenDictionary" or "FrozenSet" when KnownNames.IsNamespace(type.ContainingNamespace, "System.Collections.Frozen") => "Comparer",
+                "ImmutableDictionary" or "ImmutableHashSet" when KnownNames.IsNamespace(type.ContainingNamespace, "System.Collections.Immutable") => "KeyComparer",
+                _ => null
+            };
         }
 
         /// <summary>

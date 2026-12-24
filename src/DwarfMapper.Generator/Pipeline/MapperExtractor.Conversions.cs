@@ -1489,7 +1489,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <paramref name="t" /> without a <c>Nullable&lt;T&gt;</c> around it: the type the value-like test above and
         ///     the union refusals (<c>UnionSupport.cs</c>) judge.
         /// </summary>
-        private static ITypeSymbol Unwrapped(ITypeSymbol t)
+        internal static ITypeSymbol Unwrapped(ITypeSymbol t)
         {
             return t is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n
                 ? n.TypeArguments[0]

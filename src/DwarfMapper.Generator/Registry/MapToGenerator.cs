@@ -17,8 +17,8 @@ namespace DwarfMapper.Generator.Registry
     ///     The <c>[MapTo]</c> front door: scans the assembly for <c>[MapTo]</c> on plain types and emits static
     ///     extension methods (<c>src.MapTo&lt;TTarget&gt;()</c> / <c>src.To{Target}()</c>) — no user
     ///     <c>partial</c>. A multi-target map is N independent single-target resolutions, each running the
-    ///     completeness gate. Conversions reuse the core engine (numeric / parse / enum), plus self-contained
-    ///     nested-object mapping and List/array collections. Cyclic graphs are rejected (DWARFR06) — use the
+    ///     completeness gate. Conversions reuse the core engine (numeric / parse / enum / collections and dictionaries),
+    ///     plus self-contained nested-object mapping. Cyclic graphs are rejected (DWARFR06) — use the
     ///     <c>[DwarfMapper]</c> class model for those.
     /// </summary>
     [Generator(LanguageNames.CSharp)]
@@ -95,7 +95,6 @@ namespace DwarfMapper.Generator.Registry
             var compilation = ctx.SemanticModel.Compilation;
             var location = LocationInfo.FromFirst(source.Locations);
             var diags = new List<DiagnosticInfo>();
-            var resolver = new Resolver(compilation, diags, location);
             var hasError = false;
             var ns = source.ContainingNamespace is { IsGlobalNamespace: false } n ? n.ToDisplayString() : null;
 
@@ -137,6 +136,8 @@ namespace DwarfMapper.Generator.Registry
             // declare at all (MaxDepth, GenerateExtensions) is refused by the compiler before this runs.
             var assemblyOptions = AssemblyConfiguration.OptionsFor(compilation);
             var explicitOnly = !MapperExtractor.ReadAutoMatchMembers(assemblyOptions);
+            var nullAsNull = MapperExtractor.ReadNullCollections(assemblyOptions) == NullCollectionsBehavior.AsNull;
+            var resolver = new Resolver(compilation, diags, location, nullAsNull);
 
             // Declared targets across all [MapTo] attributes, in declaration order.
             var targets = new List<INamedTypeSymbol>();
@@ -639,6 +640,23 @@ namespace DwarfMapper.Generator.Registry
             }
         }
 
+        /// <summary>The way a value goes, as the reports tell it.</summary>
+        /// <param name="Route">The two members and the object that is filled: <c>'Items' → 'Items' on 'Dst'</c>.</param>
+        /// <param name="Target">The member of the destination.</param>
+        /// <param name="Subject">What the value of the member is called: <c>Source member 'Name'</c>.</param>
+        /// <param name="AllowNull">
+        ///     The <c>[MapProperty(AllowNull = …)]</c> of the member: true or false for a <c>[MapTo]</c> source's own, which is where
+        ///     the registry reads <c>[MapProperty]</c>, and null for a nested type's, on which no statement can be written.
+        /// </param>
+        private readonly record struct Edge(string Route, string Target, string Subject, bool? AllowNull)
+        {
+            /// <summary>
+            ///     What a null of the value lands as in a destination that forbids it: the value of the member, or something in the
+            ///     collection that the member is, which its statement does not speak of.
+            /// </summary>
+            public NullLanding Lands { get; init; } = NullLanding.Value;
+        }
+
         /// <summary>The directive that holds for the target at <paramref name="slot" />: the one for every target, or the one in its place.</summary>
         private static MemberDirective? Said(List<MemberDirective> directives, int slot)
         {
@@ -663,12 +681,14 @@ namespace DwarfMapper.Generator.Registry
             // other spelling of it (Holder<string> and Holder<string?>), and is not to be said again for each.
             private readonly Dictionary<string, bool> _refusedPairs = new(StringComparer.Ordinal);
             private readonly LocationInfo? _loc;
+            private readonly bool _nullAsNull;
 
-            public Resolver(Compilation comp, List<DiagnosticInfo> diags, LocationInfo? loc)
+            public Resolver(Compilation comp, List<DiagnosticInfo> diags, LocationInfo? loc, bool nullAsNull)
             {
                 _comp = comp;
                 _diags = diags;
                 _loc = loc;
+                _nullAsNull = nullAsNull;
             }
 
             /// <summary>
@@ -709,23 +729,18 @@ namespace DwarfMapper.Generator.Registry
 
             /// <summary>
             ///     RHS expression assigning <paramref name="srcExpr" /> (of <paramref name="srcType" />) into a member of
-            ///     <paramref name="tgtType" />, or null. <paramref name="nullSubject" /> is how <c>DWARFR15</c> names
-            ///     this edge if a null can land through it ("Source member 'Name'", "The source element mapped into
-            ///     'Tags'") - the caller knows which edge it is, this method does not.
-            ///     <paramref name="allowNull" /> is the edge's <c>[MapProperty(AllowNull = …)]</c>: true or false for a
-            ///     [MapTo] source's own member, which is where the registry reads <c>[MapProperty]</c>, and null for an
-            ///     edge no statement can be written on - a nested type's member, a collection element.
+            ///     <paramref name="tgtType" />, or null.
             /// </summary>
-            public string? Resolve(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, string targetName, string nullSubject, bool? allowNull)
+            private string? Resolve(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, Edge edge)
             {
-                if (allowNull == true)
+                if (edge.AllowNull == true)
                 {
                     NullAccepted = false;
                 }
 
                 // Round 35 T23: before any conversion is classified, because the registry classifies them itself and a
                 // union conversion reads as implicit even in C# 14, while a union into object reads as plain boxing.
-                if (MapperExtractor.RegistryUnionRefusal(srcType, tgtType, targetName, _comp) is { } unionMessage)
+                if (MapperExtractor.RegistryUnionRefusal(srcType, tgtType, edge.Target, _comp) is { } unionMessage)
                 {
                     _diags.Add(new DiagnosticInfo(DiagnosticDescriptors.UnionTypeNotMapped, _loc, unionMessage));
                     RefusalReported = true;
@@ -733,9 +748,17 @@ namespace DwarfMapper.Generator.Registry
                 }
 
                 var conv = _comp.ClassifyCommonConversion(srcType, tgtType);
+
+                // Before the assignments below, which would leave one list in both objects (round 37, R-04). A list that an
+                // operator of the user's makes is one of its own.
+                if (conv is not { IsImplicit: true, IsUserDefined: true } && TryCollection(srcType, tgtType, srcExpr, edge, conv.IsImplicit, out var collection))
+                {
+                    return collection;
+                }
+
                 if (conv.IsIdentity)
                 {
-                    return DirectAssignment(srcType, tgtType, srcExpr, targetName, nullSubject, allowNull);
+                    return DirectAssignment(srcType, tgtType, srcExpr, edge);
                 }
 
                 if (conv.IsImplicit)
@@ -748,10 +771,10 @@ namespace DwarfMapper.Generator.Registry
                     {
                         _diags.Add(new DiagnosticInfo(RegistryDiagnostics.LossyImplicitConversion,
                             _loc,
-                            $"'{srcType.ToDisplayString()}' → '{tgtType.ToDisplayString()}' for '{targetName}'"));
+                            $"'{srcType.ToDisplayString()}' → '{tgtType.ToDisplayString()}' for '{edge.Target}'"));
                     }
 
-                    return DirectAssignment(srcType, tgtType, srcExpr, targetName, nullSubject, allowNull);
+                    return DirectAssignment(srcType, tgtType, srcExpr, edge);
                 }
 
                 var n = NumericConverter.TryCreate(srcType, tgtType, Synth);
@@ -766,16 +789,10 @@ namespace DwarfMapper.Generator.Registry
                     return Call(p, srcType, tgtType, srcExpr);
                 }
 
-                var e = EnumConverter.TryCreate(srcType, tgtType, EnumPolicy.Default, Synth, _loc, targetName, _diags);
+                var e = EnumConverter.TryCreate(srcType, tgtType, EnumPolicy.Default, Synth, _loc, edge.Target, _diags);
                 if (e is not null)
                 {
                     return Call(e, srcType, tgtType, srcExpr);
-                }
-
-                var coll = TryCollection(srcType, tgtType, srcExpr, targetName);
-                if (coll is not null)
-                {
-                    return coll;
                 }
 
                 if (srcType is INamedTypeSymbol ns &&
@@ -783,7 +800,7 @@ namespace DwarfMapper.Generator.Registry
                     IsObjectType(ns) &&
                     IsObjectType(nt))
                 {
-                    var m = SynthNested(ns, nt, targetName);
+                    var m = SynthNested(ns, nt, edge.Target);
                     // The helper null-propagates (`s is null ? default! : …`).
                     return m is null ? null : $"{m}({Forgiven(srcType, srcExpr)})";
                 }
@@ -821,7 +838,7 @@ namespace DwarfMapper.Generator.Registry
             ///     <c>DWARFR15</c> where that disagreement lets a null land in a destination that forbids one. It used to
             ///     be the bare <paramref name="srcExpr" /> everywhere - CS8601/CS8619 in a file the consumer cannot edit.
             /// </summary>
-            private string DirectAssignment(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, string targetName, string nullSubject, bool? allowNull)
+            private string DirectAssignment(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, Edge edge)
             {
                 var landing = NullabilityLanding.Find(srcType, tgtType);
                 if (landing == NullLanding.None)
@@ -829,9 +846,15 @@ namespace DwarfMapper.Generator.Registry
                     return srcExpr;
                 }
 
+                // The value of a member lands in the member, what a collection holds in the collection.
+                if (landing == NullLanding.Value)
+                {
+                    landing = edge.Lands;
+                }
+
                 // The member's OWN value only: a statement about the member never accepts a null inside it (an element
                 // or a dictionary value), which the class model's AllowNull cannot reach either.
-                if (landing == NullLanding.Value && allowNull == true)
+                if (landing == NullLanding.Value && edge.AllowNull == true)
                 {
                     NullAccepted = true;
                 }
@@ -839,7 +862,7 @@ namespace DwarfMapper.Generator.Registry
                 {
                     _diags.Add(new DiagnosticInfo(RegistryDiagnostics.NullableSourceToNonNullableDestination,
                         _loc,
-                        NullLandingMessage(landing, nullSubject, targetName, allowNull)));
+                        NullLandingMessage(landing, edge)));
                 }
 
                 return srcExpr + "!";
@@ -847,21 +870,21 @@ namespace DwarfMapper.Generator.Registry
 
             /// <summary>
             ///     DWARFR15's text for one landing: the edge named as the consumer would find it, and its remedy - which
-            ///     names <c>AllowNull</c> only where one can be written (<paramref name="allowNull" /> not null).
+            ///     names <c>AllowNull</c> only where one can be written.
             /// </summary>
-            private static string NullLandingMessage(NullLanding landing, string nullSubject, string targetName, bool? allowNull)
+            private static string NullLandingMessage(NullLanding landing, Edge edge)
             {
                 var (subject, remedy) = landing switch
                 {
-                    NullLanding.Element => ("The source element mapped into '" + targetName + "'",
+                    NullLanding.Element => ("The source element mapped into '" + edge.Target + "'",
                         "make the destination's element type nullable (List<T?>, T?[]), or the source's non-nullable if it never holds null"),
-                    NullLanding.DictionaryValue => ("The source value mapped into '" + targetName + "'",
+                    NullLanding.DictionaryValue => ("The source value mapped into '" + edge.Target + "'",
                         "make the destination's value type nullable (Dictionary<K, V?>), or the source's non-nullable if it never holds null"),
-                    _ => (nullSubject,
+                    _ => (edge.Subject,
                         "make the destination nullable, or the source non-nullable if it never holds null" +
-                        (allowNull is null
+                        (edge.AllowNull is null
                             ? ""
-                            : "; if the null is deliberate, [MapProperty(\"" + targetName + "\", AllowNull = true)] on the " +
+                            : "; if the null is deliberate, [MapProperty(\"" + edge.Target + "\", AllowNull = true)] on the " +
                               "source member accepts it for this member alone") +
                         "; mapping the pair with the [DwarfMapper] class model instead offers " +
                         "[MapProperty(NullSubstitute = …)] for a fallback value")
@@ -982,8 +1005,9 @@ namespace DwarfMapper.Generator.Registry
                     // declared, so DWARFR15 is not reported for it - read off the directive that binds THIS target. Null
                     // for a nested type's member, on which no such statement can be written.
                     bool? allowNull = place.Nested ? null : src.Said is { AllowNull: true };
+                    var edge = new Edge($"'{src.Symbol.Name}' → '{w.Name}' on '{target.Name}'", w.Name, place.Subject(src.Symbol.Name), allowNull);
                     ClearRefusalReported();
-                    var expr = Resolve(src.Type, w.Type, place.From + "." + Identifiers.Escape(src.Symbol.Name), w.Name, place.Subject(src.Symbol.Name), allowNull);
+                    var expr = Resolve(src.Type, w.Type, place.From + "." + Identifiers.Escape(src.Symbol.Name), edge);
                     if (expr is null)
                     {
                         // Silent when the refusal already said why (see RefusalReported): the types are compatible, so
@@ -993,7 +1017,7 @@ namespace DwarfMapper.Generator.Registry
                         {
                             _diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoConversion,
                                 _loc,
-                                $"'{src.Symbol.Name}' → '{w.Name}' on '{target.Name}'"));
+                                edge.Route + "; the source and destination member types are incompatible (use the [DwarfMapper] class model for a custom converter)"));
                         }
 
                         complete = false;
@@ -1141,92 +1165,124 @@ namespace DwarfMapper.Generator.Registry
                 return true;
             }
 
-            private string? TryCollection(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, string targetName)
+            /// <summary>
+            ///     Collections. The two objects do not share one that either can change: each is built again, as a mapper builds it.
+            ///     One that nobody can change is handed over, as an object of the destination's own type is. What the registry
+            ///     cannot build is refused where it could only be handed over.
+            /// </summary>
+            /// <param name="srcType">The type of the source.</param>
+            /// <param name="tgtType">The type of the destination.</param>
+            /// <param name="srcExpr">The source.</param>
+            /// <param name="edge">The way it goes.</param>
+            /// <param name="assignable">Whether C# would assign the one to the other.</param>
+            /// <param name="expr">What the destination gets, or null where that cannot be written.</param>
+            /// <returns>
+            ///     Whether both are collections, which settles it: mapped by their members, as two objects are, they would lose what
+            ///     they hold.
+            /// </returns>
+            private bool TryCollection(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, Edge edge, bool assignable, out string? expr)
             {
-                // Destination must be U[] or List<U>.
-                ITypeSymbol? dElem = null;
-                var dstArray = false;
-                if (tgtType is IArrayTypeSymbol da)
+                expr = null;
+                var from = MapperExtractor.Unwrapped(srcType);
+                if (!IsCollection(from) || !IsCollection(MapperExtractor.Unwrapped(tgtType)))
                 {
-                    dElem = da.ElementType;
-                    dstArray = true;
-                }
-                else if (tgtType is INamedTypeSymbol dn &&
-                         dn.TypeArguments.Length == 1 &&
-                         dn.Name == "List" &&
-                         KnownNames.IsNamespace(dn.ContainingNamespace, "System.Collections.Generic"))
-                {
-                    dElem = dn.TypeArguments[0];
+                    return false;
                 }
 
-                if (dElem is null)
+                var keepsNull = MapperExtractor.KeepsTheNull(tgtType, _nullAsNull);
+                var stays = assignable && CannotChange(from);
+                if (stays && HandedOver(srcType, tgtType, srcExpr, edge, keepsNull) is { } same)
                 {
-                    return null;
+                    expr = same;
+                    return true;
                 }
 
-                if (!CollectionConverter.TryGetEnumerableElement(srcType, out var sElem, out var sCount))
+                if (DictionaryConverter.TryResolve(from, tgtType, out var fromKey, out var fromValue, out var toKey, out var toValue, out _, out var kind))
                 {
-                    return null;
-                }
-
-                var elemConv = Resolve(sElem, dElem, "x", targetName, "The source element mapped into '" + targetName + "'", null);
-                if (elemConv is null)
-                {
-                    return null;
-                }
-
-                // Keyed and typed WITH nullable annotations: `Child?[]` and `Child[]` sources are two helpers,
-                // and the declared parameter must admit the annotated member it is handed (CS8620 otherwise).
-                var key = "Coll|" + TypeNames.Declared(srcType) + "|" + TypeNames.Declared(tgtType);
-                var name = "__DwarfMapColl_" + StableHash.Fnv1a(key);
-                if (!Synth.ContainsKey(name))
-                {
-                    var fqSrc = TypeNames.Declared(srcType); // as declared, annotations included; the outer form is unchanged from before
-                    var fqDElem = TypeNames.Declared(dElem);
-                    var fqTgt = TypeNames.Declared(tgtType); // the return type carries the element annotation the member declares (CS8619 otherwise)
-                    var emptyExpr = dstArray
-                        ? $"global::System.Array.Empty<{fqDElem}>()"
-                        : $"new global::System.Collections.Generic.List<{fqDElem}>()";
-
-                    var bodyWriter = new CodeWriter(1);
-                    using (bodyWriter.Block($"private static {fqTgt} {name}({fqSrc} s)"))
+                    // No dictionary takes a null for a key, so none lands there.
+                    if (Resolve(fromKey, toKey, DictionaryConverter.EntryKey, edge with { Lands = NullLanding.WarnsOnly }) is { } key &&
+                        Resolve(fromValue, toValue, DictionaryConverter.EntryValue, edge with { Lands = NullLanding.DictionaryValue }) is { } value)
                     {
-                        // The THIRD site of the same question in this file, and the one reachable from a plain
-                        // CLASS source: TryGetEnumerableElement admits any IEnumerable<T>, value types included,
-                        // so an ImmutableArray<T> member reaches here and `s is null` against it is CS0037 —
-                        // exactly the defect the extension methods had, with no struct in the caller's
-                        // declaration at all. Omitted rather than wrapped, matching the other three sites: a
-                        // value-type collection has no null case to return an empty destination for.
-                        if (TypeFacts.CanBeNull(srcType))
-                        {
-                            bodyWriter.Line($"if (s is null) return {emptyExpr};");
-                        }
-
-                        // ISSUE-020: the element count was available from TryGetEnumerableElement and thrown away, so
-                        // this buffer grew by repeated reallocation even when the source's size was known up front.
-                        // The class engine pre-sizes from that very helper; the registry simply never used the value
-                        // it asked for.
-                        bodyWriter.Line(
-                            $"var __r = new global::System.Collections.Generic.List<{fqDElem}>({CountExpr(sCount)});");
-                        bodyWriter.Line($"foreach (var x in s) __r.Add({elemConv});");
-                        bodyWriter.Line($"return __r{(dstArray ? ".ToArray()" : "")};");
+                        expr = DictionaryConverter.SynthesizeStatic(Synth, from, kind, new(fromKey, toKey, key), new(fromValue, toValue, value), keepsNull) + "(" + srcExpr + ")";
                     }
-
-                    Synth[name] = new SynthesizedMethod(name, bodyWriter.ToString());
+                }
+                else if (CollectionConverter.TryResolve(from, tgtType, out var fromElement, out var toElement, out var shape))
+                {
+                    if (Resolve(fromElement, toElement, CollectionConverter.ItemLocal, edge with { Lands = NullLanding.Element }) is { } element)
+                    {
+                        expr = CollectionConverter.SynthesizeStatic(Synth, from, shape with { NullAsNull = keepsNull }, new(fromElement, toElement, element)) + "(" + srcExpr + ")";
+                    }
+                }
+                else if (stays)
+                {
+                    // An empty one is wanted for a null and there is none to be had.
+                    expr = DirectAssignment(srcType, tgtType, srcExpr, edge);
+                }
+                else if (assignable)
+                {
+                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoConversion,
+                        _loc,
+                        $"{edge.Route}; the registry cannot build a '{tgtType.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString()}', and to hand " +
+                        "over the source's own would leave one collection in both objects (make the destination a type it can build, such as T[], List<T>, " +
+                        "HashSet<T>, Dictionary<K, V>, a generic collection interface or an immutable collection, or use the [DwarfMapper] class model with " +
+                        "a method that copies it)"));
+                    RefusalReported = true;
                 }
 
-                return $"{name}({srcExpr})";
+                return true;
             }
 
-            /// <summary>Capacity argument for a pre-sized buffer, or empty when the source size is unknown.</summary>
-            private static string CountExpr(CollectionConverter.CountKind count)
+            /// <summary>
+            ///     The source's own collection for both objects, with what <c>NullCollections</c> gives for one that is none, or null
+            ///     where that is an empty one and the type has none of its own to give.
+            /// </summary>
+            private string? HandedOver(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, Edge edge, bool keepsNull)
             {
-                return count switch
+                var canBeUnset = ImmutabilityProof.GuardsOnDefault(srcType);
+                if (!canBeUnset && (keepsNull || !TypeFacts.CanBeNull(srcType)))
                 {
-                    CollectionConverter.CountKind.Length => "s.Length",
-                    CollectionConverter.CountKind.Count => "s.Count",
-                    _ => string.Empty
-                };
+                    return DirectAssignment(srcType, tgtType, srcExpr, edge);
+                }
+
+                // The null of the collection is answered here, so only one in it can land.
+                var held = srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+                if (keepsNull)
+                {
+                    // C# converts the null and the array each on its own, so it is the array that is forgiven.
+                    return $"{srcExpr}.IsDefault ? null : {DirectAssignment(held, tgtType, srcExpr, edge)}";
+                }
+
+                if (ImmutabilityProof.TryEmptyExpression(srcType) is not { } empty)
+                {
+                    return null;
+                }
+
+                var guarded = canBeUnset ? $"{srcExpr}.IsDefault ? {empty} : {srcExpr}" : $"{srcExpr} ?? {empty}";
+                var assigned = DirectAssignment(held, tgtType, guarded, edge);
+                return assigned == guarded ? guarded : "(" + guarded + ")!";
+            }
+
+            /// <summary>
+            ///     Whether a type says that it is a collection. A text does not, and neither do <c>object</c> and the
+            ///     <c>IEnumerable</c> that is not generic: the destination that is one of them takes a list for what it is.
+            /// </summary>
+            private static bool IsCollection(ITypeSymbol type)
+            {
+                return type is IArrayTypeSymbol || MapperExtractor.IsUnsupportedCollectionTarget(type);
+            }
+
+            /// <summary>
+            ///     Whether nobody can change a collection, nor one that it holds. What else it holds is no matter of the collection:
+            ///     an object of the destination's own type is one in both, in a list as beside it.
+            /// </summary>
+            private static bool CannotChange(ITypeSymbol type)
+            {
+                return !IsCollection(type) ||
+                       ImmutabilityProof.Classify(type, out _) == ImmutabilityVerdict.Proven ||
+                       (type is INamedTypeSymbol { ContainingType: null } named &&
+                        (KnownNames.IsNamespace(named.ContainingNamespace, "System.Collections.Immutable") ||
+                         KnownNames.IsNamespace(named.ContainingNamespace, "System.Collections.Frozen")) &&
+                        named.TypeArguments.All(a => CannotChange(MapperExtractor.Unwrapped(a))));
             }
         }
     }

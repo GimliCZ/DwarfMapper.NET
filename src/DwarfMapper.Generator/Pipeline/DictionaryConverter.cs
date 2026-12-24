@@ -10,6 +10,12 @@ namespace DwarfMapper.Generator.Pipeline
 {
     internal static class DictionaryConverter
     {
+        /// <summary>What a helper calls the key of the entry at hand.</summary>
+        internal const string EntryKey = "__kv.Key";
+
+        /// <summary>What a helper calls the value of the entry at hand.</summary>
+        internal const string EntryValue = "__kv.Value";
+
         // Shared preserve-mode signature suffix.
         private const string CtxDepthParams = ", global::DwarfMapper.DwarfRefContext ctx, int depth";
 
@@ -151,8 +157,7 @@ namespace DwarfMapper.Generator.Pipeline
             // `Dictionary<string, string>` print alike in the plain format but need two bodies and two parameter types
             // (round 37, C-01). And apart from the others when what maps its keys or its values is one declared map's own.
             var ending = GeneratedNames.EndingOf(valConverter?.Method);
-            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + retTypeFq + nullTag + preserveTag) +
-                       (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter?.Method));
+            var name = HelperName(srcType, retTypeFq + nullTag + preserveTag) + (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter?.Method));
             if (synth.ContainsKey(name))
             {
                 return name;
@@ -161,8 +166,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
             // declared converter was emitted with neither the argument nor the result forgiven.
-            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
-            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, srcValIsNullableRef);
+            var keyExpr = Expr(EntryKey, keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
+            var valExpr = Expr(EntryValue, valConverter, valNull, valFq, srcValIsNullableRef);
             var code = Body(new DictionaryEmit(name, srcType, targetKind, arguments, keyExpr, valExpr)
             {
                 SrcHasCount = srcHasCount,
@@ -173,6 +178,39 @@ namespace DwarfMapper.Generator.Pipeline
 
             synth[name] = new SynthesizedMethod(name, code) { RegistersBeforeFill = effectivePreserve };
             return name;
+        }
+
+        /// <summary>
+        ///     The same helper for the <c>[MapTo]</c> registry (round 37, R-04), which writes it into a static class, and which
+        ///     has decided what becomes of a key and of a value: an expression of the <c>__kv</c> in the body each.
+        /// </summary>
+        public static string SynthesizeStatic(
+            Dictionary<string, SynthesizedMethod> synth,
+            ITypeSymbol srcType,
+            DictTargetKind targetKind,
+            CollectionConverter.Converted key,
+            CollectionConverter.Converted value,
+            bool nullAsNull)
+        {
+            var arguments = "<" + TypeNames.Declared(key.To) + ", " + TypeNames.Declared(value.To) + ">";
+            var name = HelperName(srcType, Built(targetKind) + arguments + (nullAsNull ? "_nn" : ""));
+            if (!synth.ContainsKey(name))
+            {
+                synth[name] = new SynthesizedMethod(name, Body(new DictionaryEmit(name, srcType, targetKind, arguments, key.Expr, value.Expr)
+                {
+                    SrcHasCount = CollectionConverter.CountOf(srcType) == CollectionConverter.CountKind.Count,
+                    NullAsNull = nullAsNull,
+                    Static = true,
+                    Comparer = CollectionConverter.ComparerOf(srcType, key)
+                }));
+            }
+
+            return name;
+        }
+
+        private static string HelperName(ITypeSymbol srcType, string target)
+        {
+            return GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + target);
         }
 
         /// <summary>
@@ -206,8 +244,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
             // declared converter was emitted with neither the argument nor the result forgiven.
-            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
-            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, srcValIsNullableRef);
+            var keyExpr = Expr(EntryKey, keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
+            var valExpr = Expr(EntryValue, valConverter, valNull, valFq, srcValIsNullableRef);
             // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
             var existing = synth[existingName];
             var code = Body(new DictionaryEmit(existingName, srcType, targetKind, "<" + keyFq + ", " + valFq + ">", keyExpr, valExpr)
@@ -253,6 +291,12 @@ namespace DwarfMapper.Generator.Pipeline
             public bool ThreadCtx { get; init; }
 
             public bool RegisterBeforeFill { get; init; }
+
+            /// <summary>Whether the helper goes into a static class, which the registry's is.</summary>
+            public bool Static { get; init; }
+
+            /// <summary>What tells the keys apart, or null for the default comparer. Only the registry says it.</summary>
+            public string? Comparer { get; init; }
         }
 
         /// <summary>Writes one dictionary helper. Shared by Synthesize / SynthesizeInPlace.</summary>
@@ -263,7 +307,7 @@ namespace DwarfMapper.Generator.Pipeline
             var none = "if (src " + CollectionConverter.IsNone(e.SrcType) + ") return ";
             // The parameter admits the null the body answers and keeps the annotations inside its type: without them a source
             // with a nullable value is CS8620.
-            using (w.Block("private " + built + (e.NullAsNull ? "? " : " ") + e.HelperName +
+            using (w.Block((e.Static ? "private static " : "private ") + built + (e.NullAsNull ? "? " : " ") + e.HelperName +
                            "(" + TypeNames.AdmittingNull(e.SrcType) + " src" + (e.ThreadCtx ? CtxDepthParams : "") + ")"))
             {
                 if (IsImmutable(e.Kind))
@@ -276,7 +320,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // a mutable target silently kept the last value while an immutable target threw ArgumentException.
                     // Same mapping, same data, opposite outcome decided only by the destination type. Last-write-wins
                     // matches Dictionary's own indexer and the majority path. (Also drops the intermediate List<KVP>.)
-                    w.Line("var __b = " + Built(e.Kind) + ".CreateBuilder" + e.Arguments + "();");
+                    w.Line("var __b = " + Built(e.Kind) + ".CreateBuilder" + e.Arguments + "(" + e.Comparer + ");");
                     w.Line("foreach (var __kv in src) { __b[" + e.KeyExpr + "] = " + e.ValExpr + "; }");
                     w.Line("return __b.ToImmutable();");
                 }
@@ -288,7 +332,8 @@ namespace DwarfMapper.Generator.Pipeline
                         w.Line("if (ctx.TryGetReference<" + built + ">(src, out var __cc)) return __cc;");
                     }
 
-                    w.Line("var __r = new " + built + "(" + (e.SrcHasCount ? CollectionConverter.ValueOfSource(e.SrcType.IsValueType) + ".Count" : "") + ");");
+                    var count = e.SrcHasCount ? CollectionConverter.ValueOfSource(e.SrcType.IsValueType) + ".Count" : "";
+                    w.Line("var __r = new " + built + "(" + CollectionConverter.Arguments(count, e.Comparer) + ");");
                     if (e.RegisterBeforeFill)
                     {
                         w.Line("ctx.SetReferenceAs<" + built + ">(src, __r);");

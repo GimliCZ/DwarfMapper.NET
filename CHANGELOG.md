@@ -362,6 +362,21 @@ section must stay under 125,000 characters.
   compile, into an `int[]` an `InvalidCastException` for each object mapped, and `[MapTo]` wrote the rows one after another,
   which leaves out how many there are. It is refused as a source now, as it was as a destination: DWARF005, DWARF027, DWARF028
   in a query, DWARFR05 in the registry. Give the member a converter, or take it into the same type.
+- **`[MapTo]` builds a collection again instead of handing over the source's own.** Where both sides had one type, or C# assigns
+  the one to the other, the two objects held the same list, and what was added to the one stood in the other. An array, a list,
+  a set, a queue, a stack or a dictionary is a new one now, as a mapper has always made it, and so is each collection in it.
+  One that nobody can change (`ImmutableList<T>`, `FrozenDictionary<K, V>`) is still handed over, and so is an object of the
+  destination's own type, in a list as beside it.
+- **`[MapTo]` makes an empty collection of a null one**, and of an `ImmutableArray<T>` nobody has set. It handed them on as they
+  were. `[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps the null where the member can
+  hold it. `AllowNull = true` on such a member has nothing left to accept (DWARF116).
+- **`[MapTo]` refuses a collection it cannot build** (DWARFR05) where it handed over the source's own: `SortedSet<T>`,
+  `SortedDictionary<K, V>`, `LinkedList<T>`, `ObservableCollection<T>`, `Collection<T>`, `ReadOnlyCollection<T>`, the concurrent
+  ones, `ArraySegment<T>`, `T[,]`, those that are not generic, and your own. Two different ones of your own that implement only
+  the `IEnumerable` that is not generic were mapped by their members, and what they held was lost. Make the destination a type
+  it builds, or use the class model with a method that copies it.
+- **`[MapTo]` does not take a `string` for a list of its characters.** `"red"` became `["r", "e", "d"]` in a `string[]` without
+  a word. It is DWARFR05 now, as the class model refuses it.
 
 ### New diagnostics
 
@@ -391,6 +406,10 @@ section must stay under 125,000 characters.
   way to have it called. What is mapped does not change.
 - **A list or an array made from an `ImmutableArray<T>` is allocated at its size.** A struct that is a collection was taken for
   one that does not say how many it holds, so a list grew as it was filled, and the struct was boxed to be asked for an array.
+- **`[MapTo]` maps dictionaries, sets, queues, stacks and immutable collections**, and any of them inside another, as the class
+  model does; it knew arrays and lists. A dictionary or a set tells its keys apart as the source's does
+  (`StringComparer.OrdinalIgnoreCase`), where the type of the source shows it: an interface and a sorted collection do not. An
+  array of converted elements is allocated once; it was a list that was copied.
 
 ### Fixed
 
