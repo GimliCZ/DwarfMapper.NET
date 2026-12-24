@@ -70,7 +70,7 @@ namespace DwarfMapper.Generator.Registry
                         return;
                     }
 
-                    spc.AddNormalizedSource($"{model.ExtClassName}.g.cs", Emit(model));
+                    spc.AddNormalizedSource(model.HintName, Emit(model));
                 });
         }
 
@@ -99,6 +99,16 @@ namespace DwarfMapper.Generator.Registry
             var hasError = false;
             var ns = source.ContainingNamespace is { IsGlobalNamespace: false } n ? n.ToDisplayString() : null;
 
+            // A simple name is one type's alone in its namespace, and only where the type is nested in none. The class of a nested
+            // source needs more than that name, and so does every file: Roslyn ends a generator that adds a second file of one
+            // name, whatever its letters' case is (round 37, R-01).
+            var extClassName = "__DwarfRegistry_" + source.Name;
+            var uniqueName = extClassName + "_" + StableHash.Fnv1a(TypeNames.Identity(source));
+            if (source.ContainingType is not null)
+            {
+                extClassName = uniqueName;
+            }
+
             // The extension methods below are written ON the source type, and `this Src<T> source` declares no T: a
             // generic source (or one nested in a generic type) failed as CS0246 in the generated file with nothing
             // naming the cause. Refused before anything else is read, as the class model refuses a generic mapper
@@ -110,7 +120,8 @@ namespace DwarfMapper.Generator.Registry
                     TypeNames.Identity(source),
                     TypeFacts.CanBeNull(source),
                     ns,
-                    "__DwarfRegistry_" + source.Name,
+                    extClassName,
+                    uniqueName + ".g.cs",
                     false,
                     new EquatableArray<TargetPlan>(Array.Empty<TargetPlan>()),
                     new EquatableArray<SynthesizedMethod>(Array.Empty<SynthesizedMethod>()),
@@ -316,7 +327,8 @@ namespace DwarfMapper.Generator.Registry
                 // TypeFacts.CanBeNull for why "can be null" is not the same question as "is a reference type".
                 TypeFacts.CanBeNull(source),
                 ns,
-                "__DwarfRegistry_" + source.Name,
+                extClassName,
+                uniqueName + ".g.cs",
                 isPublic,
                 new EquatableArray<TargetPlan>(plans.ToArray()),
                 new EquatableArray<SynthesizedMethod>(helpers),
@@ -590,6 +602,7 @@ namespace DwarfMapper.Generator.Registry
             bool SourceCanBeNull,
             string? Namespace,
             string ExtClassName,
+            string HintName,
             bool Public,
             EquatableArray<TargetPlan> Targets,
             EquatableArray<SynthesizedMethod> Helpers,

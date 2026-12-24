@@ -158,7 +158,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 "The [MapTo] registry's composed extension-method name — same direction as above. Its source " +
                 "is ISymbol.Name, which carries no @ to strip, so it is already correct."),
 
-            ("\"__DwarfRegistry_\" + source.Name,",
+            ("var extClassName = \"__DwarfRegistry_\" + source.Name;",
                 "The registry's composed extension-CLASS name — composed, therefore never a keyword."),
 
             ("return (TTarget)(object)\" + t.MethodName + \"(source);",

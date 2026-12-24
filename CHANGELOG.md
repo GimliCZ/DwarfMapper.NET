@@ -647,6 +647,9 @@ section must stay under 125,000 characters.
   compiled stays `public`.
 - **A map whose parameter is named `ctx` or `depth` did not compile when its types lead back to it** (CS0100 in the generated
   file). The private copy that counts the depth has two parameters of its own by those names.
+- **Two `[MapTo]` sources of one simple name left the whole project without `[MapTo]` extensions.** The same entity in two
+  namespaces, or an `Item` in each of two classes, asked for two generated files of one name, and the compiler ended the
+  generator with a warning (CS8785). Every file has a name of its own now, and so has the class generated for a nested source.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
