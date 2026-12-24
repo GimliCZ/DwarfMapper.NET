@@ -31,6 +31,15 @@ namespace DwarfMapper.Generator.Pipeline
     {
         private const string SetsRequiredMembersAttribute = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
 
+        /// <summary>The attributes of a parameter that the compiler gives a value of the place that calls, when the call has none.</summary>
+        private static readonly string[] CallerInfoAttributes =
+        [
+            "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute",
+            "System.Runtime.CompilerServices.CallerFilePathAttribute",
+            "System.Runtime.CompilerServices.CallerLineNumberAttribute",
+            "System.Runtime.CompilerServices.CallerMemberNameAttribute"
+        ];
+
         // ── Plan 19D: max depth for projection recursion ─────────────────────────
         // Beyond this depth, DWARF028 is emitted instead of recursing further.
         // Keeps generated lambda bodies finite and prevents stack-overflow in the generator.
@@ -1782,9 +1791,15 @@ namespace DwarfMapper.Generator.Pipeline
             return value switch
             {
                 // These have a name and no digits.
-                double.NaN or float.NaN => "double.NaN",
-                double.PositiveInfinity or float.PositiveInfinity => "double.PositiveInfinity",
-                double.NegativeInfinity or float.NegativeInfinity => "double.NegativeInfinity",
+                double.NaN => "double.NaN",
+                double.PositiveInfinity => "double.PositiveInfinity",
+                double.NegativeInfinity => "double.NegativeInfinity",
+                float.NaN => "float.NaN",
+                float.PositiveInfinity => "float.PositiveInfinity",
+                float.NegativeInfinity => "float.NegativeInfinity",
+                // Written like an int, a zero has no sign.
+                double number when number == 0 && 1 / number < 0 => "-0.0",
+                float number when number == 0 && 1 / number < 0 => "-0f",
                 // Without its suffix it would be a double, which has fewer digits.
                 decimal number => number.ToString(CultureInfo.InvariantCulture) + "m",
                 // A parameter can have one, by [DateTimeConstant].

@@ -312,12 +312,15 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("ImmutableArray<int>?", "long[]", "[]")]
         public void A_query_guards_an_unset_array_where_it_guards_a_null(string from, string to, string expected)
         {
+            ArgumentNullException.ThrowIfNull(from);
             // The documented bound: a query guards what may be null, and nothing else. To the type's own == an unset array is null.
             var source = Head + $"public class A {{ public {from} V {{ get; set; }} = default(ImmutableArray<int>); }} public class B {{ public {to} V {{ get; set; }} = default!; }}\n" +
                          "[DwarfMapper] public partial class M { public partial IQueryable<B> Map(IQueryable<A> a); }\n" +
                          "public static class Probe { public static string Run() => Show.Of(() => new M().Map(new[] { new A() }.AsQueryable()).Single().V); }\n";
 
             Assert.Equal(expected, Value(source));
+            // Behind its guard the query reads what is in it. The Nullable itself would do in memory, boxed, and is nothing that a provider knows.
+            Assert.Contains($">(__s.V{(from.EndsWith('?') ? ".Value" : "")}, __i0 =>", GeneratorAssert.EmitsCompilableCode(source), StringComparison.Ordinal);
         }
 
         public static TheoryData<string, string> Trees()

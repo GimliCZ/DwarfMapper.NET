@@ -297,6 +297,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[SetsRequiredMembers] public NodeDto() { Number = 3; }", 0)]
         [InlineData("[SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 0)]
         [InlineData("[SetsRequiredMembers] public NodeDto(params int[] numbers) { Number = numbers.Length; }", 0)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(int number) { Number = number; }", 1)]
         [InlineData("public NodeDto() { } [SetsRequiredMembers] public NodeDto(int number) { Number = number; }", 1)]
         // The one without parameters is called, wherever it stands and whoever else may not call it.
         [InlineData("public NodeDto() { } [SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 1)]
@@ -304,6 +305,11 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("internal NodeDto() { } [SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 1)]
         [InlineData("public NodeDto(int number = 3) { } [SetsRequiredMembers] public NodeDto() { Number = 3; }", 0)]
         [InlineData("[SetsRequiredMembers] public NodeDto(int number) { Number = number; } public NodeDto(int number = 3, int more = 4) { Number = number + more; }", 1)]
+        // One that takes any number of values comes after one that has a default for each, and before one that has both.
+        [InlineData("public NodeDto(params int[] numbers) { } [SetsRequiredMembers] public NodeDto(int number = 3, int more = 4) { Number = number + more; }", 0)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(params int[] numbers) { Number = numbers.Length; } public NodeDto(int number = 3, int more = 4) { }", 1)]
+        [InlineData("public NodeDto(string text = \"\", params int[] numbers) { } [SetsRequiredMembers] public NodeDto(params int[] numbers) { Number = numbers.Length; }", 0)]
+        [InlineData("[SetsRequiredMembers] public NodeDto(string text = \"\", params int[] numbers) { Number = numbers.Length; } public NodeDto(params int[] numbers) { }", 1)]
         // One that nobody can call from here is no constructor to the call.
         [InlineData("private NodeDto() { } [SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 0)]
         [InlineData("[SetsRequiredMembers] public NodeDto(int number = 3) { Number = number; }", 1, "struct")]

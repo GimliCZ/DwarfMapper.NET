@@ -819,7 +819,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(StaleAllowNull(a, location));
                 }
 
-            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args) : [];
+            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args, compilation) : [];
             return allOk;
 
             // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
@@ -854,21 +854,60 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <remarks>
         ///     Round 37 (C-40). C# chooses a constructor for the call that is left, and one that takes no more than what is given comes
-        ///     before the one that the map has chosen; beside one that would do as well there is no choice at all (CS0121). Whether the
-        ///     other can be called from here is not asked: its call would have the same meaning either way.
+        ///     before the one that the map has chosen; beside one that would do as well there is no choice at all (CS0121). The names of
+        ///     its parameters decide whether another could: a default that is written means the same as one that is left out. One that
+        ///     does not (<see cref="DiffersWhenItIsWritten" />) is written only where another would be called for the rest.
         /// </remarks>
-        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given)
+        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given, Compilation compilation)
         {
-            var anotherTakesThem = ctor.ContainingType.InstanceConstructors.Any(other =>
-                !SymbolEqualityComparer.Default.Equals(other, ctor) &&
-                given.TrueForAll(argument => other.Parameters.Any(p => StringComparer.Ordinal.Equals(p.Name, argument.TargetName))) &&
-                other.Parameters.All(p => p.IsOptional || p.IsParams || ArgumentFor(p) is not null));
+            var others = ctor.ContainingType.InstanceConstructors.Where(other => !SymbolEqualityComparer.Default.Equals(other, ctor)).ToList();
+            if (!others.Exists(other => Takes(other, given)))
+            {
+                return given.ToArray();
+            }
 
-            return anotherTakesThem
-                ? ctor.Parameters.Select(p => ArgumentFor(p) ?? new MemberMap(p.Name, "", ValueExpression: DefaultOf(p))).ToArray()
-                : given.ToArray();
+            var call = CallWith(p => !DiffersWhenItIsWritten(p));
+            return (others.Exists(other => Takes(other, call) && IsAsClose(other, call)) ? CallWith(_ => true) : call).ToArray();
 
-            MemberMap? ArgumentFor(IParameterSymbol parameter) => given.Find(argument => StringComparer.Ordinal.Equals(argument.TargetName, parameter.Name));
+            List<MemberMap> CallWith(Func<IParameterSymbol, bool> isWritten)
+            {
+                return ctor.Parameters
+                    .Where(p => ArgumentFor(p, given) is not null || isWritten(p))
+                    .Select(p => ArgumentFor(p, given) ?? new MemberMap(p.Name, "", ValueExpression: DefaultOf(p)))
+                    .ToList();
+            }
+
+            static bool Takes(IMethodSymbol other, List<MemberMap> arguments)
+            {
+                return arguments.TrueForAll(argument => other.Parameters.Any(p => IsFor(argument, p))) &&
+                       other.Parameters.All(p => p.IsOptional || p.IsParams || ArgumentFor(p, arguments) is not null);
+            }
+
+            // Of two parameters that take the same value, C# prefers the one whose type converts to the other's.
+            bool IsAsClose(IMethodSymbol other, List<MemberMap> arguments)
+            {
+                return compilation.IsSymbolAccessibleWithin(other, compilation.Assembly) &&
+                       arguments.TrueForAll(argument =>
+                       {
+                           var parameter = other.Parameters.First(p => IsFor(argument, p));
+                           return parameter.RefKind is not (RefKind.Ref or RefKind.Out) &&
+                                  HasImplicitConversion(compilation, parameter.Type, ctor.Parameters.First(p => IsFor(argument, p)).Type);
+                       });
+            }
+
+            static MemberMap? ArgumentFor(IParameterSymbol parameter, List<MemberMap> arguments) => arguments.Find(argument => IsFor(argument, parameter));
+
+            static bool IsFor(MemberMap argument, IParameterSymbol parameter) => StringComparer.Ordinal.Equals(argument.TargetName, parameter.Name);
+        }
+
+        /// <summary>
+        ///     Whether the default of <paramref name="parameter" /> is not the same when it is written: the compiler fills in one that
+        ///     tells who calls, and wants a variable for a <c>ref readonly</c> one (CS9193).
+        /// </summary>
+        private static bool DiffersWhenItIsWritten(IParameterSymbol parameter)
+        {
+            return parameter.RefKind == RefKind.RefReadOnlyParameter ||
+                   parameter.GetAttributes().Any(a => CallerInfoAttributes.Contains(KnownNames.AttributeClassName(a.AttributeClass), StringComparer.Ordinal));
         }
 
         /// <summary>The default of a parameter that has one, or is an array of its own (<c>params</c>), as an expression of the parameter's type.</summary>

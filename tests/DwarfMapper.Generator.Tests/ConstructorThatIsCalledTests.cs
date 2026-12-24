@@ -116,6 +116,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("int? value = null", "value", "none")]
         [InlineData("float value = 0.1f", "value", "0.1")]
         [InlineData("double value = 1.5", "value", "1.5")]
+        [InlineData("float value = -0f", "value", "-0")]
+        [InlineData("double value = -0.0", "value", "-0")]
         [InlineData("double value = double.NaN", "value", "NaN")]
         [InlineData("double? value = double.PositiveInfinity", "value", "Infinity")]
         [InlineData("double value = double.NegativeInfinity", "value", "-Infinity")]
@@ -160,9 +162,34 @@ namespace DwarfMapper.Generator.Tests
                                                           "[DwarfMapperConstructor] public Dst(" + chosen + ") { Label = \"chosen\"; } public int Id { get; set; } public string Label { get; } }", "", "Label")));
         }
 
+        /// <summary>Where neither type converts to the other, C# calls the one that has nothing left out. So the names alone tell whether another could take the call.</summary>
+        [Theory]
+        [InlineData("decimal id", "double id, string label = \"default\"")]
+        [InlineData("double id", "decimal id, string label = \"default\"")]
+        [InlineData("double id", "decimal id, in string label = \"default\"")]
+        [InlineData("double id", "decimal id, [System.ComponentModel.Description(\"\")] string label = \"default\"")]
+        public void Another_need_not_be_of_a_closer_type(string another, string chosen)
+        {
+            Assert.Equal("default", Run(Source("declared", "public class Dst { public Dst(" + another + ") { Label = \"another\"; } " +
+                                                           "[DwarfMapperConstructor] public Dst(" + chosen + ") { Label = label; } public int Id { get; set; } public string Label { get; } }", "", "Label")));
+        }
+
+        /// <summary>A default that the call does without is not written.</summary>
+        [Theory]
+        [InlineData("", false)]
+        [InlineData("public Dst(int another) { }", false)]
+        [InlineData("public Dst(int id, int another) { }", false)]
+        [InlineData("public Dst(int id) { }", true)]
+        public void The_default_is_written_where_another_could_take_the_call(string another, bool written)
+        {
+            var code = GeneratorAssert.EmitsCompilableCode(Source("declared", "public class Dst { " + another + " [DwarfMapperConstructor] public Dst(int id, string label = \"default\") { Label = label; } " +
+                                                                              "public int Id { get; set; } public string Label { get; } = \"\"; }", "", "Label"));
+            Assert.Equal(written, code.Contains("label:", StringComparison.Ordinal));
+        }
+
         /// <summary>
-        ///     Where no other constructor can take what is given, the call leaves the parameter out as it always has. C# gives this one
-        ///     another value than the default it declares, which tells the two apart.
+        ///     Where no other constructor would be called for what is given, the call leaves the parameter out as it always has. C# gives
+        ///     this one another value than the default it declares, which tells the two apart.
         /// </summary>
         [Theory]
         [InlineData("", "")]
@@ -171,10 +198,54 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("public Dst(int ID = 0) { Label = \"another\"; }", "int id, ")]
         [InlineData("public Dst(int id) { Label = \"another\"; }", "int id, int number, ")]
         [InlineData("public Dst(int id, int another) { Label = \"another\"; }", "int id, ")]
+        // These have the names, and C# would not call them.
+        [InlineData("public Dst(string id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(object id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(ref int id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(out int id) { id = 0; Label = \"another\"; }", "int id, ")]
+        [InlineData("private Dst(int id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(Deep inner) { Label = \"another\"; }", "Copy inner, ")]
+        [InlineData("public Dst(int id, string number) { Label = \"another\"; }", "int id, int number, ")]
+        // The default between them is enough to tell the two apart.
+        [InlineData("public Dst(int id) { Label = \"another\"; }", "int id, string between = \"\", ")]
         public void A_call_that_no_other_constructor_can_take_is_left_as_it_is(string another, string before)
         {
-            Assert.Equal("Map", Run(Source("declared", "public class Dst { " + another + " [DwarfMapperConstructor] public Dst(" + before +
+            Assert.Equal("Map", Run(Source("declared", "public class Copy { public string Text { get; set; } = \"\"; } public class Dst { " + another + " [DwarfMapperConstructor] public Dst(" + before +
                                                        "[System.Runtime.CompilerServices.CallerMemberName] string label = \"default\") { Label = label; } public int Id { get; set; } public string Label { get; } }", "", "Label")));
+        }
+
+        /// <summary>Beside one that would be called for the rest, the parameter is given the default that it declares.</summary>
+        [Theory]
+        [InlineData("public Dst(int id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(in int id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("internal Dst(int id) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(int id) { Label = \"another\"; }", "long id, ")]
+        [InlineData("public Dst(int id, params int[] more) { Label = \"another\"; }", "long id, ")]
+        [InlineData("public Dst(int id, int more = 0) { Label = \"another\"; }", "int id, ")]
+        [InlineData("public Dst(int id, string between = \"\") { Label = \"another\"; }", "int id, string between = \"\", ")]
+        [InlineData("public Dst(int id, string text) { Label = \"another\"; }", "int id, [System.Runtime.CompilerServices.CallerMemberName] string text = \"\", ")]
+        public void One_that_would_be_called_instead_takes_that_from_the_compiler(string another, string before)
+        {
+            Assert.Equal("default", Run(Source("declared", "public class Dst { " + another + " [DwarfMapperConstructor] public Dst(" + before +
+                                                           "[System.Runtime.CompilerServices.CallerMemberName] string label = \"default\") { Label = label; } public int Id { get; set; } public string Label { get; } }", "", "Label")));
+        }
+
+        /// <summary>What the compiler fills in by the call, and what it wants a variable for, is not the same when it is written.</summary>
+        [Theory]
+        [InlineData("[System.Runtime.CompilerServices.CallerMemberName] string label = \"default\"")]
+        [InlineData("[System.Runtime.CompilerServices.CallerFilePath] string label = \"default\"")]
+        [InlineData("[System.Runtime.CompilerServices.CallerArgumentExpression(\"id\")] string label = \"default\"")]
+        [InlineData("[System.Runtime.CompilerServices.CallerLineNumber] int label = -1")]
+        [InlineData("ref readonly int label = 5", "5")]
+        public void A_default_that_differs_when_it_is_written_is_left_to_the_compiler(string parameter, string? expected = null)
+        {
+            var source = Source("declared", "public class Dst { public Dst(string id) { Label = \"another\"; } [DwarfMapperConstructor] public Dst(int id, " + parameter +
+                                            ") { Label = label.ToString(); } public int Id { get; set; } public string Label { get; } }", "", "Label");
+
+            var label = Run(source);
+            Assert.False(label is "another" or "default" or "-1", label);
+            Assert.Equal(expected ?? label, label);
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
         }
 
         /// <summary>A default is nothing that a map says of the member, so it does not matter to <c>[RestatesBase]</c> which map writes it.</summary>

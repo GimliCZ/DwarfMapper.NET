@@ -359,13 +359,14 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[MapProperty<Src, Dst>(\"Code\", \"id\", When = \"IsSmall\")]", "5 1")]
         [InlineData("[MapProperty<Src, Dst>(\"Maybe\", \"id\", NullSubstitute = 8)]", "8 9")]
         [InlineData("[MapValue<Dst>(\"id\", 3)]", "3 3")]
-        public void An_update_follows_what_the_class_says_by_the_parameters_name(string onClass, string expected)
+        [InlineData("[MapValue<Dst>(\"id\", 3)]", "3 3", "public Dst() { }")]
+        public void An_update_follows_what_the_class_says_by_the_parameters_name(string onClass, string expected, string another = "")
         {
             Assert.Equal(expected, Run($$"""
                 using DwarfMapper;
                 namespace Demo;
                 public class Src { public int Code { get; set; } = 5; public int? Maybe { get; set; } }
-                public class Dst { public Dst(int id) { Id = id; } public int Id { get; set; } }
+                public class Dst { {{another}} public Dst(int id) { Id = id; } public int Id { get; set; } }
                 [DwarfMapper] {{onClass}} public partial class M { public partial void Put(Src s, Dst into); internal static bool IsSmall(Src s) => s.Maybe is null; }
                 public static class Probe
                 {

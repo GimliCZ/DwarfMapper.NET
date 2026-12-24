@@ -191,14 +191,15 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Whether the constructor that <c>new T { … }</c> calls says that it sets the <c>required</c> members of
-        ///     <paramref name="type" />. C# calls the one without parameters, and one whose parameters can all be left out where there is
-        ///     none that it could call from here.
+        ///     <paramref name="type" />. C# calls the one without parameters. Where there is none that it could call from here, it calls
+        ///     one that has a default for each, and after that one that takes any number of values (<c>params</c>).
         /// </summary>
         private static bool IsMadeWithItsRequiredMembers(INamedTypeSymbol type, Compilation compilation)
         {
             return type.InstanceConstructors
                 .Where(ctor => ctor.Parameters.All(p => p.IsOptional || p.IsParams) && compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
-                .OrderBy(ctor => ctor.Parameters.Length)
+                .OrderBy(ctor => ctor.Parameters.Any(p => p.IsParams))
+                .ThenBy(ctor => ctor.Parameters.Length)
                 .Take(1)
                 .Any(CtorSetsRequiredMembers);
         }

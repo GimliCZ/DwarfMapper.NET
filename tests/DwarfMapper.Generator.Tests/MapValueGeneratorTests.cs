@@ -397,6 +397,14 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("float", "float.NaN", "NaN")]
         [InlineData("float", "float.PositiveInfinity", "Infinity")]
         [InlineData("float", "float.NegativeInfinity", "-Infinity")]
+        [InlineData("float?", "float.NaN", "NaN")]
+        [InlineData("float?", "float.PositiveInfinity", "Infinity")]
+        [InlineData("float?", "float.NegativeInfinity", "-Infinity")]
+        [InlineData("double", "0.0", "0")]
+        [InlineData("float", "0f", "0")]
+        // A zero loses its minus where it is written like an int.
+        [InlineData("double", "-0.0", "-0")]
+        [InlineData("float", "-0f", "-0")]
         public void A_number_that_has_a_name_alone_is_written_by_it(string type, string constant, string expected)
         {
             ArgumentNullException.ThrowIfNull(type);
@@ -423,6 +431,28 @@ namespace DwarfMapper.Generator.Tests
                            """;
 
             Assert.Equal(string.Join(" ", expected, expected, expected), ConstructorSetMemberDirectiveTests.Run(source));
+        }
+
+        /// <summary>In an <c>object</c> such a number is of the type that the attribute was given.</summary>
+        [Theory]
+        [InlineData("float.NaN", "Single NaN")]
+        [InlineData("float.PositiveInfinity", "Single Infinity")]
+        [InlineData("float.NegativeInfinity", "Single -Infinity")]
+        [InlineData("-0f", "Single -0")]
+        [InlineData("double.NaN", "Double NaN")]
+        [InlineData("double.PositiveInfinity", "Double Infinity")]
+        [InlineData("double.NegativeInfinity", "Double -Infinity")]
+        [InlineData("-0.0", "Double -0")]
+        public void Such_a_number_keeps_its_type(string constant, string expected)
+        {
+            Assert.Equal(expected, ConstructorSetMemberDirectiveTests.Run($$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class S { public int Id { get; set; } }
+                public class D { public int Id { get; set; } public object Value { get; set; } = ""; }
+                [DwarfMapper] public partial class M { [MapValue("Value", {{constant}})] public partial D Map(S s); }
+                public static class Probe { public static string Run() { var value = new M().Map(new S()).Value; return System.FormattableString.Invariant($"{value.GetType().Name} {value}"); } }
+                """));
         }
     }
 }
