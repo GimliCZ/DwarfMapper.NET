@@ -596,7 +596,7 @@ parameter is `DWARF042`.
 mapper class that matches a `(srcType → tgtType)` pair is used automatically — at higher priority than `CreateChecked`/
 `Parse`/`ToString` synthesis. This lets you intentionally shadow the built-in with custom logic (e.g. a rounding
 `long→int`). One whose parameter is the member's own nullable type (`string Describe(int? score)`) is handed the null too, and
-says what becomes of it. Explicit `Use=` still wins first.
+says what becomes of it, unless the member's `NullSubstitute` does. Explicit `Use=` still wins first.
 
 **Not automatically handled (require `Use=`):** float/double/decimal → integer (silent fractional truncation is never
 emitted automatically). Declare a custom method and reference it with `[MapProperty(Use=nameof(...))]`.

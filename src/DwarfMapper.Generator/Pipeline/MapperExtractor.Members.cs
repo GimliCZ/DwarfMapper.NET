@@ -639,7 +639,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    if (TryResolveConversion(settings,
+                    if (TryResolveConversion(settings with { NullIsReplaced = extras.HasNullSub },
                             srcType,
                             param.Type,
                             explicitInfo.Use,

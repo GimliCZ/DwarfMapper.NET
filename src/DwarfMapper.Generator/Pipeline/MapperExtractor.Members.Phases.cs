@@ -438,7 +438,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (TryResolveConversion(req.Settings,
+                if (TryResolveConversion(req.Settings with { NullIsReplaced = extras.HasNullSub },
                         srcMatch,
                         tgtType,
                         useMethod,

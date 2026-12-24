@@ -68,6 +68,36 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     Nor is the method, where a <c>NullSubstitute</c> says what a null becomes: the member is mapped as it is in a mapper
+        ///     without the method, and with two of them.
+        /// </summary>
+        [Theory]
+        [InlineData("", "[MapProperty(\"V\", \"V\", NullSubstitute = 5)] public partial Dst Map(Src s);", "new M().Map(s).V")]
+        [InlineData("", "[MapProperty(\"V\", \"V\", NullSubstitute = 5)] public partial Wide Map(Src s);", "new M().Map(s).V")]
+        [InlineData("", "[MapProperty(\"V\", \"V\", NullSubstitute = 5)] public partial Built Map(Src s);", "new M().Map(s).V")]
+        [InlineData("", "[MapProperty(\"V\", \"V\", NullSubstitute = 5)] public partial void Map(Src s, Dst d); public Dst On(Dst d, Src s) { Map(s, d); return d; }", "new M().On(new Dst(), s).V")]
+        [InlineData("[GenerateMap<Src, Dst>] [MapProperty<Src, Dst>(\"V\", \"V\", NullSubstitute = 5)]", "", "new M().Map(s).V")]
+        [InlineData("[MapProperty<Src, Dst>(\"V\", \"V\", NullSubstitute = 5)]", "public partial OuterDst Map(Outer o);", "new M().Map(new Outer { In = s }).In.V")]
+        public void A_substitute_for_the_null_is_not_asked_of_a_method(string attributes, string maps, string value)
+        {
+            const string one = "private static int Clamp(int? v) => v is null ? -1 : System.Math.Min(v.Value, 100); private static long Long(int? v) => -1; ";
+            foreach (var methods in new[] { "", one, one + "private static int Other(int? v) => -2;" })
+                Assert.Equal("5 500", GeneratorTestHarness.RunProbe($$"""
+                    #nullable enable
+                    using DwarfMapper;
+                    namespace Demo;
+                    public class Src { public int? V { get; set; } }
+                    public class Dst { public int V { get; set; } }
+                    public class Wide { public long V { get; set; } }
+                    public record Built(int V);
+                    public class Outer { public Src In { get; set; } = new(); }
+                    public class OuterDst { public Dst In { get; set; } = new(); }
+                    [DwarfMapper] {{attributes}} public partial class M { {{maps}} {{methods}} }
+                    public static class Probe { private static object Of(Src s) => {{value}}; public static string Run() => Of(new Src()) + " " + Of(new Src { V = 500 }); }
+                    """));
+        }
+
+        /// <summary>
         ///     Only the nullable type itself says that the method was written for it. What takes any object, or a wider number, would
         ///     otherwise be handed each member that needs no conversion but for its null.
         /// </summary>
