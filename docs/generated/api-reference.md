@@ -465,7 +465,7 @@ Declares that the (TSource → TTarget) pair restates the configuration of the p
 
 ### attribute `ReverseMapAttribute`
 
-On a forward mapping method T Forward(S s), declares that a separately-declared inverse partial method S Back(T t) should inherit the inverted simple [MapProperty] renames (a rename A → B becomes B → A). Only single-member renames invert automatically; non-invertible forward configuration (Use= converters, dotted paths, NullSubstitute, When) is reported as DWARF051 so you can declare the reverse explicitly. If no inverse partial method exists, the forward method reports DWARF052.
+On a forward mapping method T Forward(S s), declares that a separately-declared inverse partial method S Back(T t) should inherit the inverted simple [MapProperty] renames (a rename A → B becomes B → A). Only single-member renames invert automatically; non-invertible forward configuration (Use= converters, dotted paths, NullSubstitute, When) is reported as DWARF051 so you can declare the reverse explicitly. If no inverse partial method exists, the forward method reports DWARF052. What the inverse method, or the mapper class for the pair, says of a member goes before an inherited rename.
 
 _No public settable surface._
 

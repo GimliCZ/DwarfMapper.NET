@@ -173,7 +173,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "DictionaryConverter.cs::TryResolve = 7",
             "EnumConverter.cs::TryCreate = 7",
             "MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph = 7",
-            "MapperExtractor.Flatten.cs::CollectReverseRenames = 7",
             "MapperExtractor.Flatten.cs::FlatLeafResultNeedsBang = 7",
             "MapperExtractor.Flatten.cs::TryResolveSourcePath = 7",
             "MapperExtractor.Hetero.Arms.cs::ResolveDerivedTypeArms = 7",

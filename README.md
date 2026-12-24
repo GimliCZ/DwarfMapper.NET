@@ -540,7 +540,8 @@ public partial class OrderMapper
   `[MapProperty(nameof(Src.City), "Address.City")]` assigns `City` through an intermediate `Address`, which is
   instantiated once if null (`if (t.Address is null) t.Address = new …();`). Multiple leaves into the same intermediate
   share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
-  direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`, and so
+  direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
+  into which the path would write. A target path deeper than one level is also `DWARF045`, and so
   is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
 - An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
   all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
@@ -641,8 +642,9 @@ roots → `DWARF017`.
 `Entity FromDto(Dto d)` for a forward `Dto ToDto(Entity e)`) — the inverse **inherits the inverted
 simple `[MapProperty]` renames** (`A → B` becomes `B → A`), so you don't restate them. Only single-member renames invert
 automatically; non-invertible forward config (`Use=` converters, dotted paths, `NullSubstitute`/`When`) is `DWARF051` (
-declare those reverse renames explicitly), and a `[ReverseMap]` with no inverse method is `DWARF052`. An inverse
-method's own `[MapProperty]` takes precedence over an inherited one.
+declare those reverse renames explicitly), and a `[ReverseMap]` with no inverse method is `DWARF052`. A rename is inherited
+for a member that nothing else speaks of: a directive of the inverse method, or of the mapper class for the pair, takes
+precedence, a `[MapIgnore]` and a `[MapValue]` included.
 
 **Additional mapping parameters.** A map method may declare **extra parameters after the source** —
 `public partial Dto Map(Entity e, string tenant)` — each matched to a destination member **by name** (

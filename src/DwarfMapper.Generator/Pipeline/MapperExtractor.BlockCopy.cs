@@ -93,7 +93,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ignored.UnionWith(decls.ClassIgnores);
             }
 
-            if (declared is not null && CollectReverseRenames(decls.ClassSymbol, declared, s, t, [], new List<DiagnosticInfo>(), null).Count > 0)
+            if (declared is not null && InheritedBy(decls, declared, s, t).Count > 0)
             {
                 return false;
             }

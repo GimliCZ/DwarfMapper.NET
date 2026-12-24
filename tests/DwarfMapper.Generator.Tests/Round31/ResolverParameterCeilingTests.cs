@@ -66,7 +66,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Diagnostics.cs::EmitImplicitConversionDiag"] = 8,
             ["MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph"] = 7,
             ["MapperExtractor.Flatten.cs::ApplyCollectionKeyUpserts"] = 8,
-            ["MapperExtractor.Flatten.cs::CollectReverseRenames"] = 7,
             ["MapperExtractor.Flatten.cs::FlatLeafNeedsBang"] = 8,
             ["MapperExtractor.Flatten.cs::FlatLeafResultNeedsBang"] = 7,
             ["MapperExtractor.Flatten.cs::ResolveFlattenInfos"] = 8,

@@ -1587,15 +1587,13 @@ namespace DwarfMapper.Generator.Pipeline
             // (ISSUE-016 audit regression). The [GenerateMap] path already passes its full genExplicit to
             // Select; this makes the declared-method path consistent. The golden fingerprint sorts acc.Diagnostics
             // by Id, so moving CollectReverseRenames' emission earlier cannot move the manifest.
-            var named = ReadExplicitMaps(method);
             // [ReverseMap]: inherit the inverted simple renames (A→B becomes B→A). Non-invertible → DWARF051.
-            named.AddRange(CollectReverseRenames(decls.ClassSymbol,
+            var inherited = CollectReverseRenames(decls.ClassSymbol,
                 method,
                 sourceType,
                 targetType,
-                named,
                 acc.Diagnostics,
-                methodLocation));
+                methodLocation);
 
             // Before constructor selection, so the liveness marking (and a dead method-site name's report)
             // happens even when selection refuses the target.
@@ -1611,7 +1609,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Everything that is said of the pair, for the same reason: a parameter whose member is ignored has no source, and a
             // value names a retired member as a [MapProperty] does, which keeps it in the map.
-            var said = DirectivesOf(decls, method, named, sourceType, targetType);
+            var said = DirectivesOf(decls, method, inherited, sourceType, targetType, policy.AllowNonPublic);
 
             // Choose construction strategy for the target type, now with the full rename set visible.
             var ctorDirectives = DirectivesForTheConstructor(said,
@@ -2011,8 +2009,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var projConsumedSources = new HashSet<string>(StringComparer.Ordinal);
                 // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
                 // item D). What a provider cannot take of it is refused member by member, never dropped.
-                var ownMaps = ReadExplicitMaps(method);
-                var said = DirectivesOf(decls, method, ownMaps, projSource, projTargetNamed);
+                var said = DirectivesOf(decls, method, [], projSource, projTargetNamed, policy.AllowNonPublic);
                 var projRequest = new ProjectionRequest(new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                         CaseInsensitive: policy.CaseInsensitive,
                         AutoNest: projAutoNest,
@@ -2069,7 +2066,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
                 // reports in this window, and this is the one place they all pass through.
-                SettleProjectionNullReports(ownMaps, projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
+                SettleProjectionNullReports(ReadExplicitMaps(method), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
 
                 // Source-side completeness for projection. The resolver already knows which source members it
                 // read, so this needed tracking rather than new analysis — it was simply never asked.
@@ -2217,7 +2214,19 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
-                var said = DirectivesOf(decls, method, ReadExplicitMaps(method), updSrc, updTgt);
+                var ofTheMethod = new HashSet<string>(ReadExplicitMaps(method).Select(map => map.Target), StringComparer.Ordinal);
+                var said = ForAnUpdate(DirectivesOf(decls, method, [], updSrc, updTgt, policy.AllowNonPublic),
+                    ofTheMethod,
+                    MemberNamedIn(updTgt, comp, policy.AllowNonPublic));
+
+                // What the class says of a member that only a constructor sets is for the other maps of the pair, and this one says that it
+                // cannot follow it, with the way out. A directive of its own for such a member is a mistake in the directive (DWARF008).
+                foreach (var (name, _) in ReadOnlyMembers(updTgt, comp, policy.AllowNonPublic))
+                    if (!ofTheMethod.Contains(name) && said.Named.RemoveAll(map => map.Target == name) > 0)
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember, methodLocation, name));
+                    }
+
                 var updAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
 
                 // KeepDefault accepts DWARF066, and an update-into never reports DWARF066 (taken back below: a false
@@ -2225,7 +2234,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // - reported once, here, and cleared before resolution, where it would otherwise read as accepting the
                 // very report this site then drops. Of the class's directives for the pair it is cleared alone: they are for every
                 // map of the pair, and one that creates the object may need it.
-                var ofTheMethod = new HashSet<string>(ReadMapPropertyExtras(method).Select(extra => extra.Target), StringComparer.Ordinal);
                 for (var i = 0; i < said.Extras.Count; i++)
                     if (said.Extras[i].KeepDefault)
                     {
@@ -2287,6 +2295,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // Without this, ignoring a required member on an update-into method reported a false
                     // DWARF079 — caught by NonTrivialShapeRuntimeTests, which does exactly that legitimately.
                     requiredMembersAlreadySatisfied: true);
+
+                // A read-only member that the source has under the same name is reported there as well.
+                DiagnosticInfo.DropRepeats(acc.Diagnostics, updDiagnosticsStart);
 
                 // DWARF066 says a When guard leaves a member at its DEFAULT when the predicate is false - a statement
                 // about a new destination. Here the caller hands over an instance it already holds, so a false guard
@@ -3064,7 +3075,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // The pair's directives on the class ([MapProperty<S,T>], [MapIgnore<T>], [MapValue<T>]). Not before the route above, as
                 // for a declared method: a collection or a value has no members for them, and they count as followed once they are read.
-                var said = DirectivesOf(decls, null, [], genSrc, genTgt);
+                var said = DirectivesOf(decls, null, [], genSrc, genTgt, policy.AllowNonPublic);
 
                 // Member-level [MapProperty("SourceMember")] / [MapIgnore] written on the co-located host itself.
                 // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
@@ -3333,7 +3344,7 @@ namespace DwarfMapper.Generator.Pipeline
                    IsMappableObjectPair(decls.Own.Compilation, source, target, true) &&
                    !SymbolEqualityComparer.Default.Equals(DeclaredPartialFor(decls, source, target), method) &&
                    (HasDirectives(method) ||
-                    CollectReverseRenames(decls.ClassSymbol, method, source, target, [], new List<DiagnosticInfo>(), null).Count > 0);
+                    InheritedBy(decls, method, source, target).Count > 0);
         }
 
         /// <summary>Whether an attribute of ours stands on <paramref name="method" />, whichever.</summary>
@@ -3607,9 +3618,10 @@ namespace DwarfMapper.Generator.Pipeline
             var isGeneratedPair = IsGeneratedPair(decls, nestedSrc, nestedTgt);
             var said = DirectivesOf(decls,
                 declaredPartial,
-                declaredPartial is null ? [] : NamedOn(decls, declaredPartial, nestedSrc, nestedTgt),
+                declaredPartial is null ? [] : InheritedBy(decls, declaredPartial, nestedSrc, nestedTgt),
                 nestedSrc,
-                nestedTgt);
+                nestedTgt,
+                policy.AllowNonPublic);
 
             // Inform the registry that we are now building this pair's body,
             // so subsequent GetOrReserve calls record edges in the dependency graph.

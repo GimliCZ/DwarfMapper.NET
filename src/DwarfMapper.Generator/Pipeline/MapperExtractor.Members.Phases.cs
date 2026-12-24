@@ -282,7 +282,8 @@ namespace DwarfMapper.Generator.Pipeline
             MemberAccumulators acc)
         {
             // Intermediate roots already opened by an unflatten leaf — additional leaves into the same root
-            // are allowed (City + Street → Address); only a DIRECT mapping of the root conflicts (DWARF046).
+            // are allowed (City + Street → Address); only a DIRECT mapping of the root conflicts (DWARF046): one that
+            // stands before the leaf, and one behind it that hands over the source's own object.
             var unflattenRoots = new HashSet<string>(StringComparer.Ordinal);
             var explicitSeen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -460,6 +461,14 @@ namespace DwarfMapper.Generator.Pipeline
                         req.NestedRegistry))
                 {
                     var converter = (Method: conv, Parameter: convParameter);
+                    if (conv is null)
+                    {
+                        // Assigned as it is, so the member holds the source's own object.
+                        acc.Diagnostics.AddRange(acc.Result
+                            .Where(map => map.TargetName.StartsWith(tgtName + ".", StringComparison.Ordinal))
+                            .Select(map => PathIntoTheSource(map.TargetName, tgtName, req.Location)));
+                    }
+
                     // StringFormat and NullSubstitute. One that does not fit is reported there and the member is added all the same: no
                     // map is generated, and a member left out would be reported a second time.
                     TryApplyModifiers(value, ref converter, out var nullSubLit, acc.Synthesized, req.Compilation, acc.Diagnostics);

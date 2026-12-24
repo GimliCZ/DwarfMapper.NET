@@ -1700,7 +1700,7 @@ namespace DwarfMapper.Generator.Pipeline
             var start = diagnostics.Count;
             var members = ResolveProjectionMembers(srcType,
                 tgtType,
-                DirectivesInAQuery(req.Decls, query, map, srcType, tgtType),
+                DirectivesInAQuery(req.Decls, query, map, srcType, tgtType, req.Options.AllowNonPublic),
                 req.At(place, query, skipsNulls),
                 new HashSet<string>(StringComparer.Ordinal),
                 diagnostics);

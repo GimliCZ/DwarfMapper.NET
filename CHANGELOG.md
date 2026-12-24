@@ -246,9 +246,12 @@ section must stay under 125,000 characters.
 - **What the mapper class says of a pair holds for an update-into of the pair.** `void Put(Order o, OrderDto into)` read
   the directives on the method, and of those on the class the plain `[MapIgnore]` alone. A `[MapProperty<Order, OrderDto>]`,
   a `[MapIgnore<OrderDto>]` or a `[MapValue<OrderDto>]` was not followed there, and where no other map had the pair it was
-  said to match none (`DWARF056`). They are followed now. Where the method has a `[MapProperty]` or `[MapValue]` of its own
-  for the member, that one holds. Fix: to have the update differ, write the directive on the methods of the other maps in
-  place of the class.
+  said to match none (`DWARF056`). They are followed now. What the update itself says of a member goes before them, but for
+  an ignore: an update that maps a member which the class ignores is refused (`DWARF012`, `DWARF042`, `DWARF074`), as every
+  other map is. So is a path of its own into a member that the class gives a value (`DWARF042`). A member that the class maps
+  and an update cannot write, because a constructor sets it, is `DWARF007` there.
+  Fix: to have the update differ, say on it what holds there; a `[MapIgnore]` leaves a member as it is. Where the class
+  ignores a member that the update maps, write the ignore on the methods of the other maps in place of the class.
 - **Two directives on the mapper class for one member of a pair are reported beside a mapping method too.** Two
   `[MapProperty<Order, OrderDto>]` for the same member are `DWARF011` (Error) and two `[MapValue<OrderDto>]` are `DWARF042`
   (Error). Where a method maps the pair the second one was dropped, and nothing said which of the two held. Fix: remove the
@@ -276,19 +279,21 @@ section must stay under 125,000 characters.
 - **Under `SkipNullSourceMembers` and `[MapNullSkip]` an `ImmutableArray<T>` nobody has set leaves the destination alone.**
   The skip guarded nullable members only. So an array that a request had not mentioned replaced the destination's with an
   empty one where it was shared or copied in one block, and threw where its elements were converted. It is no more a
-  value to take over than a null is. Fix: where the destination is to be emptied, set the source to
-  `ImmutableArray<T>.Empty`.
+  value to take over than a null is. The nodes of a `[FlattenGraph]` follow neither of the two, as before. Fix: where the
+  destination is to be emptied, set the source to `ImmutableArray<T>.Empty`.
 - **What the mapper says of a pair holds in a query of the pair, and for an object of the pair inside a query.** A query
   followed what stands on its own method, and nothing else. What the class says of the pair with
   `[MapProperty<Order, OrderDto>]`, `[MapIgnore<OrderDto>]` or `[MapValue<OrderDto>]` was reported as matching no pair
   (`DWARF056`), and an object inside the query was filled by the names of its members alone, whatever its map or the class
   says. The projected object now goes by its method, then by the class. An object inside goes, member by member, by a query
-  for its pair, then by the pair's map, then by the class. A `[MapIgnore]` on the class holds for a pair that only a query
-  declares as well. What a query cannot do is refused inside as it is for the projected object: a `Use =`, a `When =`, a
+  for its pair, then by the pair's map, then by the class. None of them goes before an ignore of the class: what maps the
+  member all the same is refused (`DWARF012`, `DWARF042`). A `[MapIgnore]` on the class holds for a pair that only a query
+  declares as well, and there for the objects of the pair inside the mapper's other maps too. What a query cannot do is
+  refused inside as it is for the projected object: a `Use =`, a `When =`, a
   `NullSubstitute`, a value provider, a null skip and an ignored parameter that has a default are `DWARF028`, an ignored
   parameter without one is `DWARF079`. Two maps of one pair that say different things about its members, or two queries, are
   `DWARF028` there. Fix: say on a query for the pair how the member is filled in queries, which goes before the map and the
-  class.
+  class. Where the class ignores the member, write that ignore on the pair's map in place of the class.
 - **A node of a `[FlattenGraph]` leaves out what is left out for its pair.** The walk filled a node with every member that the
   two types share. A `[MapIgnore<NodeDto>]` was reported as matching no pair (`DWARF056`), one on the pair's own map or on a
   mapper that declares the pair was passed over, and `IgnoreObsoleteMembers` did not reach a node. They hold for the nodes now
@@ -298,7 +303,26 @@ section must stay under 125,000 characters.
   graph in a mapper of its own.
 - **A `[MapIgnore]` beside a directive that writes into the member is `DWARF012`.** Beside a `[MapProperty]` for the member
   itself it always was. A path into the member, `[MapProperty("Town", "Address.City")]` beside `[MapIgnore("Address")]`, and a
-  `[FlattenGraph]` that fills it were followed and the ignore was not, without a word. Fix: remove one of the two.
+  `[FlattenGraph]` that fills it were followed and the ignore was not, without a word. That goes for two directives of one
+  method or of the class, and for an ignore of the class beside a path on a method. Fix: remove one of the two.
+- **What a mapping method says of a member holds over what the mapper class says of it, whichever directives say it.** It did
+  between two `[MapProperty]` and between two `[MapValue]`. A `[MapIgnore]` on the method beside the class's
+  `[MapProperty<S, T>]` or `[MapValue<T>]`, and one of these beside the other, was a contradiction (`DWARF012`, `DWARF042`).
+  Beside a path of the class into the member, `[MapProperty<S, T>("Zip", "Address.Zip")]`, the `[MapIgnore("Address")]` of the
+  method was passed over without a word. It holds now, for all that is inside the member. A path of the method's own replaces
+  that same path alone, and what the class says of the rest of the object stays. An ignore of the class is the exception. It is
+  for every map, and a method that maps the member all the same is refused, as before. Fix: where the class's path is wanted,
+  remove the `[MapIgnore]` from the method.
+- **A rename that `[ReverseMap]` brings to the inverse method is for a member that nothing else speaks of.** It took the place
+  of what the mapper class says of the member for the pair, so a `[MapProperty<S, T>]` with another source or with a `Use` was
+  not followed. A `[MapIgnore]` or a `[MapValue]` for the member, on the method or on the class, was a contradiction
+  (`DWARF012`, `DWARF042`) of a directive that nobody had written. All of these go before the inherited rename now. Fix: to
+  keep the rename, write it on the inverse method.
+- **A path into a member that is assigned the source's own object is `DWARF046` in either order.** Where `Home` and `Address`
+  are of one class, `[MapProperty("Home", "Address")]` assigns the object that the source holds. With
+  `[MapProperty("Town", "Address.City")]` before it, the map wrote the town into that object, and so into its source. Behind it,
+  the path was refused already. For a member that a constructor sets it is not reported yet. Fix: keep one of the two, or give
+  the member an object of its own with a converter (`Use`).
 
 ### New diagnostics
 
@@ -519,8 +543,9 @@ section must stay under 125,000 characters.
 - **An `ImmutableArray<T>` nobody has set is mapped as a null collection is.** A member that a request does not mention is
   left as `default(ImmutableArray<T>)`, a struct around no array. Mapping it threw `NullReferenceException` or
   `InvalidOperationException` wherever its elements were converted, and gave an empty collection where they were copied in
-  one block. It gives an empty collection everywhere now, or null where `NullCollections = AsNull` or the destination asks
-  for one.
+  one block. It gives an empty collection now, or null where `NullCollections = AsNull` or the destination asks for one. A
+  node of a `[FlattenGraph]` gets an empty one under `AsNull` too, as it does for a null list. A query is as it was: it reads
+  the array as it is, so one that runs in memory throws.
 - **Each `[FlattenGraph]` walk goes by its own directive.** Two methods of a mapper that flatten the same nodes shared one
   walk. With `[MapDerivedType]` arms of its own the second method used those of the first: it made the first one's DTOs, or
   threw `ArgumentException` for a node it has an arm for. And where one starts from a `Node` and the other from a

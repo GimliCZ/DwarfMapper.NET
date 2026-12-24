@@ -168,8 +168,10 @@ the type's own conversion operator. Without either, the pair is refused here. An
 ## dwarf007
 **Destination member is read-only** · Error
 
-A writable-looking pairing targets a read-only member, so the value would be lost. **Fix:** make the member
-settable, or `[MapIgnore("{member}")]` if dropping it is intentional.
+A writable-looking pairing targets a read-only member, so the value would be lost. For an update-into that is a member which
+only a constructor sets, too, where the mapper class maps it for the pair (`[MapProperty<TSource, TTarget>]`): the pair's other
+maps follow the directive, and the update cannot. **Fix:** make the member settable, or `[MapIgnore("{member}")]` if dropping it
+is intentional. On an update that leaves the member as it is, and the other maps go on by the class.
 
 ## dwarf008
 **MapProperty target not found** · Error
@@ -201,7 +203,12 @@ A destination member has more than one `[MapProperty]`. A constructor parameter 
 A member is both ignored and mapped. The message names the directive that maps it — `[MapProperty]`,
 `[Reinterpret]`, `[MapShare]`, `[MapDenseEnumKeys]` or `[FlattenGraph]` — so you know which attribute conflicts with the
 `[MapIgnore]`. A path into the member, `[MapProperty("Town", "Address.City")]` beside `[MapIgnore("Address")]`, maps it as
-well. **Fix:** remove one of the two attributes.
+well.
+
+Between a mapping method and its class, what the method says of the member holds: a `[MapIgnore]` on it leaves out what a
+`[MapProperty<TSource, TTarget>]` on the class maps, for that method alone. The other way round is reported. An ignore of the
+class is for every map, and nothing else would say that one of them does not follow it. **Fix:** remove one of the two
+attributes, or write the ignore of the class on the methods that it is meant for.
 
 ## dwarf013
 **Ambiguous conversion method** · Error
@@ -501,7 +508,9 @@ assignable to the destination.
 **Conflicting or invalid [MapValue]** · Error
 
 `[MapValue]` conflicts with `[MapProperty]`/`[MapIgnore]` on the same target, targets an unknown member, or
-targets a constructor parameter. **Fix:** remove the conflict or correct the target.
+targets a constructor parameter. A `[MapValue]` on a mapping method conflicts with no `[MapProperty<TSource, TTarget>]` of the
+class: what the method says of the member holds. With an ignore of the class it does ([`DWARF012`](#dwarf012) says why).
+**Fix:** remove the conflict or correct the target.
 
 ## dwarf043
 **[MapProperty] source path segment not found** · Error
@@ -529,7 +538,10 @@ constructor), or the directive carries a `When`, a `NullSubstitute` or a `String
 ## dwarf046
 **Conflicting [MapProperty] unflatten target** · Error
 
-An unflatten target conflicts with a direct mapping of the same root. **Fix:** keep one or the other.
+An unflatten target conflicts with a direct mapping of the same root: `[MapProperty("Town", "Address.City")]` with a
+`[MapProperty("Home", "Address")]` that stands before it, or with one behind it that assigns the source's own object, as it does
+where both members are of one class. The path would be written into the source. **Fix:** keep one or the other. To have both,
+write the path first and give the member an object of its own, with a converter (`Use`) that makes one.
 
 ## dwarf047
 **Additional mapping parameter is unused** · Info

@@ -141,9 +141,10 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var map = DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target);
             var said = WithThoseOfTheClass(req.Decls,
-                map is null ? null : DirectivesOn(map, NamedOn(req.Decls, map, node.Source, node.Target)),
+                map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, node.Source, node.Target)),
                 node.Source,
-                node.Target);
+                node.Target,
+                req.Policy.AllowNonPublic);
             MarkIgnoresFollowed(req.Decls, node.Target);
 
             said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
