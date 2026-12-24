@@ -907,7 +907,7 @@ namespace DwarfMapper.Generator.Registry
             /// </summary>
             private static string Forgiven(ITypeSymbol srcType, string srcExpr)
             {
-                return srcType.IsReferenceType && srcType.NullableAnnotation == NullableAnnotation.Annotated ? srcExpr + "!" : srcExpr;
+                return srcType.NullableAnnotation == NullableAnnotation.Annotated ? srcExpr + "!" : srcExpr;
             }
 
             /// <summary>

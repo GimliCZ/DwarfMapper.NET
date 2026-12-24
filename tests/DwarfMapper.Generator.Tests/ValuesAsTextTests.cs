@@ -144,6 +144,13 @@ namespace DwarfMapper.Generator.Tests
                                               "public string ToString(string? format, System.Globalization.CultureInfo culture) => \"another\"; public static Id Parse(string text) => new(); }",
             ["a method with another result"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
                                                "public int ToString(string? format, System.IFormatProvider? provider) => 7; public static int Parse(string text, System.IFormatProvider? provider) => 7; }",
+            ["a method for a span"] = "public record Id : System.IFormattable, System.ISpanParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                      "public static Id Parse(System.ReadOnlySpan<char> text, System.IFormatProvider? provider) => new(); " +
+                                      "public static bool TryParse(System.ReadOnlySpan<char> text, System.IFormatProvider? provider, out Id result) { result = new(); return false; } }",
+            ["methods of other interfaces with the same names"] = "public interface IFormattable { string ToString(string? format, System.IFormatProvider? provider); } " +
+                                                                 "public interface IParsable<T> where T : IParsable<T> { static abstract T Parse(string text, System.IFormatProvider? provider); } " +
+                                                                 "public record Id : IFormattable, IParsable<Id>, System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                                                 "public string ToString(string? format, System.IFormatProvider? provider) => \"another\"; public static Id Parse(string text, System.IFormatProvider? provider) => new(); }",
             ["methods of the other kind"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
                                             "public static string ToString(string? format, System.IFormatProvider? provider) => \"another\"; public Id Parse(string text, System.IFormatProvider? provider) => new(); }"
         };
@@ -194,6 +201,43 @@ namespace DwarfMapper.Generator.Tests
                 [DwarfMapper] public partial class M { public partial Dst Map(Src s); }
                 public static class Probe { public static string Run() => new M().Map(new Src()).Value; }
                 """));
+        }
+
+        /// <summary>The text must not depend on where it is written or read.</summary>
+        [Fact]
+        public void The_interface_is_handed_the_invariant_culture()
+        {
+            Assert.Equal("invariant True", GeneratorTestHarness.RunProbe(ThereAndBack("member", "Demo.Id", "new() { Number = 1 }",
+                "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " +
+                "static bool Is(System.IFormatProvider? provider) => ReferenceEquals(provider, System.Globalization.CultureInfo.InvariantCulture); " +
+                "string System.IFormattable.ToString(string? format, System.IFormatProvider? provider) => Is(provider) ? \"invariant\" : \"another\"; " +
+                "static Id System.IParsable<Id>.Parse(string text, System.IFormatProvider? provider) => new() { Number = Is(provider) ? 1 : 2 }; " +
+                "static bool System.IParsable<Id>.TryParse(string? text, System.IFormatProvider? provider, out Id result) { result = new(); return false; } }")));
+        }
+
+        /// <summary>
+        ///     The two that no culture changes implement the interfaces explicitly, and have a method that takes the text alone and one
+        ///     that takes nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("bool", "true")]
+        [InlineData("char", "'x'")]
+        public void A_truth_value_and_a_character_are_called_by_name(string type, string value)
+        {
+            var (_, generated) = GeneratorTestHarness.Run(ThereAndBack("member", type, value));
+            Assert.Contains($" => {type}.Parse(v);", generated, StringComparison.Ordinal);
+            Assert.Contains($"({type} v) => v.ToString();", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("__Parse", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("__Format", generated, StringComparison.Ordinal);
+        }
+
+        /// <summary>Only the date and the time of .NET are known to understand "o".</summary>
+        [Fact]
+        public void A_type_that_shares_its_name_with_one_of_dotnet_keeps_its_own_format()
+        {
+            Assert.Equal("standard", GeneratorTestHarness.RunProbe(Formatted("TimeOnly", "default", "F",
+                    "public readonly struct TimeOnly : System.IFormattable { public string ToString(string? format, System.IFormatProvider? provider) => format ?? \"standard\"; }")
+                .Replace("[MapProperty(\"Value\", \"Value\", StringFormat = \"F\")] ", "", StringComparison.Ordinal)));
         }
 
         /// <summary>An interface that is itself an IFormattable has nothing that implements it.</summary>
