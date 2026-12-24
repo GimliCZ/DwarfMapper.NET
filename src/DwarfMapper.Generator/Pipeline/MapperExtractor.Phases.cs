@@ -2035,13 +2035,30 @@ namespace DwarfMapper.Generator.Pipeline
                 // the option entirely before this.
                 var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
                 var projConsumedSources = new HashSet<string>(StringComparer.Ordinal);
-                var projExplicitMaps = ReadExplicitMaps(method);
+                // Both [Flatten] and [MapValue] are threaded, and they arrive from opposite
+                // directions worth keeping distinct. A flattened leaf is `__s.Root.Leaf`, the navigation
+                // access every query provider translates (D10). A [MapValue] constant becomes a literal
+                // in the SELECT, and the object-initializer argument that makes SkipNullSourceMembers
+                // untranslatable below does NOT reach it: a constant assignment reads nothing
+                // from the destination, so there is no "current value" it could need. Its Use= form is
+                // the one part a provider cannot take, and that is refused rather than dropped.
+                var said = new PairDirectives(ReadExplicitMaps(method),
+                    ReadMapPropertyExtras(method),
+                    null,
+                    projIgnores,
+                    ReadMapValues(method),
+                    ReadFlattenRoots(method),
+                    [],
+                    [],
+                    [],
+                    IgnoredSourcesFor(decls, method));
                 var projDiagnosticsStart = acc.Diagnostics.Count;
                 var projMembers = ResolveProjectionMembers(
                     projSource,
                     projTargetNamed,
-                    projIgnores,
-                    new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
+                    said,
+                    new ProjectionPlace("__s", "", 0),
+                    new ProjectionRequest(new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                         CaseInsensitive: policy.CaseInsensitive,
                         AutoNest: projAutoNest,
                         // I19: the FIFTH reader of NullCollections, and the endpoint that never read it.
@@ -2078,32 +2095,13 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, projSource, projTargetNamed, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
-                    methodLocation,
-                    acc.Diagnostics,
-                    projExplicitMaps,
-                    "__s",
-                    ReadMapPropertyExtras(method),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters), methodLocation),
                     projConsumedSources,
-                    // Both [Flatten] and [MapValue] are threaded now, and they arrive from opposite
-                    // directions worth keeping distinct. A flattened leaf is `__s.Root.Leaf`, the navigation
-                    // access every query provider translates (D10). A [MapValue] constant becomes a literal
-                    // in the SELECT, and the object-initializer argument that makes SkipNullSourceMembers
-                    // untranslatable one parameter up does NOT reach it: a constant assignment reads nothing
-                    // from the destination, so there is no "current value" it could need. Its Use= form is
-                    // the one part a provider cannot take, and that is refused rather than dropped.
-                    //
-                    // [MapValue] was built, measured and reverted once (A8) for the reason [MapNullSkip] was:
-                    // DWARF042 and DWARF041 are Errors, a blocking error suppresses emission, and before R4
-                    // the resulting CS8795 read as NotCompilable — so three of the four cells closed by
-                    // moving into the population the parity theory judges by nothing. R4 is fixed.
-                    ReadFlattenRoots(method),
-                    ReadMapValues(method),
-                    IgnoredSourcesFor(decls, method));
+                    acc.Diagnostics);
 
                 // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
                 // reports in this window, and this is the one place they all pass through.
-                SettleProjectionNullReports(projExplicitMaps, acc.Diagnostics, projDiagnosticsStart, methodLocation);
+                SettleProjectionNullReports(said.Named, acc.Diagnostics, projDiagnosticsStart, methodLocation);
 
                 // Source-side completeness for projection. The resolver already knows which source members it
                 // read, so this needed tracking rather than new analysis — it was simply never asked.
@@ -2143,7 +2141,7 @@ namespace DwarfMapper.Generator.Pipeline
                     EquatableArray.From(Array.Empty<HookCall>()),
                     true,
                     TypeNames.Identity(projTargetNamed),
-                    ProjectionMembers: EquatableArray.From(projMembers.ToArray()),
+                    ProjectionMembers: EquatableArray.From(projMembers ?? []),
                     ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),

@@ -136,14 +136,16 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // TryResolveConversion (17 -> 16) lost the parameter for them, which was optional and left out at four sites.
             // Round 37 (C-29): a converter travels as one ConverterCall in place of its name and three bools, which took two
             // rows off the list and 20 parameters off the five that stay.
+            // Round 37 (item D): what the mapper says of a pair travels as one PairDirectives. ResolveMembers (25 -> 16) and
+            // ResolveProjectionMembers (13 -> 7) take it, and the matcher of an object inside a query is the second of the two.
             "MapperExtractor.Members.cs::ResolveMembers = 16",
             "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
             "MapperExtractor.Members.cs::ResolveConstructorArguments = 11",
             "DictionaryConverter.cs::Synthesize = 12",
             "DictionaryConverter.cs::SynthesizeInPlace = 12",
-            "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",
-            "MapperExtractor.Projection.cs::ResolveProjectionMembers = 13",
+            "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 8",
+            "MapperExtractor.Projection.cs::ResolveProjectionMembers = 7",
             "CollectionConverter.cs::EmitBody = 13",
             "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 11",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",

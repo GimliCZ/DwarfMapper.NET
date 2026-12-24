@@ -149,12 +149,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 "The identifier on the same line IS escaped; escaping the literal too would make the flags " +
                 "parser fail to recognise its own output."),
 
-            ("targetMemberName + \".\" + tgtMember.Name));",
-                "A projection DIAGNOSTIC's path label (DWARF's untranslatable-member message), not an expression."),
-
-            ("targetMemberName + \".\" + tgtMember.Name);",
-                "The same label, passed to the same diagnostic on the sibling branch."),
-
             ("var emitClassName = separateEmit ? classSymbol.Name + \"Mapper\" : classSymbol.Name;",
                 "COMPOSES a new type name for the co-located form. A composed name cannot itself be a keyword, " +
                 "and MapperClassModel.EmitClassName escapes the non-composed branch at emission. Adding an @ " +
