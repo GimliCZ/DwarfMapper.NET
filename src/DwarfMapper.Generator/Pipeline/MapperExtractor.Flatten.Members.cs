@@ -1,12 +1,123 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
+using System.Text;
+using DwarfMapper.Generator.Core;
+using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Pipeline
 {
     internal static partial class MapperExtractor
     {
+        /// <summary>One kind of node that a walk meets, and the helper that makes its DTO (<see cref="WriteFlatNode" />).</summary>
+        /// <param name="Helper">The helper's name.</param>
+        /// <param name="Source">The node's type.</param>
+        /// <param name="Target">The DTO's type.</param>
+        /// <param name="TakesNull">Whether the helper's parameter may be null, as it may where no <c>[MapDerivedType]</c> arm chooses the helper.</param>
+        /// <param name="Leaves">The node's members that hold values.</param>
+        /// <param name="Edges">The names of those that lead to other nodes.</param>
+        private sealed record FlatNode(string Helper, ITypeSymbol Source, ITypeSymbol Target, bool TakesNull, List<(string Name, ITypeSymbol Type)> Leaves, IEnumerable<string> Edges);
+
+        /// <summary>
+        ///     Writes the helper that makes one node, unless another walk has: each value that the DTO has a member for, converted, and
+        ///     <see langword="null" /> for what leads to other nodes, which is what <c>[FlattenGraph]</c> gives up.
+        /// </summary>
+        /// <remarks>
+        ///     For a walk over one type and for each <c>[MapDerivedType]</c> arm. Each had a writer of its own until round 37, and what was
+        ///     put right in one of them stayed wrong in the other (ISSUE-001).
+        /// </remarks>
+        private static void WriteFlatNode(FlattenGraphRequest req, FlattenGraphAccumulators acc, FlatNode node)
+        {
+            if (acc.Synthesized.ContainsKey(node.Helper))
+            {
+                return;
+            }
+
+            var writable = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
+            foreach (var m in WritableMembers(node.Target, req.Compilation, req.Policy.AllowNonPublic))
+                writable[m.Name] = m.Type;
+
+            var dto = TypeNames.Identity(node.Target);
+            var sb = new StringBuilder();
+            sb.Append("    private ").Append(dto).Append(' ').Append(node.Helper).Append('(').Append(TypeNames.Identity(node.Source))
+                .AppendLine(node.TakesNull ? "? n)" : " n)");
+            sb.AppendLine("    {");
+            if (node.TakesNull)
+            {
+                // A struct node DTO cannot be null, and DWARF034 accepts one. The traversal only ever passes a
+                // dequeued non-null node, so the guard's answer is never observed — it only has to compile.
+                sb.AppendLine(node.Target.IsValueType
+                    ? "        if (n is null) return default;"
+                    : "        if (n is null) return null!;");
+            }
+
+            sb.Append("        return new ").Append(dto).AppendLine();
+            sb.AppendLine("        {");
+
+            foreach (var leaf in node.Leaves)
+            {
+                if (!writable.TryGetValue(leaf.Name, out var dtoMemberType))
+                {
+                    continue;
+                }
+
+                // Into helpers of its own: those of a leaf that is left out after all must not be registered, since Preserve could mark
+                // them recursion-capable later, with three parameters (MF-D). What there is to say of the leaf is said either way: why it
+                // cannot be converted, or what its conversion loses (round 31).
+                var leafHelpers = new Dictionary<string, SynthesizedMethod>(StringComparer.Ordinal);
+                if (!TryResolveConversion(req.LeafSettings,
+                        leaf.Type,
+                        dtoMemberType,
+                        null,
+                        req.Decls.AllMethods,
+                        req.Decls.MapperMethods,
+                        leafHelpers,
+                        req.Location,
+                        leaf.Name,
+                        acc.Diagnostics,
+                        out var leafConv,
+                        out var leafNull,
+                        out _,
+                        out var leafParameter,
+                        req.NestedRegistry) ||
+                    FlatLeafBlockedUnderPreserve(req, acc, leaf.Name, leaf.Type, leafConv))
+                {
+                    continue;
+                }
+
+                req.NestedRegistry.RecordFlattenLeafCall(node.Helper, leaf.Name, leafConv, leafParameter?.TypeFqn);
+                foreach (var helper in leafHelpers)
+                    if (!acc.Synthesized.ContainsKey(helper.Key))
+                    {
+                        acc.Synthesized[helper.Key] = helper.Value;
+                    }
+
+                var converter = (leafConv, leafParameter);
+                var needsBang = FlatLeafNeedsBang(converter, leaf.Type, dtoMemberType, req.Decls.MapperMethods, req.Decls.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                var resultNeedsBang = FlatLeafResultNeedsBang(converter, dtoMemberType, req.Decls.MapperMethods, req.Decls.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                sb.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
+                AppendFlatNodeMemberExpr(sb,
+                    leaf.Name,
+                    ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
+                    leafNull,
+                    LiftTarget(dtoMemberType),
+                    needsBang);
+                sb.AppendLine(",");
+            }
+
+            foreach (var edge in node.Edges)
+                if (writable.ContainsKey(edge))
+                {
+                    sb.Append("            ").Append(Identifiers.Escape(edge)).AppendLine(" = null,");
+                }
+
+            sb.AppendLine("        };");
+            sb.AppendLine("    }");
+            acc.Synthesized[node.Helper] = new SynthesizedMethod(node.Helper, sb.ToString());
+        }
+
         /// <summary>
         ///     Splits a node type's readable members into EDGES -- the ones that walk further into the graph --
         ///     and LEAVES, the scalar values copied straight across.

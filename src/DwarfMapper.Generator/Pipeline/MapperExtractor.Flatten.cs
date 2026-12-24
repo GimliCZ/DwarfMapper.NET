@@ -681,7 +681,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool FlatNodeIsAlwaysDefault(ITypeSymbol nodeDtoType, FlattenGraphRequest req)
         {
-            return IsValueLikeDestination(nodeDtoType) || MemberFacts.IsUnwritableStruct(nodeDtoType, req.Compilation, req.AllowNonPublic);
+            return IsValueLikeDestination(nodeDtoType) || MemberFacts.IsUnwritableStruct(nodeDtoType, req.Compilation, req.Policy.AllowNonPublic);
         }
 
         /// <summary>

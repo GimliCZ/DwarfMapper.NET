@@ -48,7 +48,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // 1. Resolve source navigation member on req.SourceType
             ITypeSymbol? srcNavType = null;
-            foreach (var m in ReadableMembers(req.SourceType, req.Compilation, req.AllowNonPublic))
+            foreach (var m in ReadableMembers(req.SourceType, req.Compilation, req.Policy.AllowNonPublic))
                 if (string.Equals(m.Name, srcNavName, StringComparison.Ordinal))
                 {
                     srcNavType = m.Type;
@@ -112,7 +112,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // 3. Resolve target collection member on req.TargetType
             ITypeSymbol? tgtCollType = null;
-            foreach (var m in WritableMembers(req.TargetType, req.Compilation, req.AllowNonPublic))
+            foreach (var m in WritableMembers(req.TargetType, req.Compilation, req.Policy.AllowNonPublic))
                 if (string.Equals(m.Name, tgtCollName, StringComparison.Ordinal))
                 {
                     tgtCollType = m.Type;
@@ -241,7 +241,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Also accept if there's an explicit declared mapper method for this pair.
             var hasDeclaredMapper = false;
-            foreach (var m in req.AllMethods)
+            foreach (var m in req.Decls.AllMethods)
                 if (HasImplicitConversion(req.Compilation, nodeType, m.ParamType) && HasImplicitConversion(req.Compilation, m.ReturnType, nodeDtoType))
                 {
                     hasDeclaredMapper = true;
@@ -280,7 +280,7 @@ namespace DwarfMapper.Generator.Pipeline
             //   base-class-typed edges are traversed.  For edges typed as an ancestor/interface of nodeType,
             //   the BFS enqueue must cast via `is TNode __var` (since the queue holds TNode, not the interface).
             // SF-F3 fix: detect Dictionary<K,V> where V is assignable to nodeType as a dict-value edge.
-            var nodeMembers = ReadableMembers(nodeType, req.Compilation, req.AllowNonPublic).ToList();
+            var nodeMembers = ReadableMembers(nodeType, req.Compilation, req.Policy.AllowNonPublic).ToList();
             // Edge tuple: (Name, IsCollection, IsDictValue, NeedsNodeCast)
             // NeedsNodeCast=true: member type is an ancestor/interface of nodeType → enqueue via `is TNode` cast.
             var edgeMembers = new List<(string Name, bool IsCollection, bool IsDictValue, bool NeedsNodeCast)>();
@@ -303,12 +303,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             PartitionNodeMembers(req, nav, nodeMembers, nodeTypeNoAnnotation, edgeMembers, leafMembers);
 
-            // 7. Get writable members of nodeDtoType for the flat-node helper
-            var dtoWritable = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
-            foreach (var m in WritableMembers(nodeDtoType, req.Compilation, req.AllowNonPublic))
-                dtoWritable[m.Name] = m.Type;
-
-            // 8. Build the helper names. A leaf can go through a helper that this map has for itself, hence the ending. A node is
+            // 7. Build the helper names. A leaf can go through a helper that this map has for itself, hence the ending. A node is
             // built the same way for every walk that meets it; a walk is told apart by what it takes as well, since one from a
             // list of nodes is not one from a node (round 37, FG-10).
             var nodePair = TypeNames.Identity(nodeType) + "=>" + TypeNames.Identity(nodeDtoType);
@@ -316,121 +311,10 @@ namespace DwarfMapper.Generator.Pipeline
             var walkHash = StableHash.Fnv1a(nav.EntryType + "=>" + nodePair) + req.NestedRegistry.Ending;
             var traversalHelperName = GeneratedNames.FlattenGraph + walkHash;
 
-            // 9. Synthesize __DwarfMap_FlatNode_HASH (maps one TNode leaf-only → TNodeDto)
-            if (!acc.Synthesized.ContainsKey(flatNodeHelperName))
-            {
-                var nodeFq = TypeNames.Identity(nodeType);
-                var dtoFq = TypeNames.Identity(nodeDtoType);
-                var sb = new StringBuilder();
-                sb.Append("    private ").Append(dtoFq).Append(' ').Append(flatNodeHelperName)
-                    .Append('(').Append(nodeFq).AppendLine("? n)");
-                sb.AppendLine("    {");
-                // A struct node DTO cannot be null, and DWARF034 accepts one. The traversal only ever passes a
-                // dequeued non-null node, so the guard's answer is never observed — it only has to compile.
-                sb.AppendLine(nodeDtoType.IsValueType
-                    ? "        if (n is null) return default;"
-                    : "        if (n is null) return null!;");
-                sb.Append("        return new ").Append(dtoFq).AppendLine();
-                sb.AppendLine("        {");
+            // 8. Synthesize __DwarfMap_FlatNode_HASH (maps one TNode leaf-only → TNodeDto)
+            WriteFlatNode(req, acc, new FlatNode(flatNodeHelperName, nodeType, nodeDtoType, true, leafMembers, edgeMembers.Select(edge => edge.Name)));
 
-                // Leaf members: map with conversion where available.
-                // MF-D fix: flat-node leaf synthesis must NEVER call a acc.Synthesized complex helper
-                // (one that starts with "__DwarfMap_") because those helpers may later be force-marked
-                // recursion-capable (3-param) by the Preserve force-marking loop, creating a
-                // signature mismatch when the flat-node helper calls them with 1 arg → CS7036.
-                // Strategy: use a THROW-AWAY acc.Synthesized dict for complex resolutions — this
-                // prevents polluting the main dict with a shared Obj/Dict/Coll helper that will
-                // later become 3-param.  Only emit the leaf if the resulting converter is either:
-                //   (a) null (direct assignment — primitive/same-type),
-                //   (b) a declared user method (doesn't start with "__DwarfMap_"), OR
-                //   (c) a acc.Synthesized PRIMITIVE helper (enum/numeric/parsable, which are never 3-param).
-                // If the resolved converter is a acc.Synthesized complex helper, skip the member
-                // (leave DTO default) — that's correct topology-degraded behaviour for flat-graph.
-                // SF-LEAFDIAG fix: propagate acc.Diagnostics for truly unmappable leaf members to the
-                // real acc.Diagnostics list so callers get a DWARF005/etc. error rather than silence.
-                foreach (var leaf in leafMembers)
-                {
-                    if (!dtoWritable.TryGetValue(leaf.Name, out var dtoMemberType))
-                    {
-                        continue;
-                    }
-
-                    // Use a throw-away synth dict so complex helpers (Obj/Dict/Coll) are NOT
-                    // registered in the main dict and cannot be force-marked 3-param later.
-                    var leafThrowAwaySynth = new Dictionary<string, SynthesizedMethod>(
-                        StringComparer.Ordinal);
-                    var leafTestDiags = new List<DiagnosticInfo>();
-                    var leafResolved = TryResolveConversion(req.LeafSettings,
-                        leaf.Type,
-                        dtoMemberType,
-                        null,
-                        req.AllMethods,
-                        req.AutoCandidates,
-                        leafThrowAwaySynth,
-                        req.Location,
-                        leaf.Name,
-                        leafTestDiags,
-                        out var leafConv,
-                        out var leafNull,
-                        out _,
-                        out var leafParameter,
-                        req.NestedRegistry);
-
-                    // SF-LEAFDIAG, both outcomes: an unmappable leaf's errors, and a RESOLVED leaf's diagnostics too - a
-                    // DWARF038 suggestion or a strict-mode refusal was discarded with the throw-away list (round 31).
-                    acc.Diagnostics.AddRange(leafTestDiags);
-                    if (!leafResolved)
-                    {
-                        continue;
-                    }
-
-                    // MF-D / ISSUE-001: a complex helper cannot be called from a flat node under Preserve (reported
-                    // as DWARF075); anywhere else the leaf is flattened. The decision is shared with the derived-arm
-                    // loop — see FlatLeafBlockedUnderPreserve. EDGE members are different: nulled deliberately below.
-                    if (FlatLeafBlockedUnderPreserve(req, acc, leaf.Name, leaf.Type, leafConv))
-                    {
-                        continue;
-                    }
-
-                    req.NestedRegistry.RecordFlattenLeafCall(flatNodeHelperName, leaf.Name, leafConv, leafParameter?.TypeFqn);
-
-                    // Safe: emit the leaf member.  Merge any non-complex throw-away entries
-                    // (numeric, enum, parsable helpers that are never force-marked 3-param).
-                    foreach (var kv in leafThrowAwaySynth)
-                        if (!acc.Synthesized.ContainsKey(kv.Key))
-                        {
-                            acc.Synthesized[kv.Key] = kv.Value;
-                        }
-
-                    var needsBang = FlatLeafNeedsBang((leafConv, leafParameter), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
-                    var resultNeedsBang = FlatLeafResultNeedsBang((leafConv, leafParameter), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
-                    sb.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
-                    AppendFlatNodeMemberExpr(sb,
-                        leaf.Name,
-                        ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
-                        leafNull,
-                        LiftTarget(dtoMemberType),
-                        needsBang);
-                    sb.AppendLine(",");
-                }
-
-                // Edge members on DTO: null them out (topology degradation — the point of [FlattenGraph])
-                foreach (var edge in edgeMembers)
-                {
-                    if (!dtoWritable.ContainsKey(edge.Name))
-                    {
-                        continue;
-                    }
-
-                    sb.Append("            ").Append(Identifiers.Escape(edge.Name)).AppendLine(" = null,");
-                }
-
-                sb.AppendLine("        };");
-                sb.AppendLine("    }");
-                acc.Synthesized[flatNodeHelperName] = new SynthesizedMethod(flatNodeHelperName, sb.ToString());
-            }
-
-            // 10. Synthesize __DwarfMap_FlattenGraph_HASH (BFS traversal → List<TNodeDto>)
+            // 9. Synthesize __DwarfMap_FlattenGraph_HASH (BFS traversal → List<TNodeDto>)
             if (!acc.Synthesized.ContainsKey(traversalHelperName))
             {
                 var nodeFq = TypeNames.Identity(nodeType);
@@ -545,7 +429,7 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Synthesized[traversalHelperName] = new SynthesizedMethod(traversalHelperName, sb.ToString());
             }
 
-            // 11. For array targets, synthesize a thin .ToArray() wrapper
+            // 10. For array targets, synthesize a thin .ToArray() wrapper
             string converterHelperName;
             if (needsToArray)
             {
@@ -567,11 +451,11 @@ namespace DwarfMapper.Generator.Pipeline
                 converterHelperName = traversalHelperName;
             }
 
-            // 12. Mark target collection as consumed (ResolveMembers must skip it)
+            // 11. Mark target collection as consumed (ResolveMembers must skip it)
             acc.ConsumedTargets.Add(tgtCollName);
             req.NestedRegistry.RecordFlattenWalk(converterHelperName, [flatNodeHelperName]);
 
-            // 13. Build a MemberMap for the injection — emitter handles it like any other member
+            // 12. Build a MemberMap for the injection — emitter handles it like any other member
             //     SourceIsNullableRef=true ensures '!' is added if needed (the traversal helper handles null internally)
             acc.Injected.Add(new MemberMap(
                 tgtCollName,
