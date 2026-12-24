@@ -1469,7 +1469,9 @@ namespace DwarfMapper.Generator.Pipeline
             element = src;
             count = CountKind.None;
 
-            if (src is IArrayTypeSymbol arr)
+            // One of more dimensions is no IEnumerable<T> and has no element at one index: a list of its elements leaves out how
+            // many stand in a row (round 37, C-43). As a destination it is refused as well.
+            if (src is IArrayTypeSymbol { Rank: 1 } arr)
             {
                 element = arr.ElementType;
                 count = CountKind.Length;

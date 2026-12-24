@@ -358,6 +358,10 @@ section must stay under 125,000 characters.
   interface inherits from two others, of which neither inherits the other, is `DWARF007` (Error): C# cannot tell which is meant
   (`CS0229`), so nothing can write it. Fix: map the member, or put a `[MapIgnore("Id")]` on the method. A member that is
   inherited twice can be written once `IOrder` declares it itself (`new int Id { get; set; }`).
+- **An array of two dimensions is not taken for a list of its elements.** `int[,]` into a `List<int>` gave code that does not
+  compile, into an `int[]` an `InvalidCastException` for each object mapped, and `[MapTo]` wrote the rows one after another,
+  which leaves out how many there are. It is refused as a source now, as it was as a destination: DWARF005, DWARF027, DWARF028
+  in a query, DWARFR05 in the registry. Give the member a converter, or take it into the same type.
 
 ### New diagnostics
 
