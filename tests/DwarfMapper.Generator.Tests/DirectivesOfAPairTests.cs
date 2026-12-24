@@ -320,6 +320,31 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(0, Shadowed("[MapIgnoreSource(\"Number\")]"));
         }
 
+        /// <summary>
+        ///     An ignore of the class names no source. It is for every map into its type, also for one whose source has the member. One
+        ///     that is meant for a single source stands on the method of that map. A list of that source leaves the member out by it,
+        ///     and a map of another source goes on taking the member by its name.
+        /// </summary>
+        [Theory]
+        [InlineData("public partial ItemDto One(Item i);", "return new M().One(new Item()).Number;", "0 0")]
+        [InlineData("public partial void Put(Item i, ItemDto into);", "var into = new ItemDto { Number = 2 }; new M().Put(new Item(), into); return into.Number;", "2 0")]
+        [InlineData("public partial IQueryable<ItemDto> Query(IQueryable<Item> i);", "return new M().Query(new[] { new Item() }.AsQueryable()).First().Number;", "0 0")]
+        public void An_ignore_for_one_source_stands_on_the_map_of_that_source(string map, string call, string ignoredForAll)
+        {
+            string Numbers(string onClass, string ofTheRow) => Run(Head + $$"""
+                public class Row { public int Id { get; set; } = 3; }
+                [DwarfMapper] {{onClass}} public partial class M { {{map}} {{ofTheRow}} public partial List<ItemDto> All(List<Row> rows); }
+                public static class Probe
+                {
+                    public static string Run() => Taken() + " " + new M().All(new List<Row> { new() })[0].Number;
+                    private static int Taken() { {{call}} }
+                }
+                """);
+
+            Assert.Equal(ignoredForAll, Numbers("""[GenerateMap<Row, ItemDto>] [MapIgnore<ItemDto>("Number")]""", ""));
+            Assert.Equal("5 0", Numbers("", """[MapIgnore("Number")] private partial ItemDto FromRow(Row r);"""));
+        }
+
         private static string Text(int number)
         {
             return number.ToString(CultureInfo.InvariantCulture);

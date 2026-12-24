@@ -250,8 +250,11 @@ section must stay under 125,000 characters.
   an ignore: an update that maps a member which the class ignores is refused (`DWARF012`, `DWARF042`, `DWARF074`), as every
   other map is. So is a path of its own into a member that the class gives a value (`DWARF042`). A member that the class maps
   and an update cannot write, because a constructor sets it, is `DWARF007` there.
-  Fix: to have the update differ, say on it what holds there; a `[MapIgnore]` leaves a member as it is. Where the class
-  ignores a member that the update maps, write the ignore on the methods of the other maps in place of the class.
+  Look through the updates of a mapper whose class has a `[MapIgnore<OrderDto>]`: it is for every map into `OrderDto`, whatever
+  the source. A member that an update took from its source by name is left as it is now, and nothing reports that.
+  Fix: to have the update differ, say on it what holds there; a `[MapIgnore]` leaves a member as it is. An ignore of the class
+  that is meant for another map goes on the method of that map. For a `[GenerateMap<Row, OrderDto>]`, which has none, declare
+  the pair as a method: `[MapIgnore("Note")] partial OrderDto ToDto(Row r);`.
 - **Two directives on the mapper class for one member of a pair are reported beside a mapping method too.** Two
   `[MapProperty<Order, OrderDto>]` for the same member are `DWARF011` (Error) and two `[MapValue<OrderDto>]` are `DWARF042`
   (Error). Where a method maps the pair the second one was dropped, and nothing said which of the two held. Fix: remove the
@@ -293,7 +296,9 @@ section must stay under 125,000 characters.
   `NullSubstitute`, a value provider, a null skip and an ignored parameter that has a default are `DWARF028`, an ignored
   parameter without one is `DWARF079`. Two maps of one pair that say different things about its members, or two queries, are
   `DWARF028` there. Fix: say on a query for the pair how the member is filled in queries, which goes before the map and the
-  class. Where the class ignores the member, write that ignore on the pair's map in place of the class.
+  class. Where the class ignores the member, write that ignore on the pair's map in place of the class. A
+  `[MapIgnore<OrderDto>]` of the class is for every source, so a query can now leave out a member that it took from its own by
+  name, without a report. One that is meant for another source goes on the method that maps that source.
 - **A node of a `[FlattenGraph]` leaves out what is left out for its pair.** The walk filled a node with every member that the
   two types share. A `[MapIgnore<NodeDto>]` was reported as matching no pair (`DWARF056`), one on the pair's own map or on a
   mapper that declares the pair was passed over, and `IgnoreObsoleteMembers` did not reach a node. They hold for the nodes now
