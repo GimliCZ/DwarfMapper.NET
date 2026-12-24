@@ -638,6 +638,9 @@ section must stay under 125,000 characters.
   `[MapNullSkip]`, an update-into wrote a null over the value of a `required string?` member, and threw for a `required int`
   whose source is an `int?`. So did a map whose constructor has `[SetsRequiredMembers]`. The member keeps its value now, as
   any other does. Where an object initializer has to set it, the null is still written.
+- **`[MapClone]` was not read on a map of a whole collection or on a `[MapDerivedType]` method.** `DWARF076` told the reader to
+  state the clone on the method, and stating it there changed nothing. It is read now, and the report points at the method,
+  where it pointed at no line.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

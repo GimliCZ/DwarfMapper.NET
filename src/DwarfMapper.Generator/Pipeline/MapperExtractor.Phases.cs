@@ -880,8 +880,8 @@ namespace DwarfMapper.Generator.Pipeline
         //
         // [MapClone] is joined to its model by LOCATION: ProcessDeclaredMethod records publicMethodLocs from the same
         // LocationInfo.FromFirst(method.Locations) computed here. The model carries no symbol, and a flag on it would be
-        // a field the emitter never reads. Only three model sites record a location, so a statement on a method the
-        // others model (update-into, span, stream, projection) is judged from its symbol after the walk.
+        // a field the emitter never reads. The models of an update, a span, a stream and a projection record none, so a
+        // statement on one of those is judged from its symbol after the walk.
         private static void ReportSelfMapWithoutConfiguration(List<MapMethodModel> methods, Dictionary<int, LocationInfo?> publicMethodLocs, List<DiagnosticInfo> diagnostics, INamedTypeSymbol classSymbol)
         {
             var selfMapSuppressed = HasSuppressMessage(classSymbol, "DWARF076");
@@ -1430,6 +1430,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
                 // A dispatch method's arm resolution is not an unscoped-ignore consumer this walk can see,
                 // so the class-site DWARF095 verdict stands down for this class (see the flag's declaration).
                 classIgnoreLivenessBlinded = true;
@@ -1560,6 +1561,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
                 // A top-level collection map's element pair is acc.Synthesized (pair-scoped config only), so
                 // this method consumes no unscoped ignore this walk can see — class-site DWARF095 stands
                 // down for the class rather than guess (see the flag's declaration).
