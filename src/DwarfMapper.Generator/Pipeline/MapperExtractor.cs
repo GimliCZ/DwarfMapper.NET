@@ -33,6 +33,8 @@ namespace DwarfMapper.Generator.Pipeline
         // ── Plan 19D: max depth for projection recursion ─────────────────────────
         // Beyond this depth, DWARF028 is emitted instead of recursing further.
         // Keeps generated lambda bodies finite and prevents stack-overflow in the generator.
+        // A type that leads back to itself is refused before (ResolveProjectionNestedObjectExpr); what gets here
+        // grows as it goes, as a Node<T> that holds a Node<List<T>>.
         private const int ProjectionMaxDepth = 32;
 
         /// <summary>

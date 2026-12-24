@@ -2095,7 +2095,8 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, projSource, projTargetNamed, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters), methodLocation),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters), methodLocation, projDiagStart,
+                        new Dictionary<string, bool>(StringComparer.Ordinal) { [PairOf(projSource, projTargetNamed)] = true }),
                     projConsumedSources,
                     acc.Diagnostics);
 

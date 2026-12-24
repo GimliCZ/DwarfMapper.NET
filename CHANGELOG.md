@@ -507,6 +507,11 @@ section must stay under 125,000 characters.
 - **A query sets a `required` member whose constructor parameter has the same spelling.** For
   `Dto(int Number) { public required int Number { get; set; } }` the generated query left the member out of the
   initializer and did not compile (CS9035). `.Map` and an object inside a query had it.
+- **A query over a type that leads back to itself is refused at once.** One member that leads back (`Node.Next`) was
+  followed for 32 levels and then reported by all of them (`Next.Next.Next…`). Two (`Left` and `Right`, or an order and its
+  customer that refer to each other in two places) doubled the work at every level: the build never finished, and its memory
+  grew for as long as it ran. The member is named where it first leads back now (`DWARF028`), and what is wrong with a type
+  inside a refused query is said once, not for every way there is to it.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

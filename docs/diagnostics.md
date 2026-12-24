@@ -332,6 +332,10 @@ in the query — so only the `Use =` form is refused.
 A destination struct with no writable member and no usable constructor is refused as well, as a member and as the
 projected type itself: every row would be the struct's default.
 
+So is a member that leads back to a type the query is already building: a node's list of nodes, or the orders of the
+customer of an order. A query has no calls, everything in it is written out, and this one would have no end. **Fix:** leave
+the member out with `[MapIgnore]`, give it a destination type that ends the chain, or map the type with `Map`.
+
 **Nullable members are not among the reasons.** A nullable source mapped to a target that **can hold the null**
 projects as a null-preserving conditional (`s.M == null ? null : new D { … }`, or the `HasValue` form for a
 `Nullable<T>` source), for **every** combination of source and destination kind — struct, record struct, class,

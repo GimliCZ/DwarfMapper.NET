@@ -732,7 +732,8 @@ expression tree your ORM translates to SQL. **Projection is provably translatabl
 collections (`.Select(…).ToList()/.ToArray()`), and dotted-path source flattening (`[MapProperty("A.B", …)]`) are all
 inlined into the expression tree. Only members needing a runtime conversion — narrowing, string-parse, enum-by-name, a
 custom `Use=`, a non-translatable collection/dictionary target (`HashSet`/`ISet`/immutable/`Dictionary`), or reference
-handling — are rejected as `DWARF028` (with a reason); do those with a runtime mapper instead.
+handling — and those that lead back to a type already being built are rejected as `DWARF028` (with a reason); do those with
+a runtime mapper instead.
 
 The tree is built once per process, and every projection also exposes it as a static `{Method}Expression`
 (`OrderMapper.ProjectExpression`), so you can compose it into your own query:

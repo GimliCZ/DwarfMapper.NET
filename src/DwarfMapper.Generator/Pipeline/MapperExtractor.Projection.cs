@@ -161,7 +161,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="Settings">The mapper's policy, as every other kind of map is given it.</param>
         /// <param name="Location">The declaration site every diagnostic raised here is reported at.</param>
-        private sealed record ProjectionRequest(ResolutionSettings Settings, LocationInfo? Location)
+        /// <param name="Since">Where the projection's reports begin in the sink.</param>
+        /// <param name="Pairs">
+        ///     The one thing here that grows: the pairs of objects the projection has met (<see cref="PairOf" />), each with
+        ///     whether it is being written still.
+        /// </param>
+        private sealed record ProjectionRequest(ResolutionSettings Settings, LocationInfo? Location, int Since, Dictionary<string, bool> Pairs)
         {
             /// <summary>
             ///     The compilation every type question is asked against — implicit conversions,
@@ -814,6 +819,11 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool HasErrorSince(List<DiagnosticInfo> diagnostics, int start)
         {
             return diagnostics.Skip(start).Any(d => d.IsError);
+        }
+
+        private static string PairOf(ITypeSymbol source, ITypeSymbol target)
+        {
+            return TypeNames.Identity(source) + " -> " + TypeNames.Identity(target);
         }
 
         /// <summary>
@@ -1578,6 +1588,30 @@ namespace DwarfMapper.Generator.Pipeline
             List<DiagnosticInfo> diagnostics,
             string targetMemberName)
         {
+            // A query has no calls: every object in it is written out, inside the one that holds it. One that leads back to its own
+            // pair has no end, and one that does so in two members took twice the work at every level down.
+            var pair = PairOf(srcType, tgtType);
+            if (req.Pairs.TryGetValue(pair, out var isBeingWritten))
+            {
+                if (isBeingWritten)
+                {
+                    var named = tgtType.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                    EmitDwarf028(diagnostics,
+                        req.Location,
+                        targetMemberName,
+                        $"it leads back to '{named}', which is being built already, and a query is " +
+                        "written out in full, so this one would have no end; leave the member out with [MapIgnore], or map at runtime");
+                    return null;
+                }
+
+                // Nothing is written of a query that is refused, and what is wrong with this pair was said where it was met first.
+                if (HasErrorSince(diagnostics, req.Since))
+                {
+                    return null;
+                }
+            }
+
+            req.Pairs[pair] = true;
             var tgtFqn = TypeNames.Identity(tgtType);
 
             // [MapProperty] and its kind on the projection method name members of the OUTER pair, so nothing is said of this one here.
@@ -1589,6 +1623,7 @@ namespace DwarfMapper.Generator.Pipeline
                 req.Inside,
                 new HashSet<string>(StringComparer.Ordinal),
                 diagnostics);
+            req.Pairs[pair] = false;
             if (members is null)
             {
                 return null;

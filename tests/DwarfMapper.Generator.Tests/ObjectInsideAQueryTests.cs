@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using DwarfMapper.Generator.Diagnostics;
@@ -128,18 +129,118 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("DWARF001", report.Id);
         }
 
-        /// <summary>A refusal is the method's it was made for. The query after it has every member.</summary>
+        /// <summary>A refusal is the method's it was made for. The query after it has every member, also two of one type.</summary>
         [Fact]
         public void A_refused_map_takes_nothing_from_the_query_beside_it()
         {
-            var (diagnostics, generated) = GeneratorTestHarness.Run(Head + BoxDto + $$"""
+            var (diagnostics, generated) = GeneratorTestHarness.Run(Head + """
                 public class ItemDto { public int Id { get; set; } public int Number { get; set; } }
+                public class Pair { public Item One { get; set; } = new(); public Item Two { get; set; } = new(); }
+                public class PairDto { public ItemDto One { get; set; } = null!; public ItemDto Two { get; set; } = null!; }
                 public class Other { public int Absent { get; set; } }
-                [DwarfMapper] public partial class M { public partial Other Map(Item i); {{Inside}} }
+                [DwarfMapper] public partial class M { public partial Other Map(Item i); public partial IQueryable<PairDto> Project(IQueryable<Pair> q); }
                 """);
 
             Assert.Equal(["DWARF001", "DWARF097"], diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal));
-            Assert.Contains("One = new global::Demo.ItemDto { Id = __s.One.Id, Number = __s.One.Number },", generated, StringComparison.Ordinal);
+            foreach (var member in new[] { "One", "Two" })
+            {
+                Assert.Contains($"{member} = new global::Demo.ItemDto {{ Id = __s.{member}.Id, Number = __s.{member}.Number }},", generated, StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>Types that lead back to themselves: what they are, the query, the member that leads back and to what.</summary>
+        private static readonly Dictionary<string, (string Types, string Query, string Member, string Back)> Rounds = new(StringComparer.Ordinal)
+        {
+            ["a node that holds one"] = ("public class Node { public int Id { get; set; } public Node? Next { get; set; } } public class NodeDto { public int Id { get; set; } public NodeDto? Next { get; set; } }",
+                "IQueryable<NodeDto> Project(IQueryable<Node> q)", "Next", "NodeDto"),
+            ["a node that holds a list of them"] = ("public class Node { public List<Node> Kids { get; set; } = []; } public class NodeDto { public List<NodeDto> Kids { get; set; } = []; }",
+                "IQueryable<NodeDto> Project(IQueryable<Node> q)", "Kids", "NodeDto"),
+            ["a record that takes one"] = ("public record Node(int Id, Node? Next); public record NodeDto(int Id, NodeDto? Next);",
+                "IQueryable<NodeDto> Project(IQueryable<Node> q)", "Next", "NodeDto"),
+            ["two that hold each other"] = ("public class Order { public Buyer By { get; set; } = null!; } public class Buyer { public List<Order> Orders { get; set; } = []; } " +
+                                            "public class OrderDto { public BuyerDto By { get; set; } = null!; } public class BuyerDto { public List<OrderDto> Orders { get; set; } = []; }",
+                "IQueryable<OrderDto> Project(IQueryable<Order> q)", "By.Orders", "OrderDto"),
+            ["a node inside another object"] = ("public class Node { public Node? Next { get; set; } } public class NodeDto { public NodeDto? Next { get; set; } } " +
+                                                "public class Tree { public Node Root { get; set; } = new(); } public class TreeDto { public NodeDto Root { get; set; } = null!; }",
+                "IQueryable<TreeDto> Project(IQueryable<Tree> q)", "Root.Next", "NodeDto"),
+        };
+
+        public static TheoryData<string> Shapes()
+        {
+            var rows = new TheoryData<string>();
+            foreach (var shape in Rounds.Keys)
+                rows.Add(shape);
+
+            return rows;
+        }
+
+        /// <summary>
+        ///     A query is written out in full, so one that comes back to a type it is building has no end. It went on for 32 levels
+        ///     and named the member by all of them. A type that leads back in <b>two</b> members made it twice the work at every
+        ///     level: the generator never ended, and took memory for as long as it was left to. No row has one: on code that lost
+        ///     the rule it would take the test run with it.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Shapes))]
+        public void A_query_over_a_type_that_leads_back_to_itself_is_refused_where_it_does(string shape)
+        {
+            ArgumentNullException.ThrowIfNull(shape);
+            var (types, query, member, back) = Rounds[shape];
+
+            var report = Assert.Single(Reports($"{types}\n[DwarfMapper] public partial class M {{ public partial {query}; }}"), d => d.Severity == DiagnosticSeverity.Error);
+            Assert.Equal($"Projection member '{member}' cannot be translated to SQL: it leads back to '{back}', which is being built already, and a query is " +
+                         "written out in full, so this one would have no end; leave the member out with [MapIgnore], or map at runtime.", report.GetMessage(null));
+        }
+
+        /// <summary>One side alone may come back: where the other goes on to a type of its own, or takes the object as it is, there is an end.</summary>
+        [Theory]
+        [InlineData("public class Node { public int Id { get; set; } = 1; public Node? Next { get; set; } }",
+            "public class NodeDto { public int Id { get; set; } public LastDto? Next { get; set; } } public class LastDto { public int Id { get; set; } }",
+            "new() { Next = new() { Id = 2, Next = new() } }")]
+        [InlineData("public class Node { public int Id { get; set; } = 1; public Last Next { get; set; } = new(); } public class Last { public int Id { get; set; } = 2; public NodeDto? Next { get; set; } }",
+            "public class NodeDto { public int Id { get; set; } public NodeDto? Next { get; set; } }",
+            "new() { Next = new() }")]
+        public void A_chain_that_ends_on_one_side_is_written_out(string from, string to, string node)
+        {
+            Assert.Equal("1 2", Run($$"""
+                {{from}} {{to}}
+                [DwarfMapper] public partial class M { public partial IQueryable<NodeDto> Project(IQueryable<Node> q); }
+                public static class Probe
+                {
+                    public static string Run() { var first = new M().Project(new Node[] { {{node}} }.AsQueryable()).First(); return $"{first.Id} {first.Next!.Id}"; }
+                }
+                """));
+        }
+
+        /// <summary>
+        ///     What is wrong with a type is said at the first member that holds it. The query is refused by then, and is not worked
+        ///     out again for every other way there is to it: over eight types that each hold the next one twice, there are 256.
+        /// </summary>
+        [Fact]
+        public void A_type_is_judged_once_in_a_query_that_is_refused()
+        {
+            var types = string.Concat(Enumerable.Range(0, 8).Select(i =>
+                $"public class T{i} {{ public T{i + 1} A {{ get; set; }} = null!; public T{i + 1} B {{ get; set; }} = null!; }} " +
+                $"public class D{i} {{ public D{i + 1} A {{ get; set; }} = null!; public D{i + 1} B {{ get; set; }} = null!; }}\n"));
+
+            var report = Assert.Single(Reports(types + """
+                public class T8 { public int Id { get; set; } } public class D8 { public int Absent { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<D0> Project(IQueryable<T0> q); }
+                """), d => d.Severity == DiagnosticSeverity.Error);
+
+            Assert.StartsWith("Destination member 'A.A.A.A.A.A.A.A.Absent' has no matching source member", report.GetMessage(null), StringComparison.Ordinal);
+        }
+
+        /// <summary>A type that grows as it goes comes back to nothing, and still has no end. The depth is what stops it.</summary>
+        [Fact]
+        public void A_query_over_a_type_that_grows_without_end_is_refused_by_its_depth()
+        {
+            var report = Assert.Single(Reports("""
+                public class Node<T> { public Node<List<T>>? Next { get; set; } } public class NodeDto<T> { public NodeDto<List<T>>? Next { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<NodeDto<int>> Project(IQueryable<Node<int>> q); }
+                """), d => d.Severity == DiagnosticSeverity.Error);
+
+            Assert.EndsWith(".Next' cannot be translated to SQL: projection nesting depth exceeded 32; split into a runtime mapper.", report.GetMessage(null), StringComparison.Ordinal);
         }
 
         private static Diagnostic[] Reports(string source)
