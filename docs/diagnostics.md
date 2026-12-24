@@ -125,7 +125,7 @@ only the id prefix and the category differ, and they carry no IDE help link.
 | `DWARFR15` | **A nullable source is assigned where the destination forbids null** (Warning) — the registry counterpart of `DWARF070`. A nullable reference written straight into a member, element or dictionary value whose type forbids null (`string? Name` into `string Name`, `List<string?>` into `List<string>`, `Dictionary<K, string?>` into `Dictionary<K, string>`) is null-forgiven in the generated code, so no `CS8601`/`CS8619` reaches a file you cannot edit — which means a null at run time is stored rather than refused, and this warning is what says so. Fix it at the declaration — make the destination nullable, or the source non-nullable if it never holds null — or map the pair through the `[DwarfMapper]` class model, where `[MapProperty(NullSubstitute = …)]` supplies a fallback. A separate id rather than `DWARF070` because that message offers remedies this front door does not read. A nested object goes through a null-tolerant helper and is not reported, as in the class model; a difference C# accepts (`string[]` into `string?[]`) is left as it was. A deliberate null in a source member's own value is accepted for that member alone with `[MapProperty("Dest", AllowNull = true)]` on it; written where no null can reach, that is [`DWARF116`](#dwarf116). |
 | `DWARFR16` | **`[MapProperty]` argument is not read by the `[MapTo]` registry** (Warning) — the registry's member form reads the destination name, and `AllowNull` (which accepts `DWARFR15`), and nothing else: `Use`, `When`, `NullSubstitute`, `StringFormat` and `KeepDefault` are class-model features this front door does not apply, so a converter written there is not run and a guard does not guard. The member is still mapped, as if the argument were not written; map the pair through the `[DwarfMapper]` class model, where `[MapProperty]` honours it, or remove it. The `[MapProperty]` twin of `DWARFR12`. |
 | `DWARFR17` | **`[MapProperty]` destination member not found** (Error) — the registry's `DWARF008`: a `[MapProperty("Name")]` on a source member names a destination member the target does not have, or cannot write, so it binds nothing. Reported at the directive; fix the name (names match exactly, including case) or remove the attribute. A member's own name matching nothing is only an unused source member and is not reported. |
-| `DWARFR18` | **Destination member is read-only** (Error) — the registry's `DWARF007`: a source member's name matches a destination member the registry can read and not write (get-only, computed, `private set`, a readonly field), so its value would be lost. **Fix:** make the member settable, or write `[MapIgnore]` on the source member if losing the value is intentional. The registry reads no directive on a **nested** type's members; accept the loss there by mapping the pair with the `[DwarfMapper]` class model and `[MapIgnore<LeafDto>("Member")]`. |
+| `DWARFR18` | **Destination member is read-only** (Error) — the registry's `DWARF007`: a source member's name matches a destination member the registry can read and not write (get-only, computed, `private set`, a readonly field), so its value would be lost. **Fix:** make the member settable, or write `[MapIgnore]` on the source member if losing the value is intentional. For a **nested** type, map the pair with the `[DwarfMapper]` class model and accept the loss there: `[MapIgnore<LeafDto>("Member")]`. |
 
 ---
 
@@ -418,11 +418,11 @@ would break that, and the message says which of them it found.
 method: another reference to the same object would get a counterpart of its own, and a cycle through it would not be
 reconnected. **Fix:** map the member without naming a method.
 
-**One call would map objects of a pair in two ways.** What `[MapIgnore]`, `[MapProperty]` and the other directives on a
-mapping method say holds for the members, elements and dictionary values of its pair inside the object it maps. The rest
-of the mapper maps the pair without them when a member names the method with `Use`, or when it takes further parameters
-and so is called by nobody but you. An object that one call reaches both inside and outside would get the counterpart
-that is made first, whichever that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one,
+**One call would map objects of a pair in two ways.** A map that a member names with `Use`, or that takes further
+parameters and so is called by nobody but you, follows its `[MapIgnore]`, `[MapProperty]` and other directives for the
+members, elements and dictionary values of its pair inside the object it makes, and the rest of the mapper maps the pair
+without them. An object that one call reaches both inside and outside would get the counterpart that is made first,
+whichever that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one,
 is no reason. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
 `[MapProperty<TSource, TTarget>("…", "…")]`), or declare another mapping method for the pair: the objects inside are
 mapped by that one then.

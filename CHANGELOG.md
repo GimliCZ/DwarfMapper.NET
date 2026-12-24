@@ -167,16 +167,16 @@ section must stay under 125,000 characters.
   `int Conv(Shape s)`, a member of a derived type got what `int Conv(Circle c, int digits = 2)` made of it, or a `params` or
   a generic method, and nothing reported it. None of these is a converter for the member, and none is called any more. Fix:
   where the other method is the one you want, give it the member's type as its only parameter and name it with `Use`.
-- **What a mapping method says about its pair holds for members and elements of that pair inside the object it maps.** A
-  method that takes further parameters, `Map(User u, int tenant)`, was followed for the user it is called with and for
-  no user inside: a member that it ignores, renames or sets was mapped by its name there, and nothing reported it. Of
-  two `[MapDerivedType]` methods for one pair, the second took the directives of the first for the arm of its own type.
-  Both follow their own now, as a method that takes the source alone does. What another mapping method of the mapper
-  takes over on the way is mapped by that one, as before, with all that is in it. Under `ReferenceHandling = Preserve`
-  one object has one counterpart, so a mapper in which one call would map objects of the pair in two ways, to different
-  values, is refused (`DWARF032`). Fix: to have the directives for all of them, write them for the pair on the mapper
-  class (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map the objects inside without
-  them, declare a mapping method for the pair that has none.
+- **A map with further parameters follows what it says about its pair inside the object it makes as well, and each of two
+  dispatches for one pair follows its own.** A method that takes further parameters, `Map(User u, int tenant)`, was
+  followed for the user it is called with and for no user inside: a member that it ignores, renames or sets was mapped by
+  its name there, and nothing reported it. Of two `[MapDerivedType]` methods for one pair, the second took the directives
+  of the first for the arm of its own type. Both follow their own now, as a method that takes the source alone does. What
+  another mapping method of the mapper takes over on the way is mapped by that one, as before, with all that is in it.
+  Under `ReferenceHandling = Preserve` one object has one counterpart, so a mapper in which one call would map objects of
+  the pair in two ways, to different values, is refused (`DWARF032`). Fix: to have the directives for all of them, write
+  them for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map
+  the objects inside without them, declare a mapping method for the pair that has none.
 - **`RequiredMapping = Both` asks every map the mapper declares.** A `[GenerateMap]` pair, a map of a collection or a
   dictionary, a `[MapDerivedType]` method and the map of a union never reported a source member that nothing reads
   (`DWARF039`), nor did a span or stream map whose elements are collections. A pair answers for itself now, a map of a
