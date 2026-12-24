@@ -122,8 +122,9 @@ namespace DwarfMapper.Generator.Tests
                                            "public static bool TryParse(string? text, System.IFormatProvider? provider, out Id result) { result = new(); return false; } ";
 
         /// <summary>
-        ///     Declarations of <c>Id</c>, which is written as <c>id5</c>. Only what an interface promises can be relied on: a type may
-        ///     implement it explicitly, and what stands in the open under the same name may be something else.
+        ///     Declarations of <c>Id</c>, which is written as <c>id5</c>. But for the ones in the open, C# finds no method for the call
+        ///     that gives the text or the value: a type may implement the interface explicitly, and what it has under the same name may
+        ///     be something else.
         /// </summary>
         private static readonly Dictionary<string, string> Ids = new(StringComparer.Ordinal)
         {
@@ -140,17 +141,16 @@ namespace DwarfMapper.Generator.Tests
                                                        "public record Id : Base, System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + "}",
             ["methods that are retired"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " +
                                            "[System.Obsolete(\"another\")] " + OpenToText + "[System.Obsolete(\"another\")] " + OpenToValue + "}",
-            ["methods for another culture"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
-                                              "public string ToString(string? format, System.Globalization.CultureInfo culture) => \"another\"; public static Id Parse(string text) => new(); }",
+            ["methods that take less"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                         "public string ToString(string? format) => \"another\"; public static Id Parse(string text) => new(); }",
+            ["methods that nobody else can call"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
+                                                    "string ToString(string? format, System.IFormatProvider? provider) => \"another\"; static Id Parse(string text, System.IFormatProvider? provider) => new(); }",
+            ["two methods that are equally close"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + OpenToText + OpenToValue +
+                                                     "public string ToString(object? format, System.Globalization.CultureInfo culture) => \"another\"; public static Id Parse(object text, System.Globalization.CultureInfo culture) => new(); }",
+            ["a closer method with another result"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + OpenToText + OpenToValue +
+                                                      "public int ToString(string? format, System.Globalization.CultureInfo culture) => 7; public static int Parse(string text, System.Globalization.CultureInfo culture) => 7; }",
             ["a method with another result"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
                                                "public int ToString(string? format, System.IFormatProvider? provider) => 7; public static int Parse(string text, System.IFormatProvider? provider) => 7; }",
-            ["a method for a span"] = "public record Id : System.IFormattable, System.ISpanParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
-                                      "public static Id Parse(System.ReadOnlySpan<char> text, System.IFormatProvider? provider) => new(); " +
-                                      "public static bool TryParse(System.ReadOnlySpan<char> text, System.IFormatProvider? provider, out Id result) { result = new(); return false; } }",
-            ["methods of other interfaces with the same names"] = "public interface IFormattable { string ToString(string? format, System.IFormatProvider? provider); } " +
-                                                                 "public interface IParsable<T> where T : IParsable<T> { static abstract T Parse(string text, System.IFormatProvider? provider); } " +
-                                                                 "public record Id : IFormattable, IParsable<Id>, System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
-                                                                 "public string ToString(string? format, System.IFormatProvider? provider) => \"another\"; public static Id Parse(string text, System.IFormatProvider? provider) => new(); }",
             ["methods of the other kind"] = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue +
                                             "public static string ToString(string? format, System.IFormatProvider? provider) => \"another\"; public Id Parse(string text, System.IFormatProvider? provider) => new(); }"
         };
@@ -182,6 +182,46 @@ namespace DwarfMapper.Generator.Tests
         public void The_call_gives_no_warning_in_a_file_that_nobody_can_change(string declaration, string form)
         {
             Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(OfId(declaration, form), includeRegistry: true));
+        }
+
+        /// <summary>
+        ///     What C# finds under the name is called, as it was before any type was asked through the interface, although the type
+        ///     implements the interface by another method.
+        /// </summary>
+        [Theory]
+        [InlineData("public string ToString(string? format, System.IFormatProvider? provider) => \"own\"; public static Id Parse(string text, System.IFormatProvider? provider) => new();", "own False")]
+        [InlineData("public string ToString(string? format, System.Globalization.CultureInfo culture) => \"own\"; public static Id Parse(string text, System.Globalization.CultureInfo culture) => new();", "own False")]
+        [InlineData("public string ToString(string? format, System.IFormatProvider? provider, bool full = true) => \"own\"; public static Id Parse(string text, params object[] others) => new();", "own False")]
+        [InlineData("internal string ToString(string? format, System.IFormatProvider? provider) => \"own\"; internal static Id Parse(string text, System.IFormatProvider? provider) => new();", "own False")]
+        [InlineData("public static Id Parse(System.ReadOnlySpan<char> text, System.IFormatProvider? provider) => new();", "id5 False")]
+        [InlineData("public static Five Parse(string text, System.IFormatProvider? provider) => new();", "id5 False")]
+        public void A_method_of_its_own_that_CSharp_finds_is_called(string own, string expected)
+        {
+            var declaration = "public record Id : System.IFormattable, System.IParsable<Id> { public int Number { get; init; } " + ToText + ToValue + own + " } public record Five : Id;";
+            foreach (var form in Forms)
+                Assert.Equal((form, expected), (form, GeneratorTestHarness.RunProbe(ThereAndBack(form, "Demo.Id", "new() { Number = 5 }", declaration))));
+        }
+
+        /// <summary>An extension method is none of the type's own: the generated file does not see what the user's imports.</summary>
+        [Fact]
+        public void An_extension_method_that_is_imported_is_not_called()
+        {
+            Assert.Equal("id5", GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using Others;
+                namespace Others
+                {
+                    public static class Extensions { public static string ToString(this System.IFormattable it, string? format, System.IFormatProvider? provider) => "another"; }
+                }
+                namespace Demo
+                {
+                    {{Ids["class"]}}
+                    public class Src { public Id Value { get; set; } = new() { Number = 5 }; }
+                    public class Dst { public string Value { get; set; } = ""; }
+                    [DwarfMapper.DwarfMapper] public partial class M { public partial Dst Map(Src s); }
+                    public static class Probe { public static string Run() => new M().Map(new Src()).Value; }
+                }
+                """));
         }
 
         /// <summary>Four types of .NET that implement IFormattable explicitly. Three of them cannot be parsed through IParsable.</summary>
@@ -240,15 +280,21 @@ namespace DwarfMapper.Generator.Tests
                 .Replace("[MapProperty(\"Value\", \"Value\", StringFormat = \"F\")] ", "", StringComparison.Ordinal)));
         }
 
-        /// <summary>An interface that is itself an IFormattable has nothing that implements it.</summary>
-        [Fact]
-        public void A_value_that_is_only_known_as_an_interface_is_written_too()
+        /// <summary>
+        ///     An interface that is itself an IFormattable has nothing that implements it. Where it says <c>ToString</c> anew, that is
+        ///     what C# finds, and where it inherits a second one, C# finds neither (CS0121).
+        /// </summary>
+        [Theory]
+        [InlineData("public interface IShown : System.IFormattable { }", "id5")]
+        [InlineData("public interface IShown : System.IFormattable { new string ToString(string? format, System.IFormatProvider? provider) => \"own\"; }", "own")]
+        [InlineData("public interface IOther { string ToString(string? format, System.IFormatProvider? provider) => \"another\"; } public interface IShown : IOther, System.IFormattable { }", "id5")]
+        public void A_value_that_is_only_known_as_an_interface_is_written_too(string shown, string expected)
         {
-            Assert.Equal("id5", GeneratorTestHarness.RunProbe($$"""
+            Assert.Equal(expected, GeneratorTestHarness.RunProbe($$"""
                 #nullable enable
                 using DwarfMapper;
                 namespace Demo;
-                public interface IShown : System.IFormattable { }
+                {{shown}}
                 {{Ids["class"].Replace("System.IFormattable, System.IParsable<Id>", "IShown, System.IParsable<Id>", StringComparison.Ordinal)}}
                 public class Src { public IShown Value { get; set; } = new Id { Number = 5 }; }
                 public class Dst { public string Value { get; set; } = ""; }

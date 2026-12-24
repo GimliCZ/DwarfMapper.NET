@@ -1116,7 +1116,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // B17: the helpers the resolution made for this value are taken back, because the format has replaced them and
                     // nothing would call them. Only what it ADDED: a helper an earlier member needed stays, and a later member
                     // that needs one of these makes it again.
-                    var format = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
+                    var format = ParsableConverter.AddFormattedToString(compilation, synthesized, value.SourceType, formatted.Format);
                     converter = (format, null);
                     foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(format), StringComparer.Ordinal).ToList())
                         synthesized.Remove(orphan);

@@ -645,8 +645,9 @@ section must stay under 125,000 characters.
   line break in it did not compile (CS1010).
 - **A type that implements `IFormattable` or `IParsable<T>` explicitly converts to and from a string.** The generated code
   called the public method of that name, which such a type does not have, so mapping a `Uri`, a `Version`, a `Rune` or an
-  `IPAddress` to a string did not compile (`CS1501`), and neither did parsing into such a type (`CS0117`). The interface is
-  asked now. The same holds for a method that a base class implements (`CS7036`) and for a retired one (`CS0618`).
+  `IPAddress` to a string did not compile (`CS1501`), and neither did parsing into such a type (`CS0117`). Where C# finds no
+  method for the call, the interface is asked now. The same holds where the method it finds gives something else (`CS0029`) or
+  is retired (`CS0618`), and where two are equally close (`CS0121`).
 - **`StringFormat` on an enum no longer gives `CS0618` in the generated file, and on a `char` it is `DWARF073`.** A `char` takes
   no notice of a format; the generated code did not compile (`CS1501`).
 - **A null object that becomes a string stays null, and so does a null string that is parsed into an object.** With a class that

@@ -1374,7 +1374,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     a <c>ref</c> after-hook, and a by-value hook would have run twice inside a union map). The few places a
         ///     value really goes INTO a union slot ask <see cref="HasImplicitOrUnionConversion" />.
         /// </remarks>
-        private static bool HasImplicitConversion(Compilation compilation, ITypeSymbol source, ITypeSymbol target)
+        internal static bool HasImplicitConversion(Compilation compilation, ITypeSymbol source, ITypeSymbol target)
         {
             var conversion = ((CSharpCompilation)compilation).ClassifyConversion(source, target);
             return conversion.IsImplicit && !conversion.IsUserDefined && !IsUnionConversion(conversion);

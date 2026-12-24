@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System.Linq;
+using DwarfMapper.Generator.Core;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -59,18 +61,23 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Whether what implements <paramref name="method" /> of an interface of <c>System</c> for <paramref name="t" /> can be
-        ///     called by its name. An explicit implementation cannot, and a method that stands in the open beside it, under the
-        ///     same name, is another one. A retired method is CS0618 in a file that the consumer cannot change; called through the
-        ///     interface it is not.
+        ///     Whether C# finds a method of <paramref name="t" /> for <paramref name="call" /> that gives a <paramref name="result" />.
+        ///     It finds none where the type implements an interface explicitly, and it may find another one, whose result is not the
+        ///     one that is wanted. A retired method is CS0618 in a file that the consumer cannot change; called through the interface
+        ///     it is not.
         /// </summary>
-        internal static bool ImplementsInTheOpen(ITypeSymbol t, string @interface, string method)
+        /// <remarks>
+        ///     C# is asked at the start of a file. What the file imports counts there and not in the generated one, so an extension
+        ///     method is no answer.
+        /// </remarks>
+        internal static bool CanBeCalledByName(Compilation compilation, ITypeSymbol t, string call, ITypeSymbol result)
         {
-            return t.AllInterfaces
-                // IFormattable, or IParsable<T>: a base class may implement IParsable for itself.
-                .Where(i => i.Name == @interface && KnownNames.IsNamespace(i.ContainingNamespace, "System") && i.TypeArguments.All(a => SymbolEqualityComparer.Default.Equals(a, t)))
-                .SelectMany(i => i.GetMembers(method))
-                .Any(m => t.FindImplementationForInterfaceMember(m) is { DeclaredAccessibility: Accessibility.Public } implementation && !MapperExtractor.IsObsolete(implementation));
+            // The numbers and DateTime have both methods in the open. They are what most texts are made of, and need no question.
+            return t is { IsValueType: true, SpecialType: not SpecialType.None } ||
+                   (compilation.GetSemanticModel(compilation.SyntaxTrees.First()).GetSpeculativeSymbolInfo(0, SyntaxFactory.ParseExpression(call), SpeculativeBindingOption.BindAsExpression).Symbol is IMethodSymbol method &&
+                    TypeFacts.ViewAs(t, method.ContainingType) is not null &&
+                    MapperExtractor.HasImplicitConversion(compilation, method.ReturnType, result) &&
+                    !MapperExtractor.IsObsolete(method));
         }
 
         /// <summary>
