@@ -199,8 +199,9 @@ A destination member has more than one `[MapProperty]`. A constructor parameter 
 **Conflicting [MapIgnore] and a mapping directive** · Error
 
 A member is both ignored and mapped. The message names the directive that maps it — `[MapProperty]`,
-`[Reinterpret]`, `[MapShare]` or `[MapDenseEnumKeys]` — so you know which attribute conflicts with the
-`[MapIgnore]`. **Fix:** remove one of the two attributes.
+`[Reinterpret]`, `[MapShare]`, `[MapDenseEnumKeys]` or `[FlattenGraph]` — so you know which attribute conflicts with the
+`[MapIgnore]`. A path into the member, `[MapProperty("Town", "Address.City")]` beside `[MapIgnore("Address")]`, maps it as
+well. **Fix:** remove one of the two attributes.
 
 ## dwarf013
 **Ambiguous conversion method** · Error

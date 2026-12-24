@@ -301,6 +301,17 @@ namespace DwarfMapper.Generator.Pipeline
                 lookups.ExtrasByTarget.TryGetValue(tgtName, out var extras);
                 if (tgtName.IndexOf('.') > 0)
                 {
+                    // A path into a member names that member, so it contradicts an ignore as a direct mapping does (round 37, M-47).
+                    var into = tgtName.Substring(0, tgtName.IndexOf('.'));
+                    if (req.Ignores.Contains(into))
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict,
+                            req.Location,
+                            into,
+                            MessageArg2: $"[MapProperty(\"{srcName}\", \"{tgtName}\")]"));
+                        continue;
+                    }
+
                     // When / NullSubstitute / StringFormat are not supported on an unflatten (dotted) target — the unflatten
                     // path does not read these extras, so catch the unsupported combination loudly rather than
                     // silently dropping the annotation.

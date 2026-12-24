@@ -396,8 +396,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Those of a target's <paramref name="members" /> that a map leaves out under <c>IgnoreObsoleteMembers</c>, by name: the
-        ///     <c>[Obsolete]</c> ones, save those a <c>[MapProperty]</c> or <c>[MapValue]</c> of the map names, which is how a
-        ///     single one is mapped all the same. None without the option.
+        ///     <c>[Obsolete]</c> ones, save those a <c>[MapProperty]</c> or <c>[MapValue]</c> of the map names, be it as the start of
+        ///     a path, which is how a single one is mapped all the same. None without the option.
         /// </summary>
         private static List<string> RetiredMembers(
             bool ignoreObsolete,
@@ -406,7 +406,7 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> mapValues)
         {
             return ignoreObsolete
-                ? members.Where(IsObsolete).Select(m => m.Name).Except(explicitMaps.Select(m => m.Target).Concat(mapValues.Select(v => v.Target)), StringComparer.Ordinal).ToList()
+                ? members.Where(IsObsolete).Select(m => m.Name).Except(explicitMaps.Select(m => m.Target.Split('.')[0]).Concat(mapValues.Select(v => v.Target)), StringComparer.Ordinal).ToList()
                 : [];
         }
 

@@ -1677,6 +1677,12 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Synthesized,
                     flattenGraphConsumed);
 
+                foreach (var (_, into) in flattenGraphRaw)
+                    if (said.Ignored.Contains(into))
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, methodLocation, into, MessageArg2: "[FlattenGraph]"));
+                    }
+
                 // Add consumed targets to ignores so ResolveMembers skips them and
                 // does not emit DWARF001 (unmapped) for them.
                 said.Ignored.UnionWith(flattenGraphConsumed);

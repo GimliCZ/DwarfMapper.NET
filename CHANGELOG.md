@@ -296,6 +296,9 @@ section must stay under 125,000 characters.
   longer set to `null`, but keeps what the DTO starts out with, and the walk goes on through it all the same. An ignored
   `required` member is `DWARF079`. Fix: where the nodes should have a member that the pair's other maps leave out, flatten the
   graph in a mapper of its own.
+- **A `[MapIgnore]` beside a directive that writes into the member is `DWARF012`.** Beside a `[MapProperty]` for the member
+  itself it always was. A path into the member, `[MapProperty("Town", "Address.City")]` beside `[MapIgnore("Address")]`, and a
+  `[FlattenGraph]` that fills it were followed and the ignore was not, without a word. Fix: remove one of the two.
 
 ### New diagnostics
 
