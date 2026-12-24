@@ -655,6 +655,9 @@ namespace DwarfMapper.Generator.Registry
             ///     collection that the member is, which its statement does not speak of.
             /// </summary>
             public NullLanding Lands { get; init; } = NullLanding.Value;
+
+            /// <summary>Whether the types of it are written in the generated file (<see cref="NullabilityLanding.Find" />).</summary>
+            public bool Written { get; init; }
         }
 
         /// <summary>The directive that holds for the target at <paramref name="slot" />: the one for every target, or the one in its place.</summary>
@@ -840,7 +843,7 @@ namespace DwarfMapper.Generator.Registry
             /// </summary>
             private string DirectAssignment(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, Edge edge)
             {
-                var landing = NullabilityLanding.Find(srcType, tgtType);
+                var landing = NullabilityLanding.Find(srcType, tgtType, edge.Written);
                 if (landing == NullLanding.None)
                 {
                     return srcExpr;
@@ -1029,7 +1032,7 @@ namespace DwarfMapper.Generator.Registry
                     if (allowNull == true && !NullAccepted)
                     {
                         _diags.Add(MapperExtractor.IntentMatchesNothing(w.Name,
-                            NothingToAccept(NullabilityLanding.Find(src.Type, w.Type), src.Type),
+                            NothingToAccept(NullabilityLanding.Find(src.Type, w.Type, false), src.Type),
                             _loc));
                     }
 
@@ -1200,15 +1203,15 @@ namespace DwarfMapper.Generator.Registry
                 if (DictionaryConverter.TryResolve(from, tgtType, out var fromKey, out var fromValue, out var toKey, out var toValue, out _, out var kind))
                 {
                     // No dictionary takes a null for a key, so none lands there.
-                    if (Resolve(fromKey, toKey, DictionaryConverter.EntryKey, edge with { Lands = NullLanding.WarnsOnly }) is { } key &&
-                        Resolve(fromValue, toValue, DictionaryConverter.EntryValue, edge with { Lands = NullLanding.DictionaryValue }) is { } value)
+                    if (Resolve(fromKey, toKey, DictionaryConverter.EntryKey, edge with { Lands = NullLanding.WarnsOnly, Written = true }) is { } key &&
+                        Resolve(fromValue, toValue, DictionaryConverter.EntryValue, edge with { Lands = NullLanding.DictionaryValue, Written = true }) is { } value)
                     {
                         expr = DictionaryConverter.SynthesizeStatic(Synth, from, kind, new(fromKey, toKey, key), new(fromValue, toValue, value), keepsNull) + "(" + srcExpr + ")";
                     }
                 }
                 else if (CollectionConverter.TryResolve(from, tgtType, out var fromElement, out var toElement, out var shape))
                 {
-                    if (Resolve(fromElement, toElement, CollectionConverter.ItemLocal, edge with { Lands = NullLanding.Element }) is { } element)
+                    if (Resolve(fromElement, toElement, CollectionConverter.ItemLocal, edge with { Lands = NullLanding.Element, Written = true }) is { } element)
                     {
                         expr = CollectionConverter.SynthesizeStatic(Synth, from, shape with { NullAsNull = keepsNull }, new(fromElement, toElement, element)) + "(" + srcExpr + ")";
                     }
@@ -1257,8 +1260,9 @@ namespace DwarfMapper.Generator.Registry
                     return null;
                 }
 
+                // The empty one is written here, and what the two have in common goes by it.
                 var guarded = canBeUnset ? $"{srcExpr}.IsDefault ? {empty} : {srcExpr}" : $"{srcExpr} ?? {empty}";
-                var assigned = DirectAssignment(held, tgtType, guarded, edge);
+                var assigned = DirectAssignment(held, tgtType, guarded, edge with { Written = true });
                 return assigned == guarded ? guarded : "(" + guarded + ")!";
             }
 

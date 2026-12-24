@@ -254,6 +254,73 @@ namespace DwarfMapper.Generator.Tests
                 string.Join("\n  ", warnings.Select(w => w.Id + " " + w.GetMessage(CultureInfo.InvariantCulture))));
         }
 
+        /// <summary>
+        ///     A target that is declared in a file without annotations forbids no null, so there is none to report. The helper that
+        ///     builds a collection for it stands in a file with them all the same, where a <c>List&lt;string&gt;</c> takes no null
+        ///     and is no <c>List&lt;string?&gt;</c> either: a source without annotations is the other side of it. And where both have
+        ///     them, a target that takes a null which the source never holds.
+        /// </summary>
+        [Theory]
+        [InlineData("string?", "string", "Dst")]
+        [InlineData("string?", "object", "Dst")]
+        [InlineData("string?", "System.Net.IPAddress", "Dst")]
+        [InlineData("System.Uri?", "string", "Dst")]
+        [InlineData("Doc?", "Doc", "Dst")]
+        [InlineData("Doc?", "DocDto", "Dst")]
+        [InlineData("List<string?>", "List<string>", "Dst")]
+        [InlineData("ImmutableList<string?>", "ImmutableList<string>", "Dst")]
+        [InlineData("IEqualityComparer<string?>", "IEqualityComparer<string>", "Dst")]
+        [InlineData("KeyValuePair<int, string?>", "KeyValuePair<int, string>", "Dst")]
+        [InlineData("ImmutableArray<string?>?", "ImmutableArray<string>?", "Dst")]
+        [InlineData("string", "string?", "Src")]
+        [InlineData("string", "object?", "Src")]
+        [InlineData("string", "System.Net.IPAddress?", "Src")]
+        [InlineData("System.Uri", "string?", "Src")]
+        [InlineData("Doc", "Doc?", "Src")]
+        [InlineData("Doc", "DocDto?", "Src")]
+        [InlineData("List<string>", "List<string?>", "Src")]
+        [InlineData("ImmutableList<string>", "ImmutableList<string?>", "Src")]
+        [InlineData("IEqualityComparer<string>", "IEqualityComparer<string?>", "Src")]
+        [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "Src")]
+        [InlineData("ImmutableArray<string>?", "ImmutableArray<string?>?", "Src")]
+        [InlineData("string", "string?", "")]
+        [InlineData("Doc", "DocDto?", "")]
+        [InlineData("List<string>", "List<string?>", "")]
+        [InlineData("ImmutableList<string>", "ImmutableList<string?>", "")]
+        [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "")]
+        public void Where_no_null_is_forbidden_nothing_warns_and_nothing_is_reported(string from, string to, string without)
+        {
+            (string From, string To)[] shapes =
+            [
+                .. new[]
+                {
+                    "@", "@[]", "List<@>", "IEnumerable<@>", "IReadOnlyList<@>", "HashSet<@>", "Queue<@>", "Stack<@>", "ImmutableArray<@>", "ImmutableList<@>", "ImmutableHashSet<@>",
+                    "Dictionary<int, @>", "IReadOnlyDictionary<int, @>", "ImmutableDictionary<int, @>", "List<List<@>>", "ImmutableList<ImmutableList<@>>", "Dictionary<int, @[]>"
+                }.Select(shape => (shape, shape)),
+                ("HashSet<@>", "ImmutableHashSet<@>"), ("ImmutableHashSet<@>", "HashSet<@>"), ("List<@>", "ImmutableHashSet<@>"), ("Dictionary<int, @>", "ImmutableDictionary<int, @>"),
+                ("Dictionary<string, @>", "Dictionary<string, @>")
+            ];
+            var source = $$"""
+                using System.Collections.Generic;
+                using System.Collections.Immutable;
+                using DwarfMapper;
+                namespace T;
+                public class Doc { public int N { get; set; } }
+                public class DocDto { public int N { get; set; } }
+                {{Without("Src")}}
+                [MapTo(typeof(Dst))] public class Src { {{Members(from, shape => shape.From)}} }
+                {{Without("Dst")}}
+                public class Dst { {{Members(to, shape => shape.To)}} }
+                """;
+
+            Assert.Empty(GeneratorTestHarness.RunMapToWithSource(source, NullableContextOptions.Enable).Item1.Select(d => d.GetMessage(CultureInfo.InvariantCulture)));
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true).Select(w => w.Id + " " + w.Location.SourceTree!.GetText().Lines[w.Location.GetLineSpan().StartLinePosition.Line]));
+
+            string Without(string type) => type == without ? "#nullable disable" : "#nullable enable";
+            string Members(string element, Func<(string From, string To), string> side) =>
+                string.Join(" ", shapes.Select((shape, i) => $"public {side(shape).Replace("@", element, StringComparison.Ordinal)} M{i} {{ get; set; }} = default!;"));
+        }
+
         [Fact]
         public void A_nullable_member_is_null_forgiven_and_reported_as_DWARFR15()
         {

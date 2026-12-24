@@ -906,7 +906,8 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     e.Writer.Line("var __buf = new global::System.Collections.Generic.List<" + e.Elem + ">();");
                     e.Writer.Line("foreach (var __item in " + srcExpr + ") { __buf.Add(" + e.Item + "); }");
-                    e.Writer.Line("return " + createRange + "(" + comparer + "__buf);");
+                    // Beside a comparer the element type is stated here too: C# would take the comparer's, which can lack the `?`.
+                    e.Writer.Line("return " + createRange + (comparer.Length == 0 ? "" : "<" + e.Elem + ">") + "(" + comparer + "__buf);");
                 }
             }
         }
