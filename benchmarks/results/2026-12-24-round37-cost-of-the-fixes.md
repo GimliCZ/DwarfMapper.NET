@@ -68,6 +68,25 @@ not: 1.38 times as much at 17 entries, 1.20 from 33 to 37, at most 1.16 from 65 
 A second dictionary for further targets was tried before both and not kept: it allocated what the published map did, and took
 16 % more time at N = 1,024.
 
+## `[MapTo]`, with collections of its own in the target
+
+`Round37MapToBenchmarks`, default job, on the content of `RealisticPayloads`; the first measurement of `[MapTo]`. Each source
+has one collection. `Published` is the extension method of 1.1.0-rc.1, word for word, `Now` the generated one, and Mapperly
+4.3.1 is told to copy (`UseDeepCloning`).
+
+| Member | N | Published | **Now** | Mapperly | Published | **Now** | Mapperly |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `int[]` to `decimal[]` | 16 | 42.8 ns | **20.8 ns** (0.49) | 20.3 ns | 616 B | **304 B** (0.49) | 304 B |
+| | 1,024 | 1,960 ns | **942 ns** (0.48) | 1,021 ns | 32,872 B | **16,432 B** (0.50) | 16,432 B |
+| `FlatSrc[]` to `FlatDst[]` | 16 | 118.7 ns | **90.5 ns** (0.76) | 83.6 ns | 1,000 B | **816 B** (0.82) | 816 B |
+| | 1,024 | 5,895 ns | **4,948 ns** (0.84) | 4,939 ns | 57,448 B | **49,200 B** (0.86) | 49,200 B |
+| `List<long>` to `List<long>` | 16 | 6.5 ns | **18.2 ns** | 17.8 ns | 56 B | **240 B** | 240 B |
+| | 1,024 | 6.7 ns | **272 ns** | 273 ns | 56 B | **8,304 B** | 8,304 B |
+
+**An array of converted elements takes half of the time and of the memory it did**, and one of objects a sixth to a quarter
+less time: it is allocated once, where it was a list that was copied. **A list of the destination's own type costs what its
+copy costs**, as in Mapperly to the byte. It cost nothing before, because both objects held the one list.
+
 ## The generator itself
 
 The generators of the packages side by side in one process, each in a load context of its own, on Roslyn 5.0. Every run has a

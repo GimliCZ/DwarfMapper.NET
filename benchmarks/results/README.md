@@ -13,7 +13,7 @@ maintainers' task label they were written under; the subject is in the table.
 
 | File | Subject | Status |
 |---|---|---|
-| [2026-12-24-round37-cost-of-the-fixes.md](2026-12-24-round37-cost-of-the-fixes.md) | What the fixes of round 37 cost: the generator beside the published one, and `Preserve` with a target for each type | **Current** |
+| [2026-12-24-round37-cost-of-the-fixes.md](2026-12-24-round37-cost-of-the-fixes.md) | What the fixes of round 37 cost: the generator beside the published one, `Preserve` with a target for each type, and the collections of `[MapTo]` | **Current** |
 | [2026-11-15-round35-t25-comparison.md](2026-11-15-round35-t25-comparison.md) | DwarfMapper against current Mapperly and Mapster: speed, allocations, validation, hostile shapes | **Current** comparison |
 | [2026-11-14-round35-t24-union-mapping.md](2026-11-14-round35-t24-union-mapping.md) | C# 15 union mapping: cost, and what the other libraries do with a union | **Current** |
 | [2026-11-14-round35-t6-span-widen.md](2026-11-14-round35-t6-span-widen.md) | A widening span map takes the vectorized loop | **Current** |
