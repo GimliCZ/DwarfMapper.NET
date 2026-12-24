@@ -900,16 +900,20 @@ namespace DwarfMapper.Generator.Pipeline
             return targets;
         }
 
-        /// <summary>DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.</summary>
-        private static DiagnosticInfo IgnoredRequired(string member, LocationInfo? location)
+        /// <summary>
+        ///     DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.
+        ///     <paramref name="takesAValue" /> says whether a <c>[MapValue]</c> could fill it instead.
+        /// </summary>
+        private static DiagnosticInfo IgnoredRequired(string member, bool takesAValue, LocationInfo? location)
         {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
                 location,
                 member,
                 MemberName: member,
-                MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). Supply a placeholder with " +
-                             $"[MapValue(\"{member}\", …)], map it, or drop `required` from the member");
+                MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). " +
+                             (takesAValue ? $"Supply a placeholder with [MapValue(\"{member}\", …)], map it" : "Map it") +
+                             ", or drop `required` from the member");
         }
 
         /// <summary>

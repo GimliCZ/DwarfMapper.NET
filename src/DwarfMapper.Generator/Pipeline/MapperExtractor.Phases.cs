@@ -2433,11 +2433,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <remarks>
         ///     Round 29 T0.2 fix-round-2 (Important #2): a QUERY, not a decision — <see cref="AnyPairIgnore" />/
-        ///     <see cref="AnyPairProp" />/<see cref="AnyPairValue" /> are the non-mutating siblings of
-        ///     <see cref="MatchPairIgnores" />/<see cref="MatchPairProps" />/<see cref="MatchPairValues" />
-        ///     (same match rule, factored into <see cref="IsPairTargetMatch" />/<see cref="IsPairPropMatch" /> so
-        ///     there is exactly one definition of "matches" for both the mutating builder and this query). Calling
-        ///     the MUTATING form here marked a pair-scoped attribute <c>Consumed</c> merely because THIS gate
+        ///     <see cref="AnyPairProp" />/<see cref="AnyPairValue" /> share the match rule of what the maps read
+        ///     (<see cref="IsPairTargetMatch" />/<see cref="IsPairPropMatch" />) and mark nothing as followed. This gate
+        ///     once marked a pair-scoped attribute <c>Consumed</c> merely because it
         ///     asked about it — even on a pair where nothing else ever applies it (e.g. a plain
         ///     <c>int → long</c> span map beside a stray <c>[MapIgnore&lt;long&gt;("X")]</c>, or a customized
         ///     pair whose blit this gate refuses because a user converter already owns construction and never

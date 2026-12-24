@@ -234,11 +234,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Returns the pair-scoped explicit renames and NullSubstitute/When extras for the <c>(src → tgt)</c> pair,
-        ///     marking each matching attribute as consumed (for the DWARF056 "matched nothing" check). Round 29 T0.2
-        ///     fix-round-2: callers that only need to ASK whether a pair-scoped rename applies — without deciding
-        ///     resolution, and so without owning the right to mark it consumed — use the non-mutating
-        ///     <see cref="AnyPairProp" /> instead, which shares this method's <see cref="IsPairPropMatch" /> rule.
+        ///     Returns the pair-scoped explicit renames and NullSubstitute/When extras for the <c>(src → tgt)</c> pair. Who maps
+        ///     by them marks them as followed (<see cref="MarkFollowed" />); to read them does not.
         /// </summary>
         private static (List<(string Source, string Target, string? Use, bool AllowNull)> Explicit,
             List<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras)
@@ -253,7 +250,6 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                p.Consumed = true;
                 ex.Add((p.SrcMember, p.TgtMember, p.Use, p.AllowNull));
                 if (p.HasNullSub || p.When is not null || p.KeepDefault)
                 {
@@ -265,12 +261,10 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when some pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c> —
-        ///     the QUERY form of <see cref="MatchPairProps" />, sharing its <see cref="IsPairPropMatch" /> rule
-        ///     but never marking <c>Consumed</c>. For a caller deciding whether to REFUSE a fast path because a
-        ///     directive customizes the pair (round 29 T0.2 fix-round-2): marking it consumed there would be
-        ///     wrong when nothing else ever applies it — that pair-scoped attribute would then silently vanish
-        ///     from the DWARF056 "matched no pair" sweep instead of correctly flagging a directive nothing reads.
+        ///     True when some pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>, by the rule of
+        ///     <see cref="MatchPairProps" />. For a caller deciding whether to REFUSE a fast path because a directive customizes
+        ///     the pair (round 29 T0.2 fix-round-2). It follows nothing, and must not say so: a directive that nothing else
+        ///     applies would vanish from the DWARF056 "matched no pair" sweep instead of being flagged.
         /// </summary>
         private static bool AnyPairProp(List<PairProp> all, ITypeSymbol src, ITypeSymbol tgt)
         {
@@ -289,14 +283,13 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var ig in all)
                 if (IsPairTargetMatch(ig.Target, tgt))
                 {
-                    ig.Consumed = true;
                     set.Add(ig.Member);
                 }
 
             return set;
         }
 
-        /// <summary>Non-mutating query form of <see cref="MatchPairIgnores" /> — see <see cref="AnyPairProp" />'s remarks.</summary>
+        /// <summary>Whether <see cref="MatchPairIgnores" /> would find one — see <see cref="AnyPairProp" />.</summary>
         private static bool AnyPairIgnore(List<PairIgnore> all, ITypeSymbol tgt)
         {
             foreach (var ig in all)
@@ -354,14 +347,13 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var v in all)
                 if (IsPairTargetMatch(v.Target, tgt))
                 {
-                    v.Consumed = true;
                     result.Add((v.Member, v.IsConstant, v.Value, v.Use, v.ConstLiteral));
                 }
 
             return result;
         }
 
-        /// <summary>Non-mutating query form of <see cref="MatchPairValues" /> — see <see cref="AnyPairProp" />'s remarks.</summary>
+        /// <summary>Whether <see cref="MatchPairValues" /> would find one — see <see cref="AnyPairProp" />.</summary>
         private static bool AnyPairValue(List<PairValue> all, ITypeSymbol tgt)
         {
             foreach (var v in all)
@@ -394,7 +386,31 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol source,
             ITypeSymbol target)
         {
+            MarkFollowed(decls, source, target);
             return WithThoseOfTheClass(decls, method is null ? null : DirectivesOn(method, named), source, target);
+        }
+
+        /// <summary>
+        ///     Marks what the class says of the pair as followed. What nothing follows is reported as matching no pair (DWARF056).
+        /// </summary>
+        /// <remarks>
+        ///     Apart from reading it, since not everything that reads follows: a node of a flattened graph leaves out what is
+        ///     ignored for its pair (<see cref="MarkIgnoresFollowed" />), and takes nothing else of what is said of it.
+        /// </remarks>
+        private static void MarkFollowed(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            foreach (var p in decls.PairProps)
+                p.Consumed |= IsPairPropMatch(p, source, target);
+            foreach (var v in decls.PairValues)
+                v.Consumed |= IsPairTargetMatch(v.Target, target);
+            MarkIgnoresFollowed(decls, target);
+        }
+
+        /// <summary>Marks the <c>[MapIgnore&lt;TTarget&gt;]</c>s about <paramref name="target" /> as followed.</summary>
+        private static void MarkIgnoresFollowed(MapperDeclarations decls, ITypeSymbol target)
+        {
+            foreach (var ig in decls.PairIgnores)
+                ig.Consumed |= IsPairTargetMatch(ig.Target, target);
         }
 
         /// <summary>
@@ -419,6 +435,7 @@ namespace DwarfMapper.Generator.Pipeline
                 own = own is null ? first : Over(first, own);
             }
 
+            MarkFollowed(decls, source, target);
             return WithThoseOfTheClass(decls, own, source, target);
         }
 

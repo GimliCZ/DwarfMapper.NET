@@ -324,7 +324,8 @@ the build error `DWARF060` — declare those as named `partial` methods instead.
 `[MapProperty<TSource, TTarget>(...)]`, `[MapIgnore<TTarget>(...)]` and `[MapValue<TTarget>(...)]` declared on the
 class configure a `[GenerateMap]` pair — or an auto-synthesized nested or collection-element pair — wherever that pair
 is mapped, so a fully configured mapper, nested renames included, needs no `partial` method at all. An update-into of
-the pair and a query over it follow them too. An attribute that matches no mapped pair is `DWARF056`.
+the pair and a query over it follow them too, and a node of a `[FlattenGraph]` follows a `[MapIgnore<TTarget>]`, though not
+the other two. An attribute that matches no mapped pair is `DWARF056`.
 
 <!-- snippet: nested-list-config-ergonomic -->
 ```csharp

@@ -606,7 +606,8 @@ A class-level pair-scoped attribute — `[MapProperty<TSource, TTarget>(…)]`, 
 matched no mapped pair, so it silently does nothing (usually a typo'd type argument or a missing
 `[GenerateMap]`). A pair-scoped linkage applies wherever its `(TSource → TTarget)` pair is actually mapped —
 a top-level `[GenerateMap]` pair, an auto-synthesized nested/collection-element pair, an update-into of the
-pair, or a query over it. It is about the pair's members, so a pair of collections, enums or numbers has nothing for it to
+pair, or a query over it. The nodes of a `[FlattenGraph]` follow a `[MapIgnore<TTarget>]` and none of the others, so one of
+those that is about nodes alone is reported here. It is about the pair's members, so a pair of collections, enums or numbers has nothing for it to
 configure: write it for the pair of the elements. **Fix:** add the
 `[GenerateMap<TSource, TTarget>]` (or the mapping that nests it), correct the type arguments, or remove the
 attribute.
@@ -985,8 +986,9 @@ second reason. Its helper would compile, but it copies without tracking: two nod
 each get their own destination list, where the same mapper's plain `Map` keeps them one. The member is left at its
 default and reported, like every other collection leaf.
 
-**Fix:** map the member explicitly (e.g. a `[MapProperty]` binding or a manual assignment in an `AfterMap` hook),
-or use `ReferenceHandling = None` for this mapper if the graph does not need reference preservation.
+**Fix:** leave the member out on purpose with `[MapIgnore<NodeDto>("Tags")]` on the mapper, which an `[AfterMap]` hook of
+the method can still fill, or use `ReferenceHandling = None` for this mapper if the graph does not need reference
+preservation. A `[MapProperty]` for the node's pair does not help: it does not reach the nodes.
 
 ## dwarf076
 **Source and target are the same type** · Warning
@@ -1128,6 +1130,8 @@ line. Say so in a comment — a placeholder that is never observed is fine, one 
 
 Not reported when the chosen constructor carries `[SetsRequiredMembers]`: it has set the member already, so ignoring it
 is legitimate.
+
+A node of a `[FlattenGraph]` takes no `[MapValue]`, so there the member is mapped, or no longer `required`.
 
 **A member that a constructor parameter sets** is reported as well when the parameter has no default, as in every
 positional record: C# has no call that leaves such a parameter out.
@@ -2958,7 +2962,8 @@ flattens the graph again; or a node member of the flattened type itself.
 On data that closes the loop the walk would be entered again from inside itself, with a fresh visited set and no
 depth, until the stack ends - a `StackOverflowException`, which cannot be caught, in every reference-handling
 mode. That is why this is an error. **Fix:** keep that member out of the flattened node - ignore it for the
-node's destination type, or give it a type that does not lead back (an identifier in place of the object).
+node's destination type (`[MapIgnore<NodeDto>("Owner")]` on the mapper), or give it a type that does not lead back (an
+identifier in place of the object).
 
 ## dwarf119
 **A [MapDerivedType] dispatch has no arm for its own instantiable base type** · Error

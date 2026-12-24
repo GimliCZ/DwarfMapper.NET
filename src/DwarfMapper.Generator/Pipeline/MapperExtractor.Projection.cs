@@ -788,7 +788,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // CS9035 in the generated file, as it would be for .Map (ResolveAutoMatchedMembers).
                     if (!setsRequiredMembers && IsRequiredMember(targetType, target.Name))
                     {
-                        diagnostics.Add(place.Report(IgnoredRequired(target.Name, location)));
+                        diagnostics.Add(place.Report(IgnoredRequired(target.Name, true, location)));
                     }
 
                     continue;

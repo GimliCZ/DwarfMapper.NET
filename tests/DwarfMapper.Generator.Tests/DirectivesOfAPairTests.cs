@@ -86,6 +86,8 @@ namespace DwarfMapper.Generator.Tests
             ["a map of a span"] = ("", "", "public partial void MapS(ReadOnlySpan<Item> s, Span<Dst> d);", "{ var into = new Dst[1]; new Mapper().MapS(new Item[] { new() }, into); return into[0]; }"),
             ["a map of a stream"] = ("", "", "public partial IAsyncEnumerable<Dst> MapA(IAsyncEnumerable<Item> s);", "Read.First(new Mapper().MapA(Read.Stream())).GetAwaiter().GetResult()"),
             ["an arm of a dispatch"] = ("", "", "[MapDerivedType(typeof(Item), typeof(Dst))] public partial object MapO(Item i);", "new Mapper().MapO(new Item())"),
+            [ANode] = Flattened(""),
+            [ANode + ", with an arm for it"] = Flattened("[MapDerivedType(typeof(Item), typeof(Dst))]"),
             ["the pair, in a query"] = ("", "", "public partial IQueryable<Dst> MapQ(IQueryable<Item> q);", "new Mapper().MapQ(new[] { new Item() }.AsQueryable()).First()"),
             ["a member, in a query"] = InAQuery(Holding("Item", "new()", "Dst", "")),
             ["a member that may be null, in a query"] = InAQuery(Holding("Item?", "new()", "Dst?", "")),
@@ -97,6 +99,13 @@ namespace DwarfMapper.Generator.Tests
         };
 
         private const string Whole = "public partial HDto MapH(H h);";
+        private const string ANode = "a node of a flattened graph";
+
+        private static (string Types, string OnClass, string Declared, string Mapped) Flattened(string arm)
+        {
+            return ("public class H { public Item P { get; set; } = new(); } public class HDto { public List<Dst> All { get; set; } = default!; }",
+                "", "[FlattenGraph(\"P\", \"All\")] " + arm + " " + Whole, "new Mapper().MapH(new H()).All[0]");
+        }
 
         /// <summary>The same kind of place, in a query over the object that holds it.</summary>
         private static (string Types, string OnClass, string Declared, string Mapped) InAQuery((string Types, string OnClass, string Declared, string Mapped) map)
@@ -172,10 +181,14 @@ namespace DwarfMapper.Generator.Tests
                     rows.Add(map, "ItemDto", Preserve);
                 }
 
-                // Only a class can be written into, member by member.
-                if (map != "the pair, into an object")
+                // Only a class can be written into, member by member, and no constructor makes a node.
+                if (map != "the pair, into an object" && !map.StartsWith(ANode, StringComparison.Ordinal))
                 {
                     rows.Add(map, "ItemRecord", Default);
+                }
+
+                if (map != "the pair, into an object")
+                {
                     rows.Add(map, "ItemStruct", Default);
                 }
             }
@@ -217,6 +230,12 @@ namespace DwarfMapper.Generator.Tests
         private static bool CanBeFollowed(string form, string map, string destination, string mode)
         {
             bool Says(string what) => form.Contains(what, StringComparison.Ordinal);
+
+            // A node takes the members the two types share, save those left out. What gives a member another value does not reach it.
+            if (map.StartsWith(ANode, StringComparison.Ordinal) && !Says("ignored"))
+            {
+                return false;
+            }
 
             if (destination == "ItemRecord" && OnlyForSettable.Any(Says))
             {

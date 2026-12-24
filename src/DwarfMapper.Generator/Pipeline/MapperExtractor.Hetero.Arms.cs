@@ -175,8 +175,8 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool FlatLeafBlockedUnderPreserve(
             FlattenGraphRequest req,
             FlattenGraphAccumulators acc,
-            string leafName,
-            ITypeSymbol leafType,
+            ITypeSymbol nodeDto,
+            (string Name, ITypeSymbol Type) leaf,
             string? leafConv)
         {
             // Round 35: a block-copied or widened collection too. Its helper would compile - it is never
@@ -190,7 +190,10 @@ namespace DwarfMapper.Generator.Pipeline
             acc.Diagnostics.Add(new DiagnosticInfo(
                 DiagnosticDescriptors.FlattenGraphLeafNotFlattened,
                 req.Location,
-                $"[FlattenGraph] cannot flatten member '{leafName}' of type " + $"'{leafType.ToDisplayString()}' under ReferenceHandling = Preserve; it is left " + "at the destination's default. Map the member explicitly, or use " + "ReferenceHandling = None for this mapper."));
+                $"[FlattenGraph] cannot flatten member '{leaf.Name}' of type '{leaf.Type.ToDisplayString()}' under ReferenceHandling = Preserve; it is left " +
+                "at the destination's default. Leave it out on purpose with " +
+                $"[MapIgnore<{nodeDto.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}>(\"{leaf.Name}\")] " +
+                "(an [AfterMap] hook can fill it), or use ReferenceHandling = None for this mapper."));
             return true;
         }
     }

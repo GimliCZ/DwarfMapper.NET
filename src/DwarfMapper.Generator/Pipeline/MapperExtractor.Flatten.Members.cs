@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Model;
@@ -22,7 +23,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Writes the helper that makes one node, unless another walk has: each value that the DTO has a member for, converted, and
-        ///     <see langword="null" /> for what leads to other nodes, which is what <c>[FlattenGraph]</c> gives up.
+        ///     <see langword="null" /> for what leads to other nodes, which is what <c>[FlattenGraph]</c> gives up. A member that is
+        ///     left out is neither: the DTO keeps what it starts out with. The walk goes on through it all the same.
         /// </summary>
         /// <remarks>
         ///     For a walk over one type and for each <c>[MapDerivedType]</c> arm. Each had a writer of its own until round 37, and what was
@@ -35,9 +37,18 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
+            var leftOut = LeftOutOfTheNode(req, node);
             var writable = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
             foreach (var m in WritableMembers(node.Target, req.Compilation, req.Policy.AllowNonPublic))
-                writable[m.Name] = m.Type;
+                if (!leftOut.Contains(m.Name))
+                {
+                    writable[m.Name] = m.Type;
+                }
+                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) &&
+                         !named.InstanceConstructors.Any(ctor => ctor.Parameters.All(p => p.IsOptional) && CtorSetsRequiredMembers(ctor)))
+                {
+                    acc.Diagnostics.Add(IgnoredRequired(m.Name, false, req.Location));
+                }
 
             var dto = TypeNames.Identity(node.Target);
             var sb = new StringBuilder();
@@ -82,7 +93,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out _,
                         out var leafParameter,
                         req.NestedRegistry) ||
-                    FlatLeafBlockedUnderPreserve(req, acc, leaf.Name, leaf.Type, leafConv))
+                    FlatLeafBlockedUnderPreserve(req, acc, node.Target, leaf, leafConv))
                 {
                     continue;
                 }
@@ -116,6 +127,27 @@ namespace DwarfMapper.Generator.Pipeline
             sb.AppendLine("        };");
             sb.AppendLine("    }");
             acc.Synthesized[node.Helper] = new SynthesizedMethod(node.Helper, sb.ToString());
+        }
+
+        /// <summary>
+        ///     The members a node of a flattened graph leaves out, by name: those that an object of its pair leaves out anywhere else,
+        ///     by what the pair's map and the class say, and by <c>IgnoreObsoleteMembers</c>.
+        /// </summary>
+        /// <remarks>
+        ///     Nothing else that is said of the pair reaches a node, so nothing else is marked as followed: a <c>[MapProperty]</c> or a
+        ///     <c>[MapValue]</c> that only a node could follow stays reported.
+        /// </remarks>
+        private static HashSet<string> LeftOutOfTheNode(FlattenGraphRequest req, FlatNode node)
+        {
+            var map = DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target);
+            var said = WithThoseOfTheClass(req.Decls,
+                map is null ? null : DirectivesOn(map, NamedOn(req.Decls, map, node.Source, node.Target)),
+                node.Source,
+                node.Target);
+            MarkIgnoresFollowed(req.Decls, node.Target);
+
+            said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
+            return said.Ignored;
         }
 
         /// <summary>

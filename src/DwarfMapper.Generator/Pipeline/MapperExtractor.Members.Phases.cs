@@ -619,7 +619,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // no DWARF079 — found as pipeline mutant 11484, whose "is not null" flip reported correctly.
                     if (!req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target.Name))
                     {
-                        acc.Diagnostics.Add(IgnoredRequired(target.Name, req.Location));
+                        acc.Diagnostics.Add(IgnoredRequired(target.Name, true, req.Location));
                     }
 
                     continue;

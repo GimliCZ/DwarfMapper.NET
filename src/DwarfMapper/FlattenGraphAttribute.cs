@@ -16,6 +16,12 @@ namespace DwarfMapper
     ///         make the edge-drop explicit — opting into <c>[FlattenGraph]</c> IS the acknowledgment of topology loss.
     ///     </para>
     ///     <para>
+    ///         A member that is ignored for the node's pair, by <see cref="MapIgnoreAttribute{TTarget}" /> or on the pair's own
+    ///         map, is neither mapped nor set to <c>null</c>: it keeps what the node DTO starts out with, and the walk goes on
+    ///         through it all the same. Nothing else that is said of the pair reaches a node, a <c>[MapProperty]</c> or a
+    ///         <c>[MapValue]</c> for example.
+    ///     </para>
+    ///     <para>
     ///         The traversal is deterministic BFS, cycle-safe via a reference-identity visited set
     ///         (<see cref="ReferenceEqualityComparer" />), and AOT-safe (no reflection).
     ///         Null entry → empty collection (no <see cref="NullReferenceException" />).

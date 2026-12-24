@@ -289,6 +289,13 @@ section must stay under 125,000 characters.
   parameter without one is `DWARF079`. Two maps of one pair that say different things about its members, or two queries, are
   `DWARF028` there. Fix: say on a query for the pair how the member is filled in queries, which goes before the map and the
   class.
+- **A node of a `[FlattenGraph]` leaves out what is left out for its pair.** The walk filled a node with every member that the
+  two types share. A `[MapIgnore<NodeDto>]` was reported as matching no pair (`DWARF056`), one on the pair's own map or on a
+  mapper that declares the pair was passed over, and `IgnoreObsoleteMembers` did not reach a node. They hold for the nodes now
+  as they do for any other object of the pair. That goes for a member that leads to other nodes too: an ignored one is no
+  longer set to `null`, but keeps what the DTO starts out with, and the walk goes on through it all the same. An ignored
+  `required` member is `DWARF079`. Fix: where the nodes should have a member that the pair's other maps leave out, flatten the
+  graph in a mapper of its own.
 
 ### New diagnostics
 
@@ -533,6 +540,9 @@ section must stay under 125,000 characters.
   the whole mapper from being generated. It is `DWARF028` now, which withholds that query alone.
 - **A report about a member of an object inside a query names the way to it.** `DWARF010`, `DWARF017`, `DWARF024`, `DWARF028`
   and `DWARF079` gave the member's name alone, `Id` for `One.Id`, which may be a name of the projected object too.
+- **What `DWARF075` and `DWARF118` advise for a node of a `[FlattenGraph]` works.** `DWARF118` says to ignore the member that
+  leads back for the node's destination type, which nodes did not follow. `DWARF075` said to map the member explicitly, for
+  which a node has no way; it names the `[MapIgnore<NodeDto>]` that says the member is left out on purpose.
 - **`DWARF090` no longer says that a `[MapIgnore]` on the mapper does not reach the elements of a span or stream map when it
   does.** Where the mapper declares a map of the element pair, the ignore holds for the elements too. The warning denied it,
   and advised a `[MapIgnore<Dst>]` for what had been done.

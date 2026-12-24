@@ -83,8 +83,8 @@ namespace DwarfMapper
     ///     Ignores a destination member of <typeparamref name="TTarget" /> <b>from the class</b>, for any pair that maps
     ///     to <typeparamref name="TTarget" /> — the pair-scoped counterpart of the method-level
     ///     <see cref="MapIgnoreAttribute" />. Use it to suppress the completeness error (<c>DWARF001</c>) for a member
-    ///     of a <c>[GenerateMap]</c> or nested pair without writing a <c>partial</c> method. A pair-scoped attribute
-    ///     that matches no mapped pair is <c>DWARF056</c>.
+    ///     of a <c>[GenerateMap]</c> or nested pair without writing a <c>partial</c> method. A node of a
+    ///     <c>[FlattenGraph]</c> follows it too. A pair-scoped attribute that matches no mapped pair is <c>DWARF056</c>.
     /// </summary>
     /// <typeparam name="TTarget">The destination type whose member is ignored.</typeparam>
     [DwarfSurface(SurfaceCategory.ConsumerDirective)]
