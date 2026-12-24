@@ -47,7 +47,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     writable[m.Name] = m.Type;
                 }
-                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) && !IsMadeWithItsRequiredMembers(named, req.Compilation))
+                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) && !IsMadeWithItsRequiredMembers(named, req.NestedRegistry.Place))
                 {
                     acc.Diagnostics.Add(IgnoredRequired(m.Name, false, req.Location));
                 }
@@ -194,10 +194,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <paramref name="type" />. C# calls the one without parameters. Where there is none that it could call from here, it calls
         ///     one that has a default for each, and after that one that takes any number of values (<c>params</c>).
         /// </summary>
-        private static bool IsMadeWithItsRequiredMembers(INamedTypeSymbol type, Compilation compilation)
+        private static bool IsMadeWithItsRequiredMembers(INamedTypeSymbol type, CodePlace place)
         {
             return type.InstanceConstructors
-                .Where(ctor => ctor.Parameters.All(p => p.IsOptional || p.IsParams) && compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
+                .Where(ctor => ctor.Parameters.All(p => p.IsOptional || p.IsParams) && place.Reaches(ctor))
                 .OrderBy(ctor => ctor.Parameters.Any(p => p.IsParams))
                 .ThenBy(ctor => ctor.Parameters.Length)
                 .Take(1)

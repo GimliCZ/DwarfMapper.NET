@@ -30,6 +30,15 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Whether the code can call <paramref name="method" />. Asked of the assembly, no constructor of a type that is hidden in
+        ///     the one around the mapper could be called.
+        /// </summary>
+        public bool Reaches(IMethodSymbol method)
+        {
+            return File.IsAccessible(Position, method);
+        }
+
+        /// <summary>
         ///     Whether C# finds a method of <paramref name="t" /> for <paramref name="call" /> that gives a <paramref name="result" />.
         ///     It finds none where the type implements an interface explicitly, and it may find another one, whose result is not the
         ///     one that is wanted. A retired method is CS0618 in a file that the consumer cannot change; called through the interface

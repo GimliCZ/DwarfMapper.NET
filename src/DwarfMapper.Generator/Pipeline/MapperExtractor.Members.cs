@@ -825,7 +825,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(StaleAllowNull(a, location));
                 }
 
-            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args, compilation) : [];
+            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args, nestedRegistry.Place) : [];
             return allOk;
 
             // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
@@ -864,7 +864,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     its parameters decide whether another could: a default that is written means the same as one that is left out. One that
         ///     does not (<see cref="DiffersWhenItIsWritten" />) is written only where another would be called for the rest.
         /// </remarks>
-        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given, Compilation compilation)
+        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given, CodePlace place)
         {
             var others = ctor.ContainingType.InstanceConstructors.Where(other => !SymbolEqualityComparer.Default.Equals(other, ctor)).ToList();
             if (!others.Exists(other => Takes(other, given)))
@@ -892,12 +892,12 @@ namespace DwarfMapper.Generator.Pipeline
             // Of two parameters that take the same value, C# prefers the one whose type converts to the other's.
             bool IsAsClose(IMethodSymbol other, List<MemberMap> arguments)
             {
-                return compilation.IsSymbolAccessibleWithin(other, compilation.Assembly) &&
+                return place.Reaches(other) &&
                        arguments.TrueForAll(argument =>
                        {
                            var parameter = other.Parameters.First(p => IsFor(argument, p));
                            return parameter.RefKind is not (RefKind.Ref or RefKind.Out) &&
-                                  HasImplicitConversion(compilation, parameter.Type, ctor.Parameters.First(p => IsFor(argument, p)).Type);
+                                  HasImplicitConversion(place.File.Compilation, parameter.Type, ctor.Parameters.First(p => IsFor(argument, p)).Type);
                        });
             }
 

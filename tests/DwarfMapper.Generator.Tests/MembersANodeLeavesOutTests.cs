@@ -334,6 +334,25 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(reported == 0, errors.Length == 0);
         }
 
+        /// <summary>The constructor of a node that only the mapper sees is one that the mapper calls. It was taken for one that nobody can.</summary>
+        [Theory]
+        [InlineData("private")]
+        [InlineData("protected")]
+        public void The_constructor_of_a_hidden_node_sets_them_too(string hidden)
+        {
+            Assert.Equal("3", GeneratorTestHarness.RunProbe(Head + $$"""
+                public partial class Probe
+                {
+                    {{hidden}} class Node { public int Id { get; set; } public int Number { get; set; } = 5; }
+                    {{hidden}} class NodeDto { public int Id { get; set; } public required int Number { get; set; } [SetsRequiredMembers] public NodeDto() { Number = 3; } }
+                    {{hidden}} class Root { public Node Entry { get; set; } = new(); }
+                    {{hidden}} class RootDto { public List<NodeDto> All { get; set; } = new(); }
+                    [DwarfMapper] [MapIgnore<NodeDto>("Number")] private partial class M { [FlattenGraph("Entry", "All")] public partial RootDto Map(Root r); }
+                    public static string Run() => new M().Map(new Root()).All.Single().Number.ToString();
+                }
+                """));
+        }
+
         /// <summary><c>IgnoreObsoleteMembers</c> retires a node's member as it does any other, unless a directive for the pair names it.</summary>
         [Theory]
         [InlineData("", "", "", "5, none")]

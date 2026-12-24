@@ -230,6 +230,43 @@ namespace DwarfMapper.Generator.Tests
                                                            "[System.Runtime.CompilerServices.CallerMemberName] string label = \"default\") { Label = label; } public int Id { get; set; } public string Label { get; } }", "", "Label")));
         }
 
+        /// <summary>
+        ///     Which constructors a call can mean is asked from where the call stands. Those of a type that only the mapper sees, hidden
+        ///     in the one around it or in the mapper, were asked for from outside, where nobody can call them.
+        /// </summary>
+        [Theory]
+        [InlineData("private", "public", "default")]
+        [InlineData("protected", "public", "default")]
+        [InlineData("private protected", "internal", "default")]
+        [InlineData("private", "private", "Map")]
+        [InlineData("private", "protected", "Map")]
+        [InlineData("in the mapper", "public", "default")]
+        [InlineData("in the mapper", "private", "Map")]
+        public void It_is_the_same_for_a_type_that_only_the_mapper_sees(string hidden, string another, string expected)
+        {
+            var inTheMapper = hidden == "in the mapper";
+            var types = $$"""
+                {{(inTheMapper ? "private" : hidden)}} class Src { public int Id { get; set; } = 1; }
+                {{(inTheMapper ? "private" : hidden)}} class Dst
+                {
+                    {{another}} Dst(int id) { Label = "another"; }
+                    [DwarfMapperConstructor] public Dst(int id, [System.Runtime.CompilerServices.CallerMemberName] string label = "default") { Label = label; }
+                    public int Id { get; set; }
+                    public string Label { get; }
+                }
+                """;
+            Assert.Equal(expected, Run($$"""
+                using DwarfMapper;
+                namespace Demo;
+                public partial class Probe
+                {
+                    {{(inTheMapper ? "" : types)}}
+                    [DwarfMapper] private partial class M { {{(inTheMapper ? types : "")}} private partial Dst Map(Src s); public string Label() => Map(new Src()).Label; }
+                    public static string Run() => new M().Label();
+                }
+                """));
+        }
+
         /// <summary>What the compiler fills in by the call, and what it wants a variable for, is not the same when it is written.</summary>
         [Theory]
         [InlineData("[System.Runtime.CompilerServices.CallerMemberName] string label = \"default\"")]
