@@ -371,11 +371,11 @@ would break that, and the message says which of them it found.
 method: another reference to the same object would get a counterpart of its own, and a cycle through it would not be
 reconnected. **Fix:** map the member without naming a method.
 
-**One call would map objects of a pair in two ways.** What `[MapIgnore]`, `[MapProperty]` and the other directives on a
-mapping method say holds for the members, elements and dictionary values of its pair inside the object it maps. The rest
-of the mapper maps the pair without them when a member names the method with `Use`, or when it takes further parameters
-and so is called by nobody but you. An object that one call reaches both inside and outside would get the counterpart
-that is made first, whichever that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one,
+**One call would map objects of a pair in two ways.** A map that a member names with `Use`, or that takes further
+parameters and so is called by nobody but you, follows its `[MapIgnore]`, `[MapProperty]` and other directives for the
+members, elements and dictionary values of its pair inside the object it makes, and the rest of the mapper maps the pair
+without them. An object that one call reaches both inside and outside would get the counterpart that is made first,
+whichever that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one,
 is no reason. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
 `[MapProperty<TSource, TTarget>("…", "…")]`), or declare another mapping method for the pair: the objects inside are
 mapped by that one then.
