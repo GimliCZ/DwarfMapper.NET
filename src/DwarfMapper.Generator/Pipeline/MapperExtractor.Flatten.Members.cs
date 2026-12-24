@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Core;
+using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
 
@@ -32,14 +33,16 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static void WriteFlatNode(FlattenGraphRequest req, FlattenGraphAccumulators acc, FlatNode node)
         {
+            // Asked first: the helper can be there from a walk that stands on a map of the pair, and has no other to follow.
+            var members = WritableMembers(node.Target, req.Compilation, req.Policy.AllowNonPublic).ToList();
+            var leftOut = LeftOutOfTheNode(req, acc.Diagnostics, node, members);
             if (acc.Synthesized.ContainsKey(node.Helper))
             {
                 return;
             }
 
-            var leftOut = LeftOutOfTheNode(req, node);
             var writable = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
-            foreach (var m in WritableMembers(node.Target, req.Compilation, req.Policy.AllowNonPublic))
+            foreach (var m in members)
                 if (!leftOut.Contains(m.Name))
                 {
                     writable[m.Name] = m.Type;
@@ -134,19 +137,55 @@ namespace DwarfMapper.Generator.Pipeline
         ///     by what the pair's map and the class say, and by <c>IgnoreObsoleteMembers</c>.
         /// </summary>
         /// <remarks>
-        ///     Nothing else that is said of the pair reaches a node, so nothing else is marked as followed: a <c>[MapProperty]</c> or a
-        ///     <c>[MapValue]</c> that only a node could follow stays reported.
+        ///     <para>
+        ///         Nothing else that is said of the pair reaches a node, so nothing else is marked as followed: a <c>[MapProperty]</c> or a
+        ///         <c>[MapValue]</c> that only a node could follow stays reported.
+        ///     </para>
+        ///     <para>
+        ///         A walk that stands on a map of the pair goes by that map. For any other the pair can have two, and where one gives a value
+        ///         that the other leaves out, a node cannot follow both (DWARF034). What leads to other nodes neither of them gives to a
+        ///         node, so there one ignore is enough.
+        ///     </para>
         /// </remarks>
-        private static HashSet<string> LeftOutOfTheNode(FlattenGraphRequest req, FlatNode node)
+        private static HashSet<string> LeftOutOfTheNode(FlattenGraphRequest req, List<DiagnosticInfo> diagnostics, FlatNode node, List<(string Name, ITypeSymbol Type)> members)
         {
-            var map = DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target);
+            MarkIgnoresFollowed(req.Decls, node.Target);
+            var maps = (SymbolEqualityComparer.Default.Equals(req.SourceType, node.Source) && SymbolEqualityComparer.Default.Equals(req.TargetType, node.Target) &&
+                        DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target) is { } itself
+                    ? [itself]
+                    : DeclaredMapsFor(req.Decls, node.Source, node.Target))
+                .Select(map => (map.Name, LeavesOut: LeftOutBy(req, map, node)))
+                .ToList();
+            if (maps.Count == 0)
+            {
+                return LeftOutBy(req, null, node);
+            }
+
+            var start = diagnostics.Count;
+            foreach (var (name, _) in node.Leaves.Where(leaf => members.Exists(member => member.Name == leaf.Name)))
+                if (maps.Find(map => map.LeavesOut.Contains(name)).Name is { } without && maps.Find(map => !map.LeavesOut.Contains(name)).Name is { } with)
+                {
+                    var (source, target) = (Written(node.Source), Written(node.Target));
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
+                        req.Location,
+                        $"[FlattenGraph] makes a '{target}' of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
+                        $"let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<{target}>(\"{name}\")] if its nodes are to leave it out"));
+                }
+
+            DiagnosticInfo.DropRepeats(diagnostics, start);
+            return new HashSet<string>(maps.SelectMany(map => map.LeavesOut), IgnoreNameComparer);
+
+            static string Written(ITypeSymbol type) => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        }
+
+        /// <summary>The members that <paramref name="map" /> leaves out, or the class for a pair that has no map (<see langword="null" />).</summary>
+        private static HashSet<string> LeftOutBy(FlattenGraphRequest req, IMethodSymbol? map, FlatNode node)
+        {
             var said = WithThoseOfTheClass(req.Decls,
                 map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, node.Source, node.Target)),
                 node.Source,
                 node.Target,
                 req.Policy.AllowNonPublic);
-            MarkIgnoresFollowed(req.Decls, node.Target);
-
             said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
             return said.Ignored;
         }

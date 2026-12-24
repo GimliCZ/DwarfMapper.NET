@@ -299,8 +299,9 @@ section must stay under 125,000 characters.
   mapper that declares the pair was passed over, and `IgnoreObsoleteMembers` did not reach a node. They hold for the nodes now
   as they do for any other object of the pair. That goes for a member that leads to other nodes too: an ignored one is no
   longer set to `null`, but keeps what the DTO starts out with, and the walk goes on through it all the same. An ignored
-  `required` member is `DWARF079`. Fix: where the nodes should have a member that the pair's other maps leave out, flatten the
-  graph in a mapper of its own.
+  `required` member is `DWARF079`. Where the mapper has two maps for the pair and only one of them leaves a member out, a node
+  cannot follow both, and the walk is refused (`DWARF034`). Fix: where the nodes should have a member that the pair's maps
+  leave out, or the two maps are to differ, flatten the graph in a mapper of its own.
 - **A `[MapIgnore]` beside a directive that writes into the member is `DWARF012`.** Beside a `[MapProperty]` for the member
   itself it always was. A path into the member, `[MapProperty("Town", "Address.City")]` beside `[MapIgnore("Address")]`, and a
   `[FlattenGraph]` that fills it were followed and the ignore was not, without a word. That goes for two directives of one

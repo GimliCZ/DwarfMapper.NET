@@ -444,6 +444,12 @@ The walk fills each node member by member and calls neither a constructor nor a 
 nothing to fill - a number, an enum, `string`, `object`, a struct without a settable member - is refused, because every
 node would come out as its default. An arm of a mixed graph with such a target is [`DWARF035`](#dwarf035).
 
+A node leaves out what is ignored for its pair, by the pair's map or on the class. Where the mapper has two maps for the pair
+and only one of them leaves out a member that the walk would fill, a node cannot follow both, and the walk is refused. **Fix:**
+let the two agree, or flatten the graph in a mapper of its own, where a `[MapIgnore<TTarget>("Member")]` says what the nodes
+leave out. A walk on a method that maps the nodes' own pair goes by that method. And for a member that leads to other nodes one
+ignore is enough, since no map gives it to a node.
+
 ## dwarf035
 **Invalid [MapDerivedType] configuration** · Error
 
