@@ -385,6 +385,8 @@ section must stay under 125,000 characters.
   the signature of a converter, and a method for one value is used by its signature. A collection is mapped element by
   element all the same, which nothing said. The hint names the method and, where a `[MapProperty]` can name a converter, the
   way to have it called. What is mapped does not change.
+- **A list or an array made from an `ImmutableArray<T>` is allocated at its size.** A struct that is a collection was taken for
+  one that does not say how many it holds, so a list grew as it was filled, and the struct was boxed to be asked for an array.
 
 ### Fixed
 

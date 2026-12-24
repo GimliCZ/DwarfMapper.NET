@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using Xunit;
 
 namespace DwarfMapper.Generator.Tests
@@ -60,6 +61,26 @@ namespace DwarfMapper.Generator.Tests
             // EmitsCompilableCode fails on ANY compiler diagnostic in the generated tree, which is exactly the
             // CS0411/CS1061 this regression is about.
             GeneratorAssert.EmitsCompilableCode(Source(targetType));
+        }
+
+        /// <summary>
+        ///     A struct says how many it holds as a class does, once it is out of the nullable. It was taken for one that does
+        ///     not (round 37, found by the registry, which asked it): a list was made without a size and grew as it was
+        ///     filled, and for an array the <c>ImmutableArray&lt;T&gt;</c> was boxed to be asked the number.
+        /// </summary>
+        [Theory]
+        [InlineData("int[]", "var __r = new int[src.GetValueOrDefault().Length];")]
+        [InlineData("decimal[]", "var __r = new decimal[src.GetValueOrDefault().Length];")]
+        [InlineData("List<decimal>", "var __n = src.GetValueOrDefault().Length;")]
+        [InlineData("List<string>", "new global::System.Collections.Generic.List<string>(src.GetValueOrDefault().Length);")]
+        [InlineData("ISet<long>", "new global::System.Collections.Generic.HashSet<long>(src.GetValueOrDefault().Length);")]
+        [InlineData("IEnumerable<long>", "var __a = new long[src.GetValueOrDefault().Length];")]
+        public void What_is_made_of_an_ImmutableArray_has_its_size_from_the_start(string targetType, string made)
+        {
+            var (_, generated) = GeneratorTestHarness.Run(Source(targetType));
+
+            Assert.Contains(made, generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("TryGetNonEnumeratedCount", generated, StringComparison.Ordinal);
         }
     }
 }

@@ -520,8 +520,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return shape.Count switch
             {
-                CountKind.Length => "src.Length",
-                CountKind.Count => "src.Count",
+                CountKind.Length => shape.SourceExpr + ".Length",
+                CountKind.Count => shape.SourceExpr + ".Count",
                 _ => ""
             };
         }
@@ -543,7 +543,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
                 else if (shape.Count != CountKind.None)
                 {
-                    var countExpr = shape.Count == CountKind.Length ? "src.Length" : "src.Count";
+                    var countExpr = CapacityArg(shape);
                     var arrayAlloc = ArrayNewExpr(e.Elem, countExpr);
                     e.Writer.Line("if (" + e.SourceIsNone + ") return " + emptyExpr + ";");
                     if (registerBeforeFill)
@@ -1664,11 +1664,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 Target = target;
                 SourceIsArray = sourceIsArray;
-                // A struct source is wrapped as Nullable<T> by the emitted parameter type, and Nullable<T> exposes
-                // neither Count nor Length — so no cheap count is reachable. Downgrade to None and let the emitters
-                // take their buffered unknown-count path. Costs one buffer for a rare shape; the alternative emits
-                // `src.Count` on a Nullable<> and does not compile (CS1061).
-                Count = sourceIsValueType ? CountKind.None : count;
+                Count = count;
                 SourceIsValueType = sourceIsValueType;
             }
 
