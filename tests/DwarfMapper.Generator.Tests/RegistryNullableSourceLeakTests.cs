@@ -272,6 +272,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("IEqualityComparer<string?>", "IEqualityComparer<string>", "Dst")]
         [InlineData("KeyValuePair<int, string?>", "KeyValuePair<int, string>", "Dst")]
         [InlineData("ImmutableArray<string?>?", "ImmutableArray<string>?", "Dst")]
+        [InlineData("System.Func<string?[]>", "System.Func<string[]>", "Dst")]
         [InlineData("string", "string?", "Src")]
         [InlineData("string", "object?", "Src")]
         [InlineData("string", "System.Net.IPAddress?", "Src")]
@@ -283,6 +284,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("IEqualityComparer<string>", "IEqualityComparer<string?>", "Src")]
         [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "Src")]
         [InlineData("ImmutableArray<string>?", "ImmutableArray<string?>?", "Src")]
+        [InlineData("System.Func<string[]>", "System.Func<string?[]>", "Src")]
         [InlineData("string", "string?", "")]
         [InlineData("Doc", "DocDto?", "")]
         [InlineData("List<string>", "List<string?>", "")]
@@ -298,7 +300,7 @@ namespace DwarfMapper.Generator.Tests
                     "Dictionary<int, @>", "IReadOnlyDictionary<int, @>", "ImmutableDictionary<int, @>", "List<List<@>>", "ImmutableList<ImmutableList<@>>", "Dictionary<int, @[]>"
                 }.Select(shape => (shape, shape)),
                 ("HashSet<@>", "ImmutableHashSet<@>"), ("ImmutableHashSet<@>", "HashSet<@>"), ("List<@>", "ImmutableHashSet<@>"), ("Dictionary<int, @>", "ImmutableDictionary<int, @>"),
-                ("Dictionary<string, @>", "Dictionary<string, @>")
+                ("Dictionary<string, @>", "Dictionary<string, @>"), ("Dictionary<ImmutableList<@>, int>", "Dictionary<ImmutableList<@>, int>")
             ];
             var source = $$"""
                 using System.Collections.Generic;
@@ -352,6 +354,27 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("__item!", generated, StringComparison.Ordinal);
         }
 
+        /// <summary>What nobody can change, and what is no collection, is assigned whole. The report names the outermost place in it.</summary>
+        [Theory]
+        [InlineData("Lazy<@[]>", "element")]
+        [InlineData("Lazy<FrozenDictionary<string, @>>", "element")]
+        [InlineData("FrozenDictionary<string, @>", "value")]
+        [InlineData("FrozenDictionary<string, ImmutableList<@>>", "value")]
+        public void A_null_inside_what_is_assigned_whole_is_reported_where_it_stands(string type, string place)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            var source = "using System;\nusing System.Collections.Frozen;\nusing System.Collections.Immutable;\nusing DwarfMapper;\nnamespace T;\n" +
+                         "[MapTo(typeof(Dst))] public class Src { public " + type.Replace("@", "string?", StringComparison.Ordinal) + " Tag { get; set; } = null!; }\n" +
+                         "public class Dst { public " + type.Replace("@", "string", StringComparison.Ordinal) + " Tag { get; set; } = null!; }\n";
+
+            var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(source, NullableContextOptions.Enable);
+
+            Assert.StartsWith("The source " + place + " mapped into 'Tag' is a nullable reference",
+                Assert.Single(diagnostics).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Contains("source.Tag", generated, StringComparison.Ordinal);
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true));
+        }
+
         [Theory]
         [InlineData(DictionaryValue)]
         [InlineData(DictionaryInterfaceValue)]
@@ -389,7 +412,7 @@ namespace DwarfMapper.Generator.Tests
         public void A_covariant_widening_needs_neither_the_forgiveness_nor_the_report()
         {
             // Func<string> into Func<string?>: covariant in nullability, so C# has nothing to say and neither do we. An
-            // array is covariant too, and what is cloned of it needs nothing either.
+            // array is covariant too, inside another type as well, and what is cloned of it needs nothing either.
             const string source = """
                                   using System;
                                   using DwarfMapper;
@@ -398,11 +421,13 @@ namespace DwarfMapper.Generator.Tests
                                   public class Src
                                   {
                                       public Func<string> Tag { get; set; } = () => "";
+                                      public Func<string[]> Names { get; set; } = Array.Empty<string>;
                                       public string[] Tags { get; set; } = Array.Empty<string>();
                                   }
                                   public class Dst
                                   {
                                       public Func<string?> Tag { get; set; } = () => "";
+                                      public Func<string?[]> Names { get; set; } = Array.Empty<string?>;
                                       public string?[] Tags { get; set; } = Array.Empty<string?>();
                                   }
                                   """;
@@ -411,6 +436,7 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.DoesNotContain(diagnostics, x => x.Id == "DWARFR15");
             Assert.Contains("Tag = source.Tag,", generated, StringComparison.Ordinal);
+            Assert.Contains("Names = source.Names,", generated, StringComparison.Ordinal);
             Assert.Contains("(string?[])src.Clone();", generated, StringComparison.Ordinal);
             Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true));
         }
@@ -435,6 +461,8 @@ namespace DwarfMapper.Generator.Tests
             Assert.StartsWith("Member 'Name' of nested type 'Child' is a nullable reference",
                 d.GetMessage(CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
+            // The registry reads [MapProperty] on the [MapTo] source alone, so there is none to advise here.
+            Assert.DoesNotContain("AllowNull", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             Assert.Contains("Name = s.Name!", generated, StringComparison.Ordinal);
         }
 
