@@ -382,6 +382,15 @@ section must stay under 125,000 characters.
   a method that copies it.
 - **`[MapTo]` does not take a `string` for a list of its characters.** `"red"` became `["r", "e", "d"]` in a `string[]` without
   a word. It is DWARFR05 now, as the class model refuses it.
+- **The `[MapTo]` registry reads the directives on the members of a nested type.** It followed those on the type that a map
+  begins at. On a type met inside it, as a member or as the element of a list or an array, a `[MapProperty]` and a
+  `[MapIgnore]` were passed over without a word, and the members went by their own names. They hold there now as they do at
+  the type's own `[MapTo]`: one directive for every target, stacked ones by the targets that this `[MapTo]` lists. Where the
+  target is none of those, stacked directives with a `[MapIgnore]` among them are `DWARFR04` (Error), as they are on a type
+  without a `[MapTo]`. A destination member whose source is left out is `DWARFR02`, a name that the destination does not have
+  `DWARFR17`. `AllowNull = true` accepts a null there as well. On a type that hosts the map into itself
+  (`[GenerateMap<Order, OrderDto>]` on `OrderDto`) the directives speak of that map and are still not read here. Fix: remove
+  the directive where the member should go by its own name.
 
 ### New diagnostics
 

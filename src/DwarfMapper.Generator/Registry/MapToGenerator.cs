@@ -139,95 +139,23 @@ namespace DwarfMapper.Generator.Registry
             var nullAsNull = MapperExtractor.ReadNullCollections(assemblyOptions) == NullCollectionsBehavior.AsNull;
             var resolver = new Resolver(CodePlace.Beside(ctx.SemanticModel), diags, location, nullAsNull);
 
-            // Declared targets across all [MapTo] attributes, in declaration order.
-            var targets = new List<INamedTypeSymbol>();
-            foreach (var attr in ctx.Attributes)
-            {
-                if (attr.ConstructorArguments.Length != 1)
-                {
-                    continue;
-                }
-
-                foreach (var tc in attr.ConstructorArguments[0].Values)
-                    if (tc.Value is INamedTypeSymbol t)
-                    {
-                        targets.Add(t);
-                    }
-            }
-
+            var targets = TargetsOf(ctx.Attributes);
             var targetCount = targets.Count;
 
             // Per-member directives in source order; each aligns positionally to a [MapTo] target.
             var members = new List<(ISymbol Symbol, ITypeSymbol Type, List<MemberDirective> Directives)>();
-            foreach (var (srcSym, _, srcType) in MemberFacts.Readable(source, RegistryCompilation, RegistryAllowNonPublic))
+            foreach (var (symbol, _, type) in MemberFacts.Readable(source, RegistryCompilation, RegistryAllowNonPublic))
             {
-                var directives = MemberDirectives.Read(srcSym);
-
-                // TWO arities can be wrong here and only one of them was checked. The second — how many values
-                // ONE [MapProperty] carries — reached this loop as a directive with no name at all, because
-                // ParseDirectives reads a name only off a one-argument application and yields null for anything
-                // else; the member then fell back to binding its OWN name a few lines below. So the caller who
-                // wrote the class model's two-name METHOD form on a registry member got a binding they did not
-                // ask for, or (where the fallback happened to satisfy the destination) exactly the mapping they
-                // would have had with no attribute at all — and in neither case a word from the build.
-                //
-                // Same descriptor, deliberately: DWARFR04's TITLE already says "the value count does not match
-                // the targets", which is precisely this statement made about one attribute's values rather than
-                // about how many attributes were stacked. (The MessageFormat itself is a report-time pass-through
-                // now — each branch below composes its own remedy — but the one descriptor covers both mistakes.)
-                // Checked BEFORE the stacked-count rule so a member that gets both wrong reports the arity that is
-                // actually the mistake, and reported once either way.
-                if (HasNonMemberFormMapProperty(directives))
+                var directives = MemberDirectives.Read(symbol);
+                var shown = "'" + symbol.Name + "'";
+                if (!resolver.CanFollow(directives, shown, targetCount, location))
                 {
-                    diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyArity,
-                        location,
-                        $"[MapProperty] on '{srcSym.Name}' uses the [DwarfMapper] class model's two-argument " + "method form; the registry's member form takes only the single destination name this " + "member supplies — drop the first argument."));
-                    hasError = true;
-                    directives = new List<MemberDirective>();
-                }
-                else if (directives.Count > 1 && targetCount > 0 && directives.Count != targetCount)
-                {
-                    diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyArity,
-                        location,
-                        $"[MapProperty] on '{srcSym.Name}' must have either one value (all targets) or exactly " + "one value per [MapTo] target, in order."));
                     hasError = true;
                     directives = new List<MemberDirective>();
                 }
 
-                // The [MapIgnore] half of the arity question, decided with B15 (round 22 W1): an argument on the
-                // registry's member-form [MapIgnore] was accepted and DISCARDED — the annotated member was
-                // ignored, the argument named nothing, and nobody said so, while the identical text on a
-                // co-located host member is refused as DWARF089. A Warning that keeps the behaviour: the ignore
-                // still acts (so `continue` below is untouched), the discard is just no longer silent.
-                foreach (var d in directives)
-                    if (d.Ignore && d.ArgumentCount != 0)
-                    {
-                        var written = d.Name is null ? "[MapIgnore(…)]" : $"[MapIgnore(\"{d.Name}\")]";
-                        diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapIgnoreArgumentNotRead,
-                            d.Loc ?? location,
-                            $"{written} on '{srcSym.Name}' carries an argument the [MapTo] registry does not read: " +
-                            "the registry's member form ignores the ANNOTATED source member itself, so the " +
-                            "argument names nothing here (the member is still ignored). Write the bare " +
-                            "[MapIgnore], or map the pair with the [DwarfMapper] class model, where " +
-                            "[MapIgnore(\"Member\")] names a destination member to exclude."));
-                    }
-
-                // The [MapProperty] half of B15's rule (DWARFR16): the member form's named arguments other than AllowNull
-                // are class-model features this front door does not read, and discarding them in silence meant a
-                // converter, a guard or a substitute the caller wrote simply did not happen.
-                foreach (var d in directives)
-                    if (!d.Ignore && UnreadNamedArguments(d) is { } unread)
-                    {
-                        var one = unread.IndexOf(" and ", StringComparison.Ordinal) < 0;
-                        diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyArgumentNotRead,
-                            d.Loc ?? location,
-                            $"[MapProperty(\"{d.Name ?? "…"}\", …)] on '{srcSym.Name}' sets {unread}, which the [MapTo] " +
-                            $"registry does not read: the member is mapped as if {(one ? "it were" : "they were")} not " +
-                            "written. Map the pair with the [DwarfMapper] class model, where [MapProperty] honours " +
-                            $"{(one ? "it" : "them")}, or remove {(one ? "it" : "them")}."));
-                    }
-
-                members.Add((srcSym, srcType, directives));
+                resolver.ReportUnreadArguments(directives, shown);
+                members.Add((symbol, type, directives));
             }
 
             var plans = new List<TargetPlan>();
@@ -284,7 +212,7 @@ namespace DwarfMapper.Generator.Registry
 
                 var targetFqn = TypeNames.Identity(target);
                 var given = new List<Given>(members.Count);
-                foreach (var m in members) given.Add(new Given(m.Symbol, m.Type, Said(m.Directives, ti)));
+                foreach (var m in members) given.Add(new Given(m.Symbol, m.Type, Said(m.Directives, ti), true));
 
                 var assignments = new List<Assignment>();
                 if (!resolver.Fill(new Filled(source, target, false), given, explicitOnly, assignments))
@@ -610,8 +538,11 @@ namespace DwarfMapper.Generator.Registry
             EquatableArray<DiagnosticInfo> Diagnostics,
             bool HasError) : IEquatable<Model>;
 
-        /// <summary>A readable member of a source, with what the directives on it say of one target: nothing is <c>null</c>.</summary>
-        private readonly record struct Given(ISymbol Symbol, ITypeSymbol Type, MemberDirective? Said);
+        /// <summary>
+        ///     A readable member of a source, with what the directives on it say of one target (<c>null</c>: nothing), and whether
+        ///     the registry reads the directives on it at all.
+        /// </summary>
+        private readonly record struct Given(ISymbol Symbol, ITypeSymbol Type, MemberDirective? Said, bool IsRead);
 
         /// <summary>
         ///     An object the registry fills from the members of another one: the <c>[MapTo]</c> target at the top, the object of
@@ -623,21 +554,65 @@ namespace DwarfMapper.Generator.Registry
             public string From => Nested ? "s" : "source";
 
             /// <summary>
-            ///     How a report calls a member of the source. Every registry diagnostic stands at the <c>[MapTo]</c> source, so a
-            ///     bare "Source member 'Name'" of a nested type would point at a member that type may not even have.
+            ///     How a report calls a member of the source. Most registry diagnostics stand at the <c>[MapTo]</c> source, so a
+            ///     bare 'Name' of a nested type would point at a member that type may not even have.
             /// </summary>
-            public string Subject(string member)
+            public string Shown(string member)
             {
-                return Nested ? "Member '" + member + "' of nested type '" + Source.Name + "'" : "Source member '" + member + "'";
+                return Nested ? "'" + member + "' of nested type '" + Source.Name + "'" : "'" + member + "'";
             }
 
-            /// <summary>What to do about a value that would be lost on the read-only <paramref name="member" /> (DWARFR18).</summary>
-            public string WayOutOfTheLoss(string member)
+            /// <summary><see cref="Shown" />, as the beginning of a sentence.</summary>
+            public string Subject(string member)
             {
-                return Nested
-                    ? "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + Target.Name + ">(\"" + member + "\")] states that losing it is intentional"
-                    : "write [MapIgnore] on the source member if that is intentional";
+                return (Nested ? "Member " : "Source member ") + Shown(member);
             }
+
+            /// <summary>What to do about a value that would be lost on the read-only member it is meant for (DWARFR18).</summary>
+            public string WayOutOfTheLoss(Given lost)
+            {
+                var member = lost.Symbol.Name;
+                return lost.IsRead
+                    ? "write [MapIgnore] on " + (Nested ? Shown(member) : "the source member") + " if that is intentional"
+                    : "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + Target.Name + ">(\"" + member + "\")] states that losing it is intentional";
+            }
+        }
+
+        /// <summary>The targets of <c>[MapTo]</c> applications in declaration order: what stacked member directives go by.</summary>
+        private static List<INamedTypeSymbol> TargetsOf(IEnumerable<AttributeData> applications)
+        {
+            var targets = new List<INamedTypeSymbol>();
+            foreach (var attr in applications)
+            {
+                if (attr.ConstructorArguments.Length != 1)
+                {
+                    continue;
+                }
+
+                foreach (var tc in attr.ConstructorArguments[0].Values)
+                    if (tc.Value is INamedTypeSymbol t)
+                    {
+                        targets.Add(t);
+                    }
+            }
+
+            return targets;
+        }
+
+        /// <summary>The <c>[MapTo]</c> applications on a type the registry meets inside another one.</summary>
+        private static IEnumerable<AttributeData> MapToOn(INamedTypeSymbol type)
+        {
+            return type.GetAttributes().Where(a => KnownNames.IsAttributeClass(a.AttributeClass, MapToAttr));
+        }
+
+        /// <summary>
+        ///     Whether the directives on the members of <paramref name="type" /> are about the map INTO it: it hosts that map
+        ///     (<c>[GenerateMap&lt;S, T&gt;]</c> with itself as T), where a name is the source's and not a destination's. A type
+        ///     with a <c>[MapTo]</c> of its own is read as that reads it, whatever else it declares.
+        /// </summary>
+        private static bool HostsTheMapIntoItself(INamedTypeSymbol type)
+        {
+            return MapperExtractor.DeclaredPairs(type).Exists(pair => SymbolEqualityComparer.Default.Equals(pair.Tgt, type)) && !MapToOn(type).Any();
         }
 
         /// <summary>The way a value goes, as the reports tell it.</summary>
@@ -645,8 +620,8 @@ namespace DwarfMapper.Generator.Registry
         /// <param name="Target">The member of the destination.</param>
         /// <param name="Subject">What the value of the member is called: <c>Source member 'Name'</c>.</param>
         /// <param name="AllowNull">
-        ///     The <c>[MapProperty(AllowNull = …)]</c> of the member: true or false for a <c>[MapTo]</c> source's own, which is where
-        ///     the registry reads <c>[MapProperty]</c>, and null for a nested type's, on which no statement can be written.
+        ///     The <c>[MapProperty(AllowNull = …)]</c> of the member: true or false where the registry reads <c>[MapProperty]</c>, and
+        ///     null for a member of a type that hosts the map into itself, on which no statement can be written.
         /// </param>
         private readonly record struct Edge(string Route, string Target, string Subject, bool? AllowNull)
         {
@@ -898,6 +873,172 @@ namespace DwarfMapper.Generator.Registry
             }
 
             /// <summary>
+            ///     Whether the directives on one source member can be followed: written in the member form, and as many as there
+            ///     are targets to go by. The caller drops them where not (<c>DWARFR04</c>).
+            /// </summary>
+            /// <param name="directives">The directives, in source order.</param>
+            /// <param name="shown">The member as a report names it.</param>
+            /// <param name="targets">How many targets the <c>[MapTo]</c> of the type lists.</param>
+            /// <param name="at">Where the report stands.</param>
+            public bool CanFollow(List<MemberDirective> directives, string shown, int targets, LocationInfo? at)
+            {
+                // TWO arities can be wrong here and only one of them was checked. The second — how many values
+                // ONE [MapProperty] carries — reached this place as a directive with no name at all, because
+                // ParseDirectives reads a name only off a one-argument application and yields null for anything
+                // else; the member then fell back to binding its OWN name. So the caller who wrote the class
+                // model's two-name METHOD form on a registry member got a binding they did not ask for, or (where
+                // the fallback happened to satisfy the destination) exactly the mapping they would have had with no
+                // attribute at all — and in neither case a word from the build.
+                //
+                // Same descriptor, deliberately: DWARFR04's TITLE already says "the value count does not match
+                // the targets", which is precisely this statement made about one attribute's values rather than
+                // about how many attributes were stacked. (The MessageFormat itself is a report-time pass-through
+                // now — each branch below composes its own remedy — but the one descriptor covers both mistakes.)
+                // Checked BEFORE the stacked-count rule so a member that gets both wrong reports the arity that is
+                // actually the mistake, and reported once either way.
+                if (HasNonMemberFormMapProperty(directives))
+                {
+                    ReportOnce(new DiagnosticInfo(RegistryDiagnostics.MapPropertyArity,
+                        at,
+                        $"[MapProperty] on {shown} uses the [DwarfMapper] class model's two-argument method form; the registry's " +
+                        "member form takes only the single destination name this member supplies — drop the first argument."));
+                    return false;
+                }
+
+                if (directives.Count > 1 && targets > 0 && directives.Count != targets)
+                {
+                    ReportOnce(new DiagnosticInfo(RegistryDiagnostics.MapPropertyArity,
+                        at,
+                        $"[MapProperty] on {shown} must have either one value (all targets) or exactly one value per [MapTo] target, in order."));
+                    return false;
+                }
+
+                return true;
+            }
+
+            /// <summary>Reports what is wrong with a directive, once: a type may be met in several pairs, and the directive is the same.</summary>
+            private void ReportOnce(DiagnosticInfo report)
+            {
+                if (!_diags.Contains(report))
+                {
+                    _diags.Add(report);
+                }
+            }
+
+            /// <summary>Reports the arguments on a member's directives that this front door does not read.</summary>
+            public void ReportUnreadArguments(List<MemberDirective> directives, string shown)
+            {
+                foreach (var d in directives)
+                    if (UnreadArguments(d, shown) is { } report)
+                    {
+                        ReportOnce(report);
+                    }
+            }
+
+            private DiagnosticInfo? UnreadArguments(MemberDirective d, string shown)
+            {
+                // The [MapIgnore] half of the arity question, decided with B15 (round 22 W1): an argument on the
+                // registry's member-form [MapIgnore] was accepted and DISCARDED — the annotated member was
+                // ignored, the argument named nothing, and nobody said so, while the identical text on a
+                // co-located host member is refused as DWARF089. A Warning that keeps the behaviour: the ignore
+                // still acts, the discard is just no longer silent.
+                if (d.Ignore)
+                {
+                    var written = d.Name is null ? "[MapIgnore(…)]" : $"[MapIgnore(\"{d.Name}\")]";
+                    return d.ArgumentCount == 0
+                        ? null
+                        : new DiagnosticInfo(RegistryDiagnostics.MapIgnoreArgumentNotRead,
+                            d.Loc ?? _loc,
+                            $"{written} on {shown} carries an argument the [MapTo] registry does not read: " +
+                            "the registry's member form ignores the ANNOTATED source member itself, so the " +
+                            "argument names nothing here (the member is still ignored). Write the bare " +
+                            "[MapIgnore], or map the pair with the [DwarfMapper] class model, where " +
+                            "[MapIgnore(\"Member\")] names a destination member to exclude.");
+                }
+
+                // The [MapProperty] half of B15's rule (DWARFR16): the member form's named arguments other than AllowNull
+                // are class-model features this front door does not read, and discarding them in silence meant a
+                // converter, a guard or a substitute the caller wrote simply did not happen.
+                if (UnreadNamedArguments(d) is not { } unread)
+                {
+                    return null;
+                }
+
+                var one = unread.IndexOf(" and ", StringComparison.Ordinal) < 0;
+                return new DiagnosticInfo(RegistryDiagnostics.MapPropertyArgumentNotRead,
+                    d.Loc ?? _loc,
+                    $"[MapProperty(\"{d.Name ?? "…"}\", …)] on {shown} sets {unread}, which the [MapTo] " +
+                    $"registry does not read: the member is mapped as if {(one ? "it were" : "they were")} not " +
+                    "written. Map the pair with the [DwarfMapper] class model, where [MapProperty] honours " +
+                    $"{(one ? "it" : "them")}, or remove {(one ? "it" : "them")}.");
+            }
+
+            /// <summary>
+            ///     Collects the members of a nested pair's source, each with what the directives on it say of the pair's target,
+            ///     and answers whether all of them could be followed. They hold here as at the type's own <c>[MapTo]</c>: one
+            ///     directive for every target, several by the place of the target in that list. The registry read them at the type
+            ///     a map begins at and nowhere else, so a member left out was mapped inside another object (round 37).
+            /// </summary>
+            private bool ReadNested(Filled place, List<Given> members)
+            {
+                var listed = TargetsOf(MapToOn(place.Source));
+                var slot = listed.FindIndex(t => SymbolEqualityComparer.Default.Equals(t, place.Target));
+                var legible = true;
+                foreach (var (symbol, _, type) in MemberFacts.Readable(place.Source, RegistryCompilation, RegistryAllowNonPublic))
+                {
+                    if (HostsTheMapIntoItself(symbol.ContainingType))
+                    {
+                        members.Add(new Given(symbol, type, null, false));
+                        continue;
+                    }
+
+                    var directives = MemberDirectives.Read(symbol);
+                    var shown = place.Shown(symbol.Name);
+                    var at = directives.Count == 0 ? _loc : directives[0].Loc ?? _loc;
+                    MemberDirective? said = null;
+                    if (!CanFollow(directives, shown, listed.Count, at))
+                    {
+                        legible = false;
+                    }
+                    else if (slot >= 0 || directives.Count < 2)
+                    {
+                        said = Said(directives, slot);
+                        // One name for the targets that the type lists, and this is none of them: where it has no such member,
+                        // the name is not about it.
+                        if (slot < 0 && listed.Count > 0 && said is { Ignore: false, Name: { } name } && !IsWritable(place.Target, name))
+                        {
+                            said = null;
+                        }
+                    }
+                    else if (listed.Count == 0 || directives.Exists(d => d.Ignore))
+                    {
+                        // Which of several is meant cannot be told. Names for the targets of a list say nothing of another one,
+                        // but a member that is left out somewhere is not mapped here on a guess.
+                        _diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyArity,
+                            at,
+                            $"The directives on {shown} are stacked, one for each target of the type's own [MapTo], and '{place.Target.Name}' is not one " +
+                            "of its targets: name it there, with a directive of its own, or keep one directive, which holds for every target."));
+                        legible = false;
+                    }
+
+                    // The type's own [MapTo] reports them where it has one.
+                    if (listed.Count == 0)
+                    {
+                        ReportUnreadArguments(directives, shown);
+                    }
+
+                    members.Add(new Given(symbol, type, said, true));
+                }
+
+                return legible;
+            }
+
+            private static bool IsWritable(INamedTypeSymbol type, string member)
+            {
+                return MemberFacts.Writable(type, RegistryCompilation, RegistryAllowNonPublic).Any(w => w.Name == member);
+            }
+
+            /// <summary>
             ///     Gives every writable member of the target the source member that is meant for it, or reports why it has none,
             ///     and answers whether the object is complete. The one place that decides this, for a <c>[MapTo]</c> target and
             ///     for the object of a nested pair alike.
@@ -954,7 +1095,7 @@ namespace DwarfMapper.Generator.Registry
                         {
                             _diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
                                 _loc,
-                                ReadOnlyMessage(destName, target, place.WayOutOfTheLoss(destName))));
+                                ReadOnlyMessage(destName, target, place.WayOutOfTheLoss(m))));
                             complete = false;
                         }
 
@@ -1004,8 +1145,8 @@ namespace DwarfMapper.Generator.Registry
 
                     // [MapProperty("Dest", AllowNull = true)]: the null this member may carry into its destination is
                     // declared, so DWARFR15 is not reported for it - read off the directive that binds THIS target. Null
-                    // for a nested type's member, on which no such statement can be written.
-                    bool? allowNull = place.Nested ? null : src.Said is { AllowNull: true };
+                    // for a member on which no such statement is read.
+                    bool? allowNull = src.IsRead ? src.Said is { AllowNull: true } : null;
                     var edge = new Edge($"'{src.Symbol.Name}' → '{w.Name}' on '{target.Name}'", w.Name, place.Subject(src.Symbol.Name), allowNull);
                     ClearRefusalReported();
                     var expr = Resolve(src.Type, w.Type, place.From + "." + Identifiers.Escape(src.Symbol.Name), edge);
@@ -1031,7 +1172,7 @@ namespace DwarfMapper.Generator.Registry
                     {
                         _diags.Add(MapperExtractor.IntentMatchesNothing(w.Name,
                             NothingToAccept(NullabilityLanding.Find(src.Type, w.Type), src.Type),
-                            _loc));
+                            src.Said?.Loc ?? _loc));
                     }
 
                     assignments.Add(new Assignment(w.Name, expr));
@@ -1128,11 +1269,14 @@ namespace DwarfMapper.Generator.Registry
                     return false;
                 }
 
+                var place = new Filled(src, tgt, true);
                 var given = new List<Given>();
-                foreach (var (symbol, _, type) in MemberFacts.Readable(src, RegistryCompilation, RegistryAllowNonPublic)) given.Add(new Given(symbol, type, null));
-
                 var assignments = new List<Assignment>();
-                if (!Fill(new Filled(src, tgt, true), given, false, assignments))
+                // What a member in here accepts is no answer for the one that led here, which is asked about its own null.
+                var accepted = NullAccepted;
+                var complete = ReadNested(place, given) & Fill(place, given, false, assignments);
+                NullAccepted = accepted;
+                if (!complete)
                 {
                     // Every reason is reported by now, at the nested type it belongs to; DWARFR05 about the member that
                     // led here would call the two types incompatible, which they are not.

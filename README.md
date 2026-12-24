@@ -396,6 +396,9 @@ where the type of its keys stays; one that nobody can change is handed over. A n
 `[MapIgnore]` are the same attributes the mapper class uses — on a source member they take the destination-name (member)
 form.
 
+They hold on the members of a nested type too, wherever the registry meets it: a single one for every target, stacked ones
+by the targets of that type's own `[MapTo]`.
+
 What stays on the `[DwarfMapper]` class model (`[MapTo]` emits a diagnostic pointing you there): `Use=` custom
 converters, a collection type only a method of yours can make (`SortedSet<T>`, `ObservableCollection<T>`, one of your
 own), hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, and a nullable value C# does not convert
