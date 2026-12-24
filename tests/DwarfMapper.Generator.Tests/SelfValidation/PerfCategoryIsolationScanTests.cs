@@ -47,6 +47,14 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
 
         private static readonly Regex ReadsAllocationCounters = new(@"\bGC\.(?:GetAllocatedBytesForCurrentThread|GetTotalAllocatedBytes)\(", RegexOptions.CultureInvariant);
 
+        /// <summary>
+        ///     The tests that count allocations the test host's settings do not decide, by file, each with the measurement that says so.
+        /// </summary>
+        private static readonly Dictionary<string, string> SettingsDoNotDecide = new(StringComparer.Ordinal)
+        {
+            ["GeneratorCompileCostTests.cs"] = "what the generator allocates for a mapper, against a budget with 4 % of room; round 37 measured 339.7 KB with the settings and 340.2 KB without"
+        };
+
         private static readonly Regex KeepsRuntimeDefaults = new(@"<DwarfKeepRuntimeDefaults>\s*true\s*</DwarfKeepRuntimeDefaults>", RegexOptions.CultureInvariant);
 
         [Fact]
@@ -156,18 +164,24 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         ///     dispatch is compiled, and the tier decides whether the JIT may keep an object off the heap. So every project
         ///     holding such a test keeps the runtime's defaults (<c>DwarfKeepRuntimeDefaults</c>) and measures what a consumer
         ///     runs. The population is built, not listed: every source file under tests/ that carries the Perf trait or reads
-        ///     the allocation counters, and the project above it.
+        ///     the allocation counters, and the project above it. Listed are the exceptions, <see cref="SettingsDoNotDecide" />.
         /// </summary>
         [Fact]
         public void Every_project_that_measures_time_or_allocations_keeps_the_runtime_defaults()
         {
-            var measuring = Directory.GetFiles(Path.Combine(RepoPaths.Root, "tests"), "*.cs", SearchOption.AllDirectories)
-                                     .Where(f => !IsBuildOutput(f))
-                                     .Where(f =>
-                                     {
-                                         var text = File.ReadAllText(f);
-                                         return PerfTrait.IsMatch(text) || ReadsAllocationCounters.IsMatch(text);
-                                     })
+            var files = Directory.GetFiles(Path.Combine(RepoPaths.Root, "tests"), "*.cs", SearchOption.AllDirectories)
+                                 .Where(f => !IsBuildOutput(f))
+                                 .Where(f =>
+                                 {
+                                     var text = File.ReadAllText(f);
+                                     return PerfTrait.IsMatch(text) || ReadsAllocationCounters.IsMatch(text);
+                                 })
+                                 .ToList();
+
+            // An exception that measures nothing any more is to be taken off the list.
+            Assert.All(SettingsDoNotDecide.Keys, name => Assert.Single(files, f => Path.GetFileName(f) == name));
+
+            var measuring = files.Where(f => !SettingsDoNotDecide.ContainsKey(Path.GetFileName(f)))
                                      .Select(ProjectOf)
                                      .Distinct(StringComparer.Ordinal)
                                      .ToList();

@@ -246,6 +246,28 @@ namespace DwarfMapper.Generator.Tests
                 """));
         }
 
+        [Theory]
+        [InlineData("{ get; set; }")]
+        [InlineData(";")]
+        public void A_required_member_is_set_with_the_object_where_no_constructor_has_set_it(string member)
+        {
+            // C# wants it in the initializer (CS9035), so its null cannot be skipped. That of the member beside it is.
+            Assert.Equal("null 3 kept", GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Dto { public string? Name { get; set; } public int? N { get; set; } public string? Note { get; set; } }
+                public class Entity
+                {
+                    public required string? Name {{member}}
+                    public required int N {{member}}
+                    public string? Note { get; set; } = "kept";
+                }
+                [DwarfMapper(SkipNullSourceMembers = true)] public partial class M { public partial Entity Map(Dto s); }
+                public static class Probe { public static string Run() { var t = new M().Map(new Dto { N = 3 }); return (t.Name ?? "null") + " " + t.N + " " + t.Note; } }
+                """));
+        }
+
         [Fact]
         public void An_init_only_target_is_not_deferred_and_keeps_its_DWARF070()
         {

@@ -836,10 +836,14 @@ namespace DwarfMapper.Generator.Pipeline
             return BaseTypesInAssembly(compilation).Contains(namedSrc.OriginalDefinition);
         }
 
-        /// <summary>Every named type declared in this assembly, walking nested types too.</summary>
-        private static IEnumerable<INamedTypeSymbol> AllTypesIn(INamespaceOrTypeSymbol root)
+        /// <summary>Every named type declared under <paramref name="root" />, nested types too. The ONE walk of an assembly.</summary>
+        /// <remarks>
+        ///     A type is asked for its nested types and not for its members, which makes a symbol of everything the type declares,
+        ///     and this asks every type of the assembly, mapped or not (round 37).
+        /// </remarks>
+        internal static IEnumerable<INamedTypeSymbol> AllTypesIn(INamespaceOrTypeSymbol root)
         {
-            foreach (var member in root.GetMembers())
+            foreach (var member in root is INamespaceSymbol space ? space.GetMembers() : root.GetTypeMembers())
                 switch (member)
                 {
                     case INamespaceSymbol ns:

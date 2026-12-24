@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Core;
 using Microsoft.CodeAnalysis;
 
@@ -376,8 +377,11 @@ namespace DwarfMapper.Generator.Pipeline
             reason = "";
             var worst = ImmutabilityVerdict.Proven;
 
+            // A member is read off the DEFINITION: what disproves immutability by itself (a setter, a writable field, an event) is
+            // the same whatever the type arguments are, and a constructed type makes a new symbol of each of its members for
+            // whoever asks. Every List<T> a map meets is judged here.
             foreach (var type in MemberFacts.TypeAndBasesBelowObject(named))
-            foreach (var member in type.GetMembers())
+            foreach (var member in type.OriginalDefinition.GetMembers())
             {
                 if (member.IsStatic)
                 {
@@ -400,7 +404,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                     case IPropertySymbol p:
                     {
-                        var verdict = Classify(p.Type, visiting, ref budget, out var memberReason);
+                        var verdict = Classify(TypeIn(type, p), visiting, ref budget, out var memberReason);
                         if (verdict == ImmutabilityVerdict.Mutable)
                         {
                             reason = memberReason;
@@ -432,7 +436,7 @@ namespace DwarfMapper.Generator.Pipeline
                             return ImmutabilityVerdict.Mutable;
                         }
 
-                        var verdict = Classify(f.Type, visiting, ref budget, out var memberReason);
+                        var verdict = Classify(TypeIn(type, f), visiting, ref budget, out var memberReason);
                         if (verdict == ImmutabilityVerdict.Mutable)
                         {
                             reason = memberReason;
@@ -451,6 +455,16 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return worst;
+        }
+
+        /// <summary>
+        ///     The type that <paramref name="member" />, which the definition of <paramref name="type" /> declares, has in
+        ///     <paramref name="type" /> itself: with its type arguments in place.
+        /// </summary>
+        private static ITypeSymbol TypeIn(ITypeSymbol type, ISymbol member)
+        {
+            var there = type.GetMembers(member.Name).First(m => SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, member));
+            return there is IPropertySymbol property ? property.Type : ((IFieldSymbol)there).Type;
         }
 
         /// <summary>

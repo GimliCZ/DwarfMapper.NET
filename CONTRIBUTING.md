@@ -29,7 +29,8 @@ dotnet test  DwarfMapper.NET.sln -c Release --filter "Category!=Perf"
 That is the whole suite, the one way every CI job runs it: every test at its one population size
 (`tests/Shared/TestPopulations.cs`), the surface matrix included. Two things run on their own. The wall-clock
 ratio tests time code, so they run alone, one project at a time: `dotnet test DwarfMapper.NET.sln -c Release
---no-build -m:1 --filter "Category=Perf"`. The complete power set of feature combinations (262,144
+--no-build -m:1 --filter "Category=Perf"`. The budget of bytes the generator may allocate for a mapper is checked
+there as well. The complete power set of feature combinations (262,144
 compilations) is housekeeping's stage 2 and CI's `fuzz-exhaustion` job.
 
 **The generator is built twice.** `src/DwarfMapper.Generator` is compiled against Roslyn 5.0 and

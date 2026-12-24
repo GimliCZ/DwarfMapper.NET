@@ -58,6 +58,28 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("Animal", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
+        [Theory]
+        [InlineData("namespace Elsewhere { public sealed class Dog : Demo.Animal; }", true)]
+        [InlineData("namespace Elsewhere.Deeper { public sealed class Dog : Demo.Animal; }", true)]
+        [InlineData("public sealed class Dog : Demo.Animal;", true)]
+        [InlineData("namespace Demo { public static class Holder { public sealed class Dog : Animal; } }", true)]
+        [InlineData("namespace Demo { public static class Holder { public static class Inner { public sealed class Dog : Animal; } } }", true)]
+        [InlineData("namespace Demo { public static class Holder<T> { public sealed class Dog : Animal; } }", true)]
+        [InlineData("namespace Demo { public class Between : Lone; public class Lone; }", false)]
+        public void A_derived_type_is_found_wherever_the_assembly_declares_it(string declaration, bool reported)
+        {
+            var source = "using DwarfMapper;\n" +
+                         "namespace Demo\n{\n" +
+                         "    public class Animal { public string Name { get; set; } = \"\"; }\n" +
+                         "    public sealed class AnimalDto { public string Name { get; set; } = \"\"; }\n" +
+                         "    public sealed class Src { public Animal Pet { get; set; } = new(); }\n" +
+                         "    public sealed class Dst { public AnimalDto Pet { get; set; } = new(); }\n" +
+                         "    [DwarfMapper] public partial class M { public partial Dst Map(Src s); }\n}\n" +
+                         declaration + "\n";
+
+            Assert.Equal(reported, Ids(source).Contains("DWARF071"));
+        }
+
         [Fact]
         public void Sealed_source_reports_nothing()
         {

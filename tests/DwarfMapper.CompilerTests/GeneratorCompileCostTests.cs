@@ -90,6 +90,11 @@ namespace DwarfMapper.CompilerTests
         /// </summary>
         private const int ExpectedSourceOutputRecomputes = 2;
 
+        /// <summary>
+        ///     What the first emit may allocate for each mapper of the corpus, in kilobytes: an upper bound that only goes down.
+        /// </summary>
+        private const int AllocationBudgetPerMapper = 355;
+
         private static readonly Lazy<Corpus> Shared = new(BuildCorpus, LazyThreadSafetyMode.ExecutionAndPublication);
         private readonly ITestOutputHelper _output;
 
@@ -122,10 +127,12 @@ namespace DwarfMapper.CompilerTests
             // Time-to-first-emit is measured on a PLAIN driver: a consumer's build does not track steps, and
             // GeneratorDriverOptions(trackIncrementalGeneratorSteps: true) adds bookkeeping to every one. The
             // tracked driver below is primed separately and its cost is deliberately not in this number.
+            var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             var emitWatch = Stopwatch.StartNew();
             var plain = CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator())
                 .RunGenerators(compilation);
             emitWatch.Stop();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             var run = plain.GetRunResult();
 
             return new Corpus(mapperCount,
@@ -134,6 +141,7 @@ namespace DwarfMapper.CompilerTests
                 TrackedDriver().RunGenerators(compilation),
                 parseWatch.Elapsed,
                 emitWatch.Elapsed,
+                allocated,
                 run.GeneratedTrees.Length,
                 run.Diagnostics.Length);
         }
@@ -270,6 +278,36 @@ namespace DwarfMapper.CompilerTests
         // The deterministic gates.
         // ─────────────────────────────────────────────────────────────────────────
 
+        /// <summary>
+        ///     The first emit stays within <see cref="AllocationBudgetPerMapper" />.
+        ///     <para>
+        ///         The recompute counts below say how OFTEN the pipeline works, and nothing said how MUCH it does each time. Round 37
+        ///         taught the matching a dozen new questions, and with them the first emit of this corpus allocated 16 % more and
+        ///         took about as much longer, while every gate stayed green (385 KB for a mapper, 340 KB since). Bytes are what can be
+        ///         gated of that: a driver runs on the thread that calls it, so they are counted for this run alone, and eight runs, in
+        ///         Debug and in Release, lay between 339.6 and 340.9 KB.
+        ///     </para>
+        ///     <para>
+        ///         <c>Category=Perf</c>, though it reads no clock: a mutation leg fills the generator with switches that a consumer's
+        ///         does not have, and every leg leaves that category out.
+        ///     </para>
+        /// </summary>
+        [Fact]
+        [Trait("Category", "Perf")]
+        public void The_first_emit_allocates_no_more_than_its_budget_for_a_mapper()
+        {
+            var corpus = Shared.Value;
+            var perMapper = corpus.AllocatedToFirstEmit / 1024.0 / corpus.MapperCount;
+
+            _output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"first emit: {perMapper:F1} KB allocated for each of {corpus.MapperCount} mappers"));
+            Assert.True(perMapper > AllocationBudgetPerMapper / 2.0,
+                string.Create(CultureInfo.InvariantCulture, $"{perMapper:F1} KB for a mapper is under half of the budget: lower it, or the run no longer happens on this thread."));
+            Assert.True(perMapper <= AllocationBudgetPerMapper,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"the first emit allocates {perMapper:F1} KB for a mapper, over the budget of {AllocationBudgetPerMapper} KB. " +
+                    $"Look for a walk over all members or all types that one question asks for each pair again."));
+        }
+
         [Fact]
         public void An_identical_rerun_recomputes_nothing_at_corpus_scale()
         {
@@ -347,6 +385,7 @@ namespace DwarfMapper.CompilerTests
             GeneratorDriver Primed,
             TimeSpan ParseTime,
             TimeSpan TimeToFirstEmit,
+            long AllocatedToFirstEmit,
             int GeneratedTreeCount,
             int GeneratorDiagnosticCount);
     }
