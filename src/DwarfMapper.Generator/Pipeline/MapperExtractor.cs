@@ -841,7 +841,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Of the names that the parameters of <paramref name="ctor" /> go by (<see cref="ConstructorDirectives.NamesOf" />), those
+        ///     Of the names that the parameters of <paramref name="ctor" /> go by (<see cref="ConstructorDirectives.NamesOf(IMethodSymbol)" />), those
         ///     of one that sets a <c>required</c> member: C# wants that member in the object initializer as well (CS9035), unless the
         ///     constructor says <c>[SetsRequiredMembers]</c>.
         /// </summary>
@@ -869,7 +869,7 @@ namespace DwarfMapper.Generator.Pipeline
                         required.Add(parameter.Name);
                     }
 
-            return new HashSet<string>(directives.NamesOf(ctor).Where(name => directives.ParameterNamed(ctor, name) is { } parameter && required.Contains(parameter.Name)), StringComparer.Ordinal);
+            return directives.NamesOf(ctor, parameter => required.Contains(parameter.Name));
         }
 
         /// <summary>
