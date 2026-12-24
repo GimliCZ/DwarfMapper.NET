@@ -434,12 +434,13 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary><c>Enum.ToString(string, IFormatProvider)</c> is retired, so an enum gave CS0618 in the generated file.</summary>
         [Theory]
-        [InlineData("D", "5")]
-        [InlineData("X", "00000005")]
-        [InlineData("G", "High")]
-        public void An_enum_takes_a_format_without_a_warning(string format, string expected)
+        [InlineData("Level", "D", "5")]
+        [InlineData("Level", "X", "00000005")]
+        [InlineData("Level", "G", "High")]
+        [InlineData("System.Enum", "D", "5")]
+        public void An_enum_takes_a_format_without_a_warning(string type, string format, string expected)
         {
-            var source = Formatted("Level", "Level.High", format, "public enum Level { Low, High = 5 }");
+            var source = Formatted(type, "Level.High", format, "public enum Level { Low, High = 5 }");
             Assert.Equal(expected, GeneratorTestHarness.RunProbe(source));
             Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
         }
