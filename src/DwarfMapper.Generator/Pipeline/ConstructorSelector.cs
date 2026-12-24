@@ -137,7 +137,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public HashSet<string> NamesOf(IMethodSymbol ctor)
         {
-            return new HashSet<string>(ctor.Parameters.Select(p => p.Name).Concat(Members.Keys.Where(name => ParameterNamed(ctor, name) is not null)), StringComparer.Ordinal);
+            return NamesOf(ctor, static _ => true);
+        }
+
+        /// <summary>Of the names that <see cref="NamesOf(IMethodSymbol)" /> gives, those of the parameters that <paramref name="which" /> picks.</summary>
+        public HashSet<string> NamesOf(IMethodSymbol ctor, Func<IParameterSymbol, bool> which)
+        {
+            return new HashSet<string>(ctor.Parameters.Where(which).Select(p => p.Name)
+                .Concat(Members.Keys.Where(name => ParameterNamed(ctor, name) is { } parameter && which(parameter))), StringComparer.Ordinal);
         }
     }
 
