@@ -935,8 +935,7 @@ namespace DwarfMapper.Generator.Registry
                     // mass-assignment surface. A [MapProperty] whose one argument is not a usable constant string names
                     // nothing (see MemberDirectives.Name), so its binding is still the member's own name — an implicit
                     // match, and treated as one here rather than credited to the attribute's presence.
-                    var named = m.Said?.Name is { Length: > 0 } name ? name : null;
-                    var destName = named ?? m.Symbol.Name;
+                    var (named, destName) = m.Said is { Name: { Length: > 0 } name } ? (m.Said, name) : (null, m.Symbol.Name);
 
                     if (!writables.Exists(w => w.Name == destName))
                     {
@@ -945,7 +944,7 @@ namespace DwarfMapper.Generator.Registry
                         if (named is not null)
                         {
                             _diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
-                                m.Said?.Loc ?? _loc,
+                                named.Loc ?? _loc,
                                 $"'{destName}' on '{target.Name}'"));
                             complete = false;
                         }

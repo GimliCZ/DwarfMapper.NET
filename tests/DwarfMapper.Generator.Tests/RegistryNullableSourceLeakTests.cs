@@ -390,6 +390,24 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("__kv.Value!", generated, StringComparison.Ordinal);
         }
 
+        /// <summary>An operator of the user's makes a struct of it, which is no null that lands anywhere.</summary>
+        [Fact]
+        public void A_null_that_an_operator_takes_is_handed_to_it()
+        {
+            const string source = """
+                                  using DwarfMapper;
+                                  namespace Demo;
+                                  public struct Name { public string Text { get; set; } public static implicit operator Name(string? text) => new() { Text = text ?? "none" }; }
+                                  [MapTo(typeof(Dst))] public class Src { public string? Tag { get; set; } }
+                                  public class Dst { public Name Tag { get; set; } }
+                                  public static class Probe { public static string Run() => new Src().ToDst().Tag.Text; }
+                                  """;
+
+            Assert.Empty(GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable));
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true));
+            Assert.Equal("none", GeneratorTestHarness.RunProbe(source));
+        }
+
         [Fact]
         public void Each_collection_a_null_can_land_in_is_reported_once()
         {

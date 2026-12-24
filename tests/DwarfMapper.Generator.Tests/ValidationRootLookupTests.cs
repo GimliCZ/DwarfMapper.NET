@@ -149,6 +149,15 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("does not start, " + call, GeneratorTestHarness.RunProbe(source));
         }
 
+        /// <summary>A mapper with an error is not written, so it registers nothing either, and what calls for its map finds none.</summary>
+        [Fact]
+        public void A_map_that_is_withheld_is_not_provided()
+        {
+            var source = Program("public class Coded { public System.Guid V { get; set; } } [DwarfMapper][GenerateMap<Doc, Coded>] public partial class M { }", "Doc", "new()", "Coded");
+
+            Assert.Equal(["DWARF005", "DWARF061"], GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal));
+        }
+
         [Fact]
         public void A_value_passed_as_its_base_type_says_that_the_map_of_the_base_is_meant()
         {
