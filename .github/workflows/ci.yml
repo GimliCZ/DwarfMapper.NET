@@ -641,7 +641,9 @@ jobs:
       # One test project at a time (-m:1). Otherwise the solution starts every project's test host at once, ten of them
       # discovering their tests on four CPUs while the one ratio test runs, and their start-up lands on a timed phase:
       # measured in this job's shape in round 34 (A3), a phase moved 1.7x that way with the dispatch path settled.
-      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build -m:1 --filter "Category=Perf" --blame-hang --blame-hang-timeout 5m --logger "trx" --results-directory PerfResults
+      # The detailed console prints what a test writes also where it passes: without the nights before it, nobody can say
+      # whether a red ratio is a jump or the last step of a drift.
+      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build -m:1 --filter "Category=Perf" --blame-hang --blame-hang-timeout 5m --logger "trx" --logger "console;verbosity=detailed" --results-directory PerfResults
       - name: Assert the Perf lane ran at least one test
         run: |
           set -euo pipefail
