@@ -634,9 +634,10 @@ split it into several mappers, or suppress it project-wide in a `.globalconfig`.
 ## dwarf056
 **Pair-scoped attribute matches no mapped pair** · Warning
 
-A class-level pair-scoped attribute — `[MapProperty<TSource, TTarget>(…)]`, `[MapIgnore<TTarget>(…)]`, `[MapValue<TTarget>(…)]`, or `[MapConstructor<TSource, TTarget>(…)]` —
-matched no mapped pair, so it silently does nothing (usually a typo'd type argument or a missing
-`[GenerateMap]`). A pair-scoped linkage applies wherever its `(TSource → TTarget)` pair is actually mapped —
+A class-level pair-scoped attribute — `[MapProperty<TSource, TTarget>(…)]`, `[MapIgnore<TTarget>(…)]`, `[MapValue<TTarget>(…)]`, `[MapConstructor<TSource, TTarget>(…)]`, or
+`[MapNullSkip<TSource, TTarget>]` — matched no mapped pair, so it silently does nothing (usually a typo'd type argument or a
+missing `[GenerateMap]`). Both types have to be the pair's own: an object of a derived type that goes to the map of its base
+type is mapped by what is said of that map's pair. A pair-scoped linkage applies wherever its `(TSource → TTarget)` pair is actually mapped —
 a top-level `[GenerateMap]` pair, an auto-synthesized nested/collection-element pair, an update-into of the
 pair, or a query over it. The nodes of a `[FlattenGraph]` follow a `[MapIgnore<TTarget>]` and none of the others, so one of
 those that is about nodes alone is reported here. It is about the pair's members, so a pair of collections, enums or numbers has nothing for it to

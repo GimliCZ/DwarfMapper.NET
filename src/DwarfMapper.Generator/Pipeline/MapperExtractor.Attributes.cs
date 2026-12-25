@@ -474,12 +474,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Reads the pair-scoped <c>[MapNullSkip&lt;TSource, TTarget&gt;]</c> declarations on a mapper class,
         ///     keyed by the pair they configure.
         /// </summary>
-        private static List<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> ReadPairNullSkips(
+        private static List<PairNullSkip> ReadPairNullSkips(
             INamedTypeSymbol classSymbol,
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics)
         {
-            var result = new List<(ITypeSymbol, ITypeSymbol, bool)>();
+            var result = new List<PairNullSkip>();
 
             foreach (var attr in classSymbol.GetAttributes())
             {
@@ -497,15 +497,15 @@ namespace DwarfMapper.Generator.Pipeline
                 // recorded and only where they DISAGREE — an identical duplicate discards nothing, so it stays
                 // accepted in silence. Reported before this entry is added, so the message can name the value
                 // it contradicts.
-                foreach (var (s, tg, already) in result)
-                    if (SymbolEqualityComparer.Default.Equals(s, ac.TypeArguments[0]) && SymbolEqualityComparer.Default.Equals(tg, ac.TypeArguments[1]) && already != enabled)
+                foreach (var earlier in result)
+                    if (IsAboutPair(earlier, ac.TypeArguments[0], ac.TypeArguments[1]) && earlier.Enabled != enabled)
                     {
                         var src = ac.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                         var tgt = ac.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                         diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.ContradictingPairNullSkip,
                             location,
-                            $"Mapper '{classSymbol.Name}' declares [MapNullSkip<{src}, {tgt}>({BoolLiteral(already)})] " +
+                            $"Mapper '{classSymbol.Name}' declares [MapNullSkip<{src}, {tgt}>({BoolLiteral(earlier.Enabled)})] " +
                             $"and [MapNullSkip<{src}, {tgt}>({BoolLiteral(enabled)})] over the SAME pair. The two " +
                             "have identical scope, so only source order separates them and the second was " +
                             "silently discarded. Delete one. To vary the policy per method, use the " +
@@ -513,7 +513,13 @@ namespace DwarfMapper.Generator.Pipeline
                         break;
                     }
 
-                result.Add((ac.TypeArguments[0], ac.TypeArguments[1], enabled));
+                result.Add(new PairNullSkip
+                {
+                    Source = ac.TypeArguments[0],
+                    Target = ac.TypeArguments[1],
+                    Enabled = enabled,
+                    Loc = LocationInfo.FromReference(attr.ApplicationSyntaxReference)
+                });
             }
 
             return result;
@@ -586,7 +592,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="target">The mapping's target type, for matching the pair-scoped form.</param>
         /// <param name="classDefault">The mapper/assembly <c>SkipNullSourceMembers</c> policy.</param>
         private static bool ResolveNullSkip(
-            IReadOnlyList<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> pairNullSkips,
+            IReadOnlyList<PairNullSkip> pairNullSkips,
             ISymbol? method,
             ITypeSymbol source,
             ITypeSymbol target,
@@ -601,10 +607,10 @@ namespace DwarfMapper.Generator.Pipeline
             // twice with opposite values is refused as DWARF099 where the set is built (B24), because the two
             // declarations have identical scope and only source order separated them. Identical duplicates still
             // arrive, and first-match is the right answer for them — they say the same thing.
-            foreach (var (s, t, enabled) in pairNullSkips)
-                if (SymbolEqualityComparer.Default.Equals(s, source) && SymbolEqualityComparer.Default.Equals(t, target))
+            foreach (var skip in pairNullSkips)
+                if (IsAboutPair(skip, source, target))
                 {
-                    return enabled;
+                    return skip.Enabled;
                 }
 
             return classDefault;

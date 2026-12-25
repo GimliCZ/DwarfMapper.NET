@@ -147,7 +147,15 @@ namespace DwarfMapper.Generator.Pipeline
 
             // A member the element map writes that holds no field - a property whose setter has a body - is code the
             // copy never runs. One the map skips is no concern.
-            return writable.All(m => written.Contains(m) || ignored.Contains(m.Name));
+            if (!writable.All(m => written.Contains(m) || ignored.Contains(m.Name)))
+            {
+                return false;
+            }
+
+            // Copied or mapped one by one, the pair is mapped. A null that a new element does not take leaves it at the null it
+            // has, so what is said of one keeps no copy from being taken, and this alone sees that it is about a pair there is.
+            MarkNullSkipsFollowed(decls, s, t);
+            return true;
         }
 
         /// <summary>

@@ -95,7 +95,7 @@ Put these on the mapping method (or the class, where noted).
 | `[MapIgnore<TTarget>("Member")]` | **Class-level, pair-scoped** ignore (suppresses `DWARF001`) for any pair targeting `TTarget`, an update-into, a query and a node of a `[FlattenGraph]` included. It names no source: a map whose source has the member leaves it out as well, and nothing reports that. For the maps of one source alone, write `[MapIgnore("Member")]` on the method of that map; a `[GenerateMap]` pair is declared as a `partial` method for it. A method that maps the member all the same is refused → `DWARF012`. Matches nothing → `DWARF056`. |
 | `[MapValue<TTarget>(tgt, const)]` / `[MapValue<TTarget>(tgt) { Use = … }]` | **Class-level, pair-scoped** constant/computed value for a source-less member of `TTarget`. Lets a `[GenerateMap]` pair be completed with no method. What a method says of the same member holds over it. Matches nothing → `DWARF056`. |
 | `[MapConstructor<TSource, TTarget>(nameof(Factory))]` | **Class-level, pair-scoped** `ConstructUsing`: names a factory `TTarget Factory(TSource)` on the mapper; settable members are then filled from source. Invalid factory → `DWARF059`; matches nothing → `DWARF056`. |
-| `[MapNullSkip<TSource, TTarget>]` / `[MapNullSkip<TSource, TTarget>(false)]` | **Class-level, pair-scoped** `SkipNullSourceMembers` for that one pair, overriding the mapper and assembly setting. |
+| `[MapNullSkip<TSource, TTarget>]` / `[MapNullSkip<TSource, TTarget>(false)]` | **Class-level, pair-scoped** `SkipNullSourceMembers` for that one pair, overriding the mapper and assembly setting. Matches nothing → `DWARF056`. |
 | `[MapNullSkip]` / `[MapNullSkip(false)]` | **Method-level** `SkipNullSourceMembers` for that one mapping method. |
 | `[RestatesBase<TSource, TTarget>]` / `[RestatesBase<TSource, TTarget>(Overrides = [...])]` | **Class-level.** Declares that the derived `(TSource → TTarget)` pair restates the configuration of the pair for their base types (inferred from the type hierarchy, on the same mapper). Changes no emitted code: the two pairs' resolved mappings are compared member by member, whether a map assigns the member or a constructor takes it, and a member the base configures explicitly (a `[MapIgnore]` included) but the derived pair treats differently → `DWARF085`. `Overrides` lists destination members configured differently on purpose. No base pair declared, two equally close, or one that only dispatches (`[MapDerivedType]`) → `DWARF084`. |
 | `[GenerateWrapperMap(typeof(W<>))]` | **Class-level, opt-in.** For every `[GenerateMap<A, B>]` on the same class, also synthesize the closed wrapper map `W<A> → W<B>` (`Result<T>`, `Page<T>`, `Envelope<T>`, …). Closed instantiations only. `W` must have exactly one type parameter and a single payload member of that parameter's type; a wrapper that does not qualify → `DWARF067`. |
@@ -196,7 +196,8 @@ public partial class SettingsMappers
 ```
 
 `[MapNullSkip(false)]` carves one map out of a class that enables the option, and
-`[MapNullSkip<TSource, TTarget>]` does the same for attribute-declared `[GenerateMap]` pairs.
+`[MapNullSkip<TSource, TTarget>]` does the same for one pair, wherever the mapper maps it: a method, a `[GenerateMap]`, a
+nested object or the elements of a collection. One that names a pair nothing maps is `DWARF056`.
 
 > **Why it exists.** AutoMapper's `ForAllMembers(o => o.Condition((_,_,src) => src != null))` was configured
 > **per map**. Translating a profile that mixed both kinds therefore meant splitting it across two mapper

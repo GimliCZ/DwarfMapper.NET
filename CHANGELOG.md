@@ -438,6 +438,10 @@ section must stay under 125,000 characters.
   well, and under `ReferenceHandling = Preserve` there was no way out: a `Use` is `DWARF032` there. C# calls the exact one, and
   so does the mapper now. Where none is exact, `DWARF013` says that declaring one settles it. Nothing that built before
   changes: an `int?` still goes to the method that takes its null where one for `int` cannot.
+- **`DWARF056` also names a `[MapNullSkip<TSource, TTarget>]` that is about no pair the mapper maps.** It was the one
+  pair-scoped attribute whose loss nothing reported: with a mistyped pair, or one turned round, nulls went on to overwrite
+  what they were meant to leave alone. A warning, so a build with warnings as errors can stop on it. Fix: name the pair
+  that is mapped, or remove the attribute.
 
 ### Fixed
 

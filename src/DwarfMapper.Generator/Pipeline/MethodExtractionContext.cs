@@ -35,7 +35,7 @@ namespace DwarfMapper.Generator.Pipeline
             List<PairIgnore> PairIgnores,
             List<PairValue> PairValues,
             List<PairConstructor> PairConstructors,
-            List<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> PairNullSkips,
+            List<PairNullSkip> PairNullSkips,
             List<HookDeclaration> BeforeHookDefs,
             List<HookDeclaration> AfterHookDefs,
             // The [GenerateMap<S,T>] pairs the class DECLARES. Settled before this record is built

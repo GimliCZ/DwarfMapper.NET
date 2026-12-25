@@ -607,6 +607,15 @@ namespace DwarfMapper.Generator.Pipeline
                         $"[MapConstructor<{pc.Source.ToDisplayString()}, {pc.Target.ToDisplayString()}>(\"{pc.Method}\")] matches no [GenerateMap<{pc.Source.ToDisplayString()}, {pc.Target.ToDisplayString()}>] pair"));
                 }
 
+            foreach (var skip in pairNullSkips)
+                if (!skip.Consumed)
+                {
+                    var pair = skip.Source.ToDisplayString() + ", " + skip.Target.ToDisplayString();
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.PairScopedNoMatch,
+                        skip.Loc,
+                        $"[MapNullSkip<{pair}>({BoolLiteral(skip.Enabled)})] matches no mapped pair; add [GenerateMap<{pair}>] (or a mapping that nests it), or fix the type arguments"));
+                }
+
             // DWARF084/085: [RestatesBase] pairs, checked against the base pair they name. Runs here because it
             // needs the RESOLVED mappings — the point is to catch a restatement that is present but no longer does
             // the same thing, which no count of attributes could see.

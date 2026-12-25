@@ -37,12 +37,12 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (56 entries: the 78 ids
-        ///     of 2026-08-12 minus the twenty-two retired by gained cases and deletions since — the latest being
-        ///     DWARF003 and DWARF039, which round 37 made two silent routes report). Shrink-only: lower it in the same
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-26 (55 entries: the 78 ids
+        ///     of 2026-08-12 minus the twenty-three retired by gained cases and deletions since — the latest being
+        ///     DWARF003, DWARF039 and DWARF056, which round 37 made silent routes report). Shrink-only: lower it in the same
         ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 56;
+        private const int PredatesThisProjectPin = 55;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -88,7 +88,8 @@ namespace DwarfMapper.NegativeCases
             "DWARF052", "DWARF053", "DWARF054", "DWARF055",
             // DWARF058 removed 2026-08-12: DWARF081's case declares it, because two mappers from one source type
             // provoke it inherently. The ratchet tightening, exactly as intended.
-            "DWARF056", "DWARF057",
+            // DWARF056 removed 2026-12-26: a [MapNullSkip<S, T>] about no mapped pair is reported as the other four are.
+            "DWARF057",
             // DWARF061 removed 2026-08-16: the validation root's whole observable effect is this refusal, so it
             // is where [assembly: DwarfMapperValidationRoot] is proved to do anything at all.
             "DWARF060", "DWARF062", "DWARF063",

@@ -391,6 +391,22 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var v in decls.PairValues)
                 v.Consumed |= IsPairTargetMatch(v.Target, target);
             MarkIgnoresFollowed(decls, target);
+            MarkNullSkipsFollowed(decls, source, target);
+        }
+
+        /// <summary>
+        ///     Marks the <c>[MapNullSkip&lt;TSource, TTarget&gt;]</c>s about the pair as followed. One that a method answers for itself
+        ///     (<see cref="ResolveNullSkip" />) is about a pair that is mapped all the same.
+        /// </summary>
+        private static void MarkNullSkipsFollowed(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            foreach (var skip in decls.PairNullSkips)
+                skip.Consumed |= IsAboutPair(skip, source, target);
+        }
+
+        private static bool IsAboutPair(PairNullSkip skip, ITypeSymbol source, ITypeSymbol target)
+        {
+            return SymbolEqualityComparer.Default.Equals(skip.Source, source) && SymbolEqualityComparer.Default.Equals(skip.Target, target);
         }
 
         /// <summary>Marks the <c>[MapIgnore&lt;TTarget&gt;]</c>s about <paramref name="target" /> as followed.</summary>
@@ -626,6 +642,15 @@ namespace DwarfMapper.Generator.Pipeline
             public bool Consumed;
             public LocationInfo? Loc;
             public required string Method;
+            public required ITypeSymbol Source;
+            public required ITypeSymbol Target;
+        }
+
+        private sealed class PairNullSkip
+        {
+            public bool Consumed;
+            public required bool Enabled;
+            public LocationInfo? Loc;
             public required ITypeSymbol Source;
             public required ITypeSymbol Target;
         }

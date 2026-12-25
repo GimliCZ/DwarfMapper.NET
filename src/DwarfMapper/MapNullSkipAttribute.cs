@@ -106,7 +106,8 @@ namespace DwarfMapper
     ///         It is outranked by <see cref="MapNullSkipAttribute" /> on a method, and outranks
     ///         <see cref="DwarfMapperAttribute.SkipNullSourceMembers" /> — see that type for the full precedence
     ///         chain. Declaring the same pair twice with opposite values is refused
-    ///         (<c>DWARF099</c>): two answers to one question are an error, not a precedence rule.
+    ///         (<c>DWARF099</c>): two answers to one question are an error, not a precedence rule. One that names a pair
+    ///         nothing maps is <c>DWARF056</c>.
     ///     </para>
     ///     <example>
     ///         <code>
