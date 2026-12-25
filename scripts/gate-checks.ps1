@@ -1210,3 +1210,23 @@ function Get-RerunVerdict {
     if ($Attempt -ge $MaxAttempts) { return "leave: attempt $Attempt was the last one" }
     "rerun: no machine was found for $(@($open | ForEach-Object { $_.name }) -join ', ')"
 }
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# The benchmark history after the step that compares: the newest night in it has to be this commit's. The
+# comparing action writes the history before it raises an alert, so an alert leaves it in order and an action
+# that stopped does not. That step may fail without failing its job; this is what makes the difference.
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+function Assert-BenchHistoryHolds {
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Commit)
+
+    $didNotRun = 'Read the step before this one: it may fail, so nothing else says that the comparison did not run.'
+    if (-not (Test-Path -LiteralPath $Path)) { throw "no history was written. $didNotRun" }
+    $entries = (Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json).entries
+    $nights = @($entries.PSObject.Properties | ForEach-Object { $_.Value } | ForEach-Object { $_.commit.id })
+    if ($nights.Count -eq 0) { throw "the history has no night in it. $didNotRun" }
+    if ($nights[-1] -ne $Commit) { throw "the newest night in the history is $($nights[-1]), not $Commit. $didNotRun" }
+    $before = @($nights | Where-Object { $_ -ne $Commit })
+    $count = "the history holds $($nights.Count) night$(if ($nights.Count -ne 1) { 's' })"
+    if ($before.Count -eq 0) { return "$count; $Commit is the first, so there was nothing to compare it with" }
+    "$count; $Commit was compared with $($before[-1])"
+}
