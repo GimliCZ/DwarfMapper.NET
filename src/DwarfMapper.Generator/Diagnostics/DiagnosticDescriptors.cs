@@ -1270,6 +1270,11 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         that does not match the declared pairs, and a host that is not the destination of any pair it
         ///         declares.
         ///     </para>
+        ///     <para>
+        ///         A directive on a member that the host inherits is asked map by map, for the class it stands in may serve
+        ///         other hosts and have maps of its own. Where one of the maps cannot follow it, that is reported at the
+        ///         host, whose word on the member is the remedy.
+        ///     </para>
         /// </remarks>
         public static readonly DiagnosticDescriptor MisplacedDirectiveOnCoLocatedHostMember = new(
             "DWARF089",

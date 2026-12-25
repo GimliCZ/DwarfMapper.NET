@@ -321,8 +321,9 @@ namespace DwarfMapper.Generator.Pipeline
             // wrapper instantiation W<S> -> W<T> has neither the host's members nor a position a stacked
             // directive could bind to.
             var hostDirectives = separateEmit
-                ? ReadCoLocatedHostDirectives(classSymbol, genPairs, diagnostics)
+                ? ReadCoLocatedHostDirectives(classSymbol, genPairs, genComp, allowNonPublic, genLoc, diagnostics)
                 : EmptyHostDirectives;
+            own.AddMethodsNamedBy(hostDirectives.Values, allMethods);
             var mapperReservedConverters = CollectReservedConverters(
                 MethodsNamedForOneUse(classSymbol, pairProps, pairConstructors, genPairs, hostDirectives), allMethods, ctx.SemanticModel.Compilation, allowNonPublic);
 

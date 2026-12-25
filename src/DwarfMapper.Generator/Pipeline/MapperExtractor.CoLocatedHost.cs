@@ -132,7 +132,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var refusal = new DiagnosticInfo(DiagnosticDescriptors.HostMethodOutOfReach,
-                    LocationInfo.FromFirst(method.Locations),
+                    LocationInfo.FromFirstInSource(method.Locations, LocationInfo.FromFirst(Declaring.Locations)),
                     $"'{Declaring.Name}' hosts its maps, and the mapper generated for it, '{HostMapper}', is another class: it cannot call '{method.Name}', " +
                     $"which is {(method.IsStatic ? "not accessible to it" : "an instance method")}. Make the method static and at least internal, move it to another " +
                     "type if it is not meant for the map, or declare the map on a [DwarfMapper] class, which can call every method of its own");
@@ -147,7 +147,7 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>The text that calls <paramref name="method" />, up to its arguments.</summary>
             public string Call(IMethodSymbol method, List<DiagnosticInfo> diagnostics)
             {
-                return CanCall(method, diagnostics) && Through is { } type ? type + "." + Identifiers.Escape(method.Name) : method.Name;
+                return CanCall(method, diagnostics) && HostMapper is not null ? TypeNames.Identity(method.ContainingType) + "." + Identifiers.Escape(method.Name) : method.Name;
             }
 
             /// <summary>
@@ -156,9 +156,30 @@ namespace DwarfMapper.Generator.Pipeline
             /// </summary>
             public string Call(string name, ITypeSymbol? parameter, List<DiagnosticInfo> diagnostics)
             {
-                return Call(Declaring.GetMembers(name).OfType<IMethodSymbol>().First(m => parameter is null
+                return Call(MemberFacts.TypeAndBasesBelowObject(Declaring).SelectMany(type => type.GetMembers(name)).OfType<IMethodSymbol>().First(m => parameter is null
                     ? m.Parameters.Length == 0
                     : m.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, parameter)), diagnostics);
+            }
+
+            /// <summary>
+            ///     Adds to <paramref name="methods" />, which are those of the type itself, the methods of its base classes that a
+            ///     directive on an inherited member names. Of several classes with one of that name the nearest is meant.
+            /// </summary>
+            /// <remarks>
+            ///     No other method of a base class converts anything here: which ones do so by their types alone is for the type
+            ///     itself to declare.
+            /// </remarks>
+            public void AddMethodsNamedBy(IEnumerable<HostPairDirectives> directives, List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> methods)
+            {
+                var names = directives.SelectMany(pair => pair.Inherited.Named.Select(map => map.Use).Concat(pair.Inherited.Extras.Select(extra => extra.When)));
+                foreach (var name in names.OfType<string>().Distinct(StringComparer.Ordinal))
+                    if (Declaring.GetMembers(name).IsEmpty)
+                    {
+                        methods.AddRange(MemberFacts.TypeAndBasesBelowObject(Declaring)
+                                                    .OfType<INamedTypeSymbol>()
+                                                    .Select(type => CollectMethods(type).FindAll(m => string.Equals(m.Name, name, StringComparison.Ordinal)))
+                                                    .FirstOrDefault(found => found.Count > 0) ?? []);
+                    }
             }
         }
 
@@ -194,11 +215,16 @@ namespace DwarfMapper.Generator.Pipeline
         ///         <see cref="MemberDirectives" /> parser, so the two placements cannot drift apart.
         ///     </para>
         ///     <para>
-        ///         Confined to pairs whose TARGET is the host, and to the host's OWN members. A pair the host
-        ///         merely declares about two other types is not configured by the host's members, and a member
-        ///         inherited from a base type belongs to that base type's declaration, not to this one. Anything
-        ///         the rule cannot place is refused as <c>DWARF089</c> rather than dropped — being dropped in
-        ///         silence is the defect this reader exists to end (surface-matrix finding D20).
+        ///         Confined to pairs whose TARGET is the host: a pair the host merely declares about two other types is
+        ///         not configured by the host's members. Anything the rule cannot place is refused as <c>DWARF089</c>
+        ///         rather than dropped — being dropped in silence is the defect this reader exists to end
+        ///         (surface-matrix finding D20).
+        ///     </para>
+        ///     <para>
+        ///         A member the host inherits is read as well, and so is what stands on a member it overrides
+        ///         (<see cref="MemberDirectives.SpeakerFor" />). Leaving these to the base type's own declaration, as this
+        ///         reader did at first, was that defect one class further up (round 37, G-01). What stands in a base class
+        ///         yields to what the host itself says of the member (<see cref="WithThoseOfItsMembers" />).
         ///     </para>
         /// </summary>
         /// <param name="host">The annotated class; also the destination type of the pairs this configures.</param>
@@ -206,6 +232,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The <c>[GenerateMap&lt;S,T&gt;]</c> pairs as declared, BEFORE wrapper expansion appends synthetic
         ///     ones — the returned keys index into that same list.
         /// </param>
+        /// <param name="compilation">The compilation the host is in.</param>
+        /// <param name="allowNonPublic">Whether its maps reach members that are not public.</param>
+        /// <param name="location">Where the host stands, for what has no place in this source.</param>
         /// <param name="diagnostics">
         ///     Diagnostic sink; a directive the placement rule cannot bind is refused as <c>DWARF089</c> here rather
         ///     than dropped in silence.
@@ -213,6 +242,9 @@ namespace DwarfMapper.Generator.Pipeline
         private static Dictionary<int, HostPairDirectives> ReadCoLocatedHostDirectives(
             INamedTypeSymbol host,
             List<(ITypeSymbol Src, ITypeSymbol Tgt)> declaredPairs,
+            Compilation compilation,
+            bool allowNonPublic,
+            LocationInfo? location,
             List<DiagnosticInfo> diagnostics)
         {
             // The pairs a host member can speak about, in declaration order: a stacked directive binds to the
@@ -225,9 +257,10 @@ namespace DwarfMapper.Generator.Pipeline
                     hostTargeted.Add(i);
                 }
 
-            var byPair = new Dictionary<int, HostPairDirectives>();
+            var byPair = hostTargeted.ToDictionary(pair => pair, _ => new HostPairDirectives());
+            var inherited = MemberFacts.Named(host, compilation, allowNonPublic).Where(m => !SymbolEqualityComparer.Default.Equals(m.ContainingType, host));
 
-            foreach (var member in host.GetMembers())
+            foreach (var member in host.GetMembers().Concat(inherited))
             {
                 if (member is not IPropertySymbol { IsIndexer: false } && member is not IFieldSymbol { IsImplicitlyDeclared: false })
                 {
@@ -240,43 +273,80 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (!DirectivesArePlaceable(host, member, directives, hostTargeted.Count, diagnostics))
+                var declaring = MemberDirectives.SpeakerFor(member).ContainingType;
+                if (SymbolEqualityComparer.Default.Equals(declaring, host))
+                {
+                    if (DirectivesArePlaceable(host, member, directives, hostTargeted.Count, diagnostics))
+                    {
+                        for (var k = 0; k < hostTargeted.Count; k++)
+                            Say(byPair[hostTargeted[k]].Own, member.Name, directives.Count == 1 ? directives[0] : directives[k]);
+                    }
+
+                    continue;
+                }
+
+                var ofABaseClass = new InheritedDirectives(host, member.Name, declaring, directives);
+                if (hostTargeted.Count == 0 ||
+                    (!ofABaseClass.AreForMapsOut && !AreInTheMemberForm(host, member, directives, location, ofABaseClass.AreReportedThere ? [] : diagnostics)))
                 {
                     continue;
                 }
 
                 for (var k = 0; k < hostTargeted.Count; k++)
                 {
-                    var d = directives.Count == 1 ? directives[0] : directives[k];
-                    if (!byPair.TryGetValue(hostTargeted[k], out var config))
+                    var source = declaredPairs[hostTargeted[k]].Src;
+                    var (said, untold) = ofABaseClass.For(source, k, hostTargeted.Count, name => TryResolveSourcePath(source, name, compilation, allowNonPublic, out _, out _, out _));
+                    if (said is not null)
                     {
-                        config = new HostPairDirectives();
-                        byPair[hostTargeted[k]] = config;
+                        Say(byPair[hostTargeted[k]].Inherited, member.Name, said);
                     }
-
-                    if (d.Ignore)
+                    else if (untold is not null)
                     {
-                        config.Ignores.Add(member.Name);
-                        continue;
-                    }
-
-                    // `!` is carried by DirectivesArePlaceable, which drops the member's whole directive SET
-                    // unless every non-ignore one names something — arity one does not imply a name, because
-                    // [MapProperty(null)] is a legal application and a half-typed one leaves an error constant.
-                    config.Explicit.Add((d.Name!, member.Name, d.Use, d.AllowNull));
-                    if (d.HasNullSub || d.When is not null || d.KeepDefault)
-                    {
-                        config.Extras.Add((member.Name, d.HasNullSub, d.NullSub, d.When, null, d.KeepDefault));
-                    }
-
-                    if (d.StringFormat is not null)
-                    {
-                        config.StringFormats[member.Name] = d.StringFormat;
+                        byPair[hostTargeted[k]].Untold.Add((member.Name, new DiagnosticInfo(DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember, location, untold)));
                     }
                 }
             }
 
             return byPair;
+        }
+
+        /// <summary>Adds what one directive says of <paramref name="member" /> to what is said of its pair.</summary>
+        private static void Say(PairDirectives pair, string member, MemberDirective directive)
+        {
+            if (directive.Ignore)
+            {
+                pair.Ignored.Add(member);
+            }
+            else if (directive.Name is { } source)
+            {
+                pair.Named.Add((source, member, directive.Use, directive.AllowNull));
+                if (directive.HasNullSub || directive.When is not null || directive.KeepDefault)
+                {
+                    pair.Extras.Add((member, directive.HasNullSub, directive.NullSub, directive.When, null, directive.KeepDefault));
+                }
+
+                if (directive.StringFormat is not null && pair.Formats is { } formats)
+                {
+                    formats[member] = directive.StringFormat;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     What a host's class says of a pair (<paramref name="said" />) and what its members say of it: its own members as much as
+        ///     the class, and those it inherits where neither says anything of the member. What cannot be told of an inherited
+        ///     member is reported there as well, so that a word of the host answers it.
+        /// </summary>
+        private static PairDirectives WithThoseOfItsMembers(PairDirectives said, HostPairDirectives members, Func<string, string> memberNamed, List<DiagnosticInfo> diagnostics)
+        {
+            said.Named.AddRange(members.Own.Named);
+            said.Extras.AddRange(members.Own.Extras);
+            said.Ignored.UnionWith(members.Own.Ignored);
+            said = said with { Formats = members.Own.Formats };
+
+            var isLeft = LeftBy(said, memberNamed);
+            diagnostics.AddRange(members.Untold.Where(untold => isLeft(untold.Member)).Select(untold => untold.Report));
+            return Over(said, members.Inherited, isLeft);
         }
 
         /// <summary>
@@ -299,57 +369,7 @@ namespace DwarfMapper.Generator.Pipeline
             int hostTargetedPairs,
             List<DiagnosticInfo> diagnostics)
         {
-            var placeable = true;
-
-            foreach (var d in directives)
-                // Which arity IS the member form differs per attribute: [MapProperty("Source")] takes one
-                // argument, a bare [MapIgnore] takes none. Keyed on "not the member form's arity" rather than on
-                // the specific wrong one, so a constructor added later is refused here by default instead of
-                // being accepted and discarded — the same rule, and for the same reason, as the registry's.
-                if (!d.Ignore && d.ArgumentCount != 1)
-                {
-                    diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember,
-                        d.Loc,
-                        $"[MapProperty] on '{member.Name}' of the co-located host '{host.Name}' was written with " +
-                        $"{d.ArgumentCount} arguments — that is the METHOD-placement overload, which names a " +
-                        "source AND a destination because a mapping method has no annotated member to be one. " +
-                        $"On a host member the destination IS '{member.Name}', so name only the source it is " +
-                        "filled from: [MapProperty(\"<source>\")]."));
-                    placeable = false;
-                }
-                // Arity one does NOT imply a name. [MapProperty(null)] binds the string overload and is at most
-                // CS8625; a half-typed application in the IDE leaves an error constant in its place, and the
-                // generator runs on every keystroke. Either way `Name` is null here, and a null source name
-                // reaches member resolution as a name that does not exist — which threw, surfacing as CS8785
-                // against a file the consumer never wrote. Refused as unplaceable instead: BEFORE this reader
-                // existed the shape was ignored entirely, and a generator that fails on input it used to ignore
-                // is worse than the gap it was closing. Every sibling path guards the same thing —
-                // MapToGenerator's `!string.IsNullOrEmpty`, ReadExplicitMaps' `is string`, and DWARF088's own
-                // `as string ?? "…"`, whose comment names this hazard.
-                else if (!d.Ignore && string.IsNullOrEmpty(d.Name))
-                {
-                    diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember,
-                        d.Loc,
-                        $"[MapProperty] on '{member.Name}' of the co-located host '{host.Name}' names no source " + "member — the argument is null, empty, or not a constant string. The member form's one " + $"argument is the SOURCE member '{member.Name}' is filled from, so there is nothing " + "here to bind to: [MapProperty(\"<source>\")]."));
-                    placeable = false;
-                }
-                else if (d.Ignore && d.ArgumentCount != 0)
-                {
-                    diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember,
-                        d.Loc,
-                        $"[MapIgnore(\"{d.Name ?? "…"}\")] on '{member.Name}' of the co-located host " +
-                        $"'{host.Name}' names a destination to exclude — that is the form for a mapping method " +
-                        $"or a mapper class. On a host member THE ANNOTATED MEMBER is what gets excluded, so it " +
-                        $"names nothing further: write a bare [MapIgnore] to exclude '{member.Name}', or move " +
-                        $"[MapIgnore(\"{d.Name ?? "…"}\")] onto '{host.Name}' itself, where the named form is " +
-                        "read."));
-                    placeable = false;
-                }
-
-            if (!placeable)
+            if (!AreInTheMemberForm(host, member, directives, null, diagnostics))
             {
                 return false;
             }
@@ -385,6 +405,158 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Whether the directives on a member of a host, or on one it inherits, are written in the member form, reporting
+        ///     <c>DWARF089</c> for each that is not: at the directive, or at <paramref name="location" /> where it has no place in
+        ///     this source.
+        /// </summary>
+        private static bool AreInTheMemberForm(
+            INamedTypeSymbol host,
+            ISymbol member,
+            List<MemberDirective> directives,
+            LocationInfo? location,
+            List<DiagnosticInfo> diagnostics)
+        {
+            var placeable = true;
+
+            foreach (var d in directives)
+                // Which arity IS the member form differs per attribute: [MapProperty("Source")] takes one
+                // argument, a bare [MapIgnore] takes none. Keyed on "not the member form's arity" rather than on
+                // the specific wrong one, so a constructor added later is refused here by default instead of
+                // being accepted and discarded — the same rule, and for the same reason, as the registry's.
+                if (!d.Ignore && d.ArgumentCount != 1)
+                {
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember,
+                        d.Loc ?? location,
+                        $"[MapProperty] on '{member.Name}' of the co-located host '{host.Name}' was written with " +
+                        $"{d.ArgumentCount} arguments — that is the METHOD-placement overload, which names a " +
+                        "source AND a destination because a mapping method has no annotated member to be one. " +
+                        $"On a host member the destination IS '{member.Name}', so name only the source it is " +
+                        "filled from: [MapProperty(\"<source>\")]."));
+                    placeable = false;
+                }
+                // Arity one does NOT imply a name. [MapProperty(null)] binds the string overload and is at most
+                // CS8625; a half-typed application in the IDE leaves an error constant in its place, and the
+                // generator runs on every keystroke. Either way `Name` is null here, and a null source name
+                // reaches member resolution as a name that does not exist — which threw, surfacing as CS8785
+                // against a file the consumer never wrote. Refused as unplaceable instead: BEFORE this reader
+                // existed the shape was ignored entirely, and a generator that fails on input it used to ignore
+                // is worse than the gap it was closing. Every sibling path guards the same thing —
+                // MapToGenerator's `!string.IsNullOrEmpty`, ReadExplicitMaps' `is string`, and DWARF088's own
+                // `as string ?? "…"`, whose comment names this hazard.
+                else if (!d.Ignore && string.IsNullOrEmpty(d.Name))
+                {
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember,
+                        d.Loc ?? location,
+                        $"[MapProperty] on '{member.Name}' of the co-located host '{host.Name}' names no source " + "member — the argument is null, empty, or not a constant string. The member form's one " + $"argument is the SOURCE member '{member.Name}' is filled from, so there is nothing " + "here to bind to: [MapProperty(\"<source>\")]."));
+                    placeable = false;
+                }
+                else if (d.Ignore && d.ArgumentCount != 0)
+                {
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.MisplacedDirectiveOnCoLocatedHostMember,
+                        d.Loc ?? location,
+                        $"[MapIgnore(\"{d.Name ?? "…"}\")] on '{member.Name}' of the co-located host " +
+                        $"'{host.Name}' names a destination to exclude — that is the form for a mapping method " +
+                        $"or a mapper class. On a host member THE ANNOTATED MEMBER is what gets excluded, so it " +
+                        $"names nothing further: write a bare [MapIgnore] to exclude '{member.Name}', or move " +
+                        $"[MapIgnore(\"{d.Name ?? "…"}\")] onto '{host.Name}' itself, where the named form is " +
+                        "read."));
+                    placeable = false;
+                }
+
+            return placeable;
+        }
+
+        /// <summary>
+        ///     What stands on a member that a host inherits, or overrides without a directive of its own. The class it stands in serves
+        ///     other types as well and may have maps of its own, so what holds for one map into the host is asked map by map.
+        /// </summary>
+        /// <param name="Host">The host.</param>
+        /// <param name="Member">The member's name.</param>
+        /// <param name="Declaring">The class the directives stand in.</param>
+        /// <param name="Directives">The directives, in source order.</param>
+        private sealed record InheritedDirectives(INamedTypeSymbol Host, string Member, INamedTypeSymbol Declaring, List<MemberDirective> Directives)
+        {
+            private readonly List<ITypeSymbol> _sources = MemberDirectives.SourcesHostedBy(Declaring);
+
+            /// <summary>Whether the class is the source of a <c>[MapTo]</c> and hosts no map into itself: a name on its members is a destination's.</summary>
+            public bool AreForMapsOut => _sources.Count == 0 && MemberDirectives.MapToOn(Declaring).Any();
+
+            /// <summary>Whether the class hosts maps into itself in this source, so that what is wrong with a directive is reported for those.</summary>
+            public bool AreReportedThere => _sources.Count > 0 && Directives[0].Loc is not null;
+
+            /// <summary>
+            ///     The directive that holds for the map from <paramref name="source" />, or why that cannot be told. Neither, where they
+            ///     are about other maps.
+            /// </summary>
+            /// <param name="source">The source of the map.</param>
+            /// <param name="slot">The map's place among the <paramref name="maps" /> into the host.</param>
+            /// <param name="maps">How many maps into the host there are.</param>
+            /// <param name="isReadable">Whether a name is that of something the source has.</param>
+            public (MemberDirective? Said, string? Untold) For(ITypeSymbol source, int slot, int maps, Func<string, bool> isReadable)
+            {
+                var member = $"'{Declaring.Name}.{Member}'";
+                var isLeftOutBySome = Directives.Exists(d => d.Ignore);
+                if (AreForMapsOut)
+                {
+                    return (null, isLeftOutBySome ? Untold($"The [MapIgnore] on {member} is about the maps out of '{Declaring.Name}', which is the source of a [MapTo]") : null);
+                }
+
+                if (Directives.Count > 1)
+                {
+                    if (_sources.Count == 0 && Directives.Count != maps)
+                    {
+                        return (null, Untold($"{Directives.Count} directives are stacked on {member}, and '{Host.Name}' declares {maps} map{(maps == 1 ? "" : "s")} into itself"));
+                    }
+
+                    slot = _sources.Count == 0 ? slot : SlotOf(source);
+                    if (slot < 0)
+                    {
+                        return (null, isLeftOutBySome ? Untold($"The directives on {member} are stacked for the maps into '{Declaring.Name}', and which of them is meant for one from '{source.Name}' cannot be told") : null);
+                    }
+                }
+
+                var said = Directives[Directives.Count == 1 ? 0 : slot];
+                if (said.Ignore || (said.Name is { } name && isReadable(name)))
+                {
+                    return (said, null);
+                }
+
+                // A class with maps of its own means one of those with a name that this source does not have.
+                return (null, _sources.Count > 0 ? null : Untold($"[MapProperty(\"{said.Name}\")] on {member} names no member of '{source.Name}'"));
+
+                string Untold(string reason)
+                {
+                    return $"{reason}, so the map from '{source.Name}' into '{Host.Name}' goes by the member's own name. Say on '{Host.Name}' what holds for it: " +
+                           $"[MapIgnore<{Host.Name}>(\"{Member}\")], or [MapProperty<{source.Name}, {Host.Name}>(\"<source>\", \"{Member}\")].";
+                }
+            }
+
+            /// <summary>
+            ///     The place among the class's own maps of the one from <paramref name="source" />, or else of the only one from a type that
+            ///     it derives from. Negative where there is none, or where the directives are not one for each.
+            /// </summary>
+            private int SlotOf(ITypeSymbol source)
+            {
+                if (Directives.Count != _sources.Count)
+                {
+                    return -1;
+                }
+
+                var same = _sources.FindIndex(s => SymbolEqualityComparer.Default.Equals(s, source));
+                if (same >= 0)
+                {
+                    return same;
+                }
+
+                var broader = _sources.FindAll(s => TypeFacts.ViewAs(source, s) is not null);
+                return broader.Count == 1 ? _sources.IndexOf(broader[0]) : -1;
+            }
+        }
+
+        /// <summary>
         ///     The member-level configuration one <c>[GenerateMap&lt;S,T&gt;]</c> pair gathers from the members of
         ///     its co-located host. Shaped as exactly what the pair's <c>ResolveMembers</c> call already takes, so
         ///     the host form joins the pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> form at the same seam instead of
@@ -392,12 +564,20 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private sealed class HostPairDirectives
         {
-            public readonly List<(string Source, string Target, string? Use, bool AllowNull)> Explicit = new();
+            /// <summary>What the host's own members say.</summary>
+            public readonly PairDirectives Own = Nothing();
 
-            public readonly List<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras = new();
+            /// <summary>What the members say that it inherits, each where nothing else is said of the member.</summary>
+            public readonly PairDirectives Inherited = Nothing();
 
-            public readonly List<string> Ignores = new();
-            public readonly Dictionary<string, string> StringFormats = new(StringComparer.Ordinal);
+            /// <summary>The inherited members of which it cannot be told what holds, with the report for each.</summary>
+            public readonly List<(string Member, DiagnosticInfo Report)> Untold = new();
+
+            private static PairDirectives Nothing()
+            {
+                return new PairDirectives([], [], new Dictionary<string, string>(StringComparer.Ordinal), new HashSet<string>(IgnoreNameComparer), [], [], [], [], [],
+                    new HashSet<string>(StringComparer.Ordinal), []);
+            }
         }
     }
 }

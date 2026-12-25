@@ -391,6 +391,12 @@ section must stay under 125,000 characters.
   `DWARFR17`. `AllowNull = true` accepts a null there as well. On a type that hosts the map into itself
   (`[GenerateMap<Order, OrderDto>]` on `OrderDto`) the directives speak of that map and are still not read here. Fix: remove
   the directive where the member should go by its own name.
+- **A type that hosts its map follows the directives on the members it inherits or overrides.** With `[GenerateMap]` on a
+  DTO, `[MapProperty]` and `[MapIgnore]` were read on the members that the DTO declares itself. On a member of its base
+  class, or on one that it overrides, they were read by nothing, and nothing said so. Now they hold for each map into the
+  host, unless the host says something of the member itself. A map that cannot follow one is `DWARF089` at the host. The
+  `[MapTo]` registry read inherited members already; it now asks the member that an override overrides as well. Fix: if a
+  host relied on the old result, say on its class what holds, `[MapProperty<S, T>("Member", "Member")]` for instance.
 
 ### New diagnostics
 

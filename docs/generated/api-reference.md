@@ -284,7 +284,7 @@ _No public settable surface._
 
 ### attribute `MapIgnoreAttribute`
 
-Excludes a member from mapping. Two placements: On a mapping method or class (class model): [MapIgnore(destination)] excludes that destination from completeness checking (silences DWARF001). A member that a constructor parameter sets is left to the parameter's default; without a default it is DWARF079. On a source member (the [MapTo] registry): [MapIgnore] never reads the annotated member. Stack with MapPropertyAttribute for per-target map/ignore (positional).
+Excludes a member from mapping. Three placements: On a mapping method or class (class model): [MapIgnore(destination)] excludes that destination from completeness checking (silences DWARF001). A member that a constructor parameter sets is left to the parameter's default; without a default it is DWARF079. On a source member (the [MapTo] registry): [MapIgnore] never reads the annotated member. Stack with MapPropertyAttribute for per-target map/ignore (positional). On a member of a type that hosts its own map ([GenerateMap] on the destination type): [MapIgnore] never assigns the annotated member. It holds for a host that inherits the member as well.
 
 | Member | Type | Default | Summary |
 |---|---|---|---|
@@ -324,7 +324,7 @@ Turns SkipNullSourceMembers on (or off) for one declared [GenerateMap<TSource, T
 
 ### attribute `MapPropertyAttribute`
 
-Explicitly maps a source member to a differently-named destination member, overriding name-based matching for that destination. Two placements: On a mapping method (class model): [MapProperty(sourceName, targetName)]. On a source member (the [MapTo] registry): [MapProperty(destinationMember)] — the annotated member supplies that destination. Stack the attribute to bind across multiple [MapTo] targets (positional, in source order).
+Explicitly maps a source member to a differently-named destination member, overriding name-based matching for that destination. Three placements: On a mapping method (class model): [MapProperty(sourceName, targetName)]. On a source member (the [MapTo] registry): [MapProperty(destinationMember)] — the annotated member supplies that destination. Stack the attribute to bind across multiple [MapTo] targets (positional, in source order). On a member of a type that hosts its own map ([GenerateMap] on the destination type): [MapProperty(sourceMember)] — that source member supplies the annotated one. It holds for a host that inherits the member as well.
 
 | Member | Type | Default | Summary |
 |---|---|---|---|

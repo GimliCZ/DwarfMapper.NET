@@ -115,6 +115,7 @@ namespace DwarfMapper.Generator.Pipeline
         public const string DwarfMapperDefaultsFqn = Ns + "." + DwarfMapperDefaults;
         public const string MapCollectionKeyFqn = Ns + "." + MapCollectionKey;
         public const string MapPropertyFqn = Ns + "." + MapProperty;
+        public const string MapToFqn = Ns + ".MapToAttribute";
         public const string MapIgnoreFqn = Ns + "." + MapIgnore;
         public const string MapIgnoreSourceFqn = Ns + "." + MapIgnoreSource;
         public const string MapValueFqn = Ns + "." + MapValue;

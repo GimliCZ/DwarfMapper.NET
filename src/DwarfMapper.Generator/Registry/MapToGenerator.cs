@@ -43,7 +43,7 @@ namespace DwarfMapper.Generator.Registry
         /// <inheritdoc cref="RegistryCompilation" />
         private const bool RegistryAllowNonPublic = false;
 
-        private const string MapToAttr = "DwarfMapper.MapToAttribute";
+        private const string MapToAttr = KnownNames.MapToFqn;
 
         /// <summary>Every tracked step in this generator, for the cacheability battery.</summary>
         internal static readonly string[] AllStepNames =
@@ -599,12 +599,6 @@ namespace DwarfMapper.Generator.Registry
             return targets;
         }
 
-        /// <summary>The <c>[MapTo]</c> applications on a type the registry meets inside another one.</summary>
-        private static IEnumerable<AttributeData> MapToOn(INamedTypeSymbol type)
-        {
-            return type.GetAttributes().Where(a => KnownNames.IsAttributeClass(a.AttributeClass, MapToAttr));
-        }
-
         /// <summary>
         ///     Whether the directives on the members of <paramref name="type" /> are about the map INTO it: it hosts that map
         ///     (<c>[GenerateMap&lt;S, T&gt;]</c> with itself as T), where a name is the source's and not a destination's. A type
@@ -612,7 +606,7 @@ namespace DwarfMapper.Generator.Registry
         /// </summary>
         private static bool HostsTheMapIntoItself(INamedTypeSymbol type)
         {
-            return MapperExtractor.DeclaredPairs(type).Exists(pair => SymbolEqualityComparer.Default.Equals(pair.Tgt, type)) && !MapToOn(type).Any();
+            return MemberDirectives.SourcesHostedBy(type).Count > 0 && !MemberDirectives.MapToOn(type).Any();
         }
 
         /// <summary>The way a value goes, as the reports tell it.</summary>
@@ -981,12 +975,12 @@ namespace DwarfMapper.Generator.Registry
             /// </summary>
             private bool ReadNested(Filled place, List<Given> members)
             {
-                var listed = TargetsOf(MapToOn(place.Source));
+                var listed = TargetsOf(MemberDirectives.MapToOn(place.Source));
                 var slot = listed.FindIndex(t => SymbolEqualityComparer.Default.Equals(t, place.Target));
                 var legible = true;
                 foreach (var (symbol, _, type) in MemberFacts.Readable(place.Source, RegistryCompilation, RegistryAllowNonPublic))
                 {
-                    if (HostsTheMapIntoItself(symbol.ContainingType))
+                    if (HostsTheMapIntoItself(MemberDirectives.SpeakerFor(symbol).ContainingType))
                     {
                         members.Add(new Given(symbol, type, null, false));
                         continue;

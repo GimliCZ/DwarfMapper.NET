@@ -1626,6 +1626,24 @@ Refused rather than dropped, in all four shapes:
 The named arguments ride on that same one-argument constructor, so `Use`, `When`, `NullSubstitute` and
 `StringFormat` are carried with the binding — and dropped with it.
 
+**A member the host inherits is part of the declaration as well**, and an override without a directive of its own keeps
+those of the member it overrides. What the host says of the member itself, on its class or on an override, holds over
+them. A method that such a directive names is looked for in the host first and then in its base classes.
+
+A base class may serve other hosts and have maps of its own, so every map into the host is asked by itself. One that
+cannot follow the directive goes by the member's own name, and that is reported at the host, where the answer belongs:
+
+| On a member of a base class | It is not followed, because |
+|---|---|
+| `[MapProperty("Full")]` | the source of this map has no `Full` |
+| `[MapIgnore]`, where the base class is the source of a `[MapTo]` | it is about the maps out of that class |
+| stacked directives | the host declares another number of maps into itself |
+| stacked directives, one of them `[MapIgnore]`, where the base class hosts maps of its own | they go with those maps, and none is from this source or from one type that it derives from |
+
+Write on the host's class what holds: `[MapIgnore<TTarget>("Member")]`, or
+`[MapProperty<TSource, TTarget>("Source", "Member")]`. Nothing is reported where a name is about other maps alone: on a
+member of a `[MapTo]` source it is a destination's, and on a member of another host it can be that of one of its sources.
+
 > **Why a Warning.** A blocking error suppresses the whole host's emission, so the generated `<Host>Mapper`,
 > its convenience extension and its DI registration all vanish and every call site meets `CS1061` instead of
 > the refusal. (Not the reasoning of [`DWARF088`](#dwarf088), which is an `Error`: there the directive's whole

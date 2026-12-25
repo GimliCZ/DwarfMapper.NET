@@ -7,13 +7,18 @@ namespace DwarfMapper
 {
     /// <summary>
     ///     Explicitly maps a source member to a differently-named destination member, overriding name-based
-    ///     matching for that destination. Two placements:
+    ///     matching for that destination. Three placements:
     ///     <list type="bullet">
     ///         <item>On a <b>mapping method</b> (class model): <c>[MapProperty(sourceName, targetName)]</c>.</item>
     ///         <item>
     ///             On a <b>source member</b> (the <c>[MapTo]</c> registry): <c>[MapProperty(destinationMember)]</c> —
     ///             the annotated member supplies that destination. Stack the attribute to bind across multiple
     ///             <c>[MapTo]</c> targets (positional, in source order).
+    ///         </item>
+    ///         <item>
+    ///             On a <b>member of a type that hosts its own map</b> (<c>[GenerateMap]</c> on the destination type):
+    ///             <c>[MapProperty(sourceMember)]</c> — that source member supplies the annotated one. It holds for a host that
+    ///             inherits the member as well.
     ///         </item>
     ///     </list>
     /// </summary>
@@ -44,9 +49,11 @@ namespace DwarfMapper
 
         /// <summary>
         ///     Member-placement form (the <c>[MapTo]</c> registry): the annotated member supplies the destination
-        ///     member <paramref name="target" />.
+        ///     member <paramref name="target" />. On a member of a type that hosts its own map it is the other way round.
         /// </summary>
-        /// <param name="target">Name of the destination member this source member supplies.</param>
+        /// <param name="target">
+        ///     Name of the destination member this source member supplies; on a member of a host, of the source member that supplies it.
+        /// </param>
         public MapPropertyAttribute(string target)
         {
             Source = target;

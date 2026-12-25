@@ -441,8 +441,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     What <paramref name="upper" /> says, and what <paramref name="lower" /> says of the members that are left to it. A guard and a
-        ///     substitute go with the directive they stand in.
+        ///     What <paramref name="upper" /> says, and what <paramref name="lower" /> says of the members that are left to it. A guard, a
+        ///     substitute and a format go with the directive they stand in.
         /// </summary>
         private static PairDirectives Over(PairDirectives upper, PairDirectives lower, Func<string, bool> isLeft)
         {
@@ -450,6 +450,11 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 Named = [.. upper.Named, .. lower.Named.Where(map => isLeft(map.Target))],
                 Extras = [.. upper.Extras, .. lower.Extras.Where(extra => isLeft(extra.Target))],
+                Formats = lower.Formats is null
+                    ? upper.Formats
+                    : lower.Formats.Where(format => isLeft(format.Key))
+                           .Concat(upper.Formats ?? new Dictionary<string, string>(StringComparer.Ordinal))
+                           .ToDictionary(format => format.Key, format => format.Value, StringComparer.Ordinal),
                 Ignored = new HashSet<string>(upper.Ignored.Concat(lower.Ignored.Where(isLeft)), IgnoreNameComparer),
                 Values = [.. upper.Values, .. lower.Values.Where(value => isLeft(value.Target))],
                 IgnoredSources = new HashSet<string>(upper.IgnoredSources.Concat(lower.IgnoredSources), StringComparer.Ordinal)

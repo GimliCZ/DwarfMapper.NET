@@ -1118,7 +1118,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             foreach (var host in hostDirectives)
-            foreach (var map in host.Value.Explicit)
+            foreach (var map in host.Value.Own.Named.Concat(host.Value.Inherited.Named))
                 if (map.Use is not null)
                 {
                     yield return (map.Use, pairs[host.Key].Src, map.Source);

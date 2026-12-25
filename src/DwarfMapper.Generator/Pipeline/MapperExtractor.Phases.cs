@@ -3078,12 +3078,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
                 // placements of the same intent and a host may reasonably carry both. Empty for every other
                 // shape, so nothing below this line behaves differently for a [DwarfMapper] class.
-                if (hostDirectives.TryGetValue(genIndex, out var hostConfig))
+                if (hostDirectives.TryGetValue(genIndex, out var ofTheMembers))
                 {
-                    said.Named.AddRange(hostConfig.Explicit);
-                    said.Extras.AddRange(hostConfig.Extras);
-                    said.Ignored.UnionWith(hostConfig.Ignores);
-                    said = said with { Formats = hostConfig.StringFormats };
+                    said = WithThoseOfItsMembers(said, ofTheMembers, MemberNamedIn(genTgt, genComp, policy.AllowNonPublic), acc.Diagnostics);
                 }
 
                 // Pair-scoped [MapConstructor<S,T>(factory)] override: delegate construction to a user factory
