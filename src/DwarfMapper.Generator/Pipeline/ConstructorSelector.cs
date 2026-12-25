@@ -34,13 +34,13 @@ namespace DwarfMapper.Generator.Pipeline
         public StringComparer Convention { get; init; } = StringComparer.OrdinalIgnoreCase;
 
         /// <summary>The members of the target a <c>[Reinterpret]</c> names, and that are not left out.</summary>
-        public HashSet<string> Reinterpreted { get; private init; } = [];
+        public HashSet<string> Reinterpreted { get; private init; } = new(StringComparer.Ordinal);
 
         /// <summary>The same for <c>[MapShare]</c>.</summary>
-        public HashSet<string> Shared { get; private init; } = [];
+        public HashSet<string> Shared { get; private init; } = new(StringComparer.Ordinal);
 
         /// <summary>The same for <c>[MapDenseEnumKeys]</c>, each with the offset the first one for it states.</summary>
-        public Dictionary<string, int> Dense { get; private init; } = [];
+        public Dictionary<string, int> Dense { get; private init; } = new(StringComparer.Ordinal);
 
         /// <summary>
         ///     These directives with those that say how a member is copied. Only what names one of <see cref="Members" /> is kept: a

@@ -857,7 +857,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (ctorHasSetsRequired)
             {
-                return [];
+                return new HashSet<string>(StringComparer.Ordinal);
             }
 
             // The parameters that set a required member, from the target type hierarchy.

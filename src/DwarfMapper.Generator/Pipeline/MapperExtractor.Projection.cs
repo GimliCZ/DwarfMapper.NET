@@ -1652,7 +1652,7 @@ namespace DwarfMapper.Generator.Pipeline
             // a retired member is left out, and nothing at this level can name one to map it all the same.
             var retired = RetiredMembers(req.IgnoreObsolete, NamedOrHidden(tgtType, req.Compilation, ProjectionPublicOnly), [], []);
             var directives = DirectivesForTheConstructor([],
-                [],
+                new HashSet<string>(StringComparer.Ordinal),
                 IgnorableMembers(tgtType, req.Compilation, ProjectionPublicOnly, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)),
                 null,
                 null,
