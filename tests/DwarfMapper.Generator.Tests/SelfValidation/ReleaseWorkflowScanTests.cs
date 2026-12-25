@@ -171,6 +171,27 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             Assert.Equal(order.Order(), order);
         }
 
+        /// <summary>
+        ///     The bill of materials names what a user of the package gets: the package, at its version, and what it depends
+        ///     on, which is nothing. Until round 37 both workflows made it from the solution, and it listed 95 components, the
+        ///     test runner and the benchmarked mappers among them, so a scanner held the advisories of those against a package
+        ///     that carries none of them.
+        /// </summary>
+        [Fact]
+        public void The_bill_of_materials_is_about_the_package_and_not_about_the_solution()
+        {
+            const string Command = "dotnet CycloneDX src/DwarfMapper/DwarfMapper.csproj --exclude-dev --set-name DwarfMapper " +
+                                   "--set-version \"$VERSION\" --set-type Library --set-nuget-purl -o ";
+
+            var made = new[] { "ci.yml", "release.yml" }
+                       .SelectMany(file => File.ReadLines(Path.Combine(RepoPaths.Root, ".github", "workflows", file)))
+                       .Where(line => line.Contains("dotnet CycloneDX ", StringComparison.Ordinal))
+                       .ToList();
+
+            Assert.Equal(2, made.Count);
+            Assert.All(made, line => Assert.Contains(Command, line, StringComparison.Ordinal));
+        }
+
         [Fact]
         public void The_decision_rejects_no_flag_and_an_unconditional_flag_and_accepts_the_version_test()
         {

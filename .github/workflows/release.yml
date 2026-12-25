@@ -63,7 +63,9 @@ jobs:
 
       # ── SBOM (CycloneDX, machine-readable — CRA Annex I) ─────────────────────
       - run: dotnet tool install --global CycloneDX --version 6.2.0
-      - run: dotnet CycloneDX DwarfMapper.NET.sln -o artifacts/sbom
+      #    About the package: its name, its version and what it depends on, which is nothing. What the build and the
+      #    tests use is in the packages.lock.json files of the tagged commit.
+      - run: dotnet CycloneDX src/DwarfMapper/DwarfMapper.csproj --exclude-dev --set-name DwarfMapper --set-version "$VERSION" --set-type Library --set-nuget-purl -o artifacts/sbom
 
       # ── SHA-256 control hashes (the artifact "fingerprints") ─────────────────
       - name: Checksums

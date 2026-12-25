@@ -1007,7 +1007,11 @@ jobs:
         with:
           dotnet-version: '10.0.405'
       - run: dotnet tool install --global CycloneDX --version 6.2.0
-      - run: dotnet CycloneDX DwarfMapper.NET.sln -o ./sbom
+      # Made from the shipped project and named as the package, as in release.yml (ReleaseWorkflowScanTests holds the two
+      # together). Until round 37 it was made from the solution and listed the test runner and the benchmarked mappers.
+      - run: |
+          VERSION=$(dotnet msbuild src/DwarfMapper/DwarfMapper.csproj -getProperty:Version)
+          dotnet CycloneDX src/DwarfMapper/DwarfMapper.csproj --exclude-dev --set-name DwarfMapper --set-version "$VERSION" --set-type Library --set-nuget-purl -o ./sbom
       # SLSA build-provenance attestation for the generated SBOM artifact.
       - uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
         with:
