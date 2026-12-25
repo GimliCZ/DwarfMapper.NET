@@ -152,6 +152,25 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             return lines[index];
         }
 
+        /// <summary>
+        ///     The package that goes out is built into a consumer after it is packed and before anything vouches for it. Until
+        ///     round 37 only CI tried a package, and one it had packed itself.
+        /// </summary>
+        [Fact]
+        public void The_package_is_tried_by_a_consumer_before_it_is_hashed_and_signed()
+        {
+            var release = CiToolPrerequisiteScanTests.Jobs(File.ReadAllText(Path.Combine(RepoPaths.Root, ".github", "workflows", "release.yml")))["release"];
+
+            var steps = new[]
+            {
+                "run: dotnet pack DwarfMapper.NET.sln", "run: bash scripts/analyzer-selection-check.sh artifacts roslyn5.0",
+                "sha256sum *.nupkg", "uses: actions/attest-build-provenance@",
+            };
+            Assert.All(steps, step => Assert.Contains(step, release, StringComparison.Ordinal));
+            var order = steps.Select(step => release.IndexOf(step, StringComparison.Ordinal)).ToList();
+            Assert.Equal(order.Order(), order);
+        }
+
         [Fact]
         public void The_decision_rejects_no_flag_and_an_unconditional_flag_and_accepts_the_version_test()
         {

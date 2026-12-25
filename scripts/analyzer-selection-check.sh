@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Which build of the generator does a consumer of the PACKED package load?
+# Which build of the generator does a consumer of the PACKED package load, and does what the package sets reach it?
 #
 #   scripts/analyzer-selection-check.sh <pack-dir> <expected-folder>      e.g. "$RUNNER_TEMP/pack" roslyn5.0
 #
@@ -17,7 +17,13 @@
 # <pack-dir> alone, built with the SDK this repository resolves (its global.json, or whatever the job installed when
 # a job removed it). It prints every Analyzer item after the SDK resolved them and passes only when exactly one
 # DwarfMapper.Generator.dll is listed, from analyzers/dotnet/<expected-folder>/cs, exactly one
-# DwarfMapper.CodeFixes.dll is listed, and the consumer's one generated map runs.
+# DwarfMapper.CodeFixes.dll is listed, and the consumer's generated maps run.
+#
+# Round 37: the package also sets two things in the project that references it, and only a consumer of the package has
+# them. build/DwarfMapper.targets lists the namespace of the generator's interceptors: without it the compiler refuses
+# the file the generator writes for a Dwarf.Map call, so the consumer makes one, and the check looks for that file. The
+# consumer lists a namespace of its own as well, by plain assignment, which must not drop the package's.
+# build/DwarfMapper.props shows PublishAot to the generator: without it DWARF115 never speaks.
 
 set -euo pipefail
 
@@ -61,6 +67,8 @@ cat > "$work/Consumer.csproj" <<EOF
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <InterceptorsNamespaces>Consumer.Own</InterceptorsNamespaces>
     <RestoreSources>$pack_dir</RestoreSources>
     <RestorePackagesPath>$work/packages</RestorePackagesPath>
     <NuGetAudit>false</NuGetAudit>
@@ -92,8 +100,9 @@ public static class Program
     public static int Main()
     {
         var d = new M().Map(new Src { Id = 7, Name = "seven" });
-        System.Console.WriteLine($"DWARF-CONSUMER: {d.Id} {d.Name}");
-        return d.Id == 7 && d.Name == "seven" ? 0 : 1;
+        var e = Dwarf.Map<Src, Dst>(new Src { Id = 8, Name = "eight" });
+        System.Console.WriteLine($"DWARF-CONSUMER: {d.Id} {d.Name}, {e.Id} {e.Name}");
+        return 0;
     }
 }
 EOF
@@ -124,10 +133,19 @@ if [ "$codefixes" -ne 1 ]; then
     exit 1
 fi
 
-run=$(cd "$work" && dotnet run -c Release --no-build)
-echo "$run"
-if [ "$run" != "DWARF-CONSUMER: 7 seven" ]; then
-    echo "::error::the consumer's generated map did not run as expected" >&2
+if ! grep -rq 'InterceptsLocation(' "$work/obj/Release/$tfm/generated"; then
+    echo "::error::the consumer's Dwarf.Map call was not bound at compile time" >&2
     exit 1
 fi
-echo "PASSED: one generator, from analyzers/dotnet/$expected/cs, and it maps"
+if ! grep -q '^build_property.PublishAot = ' "$work/obj/Release/$tfm/Consumer.GeneratedMSBuildEditorConfig.editorconfig"; then
+    echo "::error::the package does not show PublishAot to the generator, so DWARF115 cannot speak" >&2
+    exit 1
+fi
+
+run=$(cd "$work" && dotnet run -c Release --no-build)
+echo "$run"
+if [ "$run" != "DWARF-CONSUMER: 7 seven, 8 eight" ]; then
+    echo "::error::the consumer's generated maps did not run as expected" >&2
+    exit 1
+fi
+echo "PASSED: one generator, from analyzers/dotnet/$expected/cs, it maps, and what the package sets reaches the consumer"

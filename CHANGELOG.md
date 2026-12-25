@@ -56,6 +56,10 @@ section must stay under 125,000 characters.
   something else, the generated file did not compile (`CS0029`); it is `DWARF014` now.
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
+- **A project that lists interceptor namespaces of its own keeps the package's.** A plain
+  `<InterceptorsNamespaces>My.Own</InterceptorsNamespaces>` in the project file replaced the entry `Dwarf.Map` needs, and every
+  call bound at compile time stopped the build with `CS9137`. The package adds its entry after the project's own text now,
+  in `build/DwarfMapper.targets`; a project that builds DwarfMapper from source imports that file beside the `.props`.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

@@ -56,6 +56,10 @@ jobs:
       # Category!=Perf: wall-clock ratio tests run in CI's nightly perf-tests job, never on a release runner.
       - run: dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=Perf" --blame-hang --blame-hang-timeout 5m
       - run: dotnet pack DwarfMapper.NET.sln -c Release --no-build -o artifacts -p:Version=$VERSION -p:ContinuousIntegrationBuild=true
+      # The package-consumer job of ci.yml asks this of a pack of its own. This is the pack that goes out, at the tag's
+      # version, and once it is signed and published a mistake in it can only be answered with another version.
+      - name: A consumer of the packed package loads one generator and gets what the package sets
+        run: bash scripts/analyzer-selection-check.sh artifacts roslyn5.0
 
       # ── SBOM (CycloneDX, machine-readable — CRA Annex I) ─────────────────────
       - run: dotnet tool install --global CycloneDX --version 6.2.0

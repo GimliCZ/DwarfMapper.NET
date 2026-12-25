@@ -101,7 +101,8 @@ GitHub mints automatically (the workflow already requests `id-token: write` + `a
 **Tag and publish:**
 
 ```bash
-# 5. Tag and push — the pipeline builds, tests, packs, attests and creates the GitHub Release.
+# 5. Tag and push — the pipeline builds, tests, packs, tries the package in a consumer project, attests and creates
+#    the GitHub Release.
 git tag vX.Y.Z
 git push origin vX.Y.Z
 # 6. Publish to nuget.org: approve the `publish` job (Trusted Publishing, below) or, until that is switched on,
