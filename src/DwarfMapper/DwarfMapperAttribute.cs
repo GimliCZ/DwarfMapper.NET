@@ -127,6 +127,11 @@ namespace DwarfMapper
         ///         An explicit <c>[MapProperty]</c>/<c>[MapValue]</c> targeting an obsolete member still wins, so you
         ///         can opt a specific one back in.
         ///     </para>
+        ///     <para>
+        ///         A constructor parameter that sets an obsolete member is left to its default. A member C# has no way to
+        ///         leave out is reported (<c>DWARF079</c>): one that is <c>required</c>, or whose parameter has no default.
+        ///         One declared <c>new</c> is judged by itself and not by the one it hides, an override with the one it overrides.
+        ///     </para>
         /// </summary>
         public bool IgnoreObsoleteMembers { get; set; }
 
@@ -214,9 +219,9 @@ namespace DwarfMapper
         ///     </para>
         ///     <para>
         ///         <see cref="ReferenceHandlingStrategy.Preserve" />: full topology reconstruction — every distinct
-        ///         source node mapped once, all edges (shared/cycle) relinked. One small dictionary allocation
-        ///         per top-level <c>Map</c> call (keyed by reference identity via
-        ///         <c>ReferenceEqualityComparer.Instance</c>).
+        ///         source node mapped once to each target type it is reached as, all edges (shared/cycle) relinked.
+        ///         One small dictionary allocation per top-level <c>Map</c> call (keyed by the source's reference
+        ///         identity and the target type).
         ///     </para>
         /// </summary>
         public ReferenceHandlingStrategy ReferenceHandling { get; set; } = ReferenceHandlingStrategy.None;

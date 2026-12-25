@@ -2,6 +2,7 @@
 
 using System;
 using System.Globalization;
+using System.Linq;
 using Xunit;
 
 // A top-level ARRAY target is a collection target like any other. The member-level conversion always accepted
@@ -133,6 +134,15 @@ namespace DwarfMapper.Generator.Tests
             var (diagnostics, generated) = GeneratorTestHarness.Run(src);
             Assert.Contains(diagnostics, d => d.Id == "DWARF003");
             Assert.DoesNotContain("Map(global::System.Collections.Generic.List<global::Demo.Src> s)", generated, StringComparison.Ordinal);
+        }
+
+        /// <summary>The method is refused as it is declared, so its elements are not looked at: what they lack is said when they are to be mapped.</summary>
+        [Fact]
+        public void An_extra_parameter_is_all_that_is_said_of_a_collection_map()
+        {
+            var src = Types + "public class Bare { } [DwarfMapper] public partial class M { public partial List<Dto> Map(List<Bare> s, int x); }";
+
+            Assert.Equal(["DWARF003", "DWARF078"], GeneratorTestHarness.Run(src).Diagnostics.Select(d => d.Id));
         }
     }
 }

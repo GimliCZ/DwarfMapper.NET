@@ -81,6 +81,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             Path.Combine("Pipeline", "MapperExtractor.Flatten.Hetero.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Flatten.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Hetero.Arms.cs"),
+            Path.Combine("Pipeline", "MapperExtractor.Hooks.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Members.Phases.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Members.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Phases.cs"),
@@ -113,7 +114,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         [
             "TargetName", "SourceName", "MethodName", "ParameterName", "ClassName", "ContainingTypes",
             "ConventionMethodNames", "UpdateTargetParameterName", "SpanTargetParameterName",
-            "AsyncCancellationParam", "FactoryMethod", "BeforeHooks", "ConverterMethod", "WhenPredicate",
+            "AsyncCancellationParam", "FactoryMethod", "ConverterMethod", "WhenPredicate",
             "UpsertKeyMember", "ForwardName", "BackwardName", "DestMember",
 
             // Not a model field: ISymbol.Name itself, the accessor every one of the above ultimately came from
@@ -363,6 +364,65 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         }
 
         /// <summary>
+        ///     The scan must see a raw name that a local carries to the writer. <c>var p = dispatch.ParameterName;</c>
+        ///     followed by <c>sb.Append(p)</c> passed a walk over the writer's own arguments, and the Preserve dispatch
+        ///     wrapper came out as <c>(global::Demo.Animal class, …)</c>.
+        /// </summary>
+        [Fact]
+        public void A_raw_name_carried_by_a_local_is_an_offender()
+        {
+            const string code = """
+                                class C
+                                {
+                                    void M(System.Text.StringBuilder sb, X m)
+                                    {
+                                        var raw = m.ParameterName;
+                                        var bound = m?.TargetName;
+                                        var escaped = Identifiers.Escape(m.ParameterName);
+                                        var emitted = m.EmitParameterName;
+                                        sb.Append(raw).Append(bound);
+                                        sb.Append(escaped).Append(emitted).Append(m.raw);
+                                        sb.Append(Identifiers.Escape(raw));
+                                    }
+
+                                    void N(System.Text.StringBuilder sb, string raw) => sb.Append(raw);
+                                }
+                                """;
+            var offenders = new List<string>();
+
+            ScanFile("Probe.cs", code, offenders);
+
+            Assert.Equal(["Probe.cs:9  sb.Append(raw).Append(bound);", "Probe.cs:9  sb.Append(raw).Append(bound);"], offenders);
+        }
+
+        /// <summary>
+        ///     The scan must see an assignment that is put together before it is written. A projection collects those of a nested
+        ///     object in a list and joins them, so no writer's argument held the name, and the object of a member came out as
+        ///     <c>new PartDto { class = __s.Part.@class }</c>.
+        /// </summary>
+        [Fact]
+        public void A_raw_name_an_interpolated_assignment_begins_with_is_an_offender()
+        {
+            const string code = """
+                                class C
+                                {
+                                    void M(System.Collections.Generic.List<string> parts, X m, string value)
+                                    {
+                                        parts.Add($"{m.Name} = {value}");
+                                        parts.Add($"{Identifiers.Escape(m.Name)} = {value}");
+                                        parts.Add($"{m.EmitTargetName} = {value}");
+                                        parts.Add($"'{m.Name}' = {value}");
+                                    }
+                                }
+                                """;
+            var offenders = new List<string>();
+
+            ScanFile("Probe.cs", code, offenders);
+
+            Assert.Equal(["Probe.cs:5  parts.Add($\"{m.Name} = {value}\");"], offenders);
+        }
+
+        /// <summary>
         ///     Walks one file's text-writing calls, adding every raw symbol-derived name that reaches one to
         ///     <paramref name="offenders" />, and answers how many writer calls and escaped names it saw.
         /// </summary>
@@ -416,9 +476,50 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
 
                     offenders.Add($"{relative}:{line + 1}  {sourceLine}");
                 }
+
+                var rawLocals = RawLocals(call);
+                foreach (var argument in call.ArgumentList.Arguments)
+                foreach (var use in argument.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+                {
+                    if (!rawLocals.Contains(use.Identifier.ValueText) ||
+                        use.Parent is MemberAccessExpressionSyntax qualified && qualified.Name == use ||
+                        IsWrappedInAnIdentifiersCall(use, call))
+                    {
+                        continue;
+                    }
+
+                    var line = use.GetLocation().GetLineSpan().StartLinePosition.Line;
+                    offenders.Add($"{relative}:{line + 1}  {text.Split('\n')[line].Trim()}");
+                }
             }
 
+            foreach (var fragment in root.DescendantNodes().OfType<InterpolatedStringExpressionSyntax>())
+                for (var i = 0; i + 1 < fragment.Contents.Count; i++)
+                    if (fragment.Contents[i] is InterpolationSyntax { Expression: var assigned } &&
+                        fragment.Contents[i + 1] is InterpolatedStringTextSyntax { TextToken.ValueText: var next } && next.StartsWith(" = ", StringComparison.Ordinal) &&
+                        MemberName(assigned) is { } name && RawNameFields.Contains(name.Identifier.ValueText, StringComparer.Ordinal))
+                    {
+                        var line = fragment.GetLocation().GetLineSpan().StartLinePosition.Line;
+                        offenders.Add($"{relative}:{line + 1}  {text.Split('\n')[line].Trim()}");
+                    }
+
             return (writeCalls, escapedSites);
+        }
+
+        /// <summary>
+        ///     The locals of the method around <paramref name="call" /> that hold a raw symbol-derived name: declared as
+        ///     <c>var p = m.ParameterName;</c> or <c>var p = m?.ParameterName;</c>, and no more raw for having a new name.
+        /// </summary>
+        private static HashSet<string> RawLocals(SyntaxNode call)
+        {
+            var method = call.Ancestors().First(n => n is MemberDeclarationSyntax);
+            return method.DescendantNodes()
+                .OfType<VariableDeclaratorSyntax>()
+                .Where(d => d.Initializer?.Value is { } value &&
+                            MemberName(value is ConditionalAccessExpressionSyntax conditional ? conditional.WhenNotNull : value) is { } name &&
+                            RawNameFields.Contains(name.Identifier.ValueText, StringComparer.Ordinal))
+                .Select(d => d.Identifier.ValueText)
+                .ToHashSet(StringComparer.Ordinal);
         }
 
         /// <summary>

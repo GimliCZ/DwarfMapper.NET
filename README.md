@@ -341,6 +341,8 @@ The same attributes let a DTO declare its own mapping. A class that carries `[Ge
 `[DwarfMapper]` mapper gets its mapping emitted into a separate generated `<Host>Mapper` type, so the DTO stays a plain
 (even `sealed`, non-`partial`) data class, consumed through the generated extension or `AddDwarfMappers()`. Delete the
 type and its mapping goes with it; the trade-off is that the host takes a compile-time dependency on the other type.
+Its methods serve the mapping as a mapper's own do (converters, guards, factories, hooks), as long as `<Host>Mapper` can
+call them: they have to be `static` and at least `internal` (`DWARF122`).
 
 <!-- snippet: co-located -->
 ```csharp
@@ -387,8 +389,8 @@ model. `[MapProperty]` and `[MapIgnore]` are the same attributes the mapper clas
 the destination-name (member) form.
 
 What stays on the `[DwarfMapper]` class model (`[MapTo]` emits a diagnostic pointing you there): `Use=` custom
-converters, hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, `Dictionary<,>`, and
-nullable-unwrap. The `[MapTo]` diagnostics are listed under
+converters, hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, `Dictionary<,>`, and a
+nullable value C# does not convert by itself (`Kind?` to `KindDto?`). The `[MapTo]` diagnostics are listed under
 [Registry diagnostics](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/diagnostics.md#registry-diagnostics-mapto).
 
 ### Four ways to call a mapper
@@ -486,7 +488,8 @@ public partial class CustomerMapper
 - **Source-member coverage (opt-in).** By default the completeness gate is destination-side only (every target must be
   mapped). Set `[DwarfMapper(RequiredMapping = RequiredMappingStrategy.Both)]` to also require every **source** member
   to be read by some destination — a source consumed by nothing (incl. via a constructor argument or a `[Flatten]` root)
-  surfaces the **`DWARF039`** suggestion (Info), so a forgotten/mis-wired field is never silent. Suppress one with
+  surfaces the **`DWARF039`** suggestion (Info), so a forgotten/mis-wired field is never silent. Each map you declare
+  answers for its own source; one of a collection answers for its elements, a dispatch for its arms. Suppress one with
   `[MapIgnoreSource("Member")]` (class- or method-level, the source-side mirror of `[MapIgnore]`); make it strict with
   `dotnet_diagnostic.DWARF039.severity = error` in a `.globalconfig` (`is_global = true`).
 
@@ -516,12 +519,17 @@ public partial class OrderMapper
   abstract/interface source type under auto-nesting is `DWARF033` — declare an explicit method or `[MapDerivedType]`
   instead.
 - **Custom conversions** use `[MapProperty(src, tgt, Use = nameof(Method))]`, where `Method` takes the source member
-  type and returns the destination type. Of overloads, the one C# calls for the source member is meant.
+  type and returns the destination type. Of overloads, the one closest to the source member's type is meant. A method named
+  this way is for the members that name it: it converts nothing else, and the directives of a mapping method named this
+  way apply to no other member. They hold for the object it maps and for those of the same types inside it; what another
+  mapping method of the mapper takes over on the way is mapped by that one, with all that is in it. A method that no
+  `Use` names is found by its types.
 - **Null substitution & conditions**: `[MapProperty(src, tgt, NullSubstitute = "(none)")]` emits `src ?? "(none)"` for a
-  nullable source (direct members; the value is type-checked → `DWARF049`).
+  nullable source (members and constructor arguments without a converter; the value is type-checked → `DWARF049`).
   `[MapProperty(src, tgt, When = nameof(Predicate))]` guards the assignment — `if (Predicate(s)) dst.X = …;` — where
   `Predicate` is a `bool` method taking the source (the member keeps its default when false; an invalid predicate is
-  `DWARF050`).
+  `DWARF050`, and so is a guard on a member that is set while the object is built: by a constructor, or because it is
+  `init`-only or `required`).
 - **Deep source paths**: the source may be a **dotted path** that reads through the object graph —
   `[MapProperty("Customer.Name", nameof(Dto.CustomerName))]` emits `s.Customer.Name` (member names never contain dots,
   so the path is unambiguous). The leaf type goes through the same conversion rules (`Use=` works too). An unresolvable
@@ -531,7 +539,8 @@ public partial class OrderMapper
   `[MapProperty(nameof(Src.City), "Address.City")]` assigns `City` through an intermediate `Address`, which is
   instantiated once if null (`if (t.Address is null) t.Address = new …();`). Multiple leaves into the same intermediate
   share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
-  direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`.
+  direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`, and so
+  is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
 - An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
   all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
 
@@ -570,7 +579,7 @@ parameter is `DWARF042`.
 | **enum ↔ string**                                 | `Color.Red ↔ "Red"`                                                 | `switch`                                                                                                                                                         | `string→enum` on an unknown name **throws `ArgumentOutOfRangeException`**; `enum→string` on an undefined value falls back to `ToString()`                                                                                                      |
 | **enum ↔ integral**                               | `Color:byte → int`, `enum:uint → long`, `int → Status:short`        | `Int32.CreateChecked((byte)v)` — cast through the enum's **actual declared underlying** type (`byte`/`short`/`uint`/`long`/…, never a fixed `int`), then checked | Runtime throws `OverflowException` on overflow. In a **projection**, a genuine widening (`short→int`) inlines a plain cast, but any narrowing — including a same-width unsigned→signed like `uint→int` — is `DWARF028` (SQL can't range-check) |
 | **T → T?** (target-nullable, non-nullable source) | `long → int?`, `string → int?`, `int → Color?`                      | inner conversion result implicitly lifted to `T?`                                                                                                                | Overflow/format errors still propagate                                                                                                                                                                                                         |
-| **T? → U?** (both nullable)                       | `long? → int?`, `E1? → E2?`                                         | `src.HasValue ? Conv(src.Value) : null`                                                                                                                          | Null-preserving: null source → null target; non-null out-of-range still throws (e.g. `OverflowException`)                                                                                                                                      |
+| **T? → U?** (both nullable)                       | `long? → int?`, `E1? → E2?`                                         | `src.HasValue ? (U?)Conv(src.Value) : null`                                                                                                                      | Null-preserving: null source → null target; non-null out-of-range still throws (e.g. `OverflowException`)                                                                                                                                      |
 | **T? → U** (nullable source, non-nullable target) | `int? → short`, `E1? → E2`                                          | `src ?? throw` (default strategy) or `src.GetValueOrDefault()` (`SetDefault`)                                                                                    | Follows mapper's `NullStrategy` setting                                                                                                                                                                                                        |
 
 **User methods take precedence over built-in synthesized conversions.** Any non-partial single-parameter method on the
@@ -615,8 +624,10 @@ Read-only / interface shapes (`IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCo
 `ICollection<T>`, …) are accepted as **both source and target**, and immutable collections are supported targets. A
 **null source collection** never throws: by default (`[DwarfMapper(NullCollections = NullCollectionStrategy.AsEmpty)]`)
 it produces an empty target collection; set `NullCollections = NullCollectionStrategy.AsNull` to propagate null
-instead (with a non-nullable target member you'll get a nullable-annotation warning). An unsupported
-collection/dictionary target type is `DWARF027`.
+instead (with a non-nullable target member you'll get a nullable-annotation warning). A method of yours that converts the
+**whole** collection is called where a `[MapProperty]` names it with `Use`; everywhere else the elements are mapped, and
+`DWARF106` (Info) names the method. An unsupported collection/dictionary target type is `DWARF027`, unless a method on the
+mapper makes it from the source.
 
 **Flattening.** `[Flatten("Address")]` pulls a complex source member's sub-members up to top-level destination members
 of the same name (`Address.City → City`). The flattened leaf goes through the same conversion rules (converters, enums,
@@ -635,12 +646,20 @@ method's own `[MapProperty]` takes precedence over an inherited one.
 case-insensitively) and emitted directly: `Tenant = tenant`. Precedence is `[MapProperty]`/`[MapValue]` > extra
 parameter > by-name source member. An extra parameter that matches no destination is the `DWARF047` suggestion. Extra
 parameters are **not** propagated into nested mappings (the nested mapper keeps its single-source signature) — pass
-values explicitly where needed.
+values explicitly where needed. The method's own directives do hold for an object of the same types inside the one it
+maps, unless another method of the mapper maps those types or takes over an object on the way there. A map of a
+collection, a `[MapDerivedType]` method and the map of a union take none (`DWARF003`).
 
 **Hooks.** `[BeforeMap]` (`void Hook(TSource)`) and `[AfterMap]` (`void Hook(TTarget)` or `void Hook(TSource, TTarget)`)
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination
-members. Hooks apply to every mapping whose types are assignable to their parameters. An invalid signature is
-`DWARF018`.
+members. Hooks apply to every mapping whose types are assignable to their parameters, nested members and collection
+elements included, and run in the order the mapper declares them. A hook runs once for each object that is mapped, in
+every reference mode. Behind a `[MapDerivedType]` dispatch the map of the arm runs it, and the dispatch only for an arm
+that is a method of your own. Under `Preserve` an object reached again is not mapped again, so its hooks do not run
+again. A struct target is taken by `ref`, or the hook would change a copy (`DWARF023`); a `readonly` struct or an `in`
+parameter has nothing to lose and needs none. A `ref` hook can also put another object in the target's place: every
+reference then gets that one, except a cycle that led back to the first object before the hook ran. An invalid
+signature is `DWARF018`.
 
 **Dictionaries.** `Dictionary<K,V>` (and `IDictionary<K,V>`/`IReadOnlyDictionary<K,V>` sources) map to a dictionary
 **target** — `Dictionary<K2,V2>`, the `IDictionary`/`IReadOnlyDictionary` interfaces (which resolve to `Dictionary`), or
@@ -672,7 +691,9 @@ public partial class Mapper
 Every **mandatory** constructor parameter must be satisfied — if DwarfMapper cannot find a matching source member for a
 non-optional, non-`params` parameter, it emits `DWARF024 ConstructorParameterUnmapped` (a build error). Optional
 parameters and `params` arrays with no matching source are omitted and take their declared default. Positional record
-members that are satisfied by a constructor parameter are not double-assigned in the object initializer.
+members that are satisfied by a constructor parameter are not double-assigned in the object initializer. A parameter
+satisfies the member that is spelled as it is or, where the type has none, the one that differs from it in case alone:
+`text` satisfies `Text`. Beside a property `text` of its own, `Text` is a member like any other and has to be mapped.
 
 **Constructor selection policy** (deterministic, in order):
 
@@ -687,7 +708,13 @@ members that are satisfied by a constructor parameter are not double-assigned in
 Obsolete constructors and the implicit record copy constructor (`R(R original)`) are always excluded from selection.
 
 **`[MapProperty]` works with constructor parameters.** Use `[MapProperty("SourceMember", "ctorParamName")]` to redirect
-a source member onto a differently-named constructor parameter.
+a source member onto a differently-named constructor parameter. A parameter that sets a member of its own name (`text`
+sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]`. `Use`,
+`NullSubstitute`, `StringFormat` and `AllowNull` apply to the argument as they do to a member. `When` does not: an argument
+is always passed, so a guard on one is `DWARF050`.
+
+**So does `[MapIgnore]`.** An ignored member has no source, so its parameter is left out of the call and takes its
+default, and a constructor that can do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.
 
 **All conversions apply to constructor parameters.** `CreateChecked` narrowing, `IParsable<T>` string parsing, enum
 conversions, nullable unwrap, and `T?→U?` null-preserving mapping all work identically on constructor parameters.
@@ -815,11 +842,14 @@ public partial class Mapper
   a `List<T>`/`Dictionary<K,V>` edge**, throws a loud, catchable `DwarfMappingDepthException` at `MaxDepth` (default 64,
   hard cap 1000) instead of a silent `StackOverflowException`. Non-recursive collections stay zero-overhead (no context
   threaded).
-- **`ReferenceHandling = Preserve`**: a reference-identity map (`ReferenceEqualityComparer`, register-before-populate)
-  is threaded through the recursive pairs, reconstructing the **complete topology** — shared nodes, diamonds, and all
-  cycles are relinked isomorphically; two distinct-but-value-equal records are never merged. A source object reached
-  as two different target types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each,
-  shared wherever its type recurs. One small dictionary per top-level `Map` call.
+- **`ReferenceHandling = Preserve`**: a reference-identity map (register-before-populate) is threaded through the
+  recursive pairs, reconstructing the **complete topology** — shared nodes, diamonds, and all cycles are relinked
+  isomorphically; two distinct-but-value-equal records are never merged. A source object reached as two different target
+  types (one `Customer` as a `CustomerDto` and as a `CustomerRef`) gets one target of each, shared wherever its type
+  recurs, also when one of the two types derives from the other. A struct target is a value, so every reference gets an
+  equal copy of it, and a member that names a method with `Use` gets what that method makes. One small dictionary per
+  top-level `Map` call, shared by every mapping method that call leads to. An
+  `IAsyncEnumerable` is read after the call that returned it, and has one of its own.
 - **`OnCycle = SetNull`** (None mode only): breaks a reference cycle by **nulling the re-entrant back-edge** —
   equivalent to `System.Text.Json`'s `ReferenceHandler.IgnoreCycles`. A node already on the active mapping stack is not
   mapped again; the member pointing back to it becomes `null`, yielding a finite acyclic projection (handy for

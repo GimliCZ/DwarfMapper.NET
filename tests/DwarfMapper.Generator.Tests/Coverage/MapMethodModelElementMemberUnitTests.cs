@@ -23,7 +23,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             "s",
             true,
             EquatableArray.From(members),
-            EquatableArray.From(Array.Empty<string>()),
+            EquatableArray.From(Array.Empty<HookCall>()),
             EquatableArray.From(Array.Empty<HookCall>()),
             false,
             "");
@@ -42,7 +42,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var none = Model().ElementMember;
 
             Assert.Null(none.ConverterMethod);
-            Assert.Null(none.EmitConverterMethod);
+            Assert.Null(none.Converter);
             Assert.Equal(NullHandling.None, none.NullHandling);
             Assert.False(none.ConverterNeedsDepthCtx);
             Assert.False(none.SourceIsNullableRef);

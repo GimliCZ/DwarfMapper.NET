@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Model;
 
 namespace DwarfMapper.Generator.Pipeline
@@ -284,10 +285,13 @@ namespace DwarfMapper.Generator.Pipeline
             var depthPassFwd = isSynthesizedRecursive ? "depth + 1" : "0";
 
             // OnCycle = SetNull (None mode): recursion-capable reference pairs wrap their body in an
-            // on-stack guard. Gated on a reference-type source (value types are never tracked) and on
+            // on-stack guard. Gated on a reference-type source (value types are never tracked), on a
+            // reference-type destination (the guard's back-edge is `return null!;`, CS0037 against a value
+            // type - the DWARF108 fallback, which holds whether or not that diagnostic is suppressed) and on
             // recursion-capability (only re-entrant pairs need the guard). When active, the standalone
             // depth guard and before-hooks are emitted INSIDE the guarded body instead of here.
-            var willUseSetNullPath = method.IsSetNullMode && method.ParameterIsReferenceType && (isSynthesizedRecursive || isPublicWithCtx);
+            var willUseSetNullPath = method.IsSetNullMode && method.ParameterIsReferenceType && method.ReturnIsReferenceType &&
+                                     (isSynthesizedRecursive || isPublicWithCtx);
 
             // Zero-alloc span map: void Map(ReadOnlySpan<S> src, Span<D> dst).
             if (method.IsSpanMap)
@@ -316,9 +320,9 @@ namespace DwarfMapper.Generator.Pipeline
             // ParameterTypeSignature ?? ParameterTypeFullName, here and in the async-stream and update-into
             // signatures: those three plus the span map are every place the generator writes a signature that
             // must MATCH a declaration the user wrote, and a dropped '?' there is CS8611 inside the .g.cs. The
-            // two synthesized branches below deliberately do NOT read it — the generator writes and calls those
-            // itself, and the nested helper's `if (s is null) return null!;` contract depends on its parameter
-            // staying non-nullable-annotated.
+            // two synthesized branches below write EmitParameterType and EmitReturnType instead: the annotations of
+            // the type arguments, which the call has to match, without the type's own - the nested helper's
+            // `if (s is null) return null!;` contract depends on its parameter staying non-nullable-annotated.
             //
             // ReturnTypeSignature ?? ReturnTypeFullName is the same rule on the return slot (round 29 task 2.8).
             // A SCALAR nullable return is silent here — a stricter return is always safe — but a GENERIC one is
@@ -341,16 +345,16 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // Depth-guarded synthesized private method: extra (DwarfRefContext ctx, int depth) params.
                 sb.Append(indent).Append("private ")
-                    .Append(method.ReturnTypeFullName).Append(' ').Append(method.EmitMethodName)
-                    .Append('(').Append(method.ParameterTypeFullName).Append(' ').Append(method.EmitParameterName)
+                    .Append(method.EmitReturnType).Append(' ').Append(method.EmitMethodName)
+                    .Append('(').Append(method.EmitParameterType).Append(' ').Append(method.EmitParameterName)
                     .Append(", global::DwarfMapper.DwarfRefContext ctx, int depth")
                     .AppendLine(")");
             }
             else
             {
                 sb.Append(indent).Append("private ")
-                    .Append(method.ReturnTypeFullName).Append(' ').Append(method.EmitMethodName)
-                    .Append('(').Append(method.ParameterTypeFullName).Append(' ').Append(method.EmitParameterName)
+                    .Append(method.EmitReturnType).Append(' ').Append(method.EmitMethodName)
+                    .Append('(').Append(method.EmitParameterType).Append(' ').Append(method.EmitParameterName)
                     .AppendLine(")");
             }
 
@@ -390,20 +394,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── DwarfRefContext creation (public methods calling recursion-capable pairs) ─
             if (isPublicWithCtx)
             {
-                sb.Append(indent).Append("    var __dwarf_ctx = new global::DwarfMapper.DwarfRefContext(")
-                    .Append(method.MaxDepth.ToString(CultureInfo.InvariantCulture));
-                // Plan 19 C2: Preserve mode passes preserve:true to allocate the identity map.
-                if (method.IsPreserveMode)
-                {
-                    sb.Append(", preserve: true");
-                }
-                // OnCycle = SetNull (None mode) passes setNull:true to allocate the on-stack guard.
-                else if (method.IsSetNullMode)
-                {
-                    sb.Append(", preserve: false, setNull: true");
-                }
-
-                sb.AppendLine(");");
+                EmitContextLocal(sb, method, indent);
             }
 
             // ── Depth guard (non-Preserve synthesized recursion-capable methods only) ────────
@@ -422,20 +413,10 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // ── Fix 1: Top-level collection/dictionary-returning method ───────────────────
-            // When IsTopLevelCollectionConversion=true, Members[0] is a sentinel with
-            // SourceName="" and ConverterMethod = the synthesized collection/dict helper.
             // Emit: return helper(param);  [or with ctx,0 if the helper needs depth ctx]
-            if (method.IsTopLevelCollectionConversion && method.Members.Count == 1)
+            if (method.WholeValue is { } whole)
             {
-                var tlm = method.Members[0];
-                var p = method.EmitParameterName;
-                sb.Append(indent).Append("    return ").Append(tlm.EmitConverterMethod!).Append('(').Append(p);
-                if (tlm.ConverterNeedsDepthCtx)
-                {
-                    sb.Append(", ").Append(ctxVarName).Append(", 0");
-                }
-
-                sb.AppendLine(");");
+                sb.Append(indent).Append("    return ").Append(whole.EmitFor(method.EmitParameterName, ", " + ctxVarName + ", 0")).AppendLine(";");
                 sb.Append(indent).AppendLine("}");
                 return;
             }
@@ -472,9 +453,7 @@ namespace DwarfMapper.Generator.Pipeline
             var willUsePreservePath = method.IsPreserveMode && method.ParameterIsReferenceType && (isSynthesizedRecursive || isPublicWithCtx);
             if (!willUsePreservePath && !willUseSetNullPath)
             {
-                foreach (var before in method.EmitBeforeHooks)
-                    sb.Append(indent).Append("    ").Append(before).Append('(').Append(method.EmitParameterName)
-                        .AppendLine(");");
+                AppendHooks(sb, indent + "    ", method, method.BeforeHooks);
             }
 
             var hasCtorArgs = method.ConstructorArguments.Count > 0;
@@ -546,6 +525,14 @@ namespace DwarfMapper.Generator.Pipeline
                     .Append('(').Append(method.EmitParameterName).AppendLine(");");
                 foreach (var member in method.Members)
                 {
+                    // An unflatten member writes through an intermediate the factory may have left null. It is written
+                    // after this loop, once the intermediate exists, as the Preserve and SetNull bodies write it. Written
+                    // here, `__dwarf_target.Address.City = ...` threw NullReferenceException (round 37, E-04).
+                    if (member.UnflattenIntermediateFqn is not null)
+                    {
+                        continue;
+                    }
+
                     var nullTested = false;
                     if (member.WhenPredicate is not null)
                     {
@@ -569,21 +556,9 @@ namespace DwarfMapper.Generator.Pipeline
                     sb.AppendLine(";");
                 }
 
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(method.EmitParameterName).Append(", ");
-                    }
+                EmitUnflattenAssignments(sb, method, "__dwarf_target", ctxVarName, depthPassFwd, indent + "    ");
 
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "    ", method, method.AfterHooks, "__dwarf_target");
 
                 sb.Append(indent).AppendLine("    return __dwarf_target;");
                 sb.Append(indent).AppendLine("}");
@@ -592,7 +567,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Begin construction expression: "var __dwarf_target = new T(...)" or "return new T(...)".
             sb.Append(indent).Append("    ").Append(useLocalForm ? "var __dwarf_target = new " : "return new ")
-                .Append(method.ReturnTypeFullName);
+                .Append(method.EmitReturnType);
 
             if (hasCtorArgs)
             {
@@ -667,7 +642,6 @@ namespace DwarfMapper.Generator.Pipeline
                 EmitDeferredAssignments(sb,
                     method,
                     "__dwarf_target",
-                    method.EmitParameterName,
                     ctxVarName,
                     depthPassFwd,
                     indent + "    ");
@@ -675,21 +649,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (useLocalForm)
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(method.EmitParameterName).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "    ", method, method.AfterHooks, "__dwarf_target");
 
                 sb.Append(indent).Append("    return __dwarf_target;").AppendLine();
             }
@@ -698,28 +658,78 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Writes the calls of <paramref name="hooks" />, those of <paramref name="method" /> before or after its map, one
+        ///     statement each, in the order the mapper declares them. <paramref name="target" /> is read by after-hooks only.
+        /// </summary>
+        private static void AppendHooks(StringBuilder sb, string indent, MapMethodModel method, EquatableArray<HookCall> hooks, string target = "")
+        {
+            foreach (var hook in hooks)
+            {
+                sb.Append(indent);
+                if (hook.Arms.Count > 0)
+                {
+                    AppendArmTest(sb.Append("if ("), hook.Arms.ToArray(), method);
+                    sb.Append(") ");
+                }
+
+                sb.Append(hook.EmitName).Append('(');
+                if (hook.TakesSource)
+                {
+                    sb.Append(Cast(hook.SourceCast)).Append(method.EmitParameterName);
+                }
+
+                if (hook.TakesTarget)
+                {
+                    sb.Append(hook.TakesSource ? ", " : "").Append(hook.TargetByRef ? "ref " : Cast(hook.TargetCast)).Append(target);
+                }
+
+                sb.AppendLine(");");
+            }
+
+            static string Cast(string? type)
+            {
+                return type is null ? "" : "(" + type + ")";
+            }
+        }
+
+        /// <summary>
+        ///     Writes the question whether the arm the source takes is one of <paramref name="chosen" />. The arms are asked in
+        ///     the dispatch's own order, because the first that matches is the one taken: <c>source is Dog</c> would answer for
+        ///     the <c>Puppy</c> of an arm above it. The last answer is the default's. For the last arm that is enough: written
+        ///     out, it would leave nothing for a default to match in a switch over the cases of a union.
+        /// </summary>
+        private static void AppendArmTest(StringBuilder sb, bool[] chosen, MapMethodModel dispatch)
+        {
+            var last = chosen.Length - 1;
+
+            sb.Append(dispatch.EmitParameterName).Append(" switch { ");
+            if (dispatch.UnionEmpty == UnionEmptyArm.Default) sb.Append("null => true, ");
+
+            for (var i = 0; i < last; i++) sb.Append(dispatch.DerivedTypeArms[i].SrcFqn).Append(" _ => ").Append(Answer(i)).Append(", ");
+            sb.Append("_ => ").Append(Answer(last)).Append(" }");
+
+            string Answer(int arm)
+            {
+                return chosen[arm] ? "true" : "false";
+            }
+        }
+
+        /// <summary>
         ///     Emits the register-before-populate multi-statement form for a recursion-capable
         ///     method under <c>ReferenceHandling = Preserve</c>.
-        ///     For synthesized private methods:
         ///     <code>
         ///   if (ctx.TryGetReference&lt;T&gt;(s, out var __dwarf_cached)) return __dwarf_cached;
+        ///   // before hooks
         ///   var __dwarf_t = new T(ctorArg1: ..., ctorArg2: ...) { InitOnlyOrRequired = ... };
-        ///   ctx.SetReference(s, __dwarf_t);
+        ///   ctx.SetReferenceAs&lt;T&gt;(s, __dwarf_t);
         ///   __dwarf_t.Member1 = ...;
+        ///   // after hooks
         ///   return __dwarf_t;
         /// </code>
-        ///     For public partial methods (isPublicMethod=true):
-        ///     <code>
-        ///   // Before hooks run first (if any)
-        ///   if (__dwarf_ctx.TryGetReference&lt;T&gt;(n, out var __dwarf_cached)) return __dwarf_cached;
-        ///   var __dwarf_t = new T(...);
-        ///   __dwarf_ctx.SetReference(n, __dwarf_t);
-        ///   __dwarf_t.Member1 = ...;
-        ///   // After hooks run on __dwarf_t (if any)
-        ///   return __dwarf_t;
-        /// </code>
-        ///     The TryGetReference/SetReference checks use the reference-identity comparer
-        ///     (ReferenceEqualityComparer.Instance) so value-equal records are never merged.
+        ///     A public partial method has the same body over the context it created, without the depth guard.
+        ///     The identity map compares sources by reference, so value-equal records are never merged, and keeps one target
+        ///     of each type a source is mapped to.
+        ///     A struct target is registered last, just before the <c>return</c>, because the map keeps a copy of it.
         /// </summary>
         private static void EmitPreserveRegisterBeforePopulate(
             StringBuilder sb,
@@ -741,9 +751,10 @@ namespace DwarfMapper.Generator.Pipeline
             // Buyer and Payer are one Customer, mapped to a CustomerDto and a CustomerRef), and the identity map
             // keeps every target of a source. Round 36 B4: the untyped lookup returned whichever target the source had
             // and `(T)__dwarf_cached` threw InvalidCastException on the second type.
-            sb.Append(indent).Append("    if (").Append(ctxVarName).Append(".TryGetReference<")
-                .Append(method.ReturnTypeFullName).Append(">(")
-                .Append(p).AppendLine(", out var __dwarf_cached)) return __dwarf_cached;");
+            if (!method.IsUnshared)
+            {
+                AppendLookup(sb.Append(indent).Append("    if ("), ctxVarName, method).AppendLine(") return __dwarf_cached;");
+            }
 
             // Depth guard for synthesized recursion-capable methods only (public methods have no depth guard).
             // Condition: depth >= ctx.MaxDepth so that MaxDepth=8 allows depths 0..7 and throws at 8.
@@ -757,13 +768,11 @@ namespace DwarfMapper.Generator.Pipeline
                 sb.AppendLine();
             }
 
-            // Before hooks (public methods only) — emitted AFTER TryGetReference (B2 fix).
+            // Before hooks — emitted AFTER TryGetReference (B2 fix).
             // A cached node returns immediately above; hooks must not fire again for the same source.
-            if (isPublicMethod)
-            {
-                foreach (var before in method.EmitBeforeHooks)
-                    sb.Append(indent).Append("    ").Append(before).Append('(').Append(p).AppendLine(");");
-            }
+            // A nested node's hooks run here too: they were kept to the public method, so under Preserve the hooks of every
+            // member and element were left out in silence (round 37, E-02).
+            AppendHooks(sb, indent + "    ", method, method.BeforeHooks);
 
             // Step 2: Construct target. For the register-before-populate algorithm, the ctor
             // must be called WITHOUT graph-node members that participate in the cycle.
@@ -794,7 +803,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (hasCtorArgs)
             {
-                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.ReturnTypeFullName).AppendLine("(");
+                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.EmitReturnType).AppendLine("(");
                 var ctorArgs = method.ConstructorArguments;
                 for (var i = 0; i < ctorArgs.Count; i++)
                 {
@@ -814,15 +823,22 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else
             {
-                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.ReturnTypeFullName).Append("()");
+                sb.Append(indent).Append("    var __dwarf_t = new ").Append(method.EmitReturnType).Append("()");
                 AppendPreserveInitializer(sb, initializerMembers, p, ctxVarName, depthPassFwd, indent);
             }
 
             // Step 3: Register BEFORE populating members — the critical invariant.
             // This ensures any recursive call to map the same source object returns THIS instance,
             // not a newly constructed duplicate. Breaks all cycles (self-loops, 2-node, N-node, diamonds).
-            sb.Append(indent).Append("    ").Append(ctxVarName).Append(".SetReference(")
-                .Append(p).AppendLine(", __dwarf_t);");
+            //
+            // A struct is registered as Step 5 instead. The identity map holds a boxed COPY of it: registered here, that
+            // copy stayed empty, and every later reference to the source got the empty value (round 37, E-10). Nothing is
+            // lost by waiting: a struct cannot be its own ancestor, so a cycle closes at the class or the collection that
+            // holds it, and each of those registers itself first.
+            if (method.ReturnIsReferenceType)
+            {
+                AppendRegistration(sb.Append(indent).Append("    "), ctxVarName, method, "__dwarf_t");
+            }
 
             // Step 4: Populate settable members via individual assignment statements.
             // Safe because __dwarf_t is in the identity map before any member recursion.
@@ -848,31 +864,41 @@ namespace DwarfMapper.Generator.Pipeline
             // Deferred members (unflatten / When) — same post-construction handling as the normal path.
             if (HasDeferredMembers(method))
             {
-                EmitDeferredAssignments(sb, method, "__dwarf_t", p, ctxVarName, depthPassFwd, indent + "    ");
+                EmitDeferredAssignments(sb, method, "__dwarf_t", ctxVarName, depthPassFwd, indent + "    ");
             }
 
-            // After hooks (public methods only), then return.
-            if (isPublicMethod && method.AfterHooks.Count > 0)
+            AppendHooks(sb, indent + "    ", method, method.AfterHooks, "__dwarf_t");
+
+            // Step 5: Register a struct, now that it is complete - and the object again where a hook takes it by ref and could
+            // have put another in its place, which is then the one every later reference gets.
+            if (!method.IsUnshared && (!method.ReturnIsReferenceType || method.AfterHooks.Any(h => h.TargetByRef)))
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(p).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_t").AppendLine(");");
-                }
+                AppendRegistration(sb.Append(indent).Append("    "), ctxVarName, method, "__dwarf_t");
             }
 
-            // Step 5: Return the fully-populated target.
+            // Step 6: Return the fully-populated target.
             sb.Append(indent).AppendLine("    return __dwarf_t;");
+        }
+
+        /// <summary>
+        ///     Registers <paramref name="target" /> in the identity map as what the source of <paramref name="method" /> is mapped
+        ///     to. The type is written out: it is the one the method declares and its lookup names, where the local may be of a
+        ///     type a factory derived from it.
+        /// </summary>
+        private static void AppendRegistration(StringBuilder sb, string ctxVarName, MapMethodModel method, string target)
+        {
+            sb.Append(ctxVarName).Append(".SetReferenceAs<").Append(method.EmitReturnType).Append(">(")
+                .Append(method.EmitParameterName).Append(", ").Append(target).AppendLine(");");
+        }
+
+        /// <summary>
+        ///     Writes <c>ctx.TryGetReference&lt;T&gt;(source, out var __dwarf_cached)</c>: whether the source of
+        ///     <paramref name="method" /> has been mapped to the type the method declares.
+        /// </summary>
+        private static StringBuilder AppendLookup(StringBuilder sb, string ctxVarName, MapMethodModel method)
+        {
+            return sb.Append(ctxVarName).Append(".TryGetReference<").Append(method.EmitReturnType).Append(">(")
+                .Append(method.EmitParameterName).Append(", out var __dwarf_cached)");
         }
 
         // A member the register-before-populate form writes in its object initializer: init-only or required, and not
@@ -970,7 +996,7 @@ namespace DwarfMapper.Generator.Pipeline
             var elem = method.ElementMember;
             if (elem.ConverterMethod is not null && elem.ConverterNeedsDepthCtx)
             {
-                EmitElementContext(sb, method, indent);
+                EmitContextLocal(sb, method, indent);
             }
 
             sb.Append(indent).Append("    await foreach (var __item in ");
@@ -994,7 +1020,7 @@ namespace DwarfMapper.Generator.Pipeline
             // CS8611 the signature was also emitting; the defect itself is as old as the endpoint.
             //
             // ", __dwarf_ctx, 0" replaces the shared helper's own "ctx, depth + 1" tail, exactly as the span
-            // map's inline loop does: the context local is the one EmitElementContext declared above, and a
+            // map's inline loop does: the context local is the one EmitContextLocal declared above, and a
             // stream element is always a fresh depth-0 call. No index expression is passed — an `await foreach`
             // has no counter, and inventing one to enrich a ThrowIfNull message would change the loop shape.
             // __item is already a local, so ElementExprReadsItemTwice needs no extra binding here (that question
@@ -1002,34 +1028,34 @@ namespace DwarfMapper.Generator.Pipeline
             sb.Append(indent).Append("        yield return ")
                 .Append(CollectionConverter.ElementExpr(
                     "__item",
-                    elem.EmitConverterMethod,
+                    elem.Converter,
                     elem.NullHandling,
                     method.AsyncStreamTargetElementFullName,
-                    elem.ConverterNeedsDepthCtx,
                     elem.SourceIsNullableRef,
-                    ", __dwarf_ctx, 0",
-                    // No index expression (an `await foreach` has no counter); the trailing argument is round 29
-                    // T2.9's user-declared-converter forgiveness, resolved at this endpoint's own resolution site
-                    // and carried on the element MemberMap beside SourceIsNullableRef.
-                    null,
-                    elem.ConverterParamIsNonNullableRef,
-                    elem.ConverterReturnIsNullableRef));
+                    ", __dwarf_ctx, 0"));
 
             sb.AppendLine(";");
             sb.Append(indent).AppendLine("}");
         }
 
         /// <summary>
-        ///     Emits the shared <c>DwarfRefContext</c> local for an element-wise method (span / async-stream)
-        ///     whose element converter carries the <c>(ctx, depth)</c> tail. Mirrors the public-method context
-        ///     creation in <see cref="EmitMethod" /> flag for flag: <c>preserve: true</c> under
-        ///     <see cref="MapMethodModel.IsPreserveMode" />, <c>setNull: true</c> under
-        ///     <see cref="MapMethodModel.IsSetNullMode" />, plain depth guard otherwise. ONE context per call,
-        ///     shared across every element — the same identity-map scope the top-level collection conversion
-        ///     already gives a <c>List&lt;T&gt;</c> map, so element-wise endpoints preserve references ACROSS
-        ///     elements, not merely inside each one.
+        ///     Emits the <c>__dwarf_ctx</c> local an endpoint shares with every helper it calls: a public create map
+        ///     that reaches a recursion-capable pair, an update-into method with such a member, and an element-wise
+        ///     method (span / async-stream) whose element converter carries the <c>(ctx, depth)</c> tail. The ONE
+        ///     construction site, so no endpoint can build its context in another mode than its helpers run:
+        ///     <c>preserve: true</c> under <see cref="MapMethodModel.IsPreserveMode" /> (Plan 19 C2: allocates the
+        ///     identity map), <c>setNull: true</c> under <see cref="MapMethodModel.IsSetNullMode" /> (allocates the
+        ///     on-stack guard), the plain depth guard otherwise. ONE context per call, shared across every member
+        ///     and element — the same identity-map scope the top-level collection conversion already gives a
+        ///     <c>List&lt;T&gt;</c> map, so element-wise endpoints preserve references ACROSS elements, not merely
+        ///     inside each one.
         /// </summary>
-        private static void EmitElementContext(StringBuilder sb, MapMethodModel method, string indent)
+        /// <remarks>
+        ///     Update-into had a copy of its own that passed the depth alone, so its helpers ran their protocol
+        ///     against a context that ignored it: under Preserve a shared source became two targets, and under
+        ///     SetNull a cycle ran to the depth exception instead of being cut (round 37, E-08).
+        /// </remarks>
+        private static void EmitContextLocal(StringBuilder sb, MapMethodModel method, string indent)
         {
             sb.Append(indent).Append("    var __dwarf_ctx = new global::DwarfMapper.DwarfRefContext(")
                 .Append(method.MaxDepth.ToString(CultureInfo.InvariantCulture));
@@ -1093,29 +1119,49 @@ namespace DwarfMapper.Generator.Pipeline
             const string ctxVar = "__dwarf_ctx";
             if (anyCtx)
             {
-                sb.Append(indent).Append("    var ").Append(ctxVar)
-                    .Append(" = new global::DwarfMapper.DwarfRefContext(")
-                    .Append(method.MaxDepth.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+                EmitContextLocal(sb, method, indent);
+
+                // The root of the update is in the context before any member runs, as a create map's root is, and
+                // on the same gate (a value-type source is never tracked). Under Preserve the source resolves to the
+                // destination being updated, so a back-reference to it (doc.Owner == folder) points at that instance
+                // instead of mapping a second copy. Under SetNull the source is on the stack, so the back-reference
+                // is cut where the create map cuts it. No ExitNode pairs the entry: the context is this call's own
+                // local, and its stack ends with the call.
+                if (method.ParameterIsReferenceType)
+                {
+                    if (method.IsPreserveMode)
+                    {
+                        AppendRegistration(sb.Append(indent).Append("    "), ctxVar, method, dst);
+                    }
+                    else if (method.IsSetNullMode)
+                    {
+                        sb.Append(indent).Append("    _ = ").Append(ctxVar).Append(".TryEnterNode(").Append(src)
+                            .AppendLine(");");
+                    }
+                }
             }
 
-            foreach (var before in method.EmitBeforeHooks)
-                sb.Append(indent).Append("    ").Append(before).Append('(').Append(src).AppendLine(");");
+            AppendHooks(sb, indent + "    ", method, method.BeforeHooks);
 
             foreach (var member in method.Members)
             {
+                // [MapCollectionKey]: merge the source List<T> into the existing one by key instead of replacing
+                // it. Same element type on both sides (v1), so a matched source element is assigned directly.
+                // Tested BEFORE the deferred members, whatever guards the member: the upsert opens with
+                // `if (src.X is not null)`, which is the null skip itself, and takes a When predicate into the same
+                // test. Tested after them, a keyed member under SkipNullSourceMembers, [MapNullSkip] or When went to
+                // EmitDeferredAssignments, which knows no keys and replaced the whole list (round 37, E-01).
+                if (member.UpsertKeyMember is not null)
+                {
+                    EmitCollectionKeyUpsert(sb, member, src, dst, indent + "    ");
+                    continue;
+                }
+
                 if (member.UnflattenIntermediateFqn is not null ||
                     member.WhenPredicate is not null ||
                     member.SkipIfSourceNull)
                 {
                     continue; // deferred
-                }
-
-                // [MapCollectionKey]: merge the source List<T> into the existing one by key instead of replacing
-                // it. Same element type on both sides (v1), so a matched source element is assigned directly.
-                if (member.UpsertKeyMember is not null)
-                {
-                    EmitCollectionKeyUpsert(sb, member, src, dst, indent + "    ");
-                    continue;
                 }
 
                 sb.Append(indent).Append("    ").Append(dst).Append('.').Append(member.EmitTargetName).Append(" = ");
@@ -1126,24 +1172,10 @@ namespace DwarfMapper.Generator.Pipeline
             // Deferred members (unflatten / When) — same post-construction handling as the construction paths.
             if (HasDeferredMembers(method))
             {
-                EmitDeferredAssignments(sb, method, dst, src, ctxVar, "0", indent + "    ");
+                EmitDeferredAssignments(sb, method, dst, ctxVar, "0", indent + "    ");
             }
 
-            foreach (var after in method.AfterHooks)
-            {
-                sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                if (after.TakesSource)
-                {
-                    sb.Append(src).Append(", ");
-                }
-
-                if (after.TargetByRef)
-                {
-                    sb.Append("ref ");
-                }
-
-                sb.Append(dst).AppendLine(");");
-            }
+            AppendHooks(sb, indent + "    ", method, method.AfterHooks, dst);
 
             if (!method.UpdateReturnsVoid)
             {
@@ -1158,7 +1190,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     list instance is kept: an existing element whose key matches a source element's key has its slot
         ///     replaced by that (same-type) source element; a source element with a new key is appended; existing
         ///     elements whose key is absent from the source are left as-is. A null source collection leaves the
-        ///     destination unchanged. Wrapped in its own block so its locals don't collide with a second upsert.
+        ///     destination unchanged, which is also what the null skip asks of it. A When predicate decides first, as
+        ///     it does for any other member (<c>if (pred(src))</c>): when it says no, the list is left as it is.
+        ///     Wrapped in its own block so its locals don't collide with a second upsert.
         /// </summary>
         private static void EmitCollectionKeyUpsert(
             StringBuilder sb,
@@ -1172,7 +1206,13 @@ namespace DwarfMapper.Generator.Pipeline
             var key = member.EmitUpsertKeyMember;
             var keyType = member.UpsertKeyTypeFqn;
 
-            sb.Append(indent).Append("if (").Append(srcAccess).AppendLine(" is not null)");
+            sb.Append(indent).Append("if (");
+            if (member.WhenPredicate is not null)
+            {
+                sb.Append(member.EmitWhenPredicate).Append('(').Append(src).Append(") && ");
+            }
+
+            sb.Append(srcAccess).AppendLine(" is not null)");
             sb.Append(indent).AppendLine("{");
             sb.Append(indent).Append("    var __idx = new global::System.Collections.Generic.Dictionary<")
                 .Append(keyType).AppendLine(", int>();");
@@ -1201,7 +1241,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///   try
         ///   {
         ///       if (depth >= ctx.MaxDepth) throw ...;  // synthesized only — backstop for deep ACYCLIC chains
-        ///       // before hooks (public method only)
+        ///       // before hooks
         ///       return new T(...) { Member = map(s.Member, ctx, depth + 1), ... };
         ///   }
         ///   finally { ctx.ExitNode(s); }
@@ -1241,13 +1281,8 @@ namespace DwarfMapper.Generator.Pipeline
                         "            throw new global::DwarfMapper.DwarfMappingDepthException(ctx.MaxDepth, depth);");
             }
 
-            // Before hooks (public method only; synthesized pairs carry none). Emitted after a successful
-            // enter so they fire exactly once for the root.
-            if (isPublicMethod)
-            {
-                foreach (var before in method.EmitBeforeHooks)
-                    sb.Append(indent).Append("        ").Append(before).Append('(').Append(p).AppendLine(");");
-            }
+            // Before hooks. Emitted after a successful enter, so the way back along a cycle runs none.
+            AppendHooks(sb, indent + "        ", method, method.BeforeHooks);
 
             var hasCtorArgs = method.ConstructorArguments.Count > 0;
             var hasInitMembers = method.Members.Count > 0;
@@ -1256,32 +1291,82 @@ namespace DwarfMapper.Generator.Pipeline
             // so they force the local-variable form here too — otherwise the SetNull path would emit
             // non-compiling C# (`new T { Address.City = … }`) for an unflatten target.
             var hasDeferred = HasDeferredMembers(method);
-            var useLocal = hasAfter || hasDeferred;
+            // A [MapConstructor] factory owns construction here exactly as it does on the ordinary and Preserve paths:
+            // it returns the instance, so the members become statements on the local. This body wrote `new T { … }`
+            // and never called the factory - silently when T also had a usable constructor, CS7036 when it did not -
+            // the defect R18-03 fixed on the Preserve twin only (round 37, E-03).
+            var hasFactory = method.EmitFactoryMethod is not null;
+            var useLocal = hasAfter || hasDeferred || hasFactory;
 
-            // Construction — identical shape to the normal None path, indented inside the try block.
-            sb.Append(indent).Append("        ").Append(useLocal ? "var __dwarf_target = new " : "return new ")
-                .Append(method.ReturnTypeFullName);
-
-            if (hasCtorArgs)
+            if (hasFactory)
             {
-                sb.AppendLine("(");
-                var ctorArgs = method.ConstructorArguments;
-                for (var i = 0; i < ctorArgs.Count; i++)
+                sb.Append(indent).Append("        var __dwarf_target = ").Append(method.EmitFactoryMethod)
+                    .Append('(').Append(p).AppendLine(");");
+                foreach (var member in method.Members)
                 {
-                    var arg = ctorArgs[i];
-                    sb.Append(indent).Append("            ").Append(arg.EmitTargetName).Append(": ");
-                    AppendValueExpression(sb, arg, p, ctxVarName, depthPassFwd);
-                    if (i < ctorArgs.Count - 1)
+                    if (member.UnflattenIntermediateFqn is not null ||
+                        member.WhenPredicate is not null ||
+                        member.SkipIfSourceNull)
                     {
-                        sb.AppendLine(",");
+                        continue; // deferred
+                    }
+
+                    sb.Append(indent).Append("        __dwarf_target.").Append(member.EmitTargetName).Append(" = ");
+                    AppendValueExpression(sb, member, p, ctxVarName, depthPassFwd);
+                    sb.AppendLine(";");
+                }
+            }
+            else
+            {
+                // Construction — identical shape to the normal None path, indented inside the try block.
+                sb.Append(indent).Append("        ").Append(useLocal ? "var __dwarf_target = new " : "return new ")
+                    .Append(method.EmitReturnType);
+
+                if (hasCtorArgs)
+                {
+                    sb.AppendLine("(");
+                    var ctorArgs = method.ConstructorArguments;
+                    for (var i = 0; i < ctorArgs.Count; i++)
+                    {
+                        var arg = ctorArgs[i];
+                        sb.Append(indent).Append("            ").Append(arg.EmitTargetName).Append(": ");
+                        AppendValueExpression(sb, arg, p, ctxVarName, depthPassFwd);
+                        if (i < ctorArgs.Count - 1)
+                        {
+                            sb.AppendLine(",");
+                        }
+                        else
+                        {
+                            sb.Append(')');
+                        }
+                    }
+
+                    if (hasInitMembers)
+                    {
+                        sb.AppendLine();
+                        sb.Append(indent).AppendLine("        {");
+                        foreach (var member in method.Members)
+                        {
+                            if (member.UnflattenIntermediateFqn is not null ||
+                                member.WhenPredicate is not null ||
+                                member.SkipIfSourceNull)
+                            {
+                                continue; // deferred
+                            }
+
+                            sb.Append(indent).Append("            ").Append(member.EmitTargetName).Append(" = ");
+                            AppendValueExpression(sb, member, p, ctxVarName, depthPassFwd);
+                            sb.AppendLine(",");
+                        }
+
+                        sb.Append(indent).AppendLine("        };");
                     }
                     else
                     {
-                        sb.Append(')');
+                        sb.AppendLine(";");
                     }
                 }
-
-                if (hasInitMembers)
+                else
                 {
                     sb.AppendLine();
                     sb.Append(indent).AppendLine("        {");
@@ -1301,54 +1386,16 @@ namespace DwarfMapper.Generator.Pipeline
 
                     sb.Append(indent).AppendLine("        };");
                 }
-                else
-                {
-                    sb.AppendLine(";");
-                }
-            }
-            else
-            {
-                sb.AppendLine();
-                sb.Append(indent).AppendLine("        {");
-                foreach (var member in method.Members)
-                {
-                    if (member.UnflattenIntermediateFqn is not null ||
-                        member.WhenPredicate is not null ||
-                        member.SkipIfSourceNull)
-                    {
-                        continue; // deferred
-                    }
-
-                    sb.Append(indent).Append("            ").Append(member.EmitTargetName).Append(" = ");
-                    AppendValueExpression(sb, member, p, ctxVarName, depthPassFwd);
-                    sb.AppendLine(",");
-                }
-
-                sb.Append(indent).AppendLine("        };");
             }
 
             if (hasDeferred)
             {
-                EmitDeferredAssignments(sb, method, "__dwarf_target", p, ctxVarName, depthPassFwd, indent + "        ");
+                EmitDeferredAssignments(sb, method, "__dwarf_target", ctxVarName, depthPassFwd, indent + "        ");
             }
 
             if (useLocal)
             {
-                foreach (var after in method.AfterHooks)
-                {
-                    sb.Append(indent).Append("        ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(p).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
-                }
+                AppendHooks(sb, indent + "        ", method, method.AfterHooks, "__dwarf_target");
 
                 sb.Append(indent).AppendLine("        return __dwarf_target;");
             }
@@ -1383,22 +1430,31 @@ namespace DwarfMapper.Generator.Pipeline
             // companion for every partial method whose declaration (DeclKey) is in selfRecursivePublicMethods,
             // via `m with { IsPartial = false, … }` — which carries DerivedTypeArms along. So a
             // [MapDerivedType] dispatch method that is itself on a cycle (`AnimalDto Map(Animal)` whose arm's
-            // Friend maps back through it), or whose companion a helper calls under Preserve, gets a
+            // Friend maps back through it), or that another map calls under Preserve, gets a
             // `__DwarfMap_Depth_Map(Animal a, ctx, depth)` companion whose body is emitted here. Until the set
             // was keyed by declaration, sharing a NAME with an overload on a cycle was enough. Round 30's 7635d71
             // deleted this branch as dead on the premise that a
             // DerivedTypeArms-bearing model is always partial; the companion then referenced the public
-            // method's `__dwarf_ctx` local — CS0103 in the consumer's .g.cs. BuildDispatchWrapperCode
-            // (MapperExtractor.Members.cs) is the other ctx-accepting dispatch shape and forwards the same
-            // `ctx, depth + 1`.
+            // method's `__dwarf_ctx` local — CS0103 in the consumer's .g.cs.
             var isSynthesizedRecursive = !method.IsPartial && method.IsRecursionCapable;
             var isPublicWithCtx = method.IsPartial && method.IsRecursionCapable;
             var ctxVarName = isPublicWithCtx ? "__dwarf_ctx" : "ctx";
             var depthPassFwd = isSynthesizedRecursive ? "depth + 1" : "0";
 
+            // The map of an arm keeps the identity of its object itself, and then the dispatch asks nothing: an object some other
+            // map has given a target of the dispatch's own type would come back as that target. For an arm that leads to no
+            // such map the dispatch keeps it: asked before its hooks and registered after them, so that both run once for the
+            // object. Every arm is written out in the first question, because a type no arm names has to reach the throw.
+            var kept = arms.Select(arm => arm.KeptByDispatch).ToArray();
+            var keepsIdentity = isSynthesizedRecursive && kept.Contains(true);
+            if (keepsIdentity)
+            {
+                AppendArmTest(sb.Append(indent).Append("    if ("), kept.Append(false).ToArray(), method);
+                AppendLookup(sb.Append(" && "), ctxVarName, method).AppendLine(") return __dwarf_cached;");
+            }
+
             // Before hooks (if any)
-            foreach (var before in method.EmitBeforeHooks)
-                sb.Append(indent).Append("    ").Append(before).Append('(').Append(p).AppendLine(");");
+            AppendHooks(sb, indent + "    ", method, method.BeforeHooks);
 
             // Switch expression. `return {p} switch` is TARGET-TYPED by the method's own return type
             // (the `return` statement's context), so each arm's converter — which naturally returns the
@@ -1414,8 +1470,8 @@ namespace DwarfMapper.Generator.Pipeline
             // regression test. Explicitly typing the local as the method's declared return type gives it
             // the same target-typed context `return` already had, so every arm converts the same way
             // regardless of hook presence.
-            var switchLine = hasAfter
-                ? $"    {method.ReturnTypeFullName} __dwarf_target = {p} switch"
+            var switchLine = hasAfter || keepsIdentity
+                ? $"    {method.EmitReturnType} __dwarf_target = {p} switch"
                 : $"    return {p} switch";
             sb.Append(indent).AppendLine(switchLine);
             sb.Append(indent).AppendLine("    {");
@@ -1432,24 +1488,22 @@ namespace DwarfMapper.Generator.Pipeline
             sb.Append(indent).AppendLine("    };");
 
             // After hooks (if any), then return
-            if (hasAfter)
+            AppendHooks(sb, indent + "    ", method, method.AfterHooks, "__dwarf_target");
+
+            if (keepsIdentity)
             {
-                foreach (var after in method.AfterHooks)
+                sb.Append(indent).Append("    ");
+                if (kept.Contains(false))
                 {
-                    sb.Append(indent).Append("    ").Append(after.EmitName).Append('(');
-                    if (after.TakesSource)
-                    {
-                        sb.Append(p).Append(", ");
-                    }
-
-                    if (after.TargetByRef)
-                    {
-                        sb.Append("ref ");
-                    }
-
-                    sb.Append("__dwarf_target").AppendLine(");");
+                    AppendArmTest(sb.Append("if ("), kept, method);
+                    sb.Append(") ");
                 }
 
+                AppendRegistration(sb, ctxVarName, method, "__dwarf_target");
+            }
+
+            if (hasAfter || keepsIdentity)
+            {
                 sb.Append(indent).AppendLine("    return __dwarf_target;");
             }
         }
@@ -1457,9 +1511,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     One dispatch arm's value: the converter call (with the shared context where it takes one), or - a union's
         ///     pass-through arm - the matched value itself, converted to the target case type first when it is not that
-        ///     type already. Shared with the Preserve dispatch wrapper (<c>MapperExtractor.BuildDispatchWrapperCode</c>).
+        ///     type already.
         /// </summary>
-        internal static void AppendArmValue(StringBuilder sb, DerivedTypeArm arm, string ctxVarName, string depthPassFwd)
+        private static void AppendArmValue(StringBuilder sb, DerivedTypeArm arm, string ctxVarName, string depthPassFwd)
         {
             if (arm.IsPassThrough)
             {
@@ -1472,13 +1526,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
-            sb.Append(arm.EmitConverterMethod).Append("(__s");
-            if (arm.ConverterNeedsDepthCtx)
-            {
-                sb.Append(", ").Append(ctxVarName).Append(", ").Append(depthPassFwd);
-            }
-
-            sb.Append(')');
+            sb.Append(arm.Converter.EmitFor("__s", ", " + ctxVarName + ", " + depthPassFwd));
         }
 
         /// <summary>
@@ -1487,7 +1535,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>null =&gt; default(T)</c> for an empty source, or nothing - a union switch is exhaustive over its case
         ///     types, and a wildcard after a null arm is CS8510.
         /// </summary>
-        internal static void AppendDispatchTail(StringBuilder sb, string armIndent, MapMethodModel method, string p)
+        private static void AppendDispatchTail(StringBuilder sb, string armIndent, MapMethodModel method, string p)
         {
             // Two tests rather than a switch over the three values: a switch carries a fourth, unreachable outcome for a
             // value outside the enum, and every branch here is one a test takes.
@@ -1502,7 +1550,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (method.UnionEmpty == UnionEmptyArm.Default)
             {
-                sb.Append(armIndent).Append("null => default(").Append(method.ReturnTypeFullName).AppendLine("),");
+                sb.Append(armIndent).Append("null => default(").Append(method.EmitReturnType).AppendLine("),");
             }
 
             // UnionEmptyArm.None: no tail - the switch is exhaustive over the union's case types.
@@ -1521,21 +1569,21 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Emits the deferred (post-construction) member assignments onto <paramref name="targetVar" />:
-        ///     unflatten members (instantiate each intermediate root once, then assign the dotted leaf) and
-        ///     When-guarded members (<c>if (pred(src)) target.X = value;</c>). Shared by the normal, Preserve, and
-        ///     SetNull emit paths so every path handles Phase-4 (unflatten) and Phase-8 (When) members identically.
-        ///     <paramref name="indent" /> is the full leading whitespace for each emitted statement.
+        ///     Emits the unflatten members onto <paramref name="targetVar" />: each intermediate root is created once, when
+        ///     it is null, and then the dotted leaf is assigned. The first part of <see cref="EmitDeferredAssignments" />, and
+        ///     the only part the [MapConstructor] branch of the default body needs. That branch writes its When and null-skip
+        ///     members inline, and an unflatten member carries neither: the extractor refuses When on a dotted target
+        ///     (DWARF045) and leaves it out of the null skip.
         /// </summary>
-        private static void EmitDeferredAssignments(
+        private static void EmitUnflattenAssignments(
             StringBuilder sb,
             MapMethodModel method,
             string targetVar,
-            string paramName,
             string ctxVarName,
             string depthArg,
             string indent)
         {
+            var paramName = method.EmitParameterName;
             var emittedRoots = new HashSet<string>(StringComparer.Ordinal);
             foreach (var member in method.Members)
             {
@@ -1557,10 +1605,33 @@ namespace DwarfMapper.Generator.Pipeline
                 AppendValueExpression(sb, member, paramName, ctxVarName, depthArg);
                 sb.AppendLine(";");
             }
+        }
+
+        /// <summary>
+        ///     Emits the deferred (post-construction) member assignments onto <paramref name="targetVar" />:
+        ///     unflatten members (instantiate each intermediate root once, then assign the dotted leaf) and
+        ///     When-guarded members (<c>if (pred(src)) target.X = value;</c>). Shared by the normal, Preserve, and
+        ///     SetNull emit paths so every path handles Phase-4 (unflatten) and Phase-8 (When) members identically.
+        ///     <paramref name="indent" /> is the full leading whitespace for each emitted statement. The value expressions
+        ///     read the method's own parameter, <c>method.EmitParameterName</c>.
+        /// </summary>
+        private static void EmitDeferredAssignments(
+            StringBuilder sb,
+            MapMethodModel method,
+            string targetVar,
+            string ctxVarName,
+            string depthArg,
+            string indent)
+        {
+            var paramName = method.EmitParameterName;
+            EmitUnflattenAssignments(sb, method, targetVar, ctxVarName, depthArg, indent);
 
             foreach (var member in method.Members)
             {
-                if (member.WhenPredicate is null || member.UnflattenIntermediateFqn is not null)
+                // A keyed member ([MapCollectionKey], update-into only) took its When predicate into the upsert itself.
+                if (member.WhenPredicate is null ||
+                    member.UnflattenIntermediateFqn is not null ||
+                    member.UpsertKeyMember is not null)
                 {
                     continue;
                 }
@@ -1574,9 +1645,11 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var member in method.Members)
             {
                 // [DwarfMapper(SkipNullSourceMembers = true)]: keep the destination default when the source is null.
+                // A keyed member's upsert already tests its source for null.
                 if (!member.SkipIfSourceNull ||
                     member.WhenPredicate is not null ||
-                    member.UnflattenIntermediateFqn is not null)
+                    member.UnflattenIntermediateFqn is not null ||
+                    member.UpsertKeyMember is not null)
                 {
                     continue;
                 }
@@ -1675,34 +1748,34 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
+            // A recursion-capable converter takes (value, ctx, depth), whatever is done about a null.
+            var context = ", " + ctxVarName + ", " + depthArg;
+
             // NullableProject / NullableProjectRef: the source may be null and the destination can hold null.
             // Emit the null-preserving ternary rather than unwrapping — the lift, not the throw:
-            //   value source     src.X.HasValue ? Conv(src.X.Value) : null
-            //   reference source src.X is null ? null : Conv(src.X)
-            // C# 9+ target-typed conditional unifies U (from Conv) and null into the destination's U?.
+            //   value source     src.X.HasValue ? (U?)Conv(src.X.Value) : null
+            //   reference source src.X is null ? null : (U?)Conv(src.X)
+            // The cast is there for a Nullable<U> destination, and why is on MemberMap.LiftTargetFqn.
             //
             // NullableProjectRefForgiving is the same reference-source lift where the DESTINATION'S annotation
             // forbids the null — `null!` instead of `null`, because the plain form is CS8601 inside the .g.cs.
             if (member.NullHandling is NullHandling.NullableProject or NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving)
             {
-                if (member.ConverterMethod is null)
+                if (member.Converter is not { } lifted)
                 {
                     // Defensive fallback: T?→U? where T→U is implicit (direct assignment).
                     sb.Append(srcAccess);
                     return;
                 }
 
-                // A recursion-capable converter takes (value, ctx, depth) — the ternary must thread them too,
-                // exactly as the non-lifting converter paths below do.
-                var extraArgs = member.ConverterNeedsDepthCtx ? ", " + ctxVarName + ", " + depthArg : "";
                 // Round 29 T2.9: the CALL's own result. The lift above forgives the null ARM when the
                 // destination's annotation forbids null; a converter DECLARED to return a nullable reference
                 // makes the other arm just as unassignable, and that half was missing — CS8601 on
                 // `Inner = s.Inner is null ? null! : ToDto(s.Inner)` for `partial ChildDto? ToDto(Child c)`.
-                // Never set unless DWARF107 was reported for the same edge (ForgiveConverterNullableReturn).
-                var resultBang = member.ConverterReturnIsNullableRef ? "!" : "";
+                // The call forgives it itself, and never without DWARF107 (ForgiveConverterNullableReturn).
                 var referenceLift = member.NullHandling is NullHandling.NullableProjectRef or NullHandling.NullableProjectRefForgiving;
-                var call = member.EmitConverterMethod + "(" + srcAccess + (referenceLift ? "" : ".Value") + extraArgs + ")" + resultBang;
+                var call = lifted.EmitFor(srcAccess + (referenceLift ? "" : ".Value"), context);
+                var cast = member.LiftTargetFqn is { } liftTarget ? "(" + liftTarget + ")" : "";
                 if (sourceProvenNonNull)
                 {
                     // Under the null-skip guard the call is the whole value: the arm that answers null is unreachable.
@@ -1712,13 +1785,11 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     sb.Append(srcAccess)
                         .Append(member.NullHandling == NullHandling.NullableProjectRefForgiving ? " is null ? null! : " : " is null ? null : ")
-                        .Append(call);
+                        .Append(cast).Append(call);
                 }
                 else
                 {
-                    // A union destination types the null arm (MemberMap.LiftTargetFqn, round 35 T23).
-                    sb.Append(srcAccess).Append(".HasValue ? ").Append(call)
-                        .Append(member.LiftTargetFqn is { } liftTarget ? " : default(" + liftTarget + "?)" : " : null");
+                    sb.Append(srcAccess).Append(".HasValue ? ").Append(cast).Append(call).Append(" : null");
                 }
 
                 return;
@@ -1747,68 +1818,35 @@ namespace DwarfMapper.Generator.Pipeline
                     break;
             }
 
-            // Wrap the inner access with the converter if present.
-            if (member.ConverterMethod is not null)
+            // Wrap the inner access with the converter if present: Conv(src.X), Conv(src.X!), Conv(src.X ?? throw ...) or
+            // Conv(src.X.GetValueOrDefault()).
+            if (member.Converter is { } converter)
             {
-                // Round 29 T2.9: see the lift above — a user-declared converter's NULLABLE RETURN needs the
-                // result null-forgiven wherever the destination's annotation forbids null, on every arm that
-                // writes the call, not only on the lift. Reported as DWARF107 by the same decision that sets it.
-                var callBang = member.ConverterReturnIsNullableRef ? "!" : "";
-                if (member.NullHandling != NullHandling.None)
-                {
-                    // Both converter and null-handling: Conv(src.X ?? throw ...) or Conv(src.X.GetValueOrDefault())
-                    if (member.ConverterNeedsDepthCtx)
-                    {
-                        sb.Append(member.EmitConverterMethod).Append('(').Append(innerAccess)
-                            .Append(", ").Append(ctxVarName).Append(", ").Append(depthArg).Append(')').Append(callBang);
-                    }
-                    else
-                    {
-                        sb.Append(member.EmitConverterMethod).Append('(').Append(innerAccess).Append(')').Append(callBang);
-                    }
-                }
-                else
-                {
-                    // Converter only path: Conv(src.X) or Conv(src.X!) depending on nullability.
-                    // The '!' null-forgiving operator is needed ONLY when BOTH hold:
-                    //   (a) the source member is a possibly-null reference (nullable-annotated or
-                    //       oblivious) — SourceIsNullableRef, set precisely at MemberMap construction via
-                    //       SourceMayBeNullRef; value types (enums, numerics, Nullable<T>) and
-                    //       non-nullable references are false and so never get a spurious '!', and
-                    //   (b) the converter's parameter is NON-nullable. The synthesized scalar/nested
-                    //       converters (__DwarfMap_Num_/_StrParse_/_EnumName_/_Obj_ …) take a non-null
-                    //       parameter (and null-guard internally, so '!' is safe), whereas the
-                    //       collection/dictionary helpers (__DwarfMapColl/__DwarfMapDict/__DwarfBlit/
-                    //       __DwarfWiden) take a NULLABLE parameter and handle null→empty themselves, so
-                    //       they never need '!'. The `__DwarfMap_` prefix (with the trailing underscore)
-                    //       distinguishes the former from the latter.
-                    // Recursion-capable converters always receive the source through a null-guarded
-                    // helper, hence the ConverterNeedsDepthCtx clause forces '!' regardless.
-                    // IsSynthesized is a proxy for "converter parameter is non-nullable" — true for synthesized
-                    // object mappers, but blind to USER-declared nested maps, whose parameter is equally
-                    // non-nullable. ConverterParamIsNonNullableRef carries that fact for the user-declared case
-                    // (resolved from the user's own method signatures), so both get the '!' and CS8604 cannot
-                    // survive. A null-tolerant user converter sets neither and is correctly left un-forgiven.
-                    // Under the null-skip guard none of it applies: flow analysis already knows the source is not
-                    // null there, so the '!' would only be noise in a file the reader cannot edit.
-                    var needsBang = !sourceProvenNonNull &&
-                                    (member.ConverterNeedsDepthCtx || (member.SourceIsNullableRef && (GeneratedNames.IsSynthesized(member.ConverterMethod) || member.ConverterParamIsNonNullableRef)));
-                    if (member.ConverterNeedsDepthCtx)
-                    {
-                        // needsBang is true here unless the guard proved the source non-null (ConverterNeedsDepthCtx is
-                        // its own operand), so outside the guard the recursion-capable call always forgives its source.
-                        sb.Append(member.EmitConverterMethod).Append('(')
-                            .Append(srcAccess)
-                            .Append(needsBang ? "!, " : ", ")
-                            .Append(ctxVarName).Append(", ").Append(depthArg).Append(')').Append(callBang);
-                    }
-                    else
-                    {
-                        sb.Append(member.EmitConverterMethod).Append('(')
-                            .Append(srcAccess)
-                            .Append(needsBang ? "!)" : ")").Append(callBang);
-                    }
-                }
+                // The '!' null-forgiving operator is needed ONLY where no null handling has answered the null and BOTH hold:
+                //   (a) the source member is a possibly-null reference (nullable-annotated or
+                //       oblivious) — SourceIsNullableRef, set precisely at MemberMap construction via
+                //       SourceMayBeNullRef; value types (enums, numerics, Nullable<T>) and
+                //       non-nullable references are false and so never get a spurious '!', and
+                //   (b) the converter's parameter is NON-nullable. The synthesized scalar/nested
+                //       converters (__DwarfMap_Num_/_StrParse_/_EnumName_/_Obj_ …) take a non-null
+                //       parameter (and null-guard internally, so '!' is safe), whereas the
+                //       collection/dictionary helpers (__DwarfMapColl/__DwarfMapDict/__DwarfBlit/
+                //       __DwarfWiden) take a NULLABLE parameter and handle null→empty themselves, so
+                //       they never need '!'. The `__DwarfMap_` prefix (with the trailing underscore)
+                //       distinguishes the former from the latter.
+                // Recursion-capable converters always receive the source through a null-guarded
+                // helper, hence the TakesContext clause forces '!' regardless.
+                // IsSynthesized is a proxy for "converter parameter is non-nullable" — true for synthesized
+                // object mappers, but blind to USER-declared nested maps, whose parameter is equally
+                // non-nullable. ForgivesArgument carries that fact for the user-declared case
+                // (resolved from the user's own method signatures), so both get the '!' and CS8604 cannot
+                // survive. A null-tolerant user converter sets neither and is correctly left un-forgiven.
+                // Under the null-skip guard none of it applies: flow analysis already knows the source is not
+                // null there, so the '!' would only be noise in a file the reader cannot edit.
+                var needsBang = member.NullHandling == NullHandling.None &&
+                                !sourceProvenNonNull &&
+                                (converter.TakesContext || (member.SourceIsNullableRef && (GeneratedNames.IsSynthesized(converter.Method) || converter.ForgivesArgument)));
+                sb.Append(converter.EmitFor(innerAccess + (needsBang ? "!" : ""), context));
             }
             else
             {

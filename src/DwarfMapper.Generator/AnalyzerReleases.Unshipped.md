@@ -111,7 +111,7 @@ DWARF101 | DwarfMapper | Info | Struct layout pads more than a quarter of its si
 DWARF103 | DwarfMapper | Info | Collection element could be a struct
 DWARF104 | DwarfMapper | Error | Invalid [MapShare] target
 DWARF105 | DwarfMapper | Error | Invalid [MapDenseEnumKeys] target
-DWARF106 | DwarfMapper | Info | [Reinterpret] takes the block copy instead of a declared conversion or directive
+DWARF106 | DwarfMapper | Info | A declared conversion or directive is passed over
 DWARF107 | DwarfMapper | Warning | A converter's nullable return is stored where null is forbidden
 DWARF108 | DwarfMapper | Warning | OnCycle = SetNull requires a reference-type destination
 DWARF109 | DwarfMapper | Error | [AfterMap] by-ref target type does not exactly match this pair's destination
@@ -126,6 +126,8 @@ DWARF117 | DwarfMapper | Error | A scalar map cannot be generated as declared
 DWARF118 | DwarfMapper | Error | [FlattenGraph] node member leads back to the flatten method
 DWARF119 | DwarfMapper | Error | A [MapDerivedType] dispatch has no arm for its own instantiable base type
 DWARF120 | DwarfMapper | Error | [DwarfMapper] and [GenerateMap] are not read on a record
+DWARF121 | DwarfMapper | Error | An inline array cannot be mapped as an object
+DWARF122 | DwarfMapper | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it
 
 ; ── Registry front door ([MapTo]) ──────────────────────────────────────────────
 ; These ship in the same package and surface in the same IDE error list as the DWARF0xx rules, so a
@@ -149,3 +151,4 @@ DWARFR14 | DwarfMapper.Registry | Error | A [MapTo] target type cannot be an ope
 DWARFR15 | DwarfMapper.Registry | Warning | A nullable source is assigned where the destination forbids null
 DWARFR16 | DwarfMapper.Registry | Warning | [MapProperty] argument is not read by the [MapTo] registry
 DWARFR17 | DwarfMapper.Registry | Error | [MapProperty] destination member not found
+DWARFR18 | DwarfMapper.Registry | Error | Destination member is read-only

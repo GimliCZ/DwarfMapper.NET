@@ -195,7 +195,12 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void InlineArray_length_is_part_of_the_layout()
         {
-            // An [InlineArray(4)] of int is 16 bytes with ONE field in the symbol model. Its plain twin is 4.
+            // An [InlineArray(4)] of int is 16 bytes with ONE field in the symbol model. Its plain twin is 4. A block
+            // copy would read four source elements into each destination one. Refused, the pair takes the element
+            // loop, and round 37 refuses that loop's element map (DWARF121, P-03): it filled element 0 and no other,
+            // which this test used to read as the scalar path being right. The refusal is reached only through the
+            // loop, so it is also the proof that no block copy was taken; the proof's own half is
+            // BlittableProofCoverageTests.CanReinterpret_compares_InlineArray_length.
             const string s = """
                              using System.Runtime.CompilerServices;
                              using DwarfMapper;
@@ -207,14 +212,8 @@ namespace DwarfMapper.Generator.Tests
                              public class B { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
                              [DwarfMapper] public partial class M { public partial B Map(A a); }
                              """;
-            var (asm, errors) = GeneratorTestHarness.EmitAssembly(s);
-            Assert.True(asm is not null, string.Join("\n", errors));
-
-            var mapped = MapArray(asm, ("E", 7), ("E", 8), ("E", 9));
-            Assert.Equal(new object[] { 7 }, mapped[0]);
-            Assert.Equal(new object[] { 8 }, mapped[1]);
-            Assert.Equal(new object[] { 9 }, mapped[2]);
-            AssertNoBlitHelper(asm);
+            var (diagnostics, _) = GeneratorTestHarness.Run(s);
+            Assert.Contains(diagnostics, d => d.Id == "DWARF121");
         }
 
         [Fact]
@@ -663,6 +662,20 @@ namespace DwarfMapper.Generator.Tests
                 hint);
         }
 
+        /// <summary>Of several that would convert the element, the report names the one declared first: any of them would do, and every build has to say the same.</summary>
+        [Theory]
+        [InlineData("public static DstV First(SrcV s) => default; public static DstV Second(SrcV s) => default;")]
+        [InlineData("[MapIgnore(\"Y\")] public partial DstV First(SrcV s); [MapIgnore(\"Y\")] public partial DstV Second(SrcV s);")]
+        [InlineData("[MapIgnore(\"Y\")] public partial DstV First(SrcV s); public static DstV Second(SrcV s) => default;")]
+        public void Reinterpret_names_the_first_of_the_methods_it_passes_over(string methods)
+        {
+            var src = GateSource("", methods).Replace("public partial B Map(A a);", "[Reinterpret(\"V\")] public partial B Map(A a);", StringComparison.Ordinal);
+
+            Assert.Contains("takes precedence over the declared conversion method 'First', so the block copy",
+                Assert.Single(GeneratorAssert.Reports(src, "DWARF106")).GetMessage(System.Globalization.CultureInfo.InvariantCulture),
+                StringComparison.Ordinal);
+        }
+
         [Fact]
         public void Reinterpret_reports_the_bypass_for_a_user_defined_operator_too()
         {
@@ -770,6 +783,39 @@ namespace DwarfMapper.Generator.Tests
                 .GetMessage(System.Globalization.CultureInfo.InvariantCulture);
             Assert.Contains("'Conv'", hint, StringComparison.Ordinal);
             Assert.DoesNotContain("pair-scoped", hint, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     A conversion one member names with <c>Use</c> is for that member. The elements of an array beside it are not given
+        ///     it, nor is a field of such an element, so there is nothing a block copy would leave out.
+        /// </summary>
+        [Theory]
+        [InlineData("the element", "In", "InDto", "")]
+        [InlineData("a field of the element", "SrcV", "DstV", "")]
+        [InlineData("the element, reinterpreted", "In", "InDto", "[Reinterpret(\"V\")] ")]
+        public void A_conversion_another_member_names_with_Use_does_not_stand_in_the_way(string converted, string from, string to, string directive)
+        {
+            var src = $$"""
+                using DwarfMapper;
+                namespace T
+                {
+                    public struct In { public int X; }
+                    public struct InDto { public int X; }
+                    public struct SrcV { public In A; }
+                    public struct DstV { public InDto A; }
+                    public class A { public {{from}}[] V { get; set; } = System.Array.Empty<{{from}}>(); public In One { get; set; } }
+                    public class B { public {{to}}[] V { get; set; } = System.Array.Empty<{{to}}>(); public InDto One { get; set; } }
+                    [DwarfMapper] public partial class M
+                    {
+                        {{directive}}[MapProperty(nameof(A.One), nameof(B.One), Use = nameof(Twice))] public partial B Map(A a);
+                        private static InDto Twice(In s) => new InDto { X = s.X * 2 };
+                    }
+                }
+                """;
+
+            Assert.True(GeneratorAssert.CompilesClean(src).Contains("One = Twice(", StringComparison.Ordinal), converted);
+            AssertBlitted(GeneratorAssert.CompilesClean(src));
+            GeneratorAssert.DoesNotReport(src, "DWARF106");
         }
 
         [Fact]

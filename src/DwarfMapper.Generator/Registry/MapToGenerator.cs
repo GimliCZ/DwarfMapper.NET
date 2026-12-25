@@ -107,7 +107,7 @@ namespace DwarfMapper.Generator.Registry
             {
                 diags.Add(new DiagnosticInfo(RegistryDiagnostics.GenericSource, location, source.ToDisplayString()));
                 return new Model(
-                    source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(source),
                     TypeFacts.CanBeNull(source),
                     ns,
                     "__DwarfRegistry_" + source.Name,
@@ -240,6 +240,25 @@ namespace DwarfMapper.Generator.Registry
                     continue;
                 }
 
+                // DWARF121 (round 37 P-03): the target is built with an object initializer from the source's members, and
+                // an [InlineArray] struct on either side has one member, its element 0.
+                if (MapperExtractor.InlineArrayRefusal(source,
+                        target,
+                        "[MapTo(typeof(" + target.ToDisplayString() + "))]",
+                        MapperExtractor.InlineArrayRegistryRemedy) is { } inlineArrayMessage)
+                {
+                    diags.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, location, inlineArrayMessage));
+                    hasError = true;
+                    continue;
+                }
+
+                if (MemberFacts.IsUnwritableStruct(target, RegistryCompilation, RegistryAllowNonPublic))
+                {
+                    diags.Add(new DiagnosticInfo(RegistryDiagnostics.InvalidTarget, location, target.ToDisplayString()));
+                    hasError = true;
+                    continue;
+                }
+
                 if (!HasParameterlessCtor(target))
                 {
                     diags.Add(new DiagnosticInfo(RegistryDiagnostics.NoParameterlessConstructor,
@@ -251,8 +270,9 @@ namespace DwarfMapper.Generator.Registry
 
                 ReportUnreadConstructorDirective(target, diags, location);
 
-                var targetFqn = target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var targetFqn = TypeNames.Identity(target);
                 var writables = MemberFacts.Writable(target, RegistryCompilation, RegistryAllowNonPublic).ToList();
+                var readOnly = ReadOnlyNames(target);
 
                 // destName -> chosen source member (resolved per target, independently).
                 var chosen = new Dictionary<string, (ISymbol Sym, ITypeSymbol Type, bool AllowNull)>(StringComparer.Ordinal);
@@ -312,6 +332,13 @@ namespace DwarfMapper.Generator.Registry
                             diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
                                 namedAt ?? location,
                                 $"'{destName}' on '{target.Name}'"));
+                            hasError = true;
+                        }
+                        else if (readOnly.Contains(destName))
+                        {
+                            diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
+                                location,
+                                ReadOnlyMessage(destName, target, "write [MapIgnore] on the source member if that is intentional")));
                             hasError = true;
                         }
 
@@ -432,7 +459,7 @@ namespace DwarfMapper.Generator.Registry
             // [DwarfMapper] classes always had to.
             var isPublic = AssemblyConfiguration.PublicExtensions(compilation) && IsAccessiblePublic(source) && targets.All(IsAccessiblePublic);
             return new Model(
-                source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(source),
                 // Carried as a bool rather than re-derived in Emit, which sees only the cache-safe model and no
                 // symbols at all. [MapTo] is legal on a struct, and a struct source cannot be null — see
                 // TypeFacts.CanBeNull for why "can be null" is not the same question as "is a reference type".
@@ -460,7 +487,34 @@ namespace DwarfMapper.Generator.Registry
 
         private static bool IsMappableTarget(INamedTypeSymbol target, INamedTypeSymbol source)
         {
-            return !SymbolEqualityComparer.Default.Equals(target, source) && (target.TypeKind == TypeKind.Class || target.TypeKind == TypeKind.Struct) && !target.IsAbstract;
+            return !SymbolEqualityComparer.Default.Equals(target, source) && (target.TypeKind == TypeKind.Class || target.TypeKind == TypeKind.Struct) && !target.IsAbstract && !IsBuiltIn(target);
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="type" /> is one of the language's own types, a nullable value (<c>int?</c>,
+        ///     <c>Price?</c>) included: C# converts such a value or it does not, and there is no member to assign. Asked of
+        ///     the DEFINITION, because a constructed <c>Nullable&lt;T&gt;</c> has no SpecialType of its own. It used to pass for
+        ///     an object with nothing to map, so <c>Money?</c> into <c>Price?</c> became <c>new Price?()</c>, a null whatever
+        ///     the source held (round 37, R-07).
+        /// </summary>
+        private static bool IsBuiltIn(INamedTypeSymbol type)
+        {
+            return type.OriginalDefinition.SpecialType != SpecialType.None;
+        }
+
+        /// <summary>The names of the members of <paramref name="type" /> a source value would be lost on (DWARFR18).</summary>
+        private static HashSet<string> ReadOnlyNames(INamedTypeSymbol type)
+        {
+            return new HashSet<string>(
+                MemberFacts.ReadOnly(type, RegistryCompilation, RegistryAllowNonPublic).Select(m => m.Name),
+                StringComparer.Ordinal);
+        }
+
+        /// <summary>DWARFR18's text: DWARF007's statement, with the remedy that exists where it is reported.</summary>
+        private static string ReadOnlyMessage(string member, INamedTypeSymbol type, string remedy)
+        {
+            return "Destination member '" + member + "' on '" + type.Name + "' is read-only; a matching source value cannot " +
+                   "be assigned and would be lost (make it settable, or " + remedy + ")";
         }
 
         /// <summary>
@@ -509,7 +563,7 @@ namespace DwarfMapper.Generator.Registry
         private static bool IsObjectType(INamedTypeSymbol t)
         {
             return (t.TypeKind == TypeKind.Class || t.TypeKind == TypeKind.Struct) &&
-                   t.SpecialType == SpecialType.None &&
+                   !IsBuiltIn(t) &&
                    !t.IsAbstract &&
                    !t.AllInterfaces.Any(i =>
                        i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
@@ -535,11 +589,6 @@ namespace DwarfMapper.Generator.Registry
         private static bool HasNonMemberFormMapProperty(List<MemberDirective> directives)
         {
             return directives.Exists(d => !d.Ignore && d.ArgumentCount != 1);
-        }
-
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         }
 
         /// <summary>
@@ -600,21 +649,6 @@ namespace DwarfMapper.Generator.Registry
                     : "its source is not a nullable reference"
             };
         }
-
-        private static readonly SymbolDisplayFormat NullableFullyQualifiedFormat =
-            SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(
-                SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
-        /// <summary>
-        ///     Fully-qualified name WITH nullable reference annotations, for the places where the annotation is
-        ///     part of the contract: a collection helper declared over <c>Child[]</c> cannot take a
-        ///     <c>Child?[]</c> member (CS8620), and the class model's helpers already carry the annotation.
-        /// </summary>
-        private static string FqNullable(ITypeSymbol t)
-        {
-            return t.ToDisplayString(NullableFullyQualifiedFormat);
-        }
-
 
         private static string Emit(Model model)
         {
@@ -718,6 +752,11 @@ namespace DwarfMapper.Generator.Registry
             private readonly Compilation _comp;
             private readonly List<DiagnosticInfo> _diags;
             private readonly HashSet<string> _inProgress = new(StringComparer.Ordinal);
+
+            // The nested pairs asked for so far, without the annotations of their type arguments, and whether what is wrong
+            // with one was reported and refused it. It refuses every other member that needs the pair as well, and every
+            // other spelling of it (Holder<string> and Holder<string?>), and is not to be said again for each.
+            private readonly Dictionary<string, bool> _refusedPairs = new(StringComparer.Ordinal);
             private readonly LocationInfo? _loc;
 
             public Resolver(Compilation comp, List<DiagnosticInfo> diags, LocationInfo? loc)
@@ -910,22 +949,65 @@ namespace DwarfMapper.Generator.Registry
 
             private string? SynthNested(INamedTypeSymbol src, INamedTypeSymbol tgt, string targetName)
             {
-                var key = Key(src, tgt);
-                var name = "__DwarfMapObj_" + StableHash.Fnv1a(key);
+                // DWARF121 (round 37 P-03): the helper below is an object initializer, which reaches an [InlineArray]
+                // struct's element 0 at most. One inline array type on both sides was assigned before this was asked.
+                if (MapperExtractor.InlineArrayRefusal(src, tgt, targetName, MapperExtractor.InlineArrayRegistryRemedy) is { } inlineArrayMessage)
+                {
+                    _diags.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, _loc, inlineArrayMessage));
+                    RefusalReported = true;
+                    return null;
+                }
+
+                // Left to the caller to report: DWARFR05 says there is no conversion, which is the whole truth here.
+                if (MemberFacts.IsUnwritableStruct(tgt, RegistryCompilation, RegistryAllowNonPublic))
+                {
+                    return null;
+                }
+
+                // One helper per spelling: Holder<string?> stores a null that Holder<string> never meets, and either one's
+                // member passed to the other's helper is CS8620 in the generated file.
+                var name = "__DwarfMapObj_" + StableHash.Fnv1a("Obj|" + TypeNames.Emitted(src) + "|" + TypeNames.Emitted(tgt));
                 if (Synth.ContainsKey(name))
                 {
                     return name;
                 }
 
-                if (!_inProgress.Add(key))
+                var pair = TypeNames.Identity(src) + "|" + TypeNames.Identity(tgt);
+                var seen = _refusedPairs.TryGetValue(pair, out var refused);
+                if (refused)
                 {
-                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.RecursiveNesting,
-                        _loc,
-                        $"'{src.Name}' → '{tgt.Name}'"));
                     RefusalReported = true;
                     return null;
                 }
 
+                if (!_inProgress.Add(name))
+                {
+                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.RecursiveNesting,
+                        _loc,
+                        $"'{src.Name}' → '{tgt.Name}'"));
+                    _refusedPairs[pair] = true;
+                    RefusalReported = true;
+                    return null;
+                }
+
+                var reported = _diags.Count;
+                var built = BuildNested(src, tgt, name, targetName);
+                _inProgress.Remove(name);
+                _refusedPairs[pair] = !built;
+                if (seen)
+                {
+                    DiagnosticInfo.DropRepeats(_diags, reported);
+                }
+
+                return built ? name : null;
+            }
+
+            /// <summary>
+            ///     Writes the helper <paramref name="name" /> for one nested pair into <see cref="Synth" />, or reports why it
+            ///     cannot be written and answers false. <paramref name="targetName" /> is the member that needed it first.
+            /// </summary>
+            private bool BuildNested(INamedTypeSymbol src, INamedTypeSymbol tgt, string name, string targetName)
+            {
                 // The second — and last — type this front door constructs. Same object initializer, so the SAME
                 // two questions the target is asked have to be asked here, or the answer only holds one level up.
                 ReportUnreadConstructorDirective(tgt, _diags, _loc);
@@ -950,8 +1032,7 @@ namespace DwarfMapper.Generator.Registry
                         "one. Add a public parameterless constructor, or map the pair with the [DwarfMapper] " +
                         "class model, which supports constructor mapping"));
                     RefusalReported = true;
-                    _inProgress.Remove(key);
-                    return null;
+                    return false;
                 }
 
                 var members = new List<(string Name, string Expr)>();
@@ -997,14 +1078,28 @@ namespace DwarfMapper.Generator.Registry
                     }
                 }
 
-                _inProgress.Remove(key);
-                if (!ok)
+                var readOnly = ReadOnlyNames(tgt);
+                foreach (var lost in readable.Where(r => readOnly.Contains(r.Name)))
                 {
-                    return null;
+                    _diags.Add(new DiagnosticInfo(RegistryDiagnostics.ReadOnlyDestinationMember,
+                        _loc,
+                        ReadOnlyMessage(lost.Name,
+                            tgt,
+                            "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + tgt.Name + ">(\"" + lost.Name +
+                            "\")] states that losing it is intentional")));
+                    ok = false;
                 }
 
-                var fqTgt = Fq(tgt);
-                var fqSrc = Fq(src);
+                if (!ok)
+                {
+                    // Every reason is reported by now, at the nested type it belongs to; DWARFR05 about the member that
+                    // led here would call the two types incompatible, which they are not.
+                    RefusalReported = true;
+                    return false;
+                }
+
+                var fqTgt = TypeNames.Emitted(tgt);
+                var fqSrc = TypeNames.Emitted(src);
                 // A source that can be null null-propagates; one that cannot has no null to propagate — and
                 // `s is null` against it would not compile. The SAME predicate the extension methods use, which
                 // is the point: this path had the discrimination and the other did not.
@@ -1026,7 +1121,7 @@ namespace DwarfMapper.Generator.Registry
                 }
 
                 Synth[name] = new SynthesizedMethod(name, bodyWriter.ToString());
-                return name;
+                return true;
             }
 
             private string? TryCollection(ITypeSymbol srcType, ITypeSymbol tgtType, string srcExpr, string targetName)
@@ -1065,13 +1160,13 @@ namespace DwarfMapper.Generator.Registry
 
                 // Keyed and typed WITH nullable annotations: `Child?[]` and `Child[]` sources are two helpers,
                 // and the declared parameter must admit the annotated member it is handed (CS8620 otherwise).
-                var key = "Coll|" + FqNullable(srcType) + "|" + FqNullable(tgtType);
+                var key = "Coll|" + TypeNames.Declared(srcType) + "|" + TypeNames.Declared(tgtType);
                 var name = "__DwarfMapColl_" + StableHash.Fnv1a(key);
                 if (!Synth.ContainsKey(name))
                 {
-                    var fqSrc = FqNullable(srcType); // as declared, annotations included; the outer form is unchanged from before
-                    var fqDElem = FqNullable(dElem);
-                    var fqTgt = FqNullable(tgtType); // the return type carries the element annotation the member declares (CS8619 otherwise)
+                    var fqSrc = TypeNames.Declared(srcType); // as declared, annotations included; the outer form is unchanged from before
+                    var fqDElem = TypeNames.Declared(dElem);
+                    var fqTgt = TypeNames.Declared(tgtType); // the return type carries the element annotation the member declares (CS8619 otherwise)
                     var emptyExpr = dstArray
                         ? $"global::System.Array.Empty<{fqDElem}>()"
                         : $"new global::System.Collections.Generic.List<{fqDElem}>()";
@@ -1115,11 +1210,6 @@ namespace DwarfMapper.Generator.Registry
                     CollectionConverter.CountKind.Count => "s.Count",
                     _ => string.Empty
                 };
-            }
-
-            private static string Key(ITypeSymbol a, ITypeSymbol b)
-            {
-                return "Obj|" + Fq(a) + "|" + Fq(b);
             }
         }
     }

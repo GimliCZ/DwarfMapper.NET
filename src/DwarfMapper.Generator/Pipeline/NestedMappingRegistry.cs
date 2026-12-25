@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -11,7 +12,9 @@ namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
     ///     Memoized find-or-build registry for auto-synthesized nested object mapper methods.
-    ///     Keyed by (srcFqn, tgtFqn) string pairs — no ISymbol stored (value-equatable safe).
+    ///     Keyed by (srcFqn, tgtFqn) string pairs, spelled by <see cref="TypeNames.Emitted(ITypeSymbol)" />, and the declared
+    ///     map the helper belongs to, when it is one map's own (<see cref="Inside" />) — no ISymbol
+    ///     stored (value-equatable safe).
     ///     The register-before-build contract guarantees the generator never infinite-loops on
     ///     recursive types: the key is inserted BEFORE the body is built, so a re-entrant pair
     ///     hits the "already registered" path and returns the reserved method name immediately.
@@ -26,7 +29,7 @@ namespace DwarfMapper.Generator.Pipeline
     {
         private const int MaxPairs = 512;
 
-        private readonly Queue<(ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin)> _buildQueue = new();
+        private readonly Queue<((ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin) Pair, IMethodSymbol? Inside)> _buildQueue = new();
 
         // ── Collection/dict ctx-upgrade candidates ──────────────────────────────────
         // A collection/dict helper is built before the recursion phases know which of its elements will take the
@@ -63,7 +66,10 @@ namespace DwarfMapper.Generator.Pipeline
         // so that the post-analysis patching includes it.
         private readonly HashSet<string> _forcedRecursionCapable = new(StringComparer.Ordinal);
 
-        private readonly Dictionary<(string, string), string> _reserved = new();
+        private readonly Dictionary<(string Src, string Tgt, string Ending), string> _reserved = new();
+
+        // The pairs of _reserved: what MaxPairs is about. A second helper for a pair leads to no pair the first one does not.
+        private readonly HashSet<(string Src, string Tgt)> _pairs = new();
 
         // The method name currently being body-resolved (set by SetCurrentPair).
         private string? _currentPair;
@@ -78,11 +84,20 @@ namespace DwarfMapper.Generator.Pipeline
 
         private Func<string, ITypeSymbol, bool> _keepsDeclaredRoute = static (_, _) => false;
 
-        // A declared method by its name and parameter type: one overload of a name can need its companion while another
-        // does not.
-        private readonly HashSet<(string Method, string? ParamTypeFqn)> _requiredDepthCompanions = new();
+        private Func<string, bool> _sharesItsName = static _ => false;
 
-        private readonly List<(string FlattenSourceFqn, string FlattenTargetFqn, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
+        private Func<ITypeSymbol, ITypeSymbol, bool> _objectMapSetsNothing = static (_, _) => false;
+
+        private Func<string, ITypeSymbol?, List<DiagnosticInfo>, string>? _call;
+
+        // Unwired, no block copy is vouched for: the element loop is the map the copy stands in for, so declining
+        // costs a fast path and never a value.
+        private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
+
+        private readonly List<(string NodeHelper, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
+
+        // The flat-node helpers of each [FlattenGraph] walk.
+        private readonly Dictionary<string, IReadOnlyList<string>> _nodeHelpersOfWalk = new(StringComparer.Ordinal);
 
         // Cached result; empty until ComputeRecursionCapability() replaces it.
         private HashSet<string> _recursionCapable = new(StringComparer.Ordinal);
@@ -98,6 +113,20 @@ namespace DwarfMapper.Generator.Pipeline
         public string CapTriggerType { get; private set; } = "";
 
         /// <summary>
+        ///     The declared map that is being worked out, or that the helper being built belongs to, when that map has helpers
+        ///     of its own (<c>MapperExtractor.HasHelpersOfItsOwn</c>), else <see langword="null" />.
+        /// </summary>
+        /// <remarks>
+        ///     A pair had one helper for the whole mapper. So what a map says about its own pair could hold for the objects it
+        ///     leads to only by holding for those of every other map, and once a member named it with <c>Use</c> it held for
+        ///     neither. For a map that takes a parameter more it never held (round 37, M-12, M-39 and M-42).
+        /// </remarks>
+        public IMethodSymbol? Inside { get; set; }
+
+        /// <summary>What tells the helpers of <see cref="Inside" /> from those of the mapper: the ending of their names.</summary>
+        public string Ending => Inside is null ? "" : EndingFor(Inside);
+
+        /// <summary>
         ///     Returns true when there are pending (src, tgt) pairs whose bodies need to be built.
         /// </summary>
         public bool HasPending => _buildQueue.Count > 0;
@@ -107,59 +136,59 @@ namespace DwarfMapper.Generator.Pipeline
             CtxUpgradeCandidates
             => _ctxUpgradeCandidates;
 
-        /// <summary>
-        ///     True for the declared mapper method <paramref name="methodName" /> taking
-        ///     <paramref name="parameterTypeFqn" /> when its context-taking depth companion must be emitted although
-        ///     nothing found it on a recursion cycle: under Preserve a collection or dictionary helper calls the
-        ///     companion from the start (see <see cref="RequireDepthCompanion" />).
-        /// </summary>
-        public bool RequiresDepthCompanion(string methodName, string parameterTypeFqn)
-        {
-            return _requiredDepthCompanions.Contains((methodName, parameterTypeFqn));
-        }
-
-        /// <summary>
-        ///     Records that the overload of the declared method <paramref name="methodName" /> taking
-        ///     <paramref name="parameterTypeFqn" /> is called by a helper through its depth companion, and returns that
-        ///     companion's name. Round 35 T12: under Preserve an element that resolves to a declared mapper method (a
-        ///     <c>[MapDerivedType]</c> dispatch, a map from an abstract source) was called as the PUBLIC method, each
-        ///     call on a fresh context - two references to one element became two objects, and a cycle through the
-        ///     collection never met itself. Companions overload on the parameter type exactly as their public methods
-        ///     do, so the call binds to the companion of the overload it resolved.
-        /// </summary>
-        public string RequireDepthCompanion(string methodName, string? parameterTypeFqn)
-        {
-            _requiredDepthCompanions.Add((methodName, parameterTypeFqn));
-            return GeneratedNames.Depth + methodName;
-        }
-
         /// <summary>The recorded helper → element-method edges (see <see cref="RecordHelperElementEdge" />).</summary>
         public IReadOnlyList<(string HelperName, string ElemMethod, string? ElemParamTypeFqn)> HelperElementEdges => _helperElementEdges;
 
-        /// <summary>The recorded flat-node leaf conversions (see <see cref="RecordFlattenLeafCall" />).</summary>
-        public IReadOnlyList<(string FlattenSourceFqn, string FlattenTargetFqn, string LeafName, string Converter, string? ConverterParamTypeFqn)> FlattenLeafCalls => _flattenLeafCalls;
+        /// <summary>The <c>[FlattenGraph]</c> walks of the mapper, by the names their members call them by.</summary>
+        public IReadOnlyCollection<string> FlattenWalks => _nodeHelpersOfWalk.Keys;
 
         /// <summary>
-        ///     Records that the <c>[FlattenGraph]</c> method mapping <paramref name="flattenSourceFqn" /> to
-        ///     <paramref name="flattenTargetFqn" /> converts the node member <paramref name="leafName" /> by calling
-        ///     <paramref name="converter" />. The call is made from inside a flat-node helper, which is emitted as text
-        ///     and is no node of the call graph - so, like a collection helper's element call, it has to be recorded to
-        ///     be seen (DWARF118 asks whether it leads back to the method).
+        ///     What the nodes that <paramref name="walk" /> visits are converted with, member by member
+        ///     (<see cref="RecordFlattenLeafCall" />); nothing when it is not the name of a <c>[FlattenGraph]</c> walk.
         /// </summary>
-        public void RecordFlattenLeafCall(string flattenSourceFqn, string flattenTargetFqn, string leafName, string converter, string? converterParamTypeFqn)
+        /// <remarks>
+        ///     Asked by the walk a method calls. They were once kept by the types of the method the helper was built for, but
+        ///     that is the first of several over such nodes, and not the only one of its types (round 37, FG-12).
+        /// </remarks>
+        public IEnumerable<(string LeafName, string Converter, string? ConverterParamTypeFqn)> FlattenLeafCallsOf(string? walk)
         {
-            _flattenLeafCalls.Add((flattenSourceFqn, flattenTargetFqn, leafName, converter, converterParamTypeFqn));
+            return walk is not null && _nodeHelpersOfWalk.TryGetValue(walk, out var helpers)
+                ? _flattenLeafCalls.Where(leaf => helpers.Contains(leaf.NodeHelper, StringComparer.Ordinal)).Select(leaf => (leaf.LeafName, leaf.Converter, leaf.ConverterParamTypeFqn))
+                : [];
         }
 
         /// <summary>
-        ///     Dequeues the next pending (src, tgt, methodName, autoNest, origin) to build.
+        ///     Records that the flat-node helper <paramref name="nodeHelper" /> converts the node member
+        ///     <paramref name="leafName" /> by calling <paramref name="converter" />, or assigns it when that is null. The helper
+        ///     is emitted as text and is no node of the call graph - so, like a collection helper's element call, its call has to
+        ///     be recorded to be seen (DWARF118 asks whether it leads back to the method that walks).
+        /// </summary>
+        public void RecordFlattenLeafCall(string nodeHelper, string leafName, string? converter, string? converterParamTypeFqn)
+        {
+            if (converter is not null)
+            {
+                _flattenLeafCalls.Add((nodeHelper, leafName, converter, converterParamTypeFqn));
+            }
+        }
+
+        /// <summary>Records that the walk a member is mapped with, <paramref name="walk" />, builds its nodes with <paramref name="nodeHelpers" />.</summary>
+        public void RecordFlattenWalk(string walk, IReadOnlyList<string> nodeHelpers)
+        {
+            _nodeHelpersOfWalk[walk] = nodeHelpers;
+        }
+
+        /// <summary>
+        ///     Dequeues the next pending (src, tgt, methodName, autoNest, origin) to build, <see cref="Inside" /> the map it
+        ///     was reserved for.
         ///     autoNest is the per-method value that triggered the enqueue (C1 fix); origin is the location the
         ///     first requester of the pair was resolving at — the declared method whose member reached it, or,
         ///     for a deeper pair, the anchor its requesting pair was itself built under.
         /// </summary>
         public (ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin) Dequeue()
         {
-            return _buildQueue.Dequeue();
+            var (pair, inside) = _buildQueue.Dequeue();
+            Inside = inside;
+            return pair;
         }
 
         /// <summary>
@@ -212,8 +241,95 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Installs the rule that answers "does the helper for (src, tgt) write every destination field from the
+        ///     same-named source field and do nothing else?" - the condition under which a block copy of a collection of
+        ///     the pair gives each element what that helper gives it (round 37, P-01). Travels on the registry for the
+        ///     reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetBlockCopyRule(Func<ITypeSymbol, ITypeSymbol, bool> rule)
+        {
+            _elementMapIsAFieldCopy = rule;
+        }
+
+        /// <summary>
+        ///     True when a block copy may stand in for the helper this registry hands out for
+        ///     <paramref name="src" />→<paramref name="tgt" />. False until <see cref="SetBlockCopyRule" /> installs a
+        ///     rule.
+        /// </summary>
+        public bool ElementMapIsAFieldCopy(ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return _elementMapIsAFieldCopy(src, tgt);
+        }
+
+        /// <summary>
+        ///     Installs the rule that answers "could the helper for (src, tgt) give anything but tgt's default?" with no: a
+        ///     struct that holds something and that nothing can be set of, which is a value to convert and not an object to
+        ///     build (round 37, C-27). Travels on the registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetNothingToSetRule(Func<ITypeSymbol, ITypeSymbol, bool> rule)
+        {
+            _objectMapSetsNothing = rule;
+        }
+
+        /// <summary>
+        ///     True when the helper this registry would hand out for <paramref name="src" />→<paramref name="tgt" /> could
+        ///     only return the default of <paramref name="tgt" />. False until <see cref="SetNothingToSetRule" /> installs a
+        ///     rule.
+        /// </summary>
+        public bool ObjectMapSetsNothing(ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return _objectMapSetsNothing(src, tgt);
+        }
+
+        /// <summary>
+        ///     Installs how the generated code calls a method of the type that declares the maps, for a type that hosts them:
+        ///     its mapper is another class. Travels on the registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetCallRule(Func<string, ITypeSymbol?, List<DiagnosticInfo>, string> rule)
+        {
+            _call = rule;
+        }
+
+        /// <summary>
+        ///     Whether the maps are methods of another class than the type that declares them. True once
+        ///     <see cref="SetCallRule" /> has installed a rule.
+        /// </summary>
+        public bool CallsAnotherType => _call is not null;
+
+        /// <summary>
+        ///     The text that calls the method <paramref name="name" /> of the type that declares the maps, by which everything
+        ///     it is chosen for knows it: its name, until <see cref="SetCallRule" /> installs a rule. A method that cannot be
+        ///     called is reported to <paramref name="diagnostics" />.
+        /// </summary>
+        /// <param name="name">The method's name.</param>
+        /// <param name="parameter">What its one parameter is, or <see langword="null" /> for a method that takes nothing.</param>
+        /// <param name="diagnostics">The sink of the resolution that chose it.</param>
+        public string CallTo(string name, ITypeSymbol? parameter, List<DiagnosticInfo> diagnostics)
+        {
+            return _call is null ? name : _call(name, parameter, diagnostics);
+        }
+
+        /// <summary>
+        ///     Installs the rule that answers "could a call of the method of that name reach another one?". Travels on the
+        ///     registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetSharedNameRule(Func<string, bool> rule)
+        {
+            _sharesItsName = rule;
+        }
+
+        /// <summary>
+        ///     True when <paramref name="name" /> is the name of more methods than one, so that a call by the name alone goes to
+        ///     the one C# finds closest. False until <see cref="SetSharedNameRule" /> installs a rule.
+        /// </summary>
+        public bool SharesItsName(string name)
+        {
+            return _sharesItsName(name);
+        }
+
+        /// <summary>
         ///     True when nested uses of the declared method <paramref name="name" /> taking
-        ///     <paramref name="paramType" /> must call it (through its context-taking companion or wrapper) instead of
+        ///     <paramref name="paramType" /> must call it (through its context-taking companion) instead of
         ///     a synthesized object map. False until <see cref="SetDeclaredRouteRule" /> installs a rule.
         /// </summary>
         public bool KeepsDeclaredRoute(string name, ITypeSymbol paramType)
@@ -255,8 +371,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///         recursion without needing a separate depth counter.
         ///     </para>
         /// </summary>
-        /// <param name="src">The nested pair's source type; its fully-qualified name is half the registry key.</param>
-        /// <param name="tgt">The nested pair's destination type; its fully-qualified name is the other half.</param>
+        /// <param name="src">
+        ///     The nested pair's source type; its fully-qualified name, with the annotations of its type arguments, is half
+        ///     the registry key. Its own annotation is not part of it: the map takes a null either way.
+        /// </param>
+        /// <param name="tgt">The nested pair's destination type; its name, spelled the same way, is the other half.</param>
         /// <param name="location">
         ///     The site the caller is resolving at. Stored with the enqueued pair and handed back by
         ///     <see cref="Dequeue" /> as the anchor for every diagnostic the pair's own resolution reports:
@@ -270,11 +389,19 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Stored alongside the pair so the drain loop uses THIS value (not the class-level default)
         ///     when resolving the pair's body, propagating the override to depth-2+ nested members.
         /// </param>
-        public string? GetOrReserve(ITypeSymbol src, INamedTypeSymbol tgt, LocationInfo? location, bool autoNest = true)
+        /// <param name="isDeclared">
+        ///     Whether a declared map of the pair is on offer and stands aside for this one. Where nothing has to be shared that
+        ///     map is called, and knows nothing of where it is called from: so the helper is the mapper's, <see cref="Inside" />
+        ///     or not.
+        /// </param>
+        public string? GetOrReserve(ITypeSymbol src, INamedTypeSymbol tgt, LocationInfo? location, bool autoNest, bool isDeclared)
         {
-            var srcFqn = src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var tgtFqn = tgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var key = (srcFqn, tgtFqn);
+            // Annotations of type arguments included: Holder<string?> -> Dto stores a null that Holder<string> -> Dto
+            // never meets, so they are two maps, and a member passed to the other one's is CS8620 in the generated file.
+            var srcFqn = TypeNames.Emitted(src);
+            var tgtFqn = TypeNames.Emitted(tgt);
+            var (inside, ending) = isDeclared ? (null, "") : (Inside, Ending);
+            var key = (srcFqn, tgtFqn, ending);
 
             string methodName;
 
@@ -286,25 +413,45 @@ namespace DwarfMapper.Generator.Pipeline
                 return existing;
             }
 
-            if (_reserved.Count >= MaxPairs)
+            if (_pairs.Count >= MaxPairs && !_pairs.Contains((srcFqn, tgtFqn)))
             {
                 CapExceeded = true;
                 if (string.IsNullOrEmpty(CapTriggerType))
                 {
-                    CapTriggerType = $"{srcFqn} → {tgtFqn}";
+                    CapTriggerType = $"{TypeNames.Identity(src)} → {TypeNames.Identity(tgt)}";
                 }
 
                 return null;
             }
 
-            methodName = BuildMethodName(srcFqn, tgtFqn);
+            methodName = BuildMethodName(srcFqn, tgtFqn) + ending;
             _reserved[key] = methodName;
-            _buildQueue.Enqueue((src, tgt, methodName, autoNest, location));
+            _pairs.Add((srcFqn, tgtFqn));
+            _buildQueue.Enqueue(((src, tgt, methodName, autoNest, location), inside));
 
             // Record the dependency edge: current pair → new pair.
             RecordEdge(methodName);
 
             return methodName;
+        }
+
+        /// <summary>
+        ///     The helper that <paramref name="map" /> has for objects of its own pair, <see langword="null" /> when it leads to
+        ///     none, and the helpers that pair has besides.
+        /// </summary>
+        public (string? Its, List<string> Others) HelpersOf(IMethodSymbol map)
+        {
+            var (src, tgt) = (TypeNames.Emitted(map.Parameters[0].Type), TypeNames.Emitted(map.ReturnType));
+            _reserved.TryGetValue((src, tgt, EndingFor(map)), out var its);
+            return (its, _reserved.Where(helper => (helper.Key.Src, helper.Key.Tgt) == (src, tgt) && helper.Value != its)
+                                  .Select(helper => helper.Value)
+                                  .ToList());
+        }
+
+        // By all it takes: its overloads can have the first parameter in common.
+        private static string EndingFor(IMethodSymbol map)
+        {
+            return GeneratedNames.EndingFor(map.ToDisplayString());
         }
 
         private void RecordEdge(string calleeName)
@@ -373,7 +520,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>
         ///     Records that collection/dict helper <paramref name="helperName" /> calls <paramref name="elemMethod" />
         ///     for each element; <paramref name="elemParamTypeFqn" /> is the adopted overload's parameter type when the
-        ///     element method is a user-declared one (see <c>MemberMap.ConverterParamTypeFqn</c>).
+        ///     element method is a user-declared one (see <c>ConverterParameter.TypeFqn</c>).
         /// </summary>
         public void RecordHelperElementEdge(string helperName, string elemMethod, string? elemParamTypeFqn)
         {
@@ -391,7 +538,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         guard is intentionally omitted because:
         ///         <list type="bullet">
         ///             <item>
-        ///                 The primary deduplication key in <see cref="_reserved" /> is the <c>(srcFqn, tgtFqn)</c>
+        ///                 The primary deduplication key in <see cref="_reserved" /> holds the <c>(srcFqn, tgtFqn)</c>
         ///                 string TUPLE — not the hash. So two distinct pairs never overwrite each other's registry entry.
         ///             </item>
         ///             <item>
@@ -418,22 +565,6 @@ namespace DwarfMapper.Generator.Pipeline
             // generated helper (and move the golden fingerprint) for zero behavioural benefit.
             var hash = StableHash.Fnv1aPerByte(srcFqn + "\x00" + tgtFqn).ToUpperInvariant();
             return $"{GeneratedNames.ObjectMap}{srcSan}_{tgtSan}_{hash}";
-        }
-
-        /// <summary>
-        ///     Produces a deterministic private name for a Preserve-mode dispatch wrapper for the given
-        ///     (source, target) pair. Uses prefix <c>__DwarfMap_Disp_</c> to distinguish it from the
-        ///     regular auto-nest <c>__DwarfMap_Obj_</c> helpers.
-        ///     Called by MapperExtractor after the MF-A fix to synthesize ctx-threading wrappers for
-        ///     [MapDerivedType] dispatch methods under ReferenceHandling=Preserve.
-        /// </summary>
-        internal static string BuildDispatchWrapperName(string srcFqn, string tgtFqn)
-        {
-            var srcSan = Sanitize(srcFqn);
-            var tgtSan = Sanitize(tgtFqn);
-            // Uppercased — see BuildMethodName's remarks: this is the historical "{hash:X8}" case, preserved.
-            var hash = StableHash.Fnv1aPerByte(srcFqn + "\x00" + tgtFqn).ToUpperInvariant();
-            return $"{GeneratedNames.Dispatch}{srcSan}_{tgtSan}_{hash}";
         }
 
         /// <summary>Strips non-identifier characters, keeping only letters, digits, underscores.</summary>

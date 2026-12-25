@@ -3,12 +3,11 @@
 using System;
 using Xunit;
 
-// Covers: MapperExtractor.ThreadContextThroughDispatchArms — self-recursive dispatch arm redirect to depth companion (+3 more)
+// Covers: MapperExtractor.MarkRecursionCapableCallers — self-recursive dispatch arm redirect to depth companion (+3 more)
 // Coverage suite for MapperExtractor.Phases.cs arms that need a [MapDerivedType] arm or an OVERLOADED mapping-method
 // name to reach:
-//   - ThreadContextThroughDispatchArms: an arm resolved to a self-recursive declared method is redirected to that
-//     method's depth companion;
-//   - SynthesizePreserveDispatchWrappers: a ctor arg with NO converter sits beside the one it patches;
+//   - MarkRecursionCapableCallers: an arm resolved to a self-recursive declared method is redirected to that method's
+//     depth companion, and a ctor arg with NO converter sits beside one that calls a dispatch's companion;
 //   - the call graph: a ctor arg calling an overloaded declared method, and a synthesized helper calling one, both
 //     expand the bare name into per-overload edges (skipping partial methods with a different name).
 namespace DwarfMapper.Generator.Tests.Coverage
@@ -40,10 +39,10 @@ namespace DwarfMapper.Generator.Tests.Coverage
         }
 
         [Fact]
-        public void Preserve_dispatch_wrapper_patch_leaves_a_converter_less_ctor_arg_alone()
+        public void Preserve_leaves_a_converter_less_ctor_arg_beside_a_dispatched_one_alone()
         {
-            // ACYCLIC on purpose. With a self-referencing member (Animal.Friend) ToDto is on a real cycle through its
-            // own arm, its callers are redirected to its depth companion first, and the wrapper patch never runs.
+            // ACYCLIC on purpose: with a self-referencing member (Animal.Friend) the cycle asks for the companion, not the
+            // shared identity map.
             const string src = """
                                using DwarfMapper;
                                namespace Demo;
@@ -65,7 +64,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
 
             var generated = GeneratorAssert.EmitsCompilableCode(src);
             Assert.Contains("title: z.Title,", generated, StringComparison.Ordinal);
-            Assert.Contains("star: __DwarfMap_Disp_global__Demo_Animal_global__Demo_AnimalDto_", generated, StringComparison.Ordinal);
+            Assert.Contains("star: __DwarfMap_Depth_ToDto(z.Star!, __dwarf_ctx, 0));", generated, StringComparison.Ordinal);
         }
 
         [Fact]

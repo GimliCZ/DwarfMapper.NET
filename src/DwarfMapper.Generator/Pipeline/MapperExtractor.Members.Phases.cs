@@ -238,7 +238,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // EXPRESSION that MapEmitter appends verbatim — the model-transitive shape the b888cc3 defect
                     // had. `Use` names a method the consumer declared, so it may legally be `@class`, and the
                     // attribute carries the bare `class` that ISymbol.Name would also have given.
-                    acc.Result.Add(new MemberMap(mvTgt, "", ValueExpression: Identifiers.Escape(mv.Use) + "()"));
+                    acc.Result.Add(new MemberMap(mvTgt, "", ValueExpression: Identifiers.Escape(req.NestedRegistry.CallTo(mv.Use, null, acc.Diagnostics)) + "()"));
                 }
                 else
                 {
@@ -296,17 +296,23 @@ namespace DwarfMapper.Generator.Pipeline
                 // Unflatten: a dotted TARGET path (e.g. "Address.City") assigns the leaf through a acc.Synthesized
                 // intermediate (single level). The intermediate must be a writable class with a public
                 // parameterless constructor; it is instantiated post-construction by the emitter.
+                lookups.ExtrasByTarget.TryGetValue(tgtName, out var extras);
                 if (tgtName.IndexOf('.') > 0)
                 {
-                    // When / NullSubstitute are not supported on an unflatten (dotted) target — the unflatten
+                    // When / NullSubstitute / StringFormat are not supported on an unflatten (dotted) target — the unflatten
                     // path does not read these extras, so catch the unsupported combination loudly rather than
                     // silently dropping the annotation.
-                    if (lookups.ExtrasByTarget.TryGetValue(tgtName, out var uex) && (uex.When is not null || uex.HasNullSub))
+                    if (extras.When is not null || extras.HasNullSub || req.StringFormats?.ContainsKey(tgtName) == true)
                     {
                         acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnflattenInvalid,
                             req.Location,
-                            $"[MapProperty(When/NullSubstitute)] is not supported on the unflatten target '{tgtName}'; apply it to a direct member"));
+                            $"[MapProperty(When/NullSubstitute/StringFormat)] is not supported on the unflatten target '{tgtName}'; apply it to a direct member"));
                         continue;
+                    }
+
+                    if (extras.KeepDefault)
+                    {
+                        acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, NothingLeavesItUnassigned, req.Location));
                     }
 
                     ResolveUnflattenTarget(
@@ -333,8 +339,16 @@ namespace DwarfMapper.Generator.Pipeline
                 // If this explicit mapping targets a constructor parameter (already consumed), skip it here
                 // UNLESS the member is `required` and the ctor lacks [SetsRequiredMembers] — in that case
                 // the member must also appear in the object initializer to satisfy CS9035.
-                if (IsAssignedByConstructorOnly(req.ConsumedCtorParams, req.RequiredMustInitialize, tgtName))
+                var setWhileBuilding = IsAssignedByConstructorOnly(req.ConsumedCtorParams, req.RequiredMustInitialize, tgtName);
+                if (setWhileBuilding && !req.BuiltByFactory)
                 {
+                    // The argument was resolved with the directive (ResolveConstructorArguments). What is left to judge is a default
+                    // accepted where nothing leaves one in place.
+                    if (extras.KeepDefault)
+                    {
+                        acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, NothingLeavesItUnassigned, req.Location));
+                    }
+
                     continue;
                 }
 
@@ -343,6 +357,14 @@ namespace DwarfMapper.Generator.Pipeline
                     // Contradictory: [MapIgnore] and [MapProperty] target the same member.
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, req.Location, tgtName,
                         MessageArg2: "[MapProperty]"));
+                    continue;
+                }
+
+                // Round 37 (M-24): a factory has given the member its value, so the directive is not followed. Louder than the hint for
+                // a source member of the same name, because somebody wrote this one down.
+                if (setWhileBuilding)
+                {
+                    acc.Diagnostics.Add(FactoryOwns(tgtName, "the value its [MapProperty] asks for", DiagnosticSeverity.Warning, req.Location));
                     continue;
                 }
 
@@ -394,109 +416,17 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                // B17: the acc.Synthesized-helper table AS IT STOOD before this member's conversion was resolved.
-                // A valid StringFormat REPLACES whatever the resolution below produces, and the replaced helper
-                // used to stay in the table and be emitted as a `private static` nothing calls. Snapshotted here
-                // rather than inside the branch because TryResolveConversion is what adds it, and taken only when
-                // this member actually carries a format — no allocation on the ordinary path.
-                var synthBeforeConversion = req.StringFormats is not null && req.StringFormats.ContainsKey(tgtName)
-                    ? new HashSet<string>(acc.Synthesized.Keys, StringComparer.Ordinal)
-                    : null;
+                // Made before the conversion is resolved: with a format, it holds the helpers there are by now (FormatOf).
+                var value = new DirectedValue(tgtName, srcMatch, tgtType, useMethod, extras, FormatOf(req.StringFormats, tgtName, acc.Synthesized), req.Location);
 
-                // The share, on a [MapProperty] rename. Skipped when the caller named a converter or a format:
-                // both TRANSFORM the value, and a share performs no conversion at all, so honouring the share
-                // over them would drop the transform silently. See TryPlanShare.
-                // Every [MapProperty] modifier that does something to the value or to the ASSIGNMENT. Use= and
-                // StringFormat= transform the value; NullSubstitute= and When= are read further down, in Phase
-                // 8, which a share reaching `continue` above them would never get to.
-                //
-                // That last clause is the whole reason this is a set rather than the two-way test it started
-                // as: with only Use=/StringFormat= here, `[MapProperty("Items","Items", When = nameof(P))]` on
-                // a provable member emitted an UNCONDITIONAL assignment and the predicate vanished — the exact
-                // defect the EndpointContractMatrix preamble was written about ("each bound their rename, so
-                // completeness was satisfied, and then the modifier was dropped"), which that matrix cannot see
-                // here because its fixture has no collection member.
-                var hasExtras = lookups.ExtrasByTarget.TryGetValue(tgtName, out var shareExtras) &&
-                                (shareExtras.HasNullSub || shareExtras.When is not null);
-                var modifiesTheAssignment = useMethod is not null ||
-                                            (req.StringFormats is not null && req.StringFormats.ContainsKey(tgtName)) ||
-                                            hasExtras;
-
-                // Standing aside for the modifier is right; standing aside SILENTLY is the other half of the
-                // same mistake. A caller who wrote both wrote one directive that does nothing, which is the
-                // "accepted it, changed nothing, said nothing" shape this round exists to remove. Stated once
-                // here and applied to BOTH directives below: the AUTOMATIC share falls through to the copy with
-                // no diagnostic — the modifier is honoured there, exactly as it was yesterday — and only the
-                // caller who ASKED for a share or a dense fill is told.
-                // The dense fill, on a [MapProperty] rename, and gated by the SAME set the share is: a directive
-                // that transforms the value cannot both apply and be bypassed. The dense path assigns kv.Value
-                // straight into a slot and calls nothing, so honouring it over a Use=/StringFormat=/When=/
-                // NullSubstitute= would drop that modifier silently — the T3.1 blocker, one member over.
-                if (modifiesTheAssignment && req.DenseEnumMembers.ContainsKey(tgtName))
+                if (CopiesAsDirected(req, acc, new MemberMap(tgtName, srcName), srcMatch, tgtType, ModifierOf(value)))
                 {
-                    var whichDense = useMethod is not null ? "Use=" :
-                        hasExtras && shareExtras.When is not null ? "When=" :
-                        hasExtras ? "NullSubstitute=" : "StringFormat=";
-                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DenseEnumInvalid,
-                        req.Location,
-                        $"[MapDenseEnumKeys] member '{tgtName}' also carries a [MapProperty] that modifies its " +
-                        $"assignment ({whichDense}); the dense fill writes each dictionary value straight into " +
-                        "its slot and calls nothing, so the two cannot both apply — remove one of them",
-                        MemberName: tgtName));
-                }
-
-                if (!modifiesTheAssignment && req.DenseEnumMembers.TryGetValue(tgtName, out var explicitDenseOffset))
-                {
-                    if (TryPlanDense(srcMatch,
-                            tgtType,
-                            explicitDenseOffset,
-                            acc.Synthesized,
-                            req.Location,
-                            tgtName,
-                            acc.Diagnostics,
-                            out var explicitDenseConv))
+                    // Such a member never comes to the guard below, which judges the same for the others.
+                    if (extras.KeepDefault)
                     {
-                        // SourceIsNullableRef is deliberately NOT set. It exists to make the emitter append a
-                        // `!` for a converter whose parameter cannot take null; this helper's parameter IS
-                        // nullable and it answers null itself, exactly as the collection and dictionary helpers
-                        // do — which is also why `__DwarfDense_` does not carry the `__DwarfMap_` prefix that
-                        // drives GeneratedNames.IsSynthesized.
-                        acc.Result.Add(new MemberMap(tgtName, srcName, explicitDenseConv));
+                        acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, NothingLeavesItUnassigned, req.Location));
                     }
 
-                    // Refused OR planned, the member is settled here. A refusal is a DWARF105 ERROR, so falling
-                    // through to the ordinary resolver would add a second, unrelated diagnostic about a mapper
-                    // that is not going to be emitted anyway.
-                    continue;
-                }
-
-                if (modifiesTheAssignment && req.ShareMembers.Contains(tgtName))
-                {
-                    var which = useMethod is not null ? "Use=" :
-                        hasExtras && shareExtras.When is not null ? "When=" :
-                        hasExtras ? "NullSubstitute=" : "StringFormat=";
-                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ShareInvalid,
-                        req.Location,
-                        $"[MapShare] member '{tgtName}' also carries a [MapProperty] that modifies its " +
-                        $"assignment ({which}); a share assigns the source reference and nothing else, so the " +
-                        "two cannot both apply — remove one of them",
-                        MemberName: tgtName));
-                }
-
-                if (!modifiesTheAssignment &&
-                    TryPlanShare(srcMatch,
-                        tgtType,
-                        req.Options.NullAsNull,
-                        req.ShareMembers.Contains(tgtName),
-                        req.Location,
-                        tgtName,
-                        acc.Diagnostics,
-                        out var explicitSharePlan))
-                {
-                    acc.Result.Add(new MemberMap(tgtName,
-                        srcName,
-                        ShareEmptyFallback: explicitSharePlan.EmptyFallback,
-                        ShareGuardsDefault: explicitSharePlan.GuardsDefault));
                     continue;
                 }
 
@@ -513,160 +443,86 @@ namespace DwarfMapper.Generator.Pipeline
                         out var conv,
                         out var nullH,
                         out var convNeedsCtx,
-                        out var convParamType,
-                        req.NestedRegistry,
-                        reservedConverters: lookups.ReservedConverters))
+                        out var convParameter,
+                        req.NestedRegistry))
                 {
-                    // [MapProperty(StringFormat="…")]: replace the resolved converter with a format-aware
-                    // src.ToString(format, InvariantCulture). Only valid for an IFormattable source into a string
-                    // target, and not alongside Use= (which already owns the transform). An invalid use reports
-                    // DWARF073 (an Error — so no output is emitted — hence leaving the default converter in place
-                    // rather than skipping the member avoids a spurious second diagnostic).
-                    if (req.StringFormats is not null && req.StringFormats.TryGetValue(tgtName, out var fmt))
+                    var converter = (Method: conv, Parameter: convParameter);
+                    // StringFormat and NullSubstitute. One that does not fit is reported there and the member is added all the same: no
+                    // map is generated, and a member left out would be reported a second time.
+                    TryApplyModifiers(value, ref converter, out var nullSubLit, acc.Synthesized, req.Compilation, acc.Diagnostics);
+
+                    // When: a guarded assignment, and the default it may leave in place.
+                    string? whenPred = null;
+                    if (extras.When is null)
                     {
-                        if (tgtType.SpecialType != SpecialType.System_String)
+                        if (extras.KeepDefault)
                         {
-                            acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.StringFormatInvalid,
-                                req.Location,
-                                $"[MapProperty(StringFormat=\"{fmt}\")] for '{tgtName}' needs a string destination, but it is '{tgtType.ToDisplayString()}'"));
-                        }
-                        else if (useMethod is not null)
-                        {
-                            acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.StringFormatInvalid,
-                                req.Location,
-                                $"[MapProperty(StringFormat=…)] for '{tgtName}' cannot be combined with Use= — the converter already produces the value"));
-                        }
-                        else if (!ParsableConverter.SupportsStringFormat(srcMatch))
-                        {
-                            acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.StringFormatInvalid,
-                                req.Location,
-                                $"[MapProperty(StringFormat=…)] for '{tgtName}' needs a source implementing IFormattable; '{srcMatch.ToDisplayString()}' does not"));
-                        }
-                        else
-                        {
-                            conv = ParsableConverter.AddFormattedToString(acc.Synthesized, srcMatch, fmt);
-                            // B17: drop what the resolution above acc.Synthesized for THIS member — the format-aware
-                            // converter has replaced it, so nothing references it and it was being emitted as an
-                            // unused `private static` beside every formatted one. Only keys this call ADDED are
-                            // removed: a helper an earlier member already needed is in the snapshot and survives,
-                            // and a LATER member needing the same conversion re-adds it, because every
-                            // synthesizer is add-if-absent and returns the name either way. The formatted helper
-                            // itself is admitted to the snapshot first so a format whose name collides with a
-                            // just-added key cannot delete itself.
-                            if (synthBeforeConversion is not null)
-                            {
-                                synthBeforeConversion.Add(conv);
-                                foreach (var orphan in acc.Synthesized.Keys
-                                             .Where(k => !synthBeforeConversion.Contains(k)).ToList())
-                                    acc.Synthesized.Remove(orphan);
-                            }
+                            acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, NothingLeavesItUnassigned, req.Location));
                         }
                     }
-
-                    // Phase 8: NullSubstitute (direct-assignable only) and When (guarded assignment).
-                    string? nullSubLit = null;
-                    string? whenPred = null;
-                    if (lookups.ExtrasByTarget.TryGetValue(tgtName, out var ex))
+                    else if (WhyOnlyInitialized(req, tgtName) is { } how)
                     {
-                        if (ex.HasNullSub)
+                        acc.Diagnostics.Add(GuardWhileBuilding(tgtName, extras.When, how, req.Location));
+                    }
+                    else if (OverloadsTaking(req.Compilation, req.AllMethods, extras.When, req.SourceType)
+                                 .Find(m => m.ReturnType.SpecialType == SpecialType.System_Boolean) is not { Name: not null } guard)
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.WhenPredicateInvalid,
+                            req.Location,
+                            $"[MapProperty(When = \"{extras.When}\")] for '{tgtName}' must name a bool-returning method that takes the source"));
+                    }
+                    else
+                    {
+                        whenPred = req.NestedRegistry.CallTo(guard.Name, guard.ParamType, acc.Diagnostics);
+                        // Item 14 (DWARF066): a When guard on a non-nullable reference target leaves it at
+                        // its default (null) when the predicate is false — a latent null in a non-null
+                        // contract. Restricted to non-nullable reference targets; Info to limit false
+                        // positives. A member with its own non-null initializer is fine - this comment said so
+                        // from the start and the message offers it as the first remedy, but until round 32
+                        // nothing looked for one (WhenGuardInitializerTests).
+                        // `noNullDefault` is WHY no null can be left behind, or null when one can - which is
+                        // exactly DWARF066's condition, and so exactly what decides whether KeepDefault has
+                        // anything to accept.
+                        var noNullDefault = !tgtType.IsReferenceType
+                            ? "its destination is a value type, whose default is not a null"
+                            : tgtType.NullableAnnotation == NullableAnnotation.Annotated
+                                ? "its destination accepts null"
+                                : HasNonNullInitializer(req.TargetType, tgtName)
+                                    ? "it has its own non-null default"
+                                    : null;
+                        if (noNullDefault is null && !extras.KeepDefault)
                         {
-                            if (conv is not null)
-                            {
-                                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullSubstituteInvalid,
-                                    req.Location,
-                                    $"[MapProperty(NullSubstitute=)] for '{tgtName}' is not supported together with a converter (Use=)"));
-                            }
-                            else if (ex.NullSubLiteral is not null)
-                            {
-                                nullSubLit = ex.NullSubLiteral;
-                            }
-                            else if (!TryFormatConstant(ex.NullSub, tgtType, req.Compilation, out var lit, out var why))
-                            {
-                                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullSubstituteInvalid,
-                                    req.Location,
-                                    why));
-                            }
-                            else
-                            {
-                                nullSubLit = lit;
-                            }
+                            acc.Diagnostics.Add(new DiagnosticInfo(
+                                DiagnosticDescriptors.WhenLeavesNonNullableDefault,
+                                req.Location,
+                                tgtName));
                         }
-
-                        if (ex.When is not null)
+                        else if (noNullDefault is not null && extras.KeepDefault)
                         {
-                            var ok = false;
-                            foreach (var m in req.AllMethods)
-                                if (StringComparer.Ordinal.Equals(m.Name, ex.When) && m.ReturnType.SpecialType == SpecialType.System_Boolean && HasImplicitConversion(req.Compilation, req.SourceType, m.ParamType))
-                                {
-                                    ok = true;
-                                    break;
-                                }
-
-                            if (!ok)
-                            {
-                                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.WhenPredicateInvalid,
-                                    req.Location,
-                                    $"[MapProperty(When = \"{ex.When}\")] for '{tgtName}' must name a bool-returning method that takes the source"));
-                            }
-                            else
-                            {
-                                whenPred = ex.When;
-                                // Item 14 (DWARF066): a When guard on a non-nullable reference target leaves it at
-                                // its default (null) when the predicate is false — a latent null in a non-null
-                                // contract. Restricted to non-nullable reference targets; Info to limit false
-                                // positives. A member with its own non-null initializer is fine - this comment said so
-                                // from the start and the message offers it as the first remedy, but until round 32
-                                // nothing looked for one (WhenGuardInitializerTests).
-                                // `noNullDefault` is WHY no null can be left behind, or null when one can - which is
-                                // exactly DWARF066's condition, and so exactly what decides whether KeepDefault has
-                                // anything to accept.
-                                var noNullDefault = !tgtType.IsReferenceType
-                                    ? "its destination is a value type, whose default is not a null"
-                                    : tgtType.NullableAnnotation == NullableAnnotation.Annotated
-                                        ? "its destination accepts null"
-                                        : HasNonNullInitializer(req.TargetType, tgtName)
-                                            ? "it has its own non-null default"
-                                            : null;
-                                if (noNullDefault is null && !ex.KeepDefault)
-                                {
-                                    acc.Diagnostics.Add(new DiagnosticInfo(
-                                        DiagnosticDescriptors.WhenLeavesNonNullableDefault,
-                                        req.Location,
-                                        tgtName));
-                                }
-                                else if (noNullDefault is not null && ex.KeepDefault)
-                                {
-                                    acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, noNullDefault, req.Location));
-                                }
-                            }
-                        }
-                        else if (ex.KeepDefault)
-                        {
-                            acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName,
-                                "there is no When guard on it, so nothing leaves it unassigned",
-                                req.Location));
+                            acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, noNullDefault, req.Location));
                         }
                     }
 
                     acc.Result.Add(new MemberMap(tgtName,
                         srcName,
-                        conv,
+                        converter.Method,
                         nullH,
                         convNeedsCtx,
                         SourceMayBeNullRef(srcMatch),
-                        ConverterParamTypeFqn: convParamType,
+                        ConverterParameter: converter.Parameter,
+                        LiftTargetFqn: LiftTarget(tgtType),
                         NullSubstituteLiteral: nullSubLit,
                         WhenPredicate: whenPred,
                         // NullSubstitute already coalesces the null away (`src.X ?? literal`), so the assignment
                         // is provably non-null and needs neither the '!' nor DWARF070.
-                        NullRefIntoNonNullable: nullSubLit is null && IsDirectNullRefAssign(conv, nullH, srcMatch, tgtType),
+                        NullRefIntoNonNullable: nullSubLit is null && IsDirectNullRefAssign(converter.Method, nullH, srcMatch, tgtType),
                         // Same nested nullable→non-nullable forgiveness as the auto-match path; skipped when
                         // NullSubstitute already handled the null.
                         // Round 29 T2.9, on every converter-bearing member site: the converter's own RETURN
                         // annotation. Skipped when NullSubstitute already coalesced the null away, for the same
                         // reason the argument half is.
                         ConverterReturnIsNullableRef: nullSubLit is null &&
-                                                      ForgiveConverterNullableReturn((conv, convParamType),
+                                                      ForgiveConverterNullableReturn(converter,
                                                           tgtType,
                                                           req.AutoCandidates,
                                                           req.AllMethods,
@@ -674,7 +530,7 @@ namespace DwarfMapper.Generator.Pipeline
                                                           req.Location,
                                                           acc.Diagnostics),
                         ConverterParamIsNonNullableRef: nullSubLit is null &&
-                                                        ForgiveNestedNullableArg((conv, convParamType),
+                                                        ForgiveNestedNullableArg(converter,
                                                             srcMatch,
                                                             tgtType,
                                                             req.AutoCandidates,
@@ -725,13 +581,13 @@ namespace DwarfMapper.Generator.Pipeline
                     //
                     // Only reported when a source member actually WOULD have supplied a value — a member nothing
                     // maps to loses nothing, and warning about it would be noise on every record type.
-                    if (req.FactoryExcludedMembers is not null && req.FactoryExcludedMembers.Contains(target.Name, StringComparer.Ordinal) && !req.Ignores.Contains(target.Name) && lookups.SourceGroups.ContainsKey(SourceGroupKey(lookups, target.Name)))
+                    // Nor one a [MapProperty] names: that directive has been answered for already.
+                    if (req.BuiltByFactory &&
+                        !req.Ignores.Contains(target.Name) &&
+                        !acc.HandledTargets.Contains(target.Name) &&
+                        lookups.SourceGroups.ContainsKey(SourceGroupKey(lookups, target.Name)))
                     {
-                        acc.Diagnostics.Add(new DiagnosticInfo(
-                            DiagnosticDescriptors.FactoryDropsMember,
-                            req.Location,
-                            target.Name,
-                            MemberName: target.Name));
+                        acc.Diagnostics.Add(FactoryOwns(target.Name, "the matching source value", null, req.Location));
                     }
 
                     continue;
@@ -761,11 +617,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // no DWARF079 — found as pipeline mutant 11484, whose "is not null" flip reported correctly.
                     if (!req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target.Name))
                     {
-                        acc.Diagnostics.Add(new DiagnosticInfo(
-                            DiagnosticDescriptors.IgnoredRequiredMember,
-                            req.Location,
-                            target.Name,
-                            MemberName: target.Name));
+                        acc.Diagnostics.Add(IgnoredRequired(target.Name, req.Location));
                     }
 
                     continue;
@@ -786,24 +638,7 @@ namespace DwarfMapper.Generator.Pipeline
                             break;
                         }
 
-                    if (match is { } ep &&
-                        TryResolveConversion(req.Settings,
-                            ep.Type,
-                            target.Type,
-                            null,
-                            req.AllMethods,
-                            req.AutoCandidates,
-                            acc.Synthesized,
-                            req.Location,
-                            target.Name,
-                            acc.Diagnostics,
-                            out var epConv,
-                            out var epNull,
-                            out var epNeedsCtx,
-                            out var epConvParamType,
-                            req.NestedRegistry,
-                            reservedConverters: lookups.ReservedConverters) &&
-                        !epNeedsCtx)
+                    if (match is { } ep)
                     {
                         // The extra parameter is carried as a source ACCESS, not as a finished ValueExpression:
                         // ValueExpression short-circuits the emitter before any null handling is read, which is
@@ -813,38 +648,65 @@ namespace DwarfMapper.Generator.Pipeline
                         // by exactly the helpers every other member edge uses, so the four emitters keep
                         // answering the extra parameter the same way they answer a source member — the parameter
                         // is just where the value is read FROM.
-                        acc.Result.Add(new MemberMap(target.Name,
-                            "",
-                            epConv,
-                            epNull,
-                            false, // !epNeedsCtx is in the guard above: an extra parameter never threads (ctx, depth).
-                            SourceMayBeNullRef(ep.Type),
-                            ConverterParamTypeFqn: epConvParamType,
-                            NullRefIntoNonNullable: IsDirectNullRefAssign(epConv, epNull, ep.Type, target.Type),
-                            ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((epConv, epConvParamType),
-                                target.Type,
-                                req.AutoCandidates,
-                                req.AllMethods,
-                                target.Name,
-                                req.Location,
-                                acc.Diagnostics),
-                            ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((epConv, epConvParamType),
+                        // Escaped for the same reason the signature fragment is: this string is emitted as
+                        // C# (`Class = @class`), so a parameter the user spelled `@class` must keep its `@`.
+                        // It is also what DWARF070 and the ThrowIfNull message name the parameter by, which
+                        // is why they read '@class' rather than 'class' for that (rare) spelling.
+                        var given = new MemberMap(target.Name, "", SourceAccessExpression: Identifiers.Escape(ep.Name));
+                        var settled = CopiesAsDirected(req, acc, given, ep.Type, target.Type, null);
+                        // !epNeedsCtx: an extra parameter never threads (ctx, depth).
+                        if (!settled &&
+                            TryResolveConversion(req.Settings with { Place = PairPlace.Inside },
                                 ep.Type,
                                 target.Type,
-                                req.AutoCandidates,
+                                null,
                                 req.AllMethods,
-                                ep.Name,
+                                req.AutoCandidates,
+                                acc.Synthesized,
                                 req.Location,
+                                target.Name,
                                 acc.Diagnostics,
-                                NullSourceKind.MappingParameter),
-                            // Escaped for the same reason the signature fragment is: this string is emitted as
-                            // C# (`Class = @class`), so a parameter the user spelled `@class` must keep its `@`.
-                            // It is also what DWARF070 and the ThrowIfNull message name the parameter by, which
-                            // is why they read '@class' rather than 'class' for that (rare) spelling.
-                            SourceAccessExpression: Identifiers.Escape(ep.Name)));
-                        acc.HandledTargets.Add(target.Name);
-                        acc.ConsumedExtraParams.Add(ep.Name);
-                        continue;
+                                out var epConv,
+                                out var epNull,
+                                out var epNeedsCtx,
+                                out var epConvParameter,
+                                req.NestedRegistry) &&
+                            !epNeedsCtx)
+                        {
+                            acc.Result.Add(given with
+                            {
+                                ConverterMethod = epConv,
+                                NullHandling = epNull,
+                                SourceIsNullableRef = SourceMayBeNullRef(ep.Type),
+                                ConverterParameter = epConvParameter,
+                                LiftTargetFqn = LiftTarget(target.Type),
+                                NullRefIntoNonNullable = IsDirectNullRefAssign(epConv, epNull, ep.Type, target.Type),
+                                ConverterReturnIsNullableRef = ForgiveConverterNullableReturn((epConv, epConvParameter),
+                                    target.Type,
+                                    req.AutoCandidates,
+                                    req.AllMethods,
+                                    target.Name,
+                                    req.Location,
+                                    acc.Diagnostics),
+                                ConverterParamIsNonNullableRef = ForgiveNestedNullableArg((epConv, epConvParameter),
+                                    ep.Type,
+                                    target.Type,
+                                    req.AutoCandidates,
+                                    req.AllMethods,
+                                    ep.Name,
+                                    req.Location,
+                                    acc.Diagnostics,
+                                    NullSourceKind.MappingParameter)
+                            });
+                            settled = true;
+                        }
+
+                        if (settled)
+                        {
+                            acc.HandledTargets.Add(target.Name);
+                            acc.ConsumedExtraParams.Add(ep.Name);
+                            continue;
+                        }
                     }
                 }
 
@@ -867,7 +729,12 @@ namespace DwarfMapper.Generator.Pipeline
                     if (flatMatches.Count == 1)
                     {
                         var fm = flatMatches[0];
-                        if (TryResolveConversion(req.Settings,
+                        var path = fm.Root + "." + fm.Leaf;
+                        if (CopiesAsDirected(req, acc, new MemberMap(target.Name, path), fm.LeafType, target.Type, null))
+                        {
+                            acc.ConsumedFlattenRoots.Add(fm.Root);
+                        }
+                        else if (TryResolveConversion(req.Settings,
                                 fm.LeafType,
                                 target.Type,
                                 null,
@@ -880,32 +747,32 @@ namespace DwarfMapper.Generator.Pipeline
                                 out var fconv,
                                 out var fnull,
                                 out var fneedsCtx,
-                                out var fconvParamType,
-                                req.NestedRegistry,
-                                reservedConverters: lookups.ReservedConverters))
+                                out var fconvParameter,
+                                req.NestedRegistry))
                         {
                             acc.Result.Add(new MemberMap(target.Name,
-                                fm.Root + "." + fm.Leaf,
+                                path,
                                 fconv,
                                 fnull,
                                 fneedsCtx,
                                 SourceMayBeNullRef(fm.LeafType),
-                                ConverterParamTypeFqn: fconvParamType,
+                                ConverterParameter: fconvParameter,
+                                LiftTargetFqn: LiftTarget(target.Type),
                                 NullRefIntoNonNullable:
                                 IsDirectNullRefAssign(fconv, fnull, fm.LeafType, target.Type),
-                                ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((fconv, fconvParamType),
+                                ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((fconv, fconvParameter),
                                     target.Type,
                                     req.AutoCandidates,
                                     req.AllMethods,
                                     target.Name,
                                     req.Location,
                                     acc.Diagnostics),
-                                ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((fconv, fconvParamType),
+                                ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((fconv, fconvParameter),
                                     fm.LeafType,
                                     target.Type,
                                     req.AutoCandidates,
                                     req.AllMethods,
-                                    fm.Root + "." + fm.Leaf,
+                                    path,
                                     req.Location,
                                     acc.Diagnostics)));
                             // B26: an unguarded `src.Root.Leaf` now exists — this is what DWARF044 warns about.
@@ -933,53 +800,13 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var source = matches[0];
-                if (req.ReinterpretMembers.Contains(target.Name))
-                {
-                    // [Reinterpret] lets the caller assert the field CORRESPONDENCE the by-name proof cannot
-                    // verify. It does NOT let them assert that the bytes line up, because a mismatched pair does
-                    // not fail loudly — MemoryMarshal.Cast<int, long> halves the span length, so the copy fills
-                    // half the destination and zeroes the rest. Same-size was always the documented contract
-                    // (DWARF022's help text); enforcing it here is where that belongs, rather than in a runtime
-                    // guard inside every emitted copy.
-                    if (source.Type is IArrayTypeSymbol sa &&
-                        target.Type is IArrayTypeSymbol ta &&
-                        sa.ElementType.IsUnmanagedType &&
-                        ta.ElementType.IsUnmanagedType &&
-                        BlittableProof.SameBytesIgnoringNames(sa.ElementType, ta.ElementType))
-                    {
-                        // DWARF106 (round 29, T0.2c review fix 3). Everywhere else the blit now yields to a
-                        // conversion the user wrote; [Reinterpret] is the one place it does not, because it
-                        // names THIS member explicitly while an auto-adopted converter is ambient. Honouring
-                        // the explicit instruction is right — saying nothing about it is not. The two facts sit
-                        // in different files and no other diagnostic relates them, so the bypass is reported,
-                        // informationally, naming what is not being called and how to get it called.
-                        ReportReinterpretBypass(req, lookups, acc, target.Name, sa.ElementType, ta.ElementType);
-                        var blit = CollectionConverter.SynthesizeBlit(acc.Synthesized,
-                            source.Type,
-                            sa.ElementType,
-                            ta.ElementType);
-                        acc.Result.Add(new MemberMap(target.Name,
-                            source.Name,
-                            blit,
-                            SourceIsNullableRef: SourceMayBeNullRef(source.Type)));
-                    }
-                    else
-                    {
-                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReinterpretInvalid,
-                            req.Location,
-                            target.Name));
-                    }
-
-                    continue;
-                }
-
                 // Explicit-only (trust boundary): a by-name match must NOT silently auto-wire. This is exactly the
                 // mass-assignment surface — the field lines up by name, so it WOULD be copied, and DWARF001 would
                 // never notice because the member is "mapped". Refuse it and make the developer decide, so an
                 // attacker-controlled same-named field (IsAdmin) cannot over-post onto a protected member. Explicit
-                // [MapProperty]/[MapValue]/[MapIgnore] and [Reinterpret] have already been honoured above; only the
-                // implicit by-name wire is blocked here.
-                if (req.Options.ExplicitOnly)
+                // [MapProperty]/[MapValue]/[MapIgnore] have already been honoured above, and a [Reinterpret] says that this
+                // member is mapped; only the implicit by-name wire is blocked here.
+                if (req.Options.ExplicitOnly && !req.ReinterpretMembers.Contains(target.Name))
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.AutoMatchDisabled,
@@ -989,44 +816,8 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                // [MapDenseEnumKeys]. Decided BEFORE the resolver runs, for the reason the share states below:
-                // resolving first would synthesize a dictionary helper nothing then calls, and the aggregate
-                // emitter writes every helper the table holds.
-                if (req.DenseEnumMembers.TryGetValue(target.Name, out var denseOffset))
+                if (CopiesAsDirected(req, acc, new MemberMap(target.Name, source.Name), source.Type, target.Type, null))
                 {
-                    if (TryPlanDense(source.Type,
-                            target.Type,
-                            denseOffset,
-                            acc.Synthesized,
-                            req.Location,
-                            target.Name,
-                            acc.Diagnostics,
-                            out var denseConv))
-                    {
-                        // No SourceIsNullableRef — see the explicit site above.
-                        acc.Result.Add(new MemberMap(target.Name, source.Name, denseConv));
-                    }
-
-                    // Settled either way — see the explicit site above for why a refusal does not fall through.
-                    continue;
-                }
-
-                // [MapShare], and the automatic share the immutability proof authorises. Decided BEFORE the
-                // resolver runs, not after: resolving first would synthesize a __DwarfMapColl_* helper that
-                // nothing then calls, and the aggregate emitter writes every helper the table holds.
-                if (TryPlanShare(source.Type,
-                        target.Type,
-                        req.Options.NullAsNull,
-                        req.ShareMembers.Contains(target.Name),
-                        req.Location,
-                        target.Name,
-                        acc.Diagnostics,
-                        out var sharePlan))
-                {
-                    acc.Result.Add(new MemberMap(target.Name,
-                        source.Name,
-                        ShareEmptyFallback: sharePlan.EmptyFallback,
-                        ShareGuardsDefault: sharePlan.GuardsDefault));
                     continue;
                 }
 
@@ -1043,9 +834,8 @@ namespace DwarfMapper.Generator.Pipeline
                         out var conv,
                         out var nullH,
                         out var needsCtx,
-                        out var convParamType,
-                        req.NestedRegistry,
-                        reservedConverters: lookups.ReservedConverters))
+                        out var convParameter,
+                        req.NestedRegistry))
                 {
                     // A nullable-reference source passed into a user-declared converter/map whose parameter is
                     // non-nullable would emit CS8604. This only matters when the null would actually reach a
@@ -1062,10 +852,11 @@ namespace DwarfMapper.Generator.Pipeline
                         nullH,
                         needsCtx,
                         SourceMayBeNullRef(source.Type),
-                        ConverterParamTypeFqn: convParamType,
+                        ConverterParameter: convParameter,
+                        LiftTargetFqn: LiftTarget(target.Type),
                         NullRefIntoNonNullable: IsDirectNullRefAssign(conv, nullH, source.Type, target.Type),
                         ConverterReturnIsNullableRef: ForgiveConverterNullableReturn(
-                            (conv, convParamType),
+                            (conv, convParameter),
                             target.Type,
                             req.AutoCandidates,
                             req.AllMethods,
@@ -1073,7 +864,7 @@ namespace DwarfMapper.Generator.Pipeline
                             req.Location,
                             acc.Diagnostics),
                         ConverterParamIsNonNullableRef: ForgiveNestedNullableArg(
-                            (conv, convParamType),
+                            (conv, convParameter),
                             source.Type,
                             target.Type,
                             req.AutoCandidates,

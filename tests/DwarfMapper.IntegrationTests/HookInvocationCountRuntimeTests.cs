@@ -70,8 +70,59 @@ namespace DwarfMapper.IntegrationTests
         }
     }
 
+    /// <summary>The same pairs and hooks under Preserve, where a nested node's hooks did not run until round 37 (E-02).</summary>
+    [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+    [GenerateMap<HookNode, HookNodeDto>]
+    [GenerateMap<HookRoot, HookRootDto>]
+    public partial class PreservingHookCountingMapper
+    {
+        public readonly List<(int Source, int Target)> SeenAfter = [];
+        public readonly List<int> SeenBefore = [];
+
+        [BeforeMap]
+        private void OnBeforeNode(HookNode source)
+        {
+            SeenBefore.Add(source.V);
+        }
+
+        [AfterMap]
+        private void OnAfterNode(HookNode source, HookNodeDto target)
+        {
+            SeenAfter.Add((source.V, target.V));
+        }
+    }
+
     public class HookInvocationCountRuntimeTests
     {
+        [Fact]
+        public void Under_Preserve_hooks_fire_once_for_a_node_however_often_it_is_reached()
+        {
+            var mapper = new PreservingHookCountingMapper();
+            var shared = new HookNode
+            {
+                V = 1
+            };
+
+            var dto = mapper.Map(new HookRoot
+            {
+                Nested = shared,
+                Items =
+                {
+                    shared,
+                    new HookNode
+                    {
+                        V = 2
+                    },
+                    shared
+                }
+            });
+
+            Assert.Equal([1, 2], mapper.SeenBefore);
+            Assert.Equal([(1, 1), (2, 2)], mapper.SeenAfter);
+            Assert.Same(dto.Nested, dto.Items[0]);
+            Assert.Same(dto.Nested, dto.Items[2]);
+        }
+
         [Fact]
         public void Hooks_fire_exactly_once_per_node_through_nested_and_element_helpers()
         {

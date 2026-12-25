@@ -117,8 +117,11 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("Demo.CommandDto", message, StringComparison.Ordinal);
 
             // And both ways out.
-            Assert.Contains("Restate", message, StringComparison.Ordinal);
-            Assert.Contains("Overrides", message, StringComparison.Ordinal);
+            Assert.EndsWith(
+                ". Restate the base configuration here, or — if the difference is intended — say so with [RestatesBase(Overrides = new[] { \"Text\" })], which exempts that member and leaves every " +
+                "other one guarded.",
+                message,
+                StringComparison.Ordinal);
         }
 
         [Fact]
@@ -213,11 +216,10 @@ namespace DwarfMapper.Generator.Tests
                                                    """,
                 "DWARF084");
 
-            Assert.NotEmpty(reported);
-
-            var message = reported[0].GetMessage(CultureInfo.InvariantCulture);
-            Assert.Contains("no base pair", message, StringComparison.Ordinal);
-            Assert.Contains("base class", message, StringComparison.Ordinal);
+            Assert.Equal(
+                "[RestatesBase<Demo.AliasCommand, Demo.AliasCommandDto>] finds no base pair to restate on this mapper. A base pair is one whose SOURCE is a base class of 'Demo.AliasCommand' " +
+                "and whose TARGET is a base class of 'Demo.AliasCommandDto', declared on this same mapper. Declare it, or remove the attribute — there is nothing for it to check.",
+                Assert.Single(reported).GetMessage(CultureInfo.InvariantCulture));
         }
 
         [Fact]
@@ -233,10 +235,10 @@ namespace DwarfMapper.Generator.Tests
                                                    """,
                 "DWARF084");
 
-            Assert.NotEmpty(reported);
-            Assert.Contains("does not declare",
-                reported[0].GetMessage(CultureInfo.InvariantCulture),
-                StringComparison.Ordinal);
+            Assert.Equal(
+                "[RestatesBase<Demo.AliasCommand, Demo.AliasCommandDto>] names a pair this mapper does not declare. Add the pair it is about " +
+                "([GenerateMap<Demo.AliasCommand, Demo.AliasCommandDto>] or a partial method for it), or fix the type arguments.",
+                Assert.Single(reported).GetMessage(CultureInfo.InvariantCulture));
         }
 
         [Fact]

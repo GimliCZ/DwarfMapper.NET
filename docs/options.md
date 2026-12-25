@@ -31,10 +31,10 @@ The policy options layer (`CaseInsensitive`, `NameConvention`, `EnumStrategy`, `
 | `OnCycle` | `OnCycleStrategy` | `Throw` | In `None` mode: `Throw` (catchable depth exception) or `SetNull` (break cycles ≡ `System.Text.Json` IgnoreCycles). Ignored under `Preserve` → `DWARF037`. |
 | `MaxDepth` | `int` | `64` | Depth bound for recursion-capable pairs; throws `DwarfMappingDepthException` instead of a silent `StackOverflowException`. Hard cap `1000`. |
 | `ImplicitConversions` | `bool` | `true` | `true`: non-lossless conversions are applied but surface `DWARF038` (a Warning for the lossy kinds — numeric narrowing/sign-change, `string ↔ T` parse/format and cross-category numeric; Info for a user-defined explicit operator). `false`: they become build errors (Mapperly-strict). **The same answer at every endpoint, `Project` included**: a lossy conversion that is nonetheless implicit in C# (`long → double`) is reported from the projection too, and at the same severity, so the option decides whether the build breaks rather than which method you happened to call. A `Nullable<>` wrapper changes nothing — `long? → double?` is the same question as `long → double`, and same-category widening (`int → long`, wrapped or not) stays silent because it loses nothing. |
-| `RequiredMapping` | `RequiredMappingStrategy` | `Target` | `Target`: every destination member must be mapped. `Both`: also require every source member to be read (`DWARF039`). |
+| `RequiredMapping` | `RequiredMappingStrategy` | `Target` | `Target`: every destination member must be mapped. `Both`: also require every source member to be read (`DWARF039`), by each map the mapper declares and by the maps of its elements or arms. |
 | `GenerateExtensions` | `bool` | `true` | Emit `source.ToTarget()` convenience extension methods (namespace `DwarfMapper.Extensions`). `false` suppresses them for this mapper. |
 | `AutoMatchMembers` | `bool` | `true` | `false` = explicit-only (trust-boundary guard): nothing is wired by name, every member needs `[MapProperty]`/`[MapValue]` or `[MapIgnore]`, and a would-be auto-match raises `DWARF072`. Stops an untrusted same-named field (e.g. `IsAdmin`) over-posting onto a protected member. |
-| `IgnoreObsoleteMembers` | `bool` | `false` | Drop `[Obsolete]` members from mapping: an obsolete destination is neither required nor auto-populated, an obsolete source needn't be consumed (no `DWARF039`). An explicit `[MapProperty]`/`[MapValue]` still opts a specific one back in. |
+| `IgnoreObsoleteMembers` | `bool` | `false` | Drop `[Obsolete]` members from mapping: an obsolete destination is neither required nor auto-populated, an obsolete source needn't be consumed (no `DWARF039`). An explicit `[MapProperty]`/`[MapValue]` still opts a specific one back in. A constructor parameter that sets one is left to its default; a member C# cannot leave out, a `required` one or one whose parameter has no default, is `DWARF079`. A member declared `new` is judged by itself and not by the one it hides, an `override` with the one it overrides. |
 | `RegisterCollectionShapes` | `bool` | `true` | Also register each declared object map into the ambient registry under the common **collection shapes**, so `IDwarfMapper.Map<ICollection<TTarget>>(listOfSources)` resolves without declaring a separate collection pair. Emitted at compile time — no reflection, no runtime synthesis. Six rows per pair, all keyed on `IEnumerable<TSource>`, so a `List`, an array, a `HashSet` and a lazy LINQ iterator are served by one entry. `false` keeps the table minimal for a mapper never reached through the facade over a collection. |
 | `EnumStringSource` | `EnumStringSource` | `Attribute` | Which text an enum member maps to and from when the other side is a `string`. `Attribute` (default): `[EnumMember(Value="…")]`, else `[Description("…")]`, else the identifier — so `InProgress` ↔ `"in_progress"` with no converter. `Identifier`: always the C# member name, exactly as `Enum.ToString()`/`Enum.Parse` use it. **The one-line answer to `DWARF083`**: `[Description]` is overwhelmingly a *display* annotation, and under the default it silently becomes the *persistence* format — a store full of `"NextDay"` starts receiving `"Next-Day"`. Applies to both directions and to `[assembly: DwarfMapperDefaults]`. Non-`[Flags]` enums only (a `[Flags]` string form is the comma-joined list `Enum.ToString` builds from identifiers, so the two settings agree). |
 <!-- endtable -->
@@ -81,14 +81,14 @@ Put these on the mapping method (or the class, where noted).
 |---|---|
 | `[MapProperty(src, tgt)]` | Rename. `src`/`tgt` may be dotted paths (deep read / single-level unflatten). |
 | `[MapProperty(src, tgt, Use = nameof(M))]` | Custom conversion via a named method (`M(srcType) → tgtType`). |
-| `[MapProperty(src, tgt, NullSubstitute = v)]` | Emit `src ?? v` for a nullable source. |
-| `[MapProperty(src, tgt, When = nameof(P))]` | Guard the assignment with `bool P(S)`. |
+| `[MapProperty(src, tgt, NullSubstitute = v)]` | Emit `src ?? v` for a nullable source, a constructor's argument included. |
+| `[MapProperty(src, tgt, When = nameof(P))]` | Guard the assignment with `bool P(S)`. A member that is set while the object is built (by a constructor, `init`-only, `required`) has no assignment to guard: `DWARF050`. |
 | `[MapProperty(src, tgt, AllowNull = true)]` | State that the destination member may receive a `null` from a nullable source although its type forbids one. The generated assignment does not change and `DWARF070` is not reported for the member. Stated on a member that no null can reach → `DWARF116`. |
 | `[MapProperty(src, tgt, When = nameof(P), KeepDefault = true)]` | State that the member keeping its default when `When` is false is intended, so `DWARF066` is not reported. The generated code does not change. Meaningful only beside `When` on a map that creates its destination; anywhere it accepts nothing → `DWARF116`. |
 | `[MapProperty(src, tgt, StringFormat = "F2")]` | Format an `IFormattable` source into a `string` member: `src.ToString("F2", InvariantCulture)`. Non-string target / non-formattable source / with `Use=` → `DWARF073`. |
 | `[MapValue(tgt, "const")]` / `[MapValue(tgt, Use = nameof(M))]` | Constant or computed (parameterless `M`) value for a source-less member. |
-| `[MapCollectionKey("Items", "Id")]` | **Update-into only.** Merge a `List<T>` member by key instead of replacing it: matched keys update the slot, new keys are added, unmatched existing elements are kept. The element type must be the same on both sides. Out of scope → `DWARF074`. |
-| `[MapIgnore("Member")]` | Intentionally drop a destination member (suppresses `DWARF001`). Class- or method-level. |
+| `[MapCollectionKey("Items", "Id")]` | **Update-into only.** Merge a `List<T>` member by key instead of replacing it: matched keys update the slot, new keys are added, unmatched existing elements are kept. A null source list leaves the destination list as it is, which is also what a null skip (`SkipNullSourceMembers`, `[MapNullSkip]`) asks; a `When` predicate decides whether the merge runs at all. The element type must be the same on both sides. Out of scope → `DWARF074`. |
+| `[MapIgnore("Member")]` | Intentionally drop a destination member (suppresses `DWARF001`). Method-level for the object the method is called with, mapped as the method's own pair of types, or class-level for every pair the class declares, by any mapping method or a `[GenerateMap]`, also where `.Map` meets that pair as a member, an element or a dictionary value. A nested or element pair, or an arm of a `[MapDerivedType]`, that nothing else declares takes the pair-scoped form below. |
 | `[MapIgnoreSource("Member")]` | Source-side mirror (under `RequiredMapping = Both`). |
 | `[MapProperty<TSource, TTarget>(src, tgt)]` | **Class-level, pair-scoped** rename/convert (`Use`/`NullSubstitute`/`When` too). Configures a `[GenerateMap]` pair — or an auto-synthesized nested/collection-element pair — with **no partial method**. Matches nothing → `DWARF056`. |
 | `[MapIgnore<TTarget>("Member")]` | **Class-level, pair-scoped** ignore (suppresses `DWARF001`) for any pair targeting `TTarget`. Matches nothing → `DWARF056`. |
@@ -96,7 +96,7 @@ Put these on the mapping method (or the class, where noted).
 | `[MapConstructor<TSource, TTarget>(nameof(Factory))]` | **Class-level, pair-scoped** `ConstructUsing`: names a factory `TTarget Factory(TSource)` on the mapper; settable members are then filled from source. Invalid factory → `DWARF059`; matches nothing → `DWARF056`. |
 | `[MapNullSkip<TSource, TTarget>]` / `[MapNullSkip<TSource, TTarget>(false)]` | **Class-level, pair-scoped** `SkipNullSourceMembers` for that one pair, overriding the mapper and assembly setting. |
 | `[MapNullSkip]` / `[MapNullSkip(false)]` | **Method-level** `SkipNullSourceMembers` for that one mapping method. |
-| `[RestatesBase<TSource, TTarget>]` / `[RestatesBase<TSource, TTarget>(Overrides = [...])]` | **Class-level.** Declares that the derived `(TSource → TTarget)` pair restates the configuration of the pair for their base types (inferred from the type hierarchy, on the same mapper). Changes no emitted code: the two pairs' resolved mappings are compared member by member, and a member the base configures explicitly but the derived pair treats differently → `DWARF085`. `Overrides` lists destination members configured differently on purpose. No base pair declared, or two equally close → `DWARF084`. |
+| `[RestatesBase<TSource, TTarget>]` / `[RestatesBase<TSource, TTarget>(Overrides = [...])]` | **Class-level.** Declares that the derived `(TSource → TTarget)` pair restates the configuration of the pair for their base types (inferred from the type hierarchy, on the same mapper). Changes no emitted code: the two pairs' resolved mappings are compared member by member, whether a map assigns the member or a constructor takes it, and a member the base configures explicitly (a `[MapIgnore]` included) but the derived pair treats differently → `DWARF085`. `Overrides` lists destination members configured differently on purpose. No base pair declared, two equally close, or one that only dispatches (`[MapDerivedType]`) → `DWARF084`. |
 | `[GenerateWrapperMap(typeof(W<>))]` | **Class-level, opt-in.** For every `[GenerateMap<A, B>]` on the same class, also synthesize the closed wrapper map `W<A> → W<B>` (`Result<T>`, `Page<T>`, `Envelope<T>`, …). Closed instantiations only. `W` must have exactly one type parameter and a single payload member of that parameter's type; a wrapper that does not qualify → `DWARF067`. |
 | `[MapClone]` | **Method-level.** State that the method's source and destination are the same type on purpose (a clone), so `DWARF076` is not reported for it. The generated method does not change: a member-by-member copy in which a nested object is the same instance in both, while a collection or array member is copied into a new one. On a method that is not a same-type create map → `DWARF116`. |
 | `[Flatten("Root")]` | Pull a complex member's sub-members up to same-named destination members. |
@@ -105,7 +105,7 @@ Put these on the mapping method (or the class, where noted).
 | `[ReverseMap]` | Inherit inverted simple renames onto a declared inverse method. |
 | `[RoundTrip]` | Emit a fuzz-driven round-trip verifier (needs `DwarfMapper.Testing`, not on nuget.org yet; without it no verifier is emitted). |
 | `[BeforeMap]` / `[AfterMap]` | Lifecycle hooks (validate the source / fill computed or ignored members). |
-| `[Reinterpret("Member")]` | Force the blittable/SIMD bulk-copy fast-path on an array member. |
+| `[Reinterpret("Member")]` | Force the blittable/SIMD bulk-copy fast-path on an array member, for element types laid out the same whose field names differ. Like `[MapShare]` and `[MapDenseEnumKeys]` below, it holds wherever the member's value comes from (its source member, a `[MapProperty]` that only renames, a flattened member, a mapping parameter) and whoever sets the member, a constructor included; a member that cannot be filled that way is an error → `DWARF022`. |
 | `[MapShare("Member")]` | **Share the source reference** for that member instead of copying it — for a shape the automatic immutability proof cannot see through (an interface such as `IReadOnlyList<T>`, an unsealed class, a type from an assembly the proof cannot follow). You usually do **not** need this: a provably immutable member is shared automatically, with no attribute. Provably MUTABLE (a settable member, a writable field, an array anywhere in the reachable graph) → `DWARF104`, in this mode too: no assertion makes a settable member unsettable. Read at the create-map and update-into endpoints; written elsewhere → `DWARF090`. |
 | `[MapDenseEnumKeys("Member")]` / `[MapDenseEnumKeys("Member", Offset = n)]` | Fill an `[InlineArray]` destination member from an enum-keyed dictionary **by index** — one slot per declared enum member, so the entries live inside the destination object and the dictionary is never built. `Offset` shifts a non-zero-based enum onto slot 0. A key that would index outside the array → `DWARF105`. Read at the create-map and update-into endpoints (the two that resolve members one at a time); written elsewhere → `DWARF092`. |
 | `[AutoNest(false)]` | Disable auto-nesting for a single method even when the class enables it. |
@@ -119,7 +119,8 @@ because it acts at a distance.
 1. **Named** — `[MapProperty(src, tgt, Use = nameof(M))]`. `M` converts that one member and nothing else.
 2. **Pair factory** — `[MapConstructor<S,T>(nameof(F))]`. `F` constructs that pair's target and nothing else.
 3. **Adopted by signature** — any method on the mapper whose signature converts `S` to `T` is used
-   automatically wherever that conversion is needed.
+   automatically wherever that conversion is needed. The one exception is a collection the generator can map element by
+   element: a method for the **whole** of it is used where it is named, and only there.
 
 Route 3 is a deliberate feature: it is the replacement for AutoMapper's `ConvertUsing` /
 `ITypeConverter<S,D>`, and it is why a plain `Dst Convert(Src s)` on the mapper simply works with no
@@ -128,9 +129,31 @@ attribute. Two consequences follow from it, and both are enforced:
 - **A method dedicated by route 1 or 2 is withheld from route 3.** Naming a converter for a member states
   that it belongs to that member; it is not an offer to convert every pair of those types. The reservation is
   **mapper-wide**, not per-method — a sibling method that declares no `Use=` of its own does not get to
-  borrow one.
+  borrow one. Of overloads, the one closest to the member's type is dedicated, as in a call written by hand; another
+  method of the same name stays on offer.
+  A **mapping** method dedicated this way still maps by its own directives what it finds of its own types inside the
+  object it is given, and only there. What another mapping method takes over on the way is mapped by that one, with all
+  that is in it; a directive written for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`) holds there too.
+  (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such objects in two ways, to different
+  values, is `DWARF032`.)
 - **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
   the mapping depend on declaration order.
+
+**The method that is chosen is the one that is called.** A converter takes the value and nothing more, and gives something
+back. Another method of its name can be closer to the value in C#'s eyes and still be no converter for it: one that is
+dedicated elsewhere, gives something else or nothing, or has a further parameter, even an optional one. So where a name is
+shared, the generated call says which method it means: `Conv((Shape)(s.Outline))`.
+
+**A list, array, set or dictionary goes by its elements.** `List<Dto> MapMany(IEnumerable<Order> all) =>
+all.Select(Map).ToList()` has the signature of a converter and is a convenience for the callers of the mapper. Called for a
+member, it would have the mapper call itself through your code, outside what cuts a cycle, shares an object and turns a
+null list into an empty one. So the elements are mapped one by one, with route 3 open to each of them, and `DWARF106`
+(Info) names the method that was passed over. Name it with `Use` where it is meant. A target that only a method can make
+(`string` to `List<string>`, a `SortedSet<T>`) takes route 3 as a single value does.
+
+A class that hosts its own maps (`[GenerateMap]` on a DTO) offers its methods by the same three routes. Its mapper is
+another class, `<Host>Mapper`, so a method it uses has to be `static` and at least `internal`. One that a map needs and
+that is not is an error (`DWARF122`), never passed over.
 
 > **Why this is spelled out.** Both rules exist because their absence produced silent data loss in a real
 > migration: a `string BuildDocumentId(Guid)` written for one member was also serving a plain `Guid`→`string`

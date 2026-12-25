@@ -25,7 +25,8 @@ namespace DwarfMapper.Generator.Tests.Coverage
 
             var generated = GeneratorAssert.EmitsCompilableCode(source);
 
-            Assert.Matches(@"__DwarfMap_UserConv___To_Wrap_[0-9a-f]{8}\(", generated);
+            // The operator is declared where annotations are off, so it does not forbid a null, and the name says that too.
+            Assert.Matches(@"__DwarfMap_UserConv___To_Wrap_[0-9a-f]{8}_takesNull\(", generated);
         }
 
         [Fact]

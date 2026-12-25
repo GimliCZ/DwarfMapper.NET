@@ -37,14 +37,12 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (62 entries: the 78 ids
-        ///     of 2026-08-12 minus the sixteen retired by gained cases and deletions since — the latest being
-        ///     DWARF059, which gained Cases/DWARF059_FactoryLeadsBackToItsPair.cs when round 37 taught it to fire
-        ///     for a factory that is itself a mapping method). Shrink-only: lower it in the same
-        ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to
-        ///     close.
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-23 (56 entries: the 78 ids
+        ///     of 2026-08-12 minus the twenty-two retired by gained cases and deletions since — the latest being
+        ///     DWARF003 and DWARF039, which round 37 made two silent routes report). Shrink-only: lower it in the same
+        ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 62;
+        private const int PredatesThisProjectPin = 56;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -71,22 +69,22 @@ namespace DwarfMapper.NegativeCases
         /// </summary>
         private static readonly string[] PredatesThisProject =
         [
-            "DWARF002", "DWARF003", "DWARF005", "DWARF008",
+            "DWARF002", "DWARF005", "DWARF008",
             "DWARF009", "DWARF010", "DWARF011", "DWARF012",
             "DWARF013", "DWARF015", "DWARF016", "DWARF017",
-            "DWARF018", "DWARF020", "DWARF021", "DWARF022",
+            "DWARF018", "DWARF020", "DWARF021",
             "DWARF023", "DWARF024", "DWARF025", "DWARF026",
             // DWARF028 removed 2026-08-23 (round 23, I14): the projection refusal now has
             // Cases/DWARF096_ProjectionMethodNotGenerated.cs, which triggers it directly.
             "DWARF027", "DWARF030", "DWARF031",
-            "DWARF032", "DWARF033", "DWARF034", "DWARF035",
+            "DWARF033", "DWARF034", "DWARF035",
             // DWARF038 removed 2026-08-16: [DwarfMapper(ImplicitConversions = false)] has no observable effect
             // OTHER than escalating this suggestion to a refusal, so the option's own proof obligation is this
             // case. The ratchet tightening, again as intended.
-            "DWARF036", "DWARF037", "DWARF039",
+            "DWARF036", "DWARF037",
             "DWARF040", "DWARF041", "DWARF042", "DWARF043",
             "DWARF044", "DWARF045", "DWARF046", "DWARF047",
-            "DWARF048", "DWARF049", "DWARF050", "DWARF051",
+            "DWARF048", "DWARF051",
             "DWARF052", "DWARF053", "DWARF054", "DWARF055",
             // DWARF058 removed 2026-08-12: DWARF081's case declares it, because two mappers from one source type
             // provoke it inherently. The ratchet tightening, exactly as intended.

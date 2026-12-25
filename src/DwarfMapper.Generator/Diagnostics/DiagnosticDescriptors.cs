@@ -190,7 +190,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor ReinterpretInvalid = new(
             "DWARF022",
             "Invalid [Reinterpret] target",
-            "[Reinterpret] member '{0}' must map an array to an array of an unmanaged (blittable) element type — for example int[] → int[]. Arrays of reference types, or of structs that contain references, can't be reinterpreted.",
+            "{0}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -200,7 +200,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor AfterMapValueTargetByValue = new(
             "DWARF023",
             "[AfterMap] value-type target must be passed by ref",
-            "[AfterMap] on a value-type target '{0}' must take the target parameter by 'ref', or its changes are lost",
+            "[AfterMap] method '{0}' takes the value-type target '{1}' by value, so its changes would be lost; declare the parameter as 'ref {1}', or as a type '{1}' does not convert to",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -283,7 +283,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor ReferenceHandlingUseConverter = new(
             "DWARF032",
             "Custom converter can't preserve reference identity",
-            "Member '{0}' is produced by a [MapProperty(Use = ...)] converter, so under ReferenceHandling=Preserve the mapper can't track its identity: the result won't be shared with other references to the same object, and a cycle passing through it won't be reconnected. Map it without a custom converter to keep identity, or keep the converter if a duplicated (non-shared) value is acceptable.",
+            "{0}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -355,7 +355,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor UnconsumedSourceMember = new(
             "DWARF039",
             "Source member is read by no destination member",
-            "Source member '{0}' is read by no destination member; map it, or annotate the mapper/method with [MapIgnoreSource(\"{0}\")]",
+            "Source member '{0}' of '{1}' is read by no destination member; map it, or annotate the mapper/method with [MapIgnoreSource(\"{0}\")]",
             Category,
             DiagnosticSeverity.Info,
             true,
@@ -836,12 +836,13 @@ namespace DwarfMapper.Generator.Diagnostics
             helpLinkUri: HelpBase + "dwarf078");
 
         /// <summary>
-        ///     <c>[MapIgnore]</c> on a <c>required</c> destination member, which cannot work.
+        ///     <c>[MapIgnore]</c> on a destination member that has to be given a value: a <c>required</c> one, or one that a
+        ///     constructor parameter without a default sets. It cannot work.
         /// </summary>
         /// <remarks>
-        ///     Ignoring the member omits it from the generated object initializer, and C# refuses that with
+        ///     Ignoring a <c>required</c> member omits it from the generated object initializer, and C# refuses that with
         ///     <c>CS9035</c> — reported against generated code the consumer never wrote, with nothing linking it
-        ///     back to the attribute that caused it.
+        ///     back to the attribute that caused it. Ignoring the other kind had no effect at all until round 37 (M-15).
         ///     <para>
         ///         The most-repeated friction point of the Round-18 migration: three separate conversions hit it
         ///         independently and each reinvented the same workaround. It is common in migrating code
@@ -852,7 +853,8 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor IgnoredRequiredMember = new(
             "DWARF079",
             "[MapIgnore] cannot ignore a required member",
-            "Destination member '{0}' is `required`, so ignoring it would emit an object initializer that omits " + "it — which does not compile (CS9035). Supply a placeholder with [MapValue(\"{0}\", …)], map it, or " + "drop `required` from the member.",
+            // {1} says which of the two it is and names that one's ways out, which differ: [MapValue] cannot fill a parameter.
+            "Destination member '{0}' cannot be ignored: {1}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -876,11 +878,12 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor FactoryDropsMember = new(
             "DWARF080",
             "A [MapConstructor] factory cannot assign this member",
-            "Destination member '{0}' is init-only or required, so the [MapConstructor] factory owns it and the " +
-            "matching source value is discarded — '{0}' will hold whatever the factory set. Bind the " +
+            // {1} says whose value it is: that of a source member, or what a directive for the member asks for.
+            "Destination member '{0}' can only be set while the object is built, so the [MapConstructor] factory owns it " +
+            "and {1} is discarded — '{0}' will hold whatever the factory set. Bind the " +
             "constructor parameters with [MapProperty] instead of naming a factory (init members are assignable " +
             "in the object initializer that produces), have the factory take '{0}' as a parameter, or silence " +
-            "this with [MapIgnore(\"{0}\")] to state that the factory's value is intended.",
+            "this with [MapIgnore(\"{0}\")] in place of any [MapProperty] for it, to state that the factory's value is intended.",
             // Info, not Warning: the generator cannot see inside the factory, so it cannot tell a factory that
             // deliberately supplies its own value from one that forgot. Both shapes are legitimate, and a Warning
             // would break every warnings-as-errors consumer using the first. Escalate with
@@ -1992,9 +1995,11 @@ namespace DwarfMapper.Generator.Diagnostics
             HelpBase + "dwarf105");
 
         /// <summary>
-        ///     <c>[Reinterpret]</c> on a member took the block copy, and by doing so did NOT call a conversion
-        ///     the element pair would otherwise have resolved to — a user-declared method on the mapper, or a
-        ///     user-defined conversion operator between the element types.
+        ///     Something the user declared for a pair does not run where the pair is mapped. <c>[Reinterpret]</c> on a member
+        ///     took the block copy, and by doing so did NOT call a conversion the element pair would otherwise have resolved
+        ///     to — a user-declared method on the mapper, or a user-defined conversion operator between the element types.
+        ///     Or a collection was mapped element by element beside a method that converts it as a whole
+        ///     (<c>ReportConverterOfTheWhole</c>, round 37 M-36).
         ///     <para>
         ///         Round 29, <c>T0.2c</c> review fix 3. Everywhere else in the generator a user conversion now
         ///         beats the blit: the proof enables a fast path, it never changes semantics. <c>[Reinterpret]</c>
@@ -2011,19 +2016,21 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         Info is for: silence and a refusal are the two wrong ends.
         ///     </para>
         /// </summary>
-        public static readonly DiagnosticDescriptor ReinterpretBypassesConversion = new(
+        public static readonly DiagnosticDescriptor ConversionPassedOver = new(
             "DWARF106",
-            "[Reinterpret] takes the block copy instead of a declared conversion or directive",
+            "A declared conversion or directive is passed over",
             "{0}",
             Category,
             DiagnosticSeverity.Info,
             true,
-            "[Reinterpret] forces the blittable block copy for the member it names, which copies bytes and calls " +
-            "nothing. Without it, this element pair would have resolved to the conversion named in the message, or " +
-            "been given the synthesized helper that carries the pair-scoped directive or hook named there — so " +
-            "the two are in conflict, and the explicit [Reinterpret] wins. That is intentional and the mapping is " +
-            "correct; this is informational so the bypass is visible rather than silent. Remove [Reinterpret] from " +
-            "the member to use the conversion or directive instead, or keep it and the block copy stands.",
+            "Something declared for this pair of types does not run here, and the message names it. [Reinterpret] " +
+            "forces the blittable block copy for the member it names, which copies bytes and calls nothing: without " +
+            "it, the element pair would have resolved to the conversion, or been given the synthesized helper that " +
+            "carries the pair-scoped directive or hook. And a collection is mapped element by element, also beside a " +
+            "method that converts it as a whole: such a method is often a convenience that calls the mapper, and " +
+            "adopting it would have the mapper call itself. Both are intentional and the mapping is correct; this is " +
+            "informational so that it is visible rather than silent. Remove [Reinterpret] from the member to use the " +
+            "conversion or directive instead, or name the method for the whole collection with [MapProperty(Use = ...)].",
             HelpBase + "dwarf106");
 
         /// <summary>
@@ -2083,8 +2090,8 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         consumer can edit.
         ///     </para>
         ///     <para>
-        ///         The "applies" check every <c>HookCall</c> construction site uses
-        ///         (<c>HasImplicitConversion(targetType, h.P0)</c>) is a BY-VALUE test: correct for a
+        ///         The "applies" check (<c>HookDeclaration.AppliesTo</c>, asked by every kind of map)
+        ///         is a BY-VALUE test: correct for a
         ///         plain-value hook parameter, where widening the argument at the call site is exactly
         ///         what C# does. It is the wrong test once <see cref="Model.HookCall.TargetByRef" /> is
         ///         true, because passing BY REF requires an identity conversion, not an implicit one.
@@ -2373,5 +2380,38 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Error,
             true,
             helpLinkUri: HelpBase + "dwarf120");
+
+        /// <summary>
+        ///     <c>DWARF121</c> (Error) — an <c>[InlineArray]</c> struct would be mapped as an object: against another type,
+        ///     or into a new instance of itself. Its one declared field is its first element, so the object map reached
+        ///     element 0 at most - nothing at all through the usual private field - and the rest were dropped with nothing
+        ///     reported (round 37, P-03). Not refused: the same inline array type on both sides of a member (assigned), a
+        ///     conversion the mapper declares for the pair, and an array, list or span of two inline arrays that line up,
+        ///     which is block-copied whole. Args: {0} = the whole message, built by <c>MapperExtractor.InlineArrayRefusal</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor InlineArrayNotMapped = new(
+            "DWARF121",
+            "An inline array cannot be mapped as an object",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Error,
+            true,
+            helpLinkUri: HelpBase + "dwarf121");
+
+        /// <summary>
+        ///     <c>DWARF122</c> (Error) — a type that hosts its maps (<c>[GenerateMap]</c> on a class that is no mapper) has a
+        ///     method that takes part in them and that the mapper generated beside it cannot call: an instance method, or one
+        ///     that is not accessible to another class. Refused rather than passed over: the value would be converted by
+        ///     another rule while its author takes it for converted by theirs. Args: {0} = the whole message, built by
+        ///     <c>MapperExtractor.OwnMethods</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor HostMethodOutOfReach = new(
+            "DWARF122",
+            "A method of a type that hosts its maps cannot be called by the mapper generated for it",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Error,
+            true,
+            helpLinkUri: HelpBase + "dwarf122");
     }
 }

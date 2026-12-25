@@ -145,17 +145,10 @@ namespace DwarfMapper.Generator.Model
     ///     <c>ImmutableArray&lt;T&gt;</c>, a struct that is never null and can still wrap a null array — <c>is
     ///     null</c> against it is CS0037, so the two forms are not interchangeable.
     /// </param>
-    /// <param name="ConverterParamTypeFqn">
+    /// <param name="ConverterParameter">
     ///     When <see cref="ConverterMethod" /> is a USER-declared method adopted by name (auto-matched, or
-    ///     <c>[MapProperty(Use = …)]</c>), the fully-qualified type of the parameter of the overload that was
-    ///     adopted; <see langword="null" /> for every synthesized converter and every edge resolved some other way.
-    ///     <para>
-    ///         Never emitted — it is the call-graph edge's disambiguator. An overloaded name is one method per
-    ///         parameter type, and the recursion-cycle phase used to fan a bare name out to every overload except
-    ///         the caller: a helper's edge to <c>Map(Child)</c> also reached <c>Map(Holder)</c> (a manufactured
-    ///         cycle, and a needless context allocation), while <c>Map(Node)</c>'s own <c>Next = Map(n.Next)</c> was
-    ///         the one edge excluded (a real cycle hidden, so no depth guard and a stack overflow on cyclic data).
-    ///     </para>
+    ///     <c>[MapProperty(Use = …)]</c>), the parameter of the overload that was adopted; <see langword="null" /> for every
+    ///     synthesized converter and every edge resolved some other way.
     /// </param>
     /// <param name="SourceReachesSourceType">
     ///     Set on a constructor argument under <c>ReferenceHandling = Preserve</c> when the type of the source member
@@ -174,10 +167,12 @@ namespace DwarfMapper.Generator.Model
     ///     members share a constructor argument's limitation: filled before the object exists.
     /// </param>
     /// <param name="LiftTargetFqn">
-    ///     A <see cref="NullHandling.NullableProject" /> lift whose converter is a C# 15 union dispatch: that union's type,
-    ///     so the lift's null arm is written <c>default(T?)</c>. A bare <c>null</c> beside a union-typed value converts to
-    ///     the union itself when every case is a reference type, and the conditional then fails (CS0037, measured). Set
-    ///     by <c>MapperExtractor.TypeTheUnionLifts</c>, round 35 T23; null for every other member.
+    ///     The destination's type as it is declared, when that is a <c>Nullable&lt;T&gt;</c>; null for every other one. A
+    ///     null-preserving lift casts its converted value to it, as collection and dictionary elements and projections
+    ///     do. Without the cast the converter's struct is the only type in <c>x is null ? null : Conv(x)</c>, so C#
+    ///     converts the bare <c>null</c> to that struct: through the struct's own implicit operator when one takes a
+    ///     reference or a nullable value, which made <c>UserId(null)</c> of a null (round 37 C-16), and into a C# 15 union
+    ///     of reference types, where the conditional failed (CS0037, round 35 T23).
     /// </param>
     public sealed record MemberMap(
         string TargetName,
@@ -199,7 +194,7 @@ namespace DwarfMapper.Generator.Model
         bool ConverterReturnIsNullableRef = false,
         string? ShareEmptyFallback = null,
         bool ShareGuardsDefault = false,
-        string? ConverterParamTypeFqn = null,
+        ConverterParameter? ConverterParameter = null,
         bool SourceReachesSourceType = false,
         bool MustInitialize = false,
         string? LiftTargetFqn = null) : IEquatable<MemberMap>
@@ -219,8 +214,8 @@ namespace DwarfMapper.Generator.Model
         public string EmitSourceName => Identifiers.EscapePath(SourceName);
 
         /// <summary>
-        ///     <see cref="ConverterMethod" /> as it must be written into emitted C# — the name is emitted as a
-        ///     CALL, and it may be a consumer's own method (a discovered user conversion, a
+        ///     The call of <see cref="ConverterMethod" /> as it must be written into emitted C#, or <see langword="null" /> for a
+        ///     value that is taken as it is. The method may be a consumer's own (a discovered user conversion, a
         ///     <c>[MapProperty(Use = …)]</c> target) rather than a synthesized one.
         /// </summary>
         /// <remarks>
@@ -228,8 +223,8 @@ namespace DwarfMapper.Generator.Model
         ///     <see cref="MapMethodModel.MethodName" /> by ordinal equality to find self-recursion, to inject the
         ///     depth companion, and to re-synthesize helpers, so escaping it in place would make those edges miss.
         /// </remarks>
-        public string? EmitConverterMethod =>
-            ConverterMethod is null ? null : Identifiers.Escape(ConverterMethod);
+        public ConverterCall? Converter =>
+            ConverterCall.To(ConverterMethod, ConverterParameter, ConverterNeedsDepthCtx, ConverterParamIsNonNullableRef, ConverterReturnIsNullableRef);
 
         /// <summary>
         ///     <see cref="WhenPredicate" /> as it must be written into emitted C# — a

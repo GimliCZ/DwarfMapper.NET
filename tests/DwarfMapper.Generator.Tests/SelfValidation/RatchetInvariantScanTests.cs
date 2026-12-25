@@ -49,8 +49,10 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // unfalsifiable is now a branch ExactPairSlotTests drives both ways. The row is retired because its
         // expression is gone; unusually, the proof stopped holding in the good direction. Ledger section "Rows
         // retired on 2026-09-26".
-        private const int PinnedEntryRows = 61;
-        private const int PinnedTotalOccurrences = 64;
+        // Round 37 (2026-12-23): 61 -> 57 rows and 64 -> 60 mutants. Four pipeline rows of ResolveExplicitMaps are retired with
+        // the expressions they adjudicated. Section "Rows retired on 2026-12-23" in the ledger.
+        private const int PinnedEntryRows = 57;
+        private const int PinnedTotalOccurrences = 60;
 
         // ── R3: adjudications are counted categories with proofs ──────────────────
 
@@ -125,7 +127,10 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // 2026-09-13: that NameConvention: 0 row is retired, 16 -> 15. The coverage sweep folded the DWARF080
             // lookup's Flexible ternary into SourceGroupKey, so the adjudicated mutant no longer exists. Ledger
             // section "Rows retired on 2026-09-13".
-            ["pipeline|proven-equivalent"] = 15
+            // 2026-12-23: four ResolveExplicitMaps rows are retired, 15 -> 11. Round 37 gave a constructor's argument and a
+            // member one function for what a [MapProperty] says about its value, and the adjudicated expressions (two
+            // lookup-and-test guards, the helper snapshot, the predicate loop's break) went with the inline copies.
+            ["pipeline|proven-equivalent"] = 11
         };
 
         // ── shared ────────────────────────────────────────────────────────────────

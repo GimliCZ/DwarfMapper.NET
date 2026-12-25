@@ -290,10 +290,10 @@ namespace DwarfMapper.Generator.Pipeline
                     out var uConv,
                     out var uNullH,
                     out var uNeedsCtx,
-                    out var uConvParamType,
+                    out var uConvParameter,
                     nestedRegistry))
             {
-                var rootFqn = rootType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var rootFqn = TypeNames.Identity(rootType);
                 result.Add(new MemberMap(tgtName,
                     srcName,
                     uConv,
@@ -304,14 +304,25 @@ namespace DwarfMapper.Generator.Pipeline
                     // The call-graph edge's overload disambiguator, as on every other member site: without it a leaf
                     // converted by an overloaded `Map` that IS the caller fanned out to every overload but the caller,
                     // so the cycle through the leaf was invisible and got no depth guard.
-                    ConverterParamTypeFqn: uConvParamType,
-                    // Round 29 T2.9: the unflatten leaf writes its converter's result into a member of the
-                    // intermediate, and answers the RETURN question the same way every other member edge does.
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((uConv, uConvParamType),
+                    ConverterParameter: uConvParameter,
+                    LiftTargetFqn: LiftTarget(leafType),
+                    // The three null questions of every other member edge: an assignment as it is, the converter's
+                    // argument and its result (round 29 T2.9 brought the last; the first two were left unasked until
+                    // round 37, CS8601/CS8604 in the generated file and no report).
+                    NullRefIntoNonNullable: IsDirectNullRefAssign(uConv, uNullH, uSrc, leafType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((uConv, uConvParameter),
                         leafType,
                         autoCandidates,
                         allMethods,
                         tgtName,
+                        location,
+                        diagnostics),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((uConv, uConvParameter),
+                        uSrc,
+                        leafType,
+                        autoCandidates,
+                        allMethods,
+                        srcName,
                         location,
                         diagnostics)));
                 handledTargets.Add(rootName);
@@ -433,7 +444,7 @@ namespace DwarfMapper.Generator.Pipeline
                 members[idx] = members[idx] with
                 {
                     UpsertKeyMember = keyMember,
-                    UpsertKeyTypeFqn = keyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                    UpsertKeyTypeFqn = TypeNames.Identity(keyType)
                 };
             }
         }
@@ -664,27 +675,33 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     True when the object initializer a flattened graph builds each node with can give
+        ///     <paramref name="nodeDtoType" /> nothing: a number, an enum or another built-in value, or a struct without a
+        ///     writable member. Asked without regard to its constructors, which the walk does not call.
+        /// </summary>
+        private static bool FlatNodeIsAlwaysDefault(ITypeSymbol nodeDtoType, FlattenGraphRequest req)
+        {
+            return IsValueLikeDestination(nodeDtoType) || MemberFacts.IsUnwritableStruct(nodeDtoType, req.Compilation, req.AllowNonPublic);
+        }
+
+        /// <summary>
         ///     Appends a member-access value expression to <paramref name="sb" /> for use inside
-        ///     a <c>__DwarfMap_FlatNode_*</c> helper. Does NOT append trailing comma or newline.
+        ///     a <c>__DwarfMap_FlatNode_*</c> helper, whose parameter is always named <c>n</c>. Does NOT append
+        ///     trailing comma or newline.
         /// </summary>
         private static void AppendFlatNodeMemberExpr(
             StringBuilder sb,
-            string paramName,
             string memberName,
-            string? conv,
+            ConverterCall? conv,
             NullHandling nh,
-            bool needsBang,
-            bool resultNeedsBang = false)
+            string? liftTarget,
+            bool needsBang)
         {
             // Escaped HERE, once, rather than at each of this helper's call sites: `memberName` is a member of
-            // the consumer's NODE type and `conv` may be a converter method the consumer declared, and both are
-            // written into the synthesized flat-node helper verbatim.
-            var access = paramName + "." + Identifiers.EscapePath(memberName);
-            conv = conv is null ? null : Identifiers.Escape(conv);
-            // Round 29 T2.9: a user-declared converter DECLARED to return a nullable reference, feeding a DTO
-            // member that forbids null. Every arm below writes the call, so every arm carries the suppression;
-            // it is never true without DWARF107 having been reported for the same leaf.
-            var resultBang = resultNeedsBang ? "!" : "";
+            // the consumer's NODE type, and it is written into the synthesized flat-node helper verbatim.
+            var access = "n." + Identifiers.EscapePath(memberName);
+            // The member path's rule and its reason: MemberMap.LiftTargetFqn.
+            var cast = liftTarget is null ? "" : "(" + liftTarget + ")";
             if (conv is not null)
             {
                 // The null handling must reach the flat-node emitter too: a converter does NOT make it moot
@@ -696,34 +713,29 @@ namespace DwarfMapper.Generator.Pipeline
                 switch (nh)
                 {
                     case NullHandling.NullableProject:
-                        sb.Append(access).Append(".HasValue ? ")
-                            .Append(conv).Append('(').Append(access).Append(".Value)").Append(resultBang).Append(" : null");
+                        sb.Append(access).Append(".HasValue ? ").Append(cast).Append(conv.EmitFor(access + ".Value", "")).Append(" : null");
                         return;
 
                     case NullHandling.NullableProjectRef:
-                        sb.Append(access).Append(" is null ? null : ")
-                            .Append(conv).Append('(').Append(access).Append(')').Append(resultBang);
+                        sb.Append(access).Append(" is null ? null : ").Append(cast).Append(conv.EmitFor(access, ""));
                         return;
 
                     // Same lift, null-forgiven: the destination member's annotation forbids the preserved null,
                     // and the plain form would be CS8601 inside the generated file.
                     case NullHandling.NullableProjectRefForgiving:
-                        sb.Append(access).Append(" is null ? null! : ")
-                            .Append(conv).Append('(').Append(access).Append(')').Append(resultBang);
+                        sb.Append(access).Append(" is null ? null! : ").Append(conv.EmitFor(access, ""));
                         return;
 
                     case NullHandling.ThrowIfNull:
-                        sb.Append(conv).Append('(').Append(access)
-                            .Append(" ?? throw new global::System.InvalidOperationException(\"Source member '")
-                            .Append(memberName).Append("' was null\")").Append(')').Append(resultBang);
+                        sb.Append(conv.EmitFor(access + " ?? throw new global::System.InvalidOperationException(\"Source member '" + memberName + "' was null\")", ""));
                         return;
 
                     case NullHandling.ValueOrDefault:
-                        sb.Append(conv).Append('(').Append(access).Append(".GetValueOrDefault())").Append(resultBang);
+                        sb.Append(conv.EmitFor(access + ".GetValueOrDefault()", ""));
                         return;
                 }
 
-                sb.Append(conv).Append('(').Append(access).Append(needsBang ? "!" : "").Append(')').Append(resultBang);
+                sb.Append(conv.EmitFor(access + (needsBang ? "!" : ""), ""));
             }
             else
             {
@@ -763,7 +775,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         coupling contract on <see cref="ForgiveNestedNullableArg" /> forbids — a null the DTO member's
         ///         annotation forbids was silenced inside a <c>__DwarfMap_FlatNode_*</c> helper with no signal
         ///         anywhere. DWARF070 is reported here, on the same annotation-strict gate every other edge uses
-        ///         (<see cref="NullRefIntoNonNullableRef" />), so the EMITTED text is unchanged and only the
+        ///         (<see cref="NullRefTheDestinationCannotHold" />), so the EMITTED text is unchanged and only the
         ///         signal is added. The <c>IsSynthesized</c> arm keeps its long-standing silence deliberately: that
         ///         helper is null-TOLERANT (<c>if (s is null) return null!;</c>), so the null is preserved rather
         ///         than smuggled past a converter that would reject it — the class-wide exception recorded by
@@ -771,7 +783,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         private static bool FlatLeafNeedsBang(
-            (string? Name, string? ParamTypeFqn) conv,
+            (string? Name, ConverterParameter? Parameter) conv,
             ITypeSymbol leafType,
             ITypeSymbol dtoMemberType,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
@@ -799,7 +811,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            if (NullRefIntoNonNullableRef(leafType, dtoMemberType) && ConverterParamIsNonNullableRef(conv, autoCandidates, allMethods))
+            if (NullRefTheDestinationCannotHold(leafType, dtoMemberType) && ConverterParamIsNonNullableRef(conv, autoCandidates, allMethods))
             {
                 diagnostics.Add(new DiagnosticInfo(
                     DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
@@ -817,7 +829,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     from the member and element paths.
         /// </summary>
         private static bool FlatLeafResultNeedsBang(
-            (string? Name, string? ParamTypeFqn) conv,
+            (string? Name, ConverterParameter? Parameter) conv,
             ITypeSymbol dtoMemberType,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods,

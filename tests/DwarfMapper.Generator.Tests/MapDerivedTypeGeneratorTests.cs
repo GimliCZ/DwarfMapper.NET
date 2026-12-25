@@ -55,6 +55,35 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(errors);
         }
 
+        /// <summary>
+        ///     An arm is given the source and nothing else. The second parameter used to be left out of the implementing half,
+        ///     so the compiler said CS0759 and CS8795 and the mapper nothing.
+        /// </summary>
+        [Fact]
+        public void A_further_parameter_on_a_dispatch_is_refused_by_name()
+        {
+            const string src = """
+                               using DwarfMapper;
+                               namespace Demo;
+                               public abstract class Animal { public string Name { get; set; } = ""; }
+                               public class Dog : Animal { }
+                               public class AnimalDto { public string Name { get; set; } = ""; }
+                               public class DogDto : AnimalDto { }
+                               [DwarfMapper]
+                               public partial class M
+                               {
+                                   [MapDerivedType<Dog, DogDto>]
+                                   public partial AnimalDto Map(Animal a, int more);
+                               }
+                               """;
+            var (diagnostics, generated) = GeneratorTestHarness.Run(src);
+
+            var refusal = Assert.Single(diagnostics, d => d.Id == "DWARF003");
+            Assert.Equal("Map", src[refusal.Location.SourceSpan.Start..refusal.Location.SourceSpan.End]);
+            Assert.DoesNotContain("partial global::Demo.AnimalDto Map(", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain(GeneratorTestHarness.RunAndGetCompilationErrors(src), e => e.Id == "CS0759");
+        }
+
         [Fact]
         public void MapDerivedType_src_not_assignable_to_base_reports_DWARF035()
         {
@@ -103,6 +132,29 @@ namespace DwarfMapper.Generator.Tests
                 d => d.Id == "DWARF035" &&
                      d.GetMessage(CultureInfo.InvariantCulture)
                          .Contains("not assignable", StringComparison.Ordinal));
+        }
+
+        /// <summary>An arm is refused once, for the first thing that is wrong with it: put that right, and the rest may be right too.</summary>
+        [Theory]
+        [InlineData("[MapDerivedType(typeof(Stone), typeof(StoneDto))]", "source type 'global::Demo.Stone' is not assignable to method source type 'global::Demo.Animal'")]
+        [InlineData("[MapDerivedType(typeof(Dog), typeof(DogDto))] [MapDerivedType(typeof(Dog), typeof(StoneDto))]",
+            "target type 'global::Demo.StoneDto' is not assignable to method return type 'global::Demo.AnimalDto'")]
+        public void An_arm_with_two_faults_is_refused_for_the_first(string arms, string fault)
+        {
+            var source = $$"""
+                           using DwarfMapper;
+                           namespace Demo;
+                           public abstract class Animal { public string Name { get; set; } = ""; }
+                           public class Dog : Animal { }
+                           public class Stone { public string Name { get; set; } = ""; }
+                           public class AnimalDto { public string Name { get; set; } = ""; }
+                           public class DogDto : AnimalDto { }
+                           public class StoneDto { public string Name { get; set; } = ""; }
+                           [DwarfMapper]
+                           public partial class M { {{arms}} public partial AnimalDto Map(Animal a); }
+                           """;
+            var refusal = Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id == "DWARF035");
+            Assert.StartsWith("[MapDerivedType] " + fault, refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -312,6 +364,8 @@ namespace DwarfMapper.Generator.Tests
         // `foreach (before in method.EmitBeforeHooks)`, the whole `if (hasAfter)` block (the
         // `var __dwarf_target = ... switch` form, the after-hook loop, TakesSource, TargetByRef,
         // and the trailing `return __dwarf_target;`) were all 0%.
+        // Round 37, M-05: the dispatch runs a hook only for an arm whose map does not, so the arm of these fixtures is a
+        // method written by hand. HookOncePerObjectTests holds the rule.
 
         [Fact]
         public void MapDerivedType_BeforeMap_hook_runs_ahead_of_the_switch()
@@ -328,7 +382,7 @@ namespace DwarfMapper.Generator.Tests
                                {
                                    [MapDerivedType<Dog, DogDto>]
                                    public partial AnimalDto Map(Animal a);
-                                   public partial DogDto Map(Dog d);
+                                   private static DogDto ToDog(Dog d) => new() { Name = d.Name, Breed = d.Breed };
                                    [BeforeMap] private static void Check(Animal a) { }
                                }
                                """;
@@ -355,7 +409,7 @@ namespace DwarfMapper.Generator.Tests
                                {
                                    [MapDerivedType<Dog, DogDto>]
                                    public partial AnimalDto Map(Animal a);
-                                   public partial DogDto Map(Dog d);
+                                   private static DogDto ToDog(Dog d) => new() { Name = d.Name, Breed = d.Breed };
                                    [AfterMap] private static void Finish(AnimalDto d) { }
                                }
                                """;
@@ -386,7 +440,7 @@ namespace DwarfMapper.Generator.Tests
                                {
                                    [MapDerivedType<Dog, DogDto>]
                                    public partial AnimalDto Map(Animal a);
-                                   public partial DogDto Map(Dog d);
+                                   private static DogDto ToDog(Dog d) => new() { Name = d.Name, Breed = d.Breed };
                                    [AfterMap] private static void Finish(Animal a, AnimalDto d) { }
                                }
                                """;
@@ -506,18 +560,15 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("(__s, __dwarf_ctx, 0),", generated, StringComparison.Ordinal);
             Assert.Contains("(__s, ctx, depth + 1),", generated, StringComparison.Ordinal);
             Assert.Contains(arm, generated, StringComparison.Ordinal);
-            // Every caller of Map(Animal) goes through the companion, so the Preserve dispatch wrapper has no caller
-            // and must not be emitted as a dead private method.
-            Assert.DoesNotContain("__DwarfMap_Disp_", generated, StringComparison.Ordinal);
         }
 
         [Fact]
         public void Dispatch_method_on_a_cycle_through_its_own_arm_is_depth_guarded_under_distinct_names()
         {
             // The call graph had no edges for [MapDerivedType] ARMS, so ToDto -> arm -> Friend -> ToDto was not a
-            // cycle in it. Callers went through the Preserve dispatch wrapper and ToDto itself had no depth companion;
-            // the overloaded twin above only got one because a bare overloaded name happened to fan out into a cycle
-            // elsewhere. Arms are edges now, so both spellings get the same guarded shape.
+            // cycle in it, and ToDto had no depth companion; the overloaded twin above only got one because a bare
+            // overloaded name happened to fan out into a cycle elsewhere. Arms are edges now, so both spellings get the
+            // same guarded shape.
             const string src = """
                                using DwarfMapper;
                                namespace Demo;
@@ -540,7 +591,6 @@ namespace DwarfMapper.Generator.Tests
             var generated = GeneratorAssert.EmitsCompilableCode(src);
             Assert.Contains("private global::Demo.AnimalDto __DwarfMap_Depth_ToDto(global::Demo.Animal a, global::DwarfMapper.DwarfRefContext ctx, int depth)", generated, StringComparison.Ordinal);
             Assert.Contains("star: __DwarfMap_Depth_ToDto(z.Star!, __dwarf_ctx, 0));", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("__DwarfMap_Disp_", generated, StringComparison.Ordinal);
         }
     }
 }

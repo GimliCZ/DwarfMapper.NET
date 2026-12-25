@@ -138,6 +138,32 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains(diags, d => d.Id == "DWARF059");
         }
 
+        // A factory is for a pair a [GenerateMap] declares. For a nested pair that none does it is reported, and the report has
+        // to be true: the nested map builds the object itself.
+        [Fact]
+        public void MapConstructor_for_a_nested_pair_that_no_GenerateMap_declares_is_reported_and_not_called()
+        {
+            const string s = """
+                             using DwarfMapper;
+                             namespace Demo;
+                             public class Src { public Inner In { get; set; } = new(); }
+                             public class Dst { public InnerDto In { get; set; } = new(); }
+                             public class Inner { public int Id { get; set; } }
+                             public class InnerDto { public int Id { get; set; } }
+                             [DwarfMapper]
+                             [GenerateMap<Src, Dst>]
+                             [MapConstructor<Inner, InnerDto>(nameof(Make))]
+                             public partial class M {
+                                 private static InnerDto Make(Inner i) => new();
+                             }
+                             """;
+
+            var (diags, generated) = GeneratorTestHarness.Run(s);
+            Assert.Single(diags, d => d.Id == "DWARF056");
+            Assert.DoesNotContain("Make(", generated, StringComparison.Ordinal);
+            GeneratorAssert.EmitsCompilableCode(s);
+        }
+
         [Fact]
         public void PairScoped_attribute_matching_no_pair_reports_DWARF056()
         {

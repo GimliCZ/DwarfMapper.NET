@@ -149,6 +149,27 @@ Counts move with it: pipeline `provenEquivalent` 16 → 15. The **denominator is
 stays at the 2026-09-11 run's 304, so the ceiling is recomputed as (304 − 15) / 304 = 95.06 %. The next authoritative
 pipeline run re-measures both, and moves the ceiling in that commit.
 
+## Rows retired on 2026-12-23 — one lookup and one function read what a `[MapProperty]` says about its value
+
+Four pipeline rows of `ResolveExplicitMaps` (proven, 4) adjudicated expressions that round 37 replaced (M-01: a
+constructor's argument dropped the modifiers of its directive, and now shares the code with a member):
+
+- *unflatten extras guard* and *hasExtras*, `TryGetValue(…, out var x) &&` → `||`. The loop looks a target's extras up once,
+  at its top, and reads the tuple, which is `default` on a miss. There is no lookup result left to combine with anything.
+  The proof of the first had gone stale before that: it rests on every entry having a `When` or a `NullSubstitute`, and since
+  round 32 an entry may hold `KeepDefault` alone. The mutant was killable from then on, and what it would have shown was a
+  defect: such a `KeepDefault` on a dotted target was dropped without a report. It is `DWARF116` now.
+- *synthBeforeConversion snapshot*, forced to `true`. `FormatOf` takes the snapshot together with the format, so a member
+  without a format has neither.
+- *When-predicate search*, the `break;` removed. The loop is an `Any(…)`.
+
+The rows are **retired, not re-anchored**: no expression is left to carry them.
+
+Counts move with them: pipeline `provenEquivalent` 15 → 11. The **denominator is not re-measured here**: `scoreable` stays at
+the 2026-09-26 run's 284, which still counts the four retired mutants and none of the ones the new code adds, so the ceiling
+is recomputed as (284 − 11) / 284 = 96.12 %. The next authoritative pipeline run re-measures both, and moves the ceiling in
+that commit.
+
 ## Rows retired on 2026-09-14 — `DwarfMapperRegistry.Key` equality is compiler-generated
 
 One runtime row — `Key.Equals(Key)` (ruled-in-practice, 1) — adjudicated the Logical mutant `Source ==
@@ -281,7 +302,7 @@ recomputes the ceilings in the same commit.
 | doctooling | `stryker-config.doctooling.json` | 290 | 96.55 % (2026-09-26, AT the ceiling; the search-pattern pair closed) | 10 | 0 | 0 | 96.55 % |
 | runtime | `stryker-config.runtime.json` | 126 | 97.62 % (2026-09-14, round-30 Key record-struct ruling; denominator stale since round-31 T12) | 2 | 0 | 1 | 98.41 % |
 | codefixes | `stryker-config.codefixes.json` | 178 | 87.64 % (re-verified 2026-09-26, unchanged; AT the ceiling) | 22 | 0 | 0 | 87.64 % |
-| pipeline | `stryker-config.pipeline.json` | 284 | 94.72 % (2026-09-26, AT the ceiling; the two leading-dot rows closed by a source fix) | 15 | 0 | 0 | 94.71 % |
+| pipeline | `stryker-config.pipeline.json` | 284 | 94.72 % (2026-09-26, then AT the ceiling; denominator stale since round 37 retired four rows) | 11 | 0 | 0 | 96.12 % |
 | testing | `stryker-config.testing.json` | 110 | 100.00 % (2026-09-21, round-30 survivor kill programme) | 0 | 0 | 0 | 100.00 % |
 
 **Generator denominator refreshed 2026-09-06** (round-29 Phase 2 gate, task 2.10): 338 → 409 scoreable,
@@ -559,11 +580,11 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "scoreable": 284,
       "measuredRawScore": 94.72,
       "measuredOn": "2026-09-26",
-      "provenEquivalent": 15,
+      "provenEquivalent": 11,
       "ruledInPractice": 0,
       "probablyEquivalent": 0,
-      "rawCeiling": 94.71,
-      "rawCeilingFormula": "(284 - 15) / 284 — and on 2026-09-26 the leg REACHED it: 269 killed of 284, 15 survived, and the 15 are the 15 proven rows below, matched one for one. Every undetected mutant in this leg is adjudicated, so 94.72 % is both the measurement and the most this leg can score without a row being retired. The two that closed were not killed by new tests alone: they were the pair this ledger carried as 'left open, on purpose' (the leading-dot IndexOf tests), where the MUTANT produced the more legible diagnostic and pinning the original would have locked an awkward message in place. 3f51061 adopted the mutant in source instead - DWARF009/DWARF008 naming the string the consumer wrote, rather than DWARF043/DWARF045 blaming an empty member they did not - and both mutants died with the behaviour they described. The denominator did not move (284 before and after), because an equality mutator generates the same variants for `> 0` as for `>= 0`. Note that the THIRD copy of that comparison, the ApplySkipNullSourceMembers row at line 59, remains proven-equivalent and its proof is now STRONGER: it rests on no SourceName beginning with '.', and a leading-dot name is refused even earlier than before."
+      "rawCeiling": 96.12,
+      "rawCeilingFormula": "(284 - 11) / 284 - four ResolveExplicitMaps rows were RETIRED on 2026-12-23 (round 37 replaced the expressions they adjudicated; see the retirement section above), which is why the ceiling rose without a run. The denominator is STALE: it still counts the retired mutants and none that the new code adds. Re-measure before reading this as a bound on today's code. Previously: (284 - 15) / 284 — and on 2026-09-26 the leg REACHED it: 269 killed of 284, 15 survived, and the 15 are the 15 proven rows below, matched one for one. Every undetected mutant in this leg is adjudicated, so 94.72 % is both the measurement and the most this leg can score without a row being retired. The two that closed were not killed by new tests alone: they were the pair this ledger carried as 'left open, on purpose' (the leading-dot IndexOf tests), where the MUTANT produced the more legible diagnostic and pinning the original would have locked an awkward message in place. 3f51061 adopted the mutant in source instead - DWARF009/DWARF008 naming the string the consumer wrote, rather than DWARF043/DWARF045 blaming an empty member they did not - and both mutants died with the behaviour they described. The denominator did not move (284 before and after), because an equality mutator generates the same variants for `> 0` as for `>= 0`. Note that the THIRD copy of that comparison, the ApplySkipNullSourceMembers row at line 59, remains proven-equivalent and its proof is now STRONGER: it rests on no SourceName beginning with '.', and a leading-dot name is refused even earlier than before."
     }
   },
   "entries": [
@@ -1330,68 +1351,12 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "lineAtProof": 174,
       "lineCurrent": 182,
       "mutator": "String mutation",
-      "original": "new MemberMap(mvTgt, \"\", ValueExpression: Identifiers.Escape(mv.Use) + \"()\")",
-      "mutated": "new MemberMap(mvTgt, \"Stryker was here!\", ValueExpression: Identifiers.Escape(mv.Use) + \"()\")",
+      "original": "new MemberMap(mvTgt, \"\", ValueExpression: Identifiers.Escape(req.NestedRegistry.CallTo(mv.Use, null, acc.Diagnostics)) + \"()\")",
+      "mutated": "new MemberMap(mvTgt, \"Stryker was here!\", ValueExpression: Identifiers.Escape(req.NestedRegistry.CallTo(mv.Use, null, acc.Diagnostics)) + \"()\")",
       "occurrences": 1,
       "category": "proven-equivalent",
       "proof": "Same consumer enumeration as the constant-member row: ValueExpression short-circuits the emitter and the skip-null pass, NullRefIntoNonNullable gates DWARF070, and the remaining readers resolve the string against real source members, where it matches nothing.",
       "anchor": "Issues/ledgers/pipeline-mutation-survivors.md § ResolveMapValues"
-    },
-    {
-      "leg": "pipeline",
-      "file": "src/DwarfMapper.Generator/Pipeline/MapperExtractor.Members.Phases.cs",
-      "member": "ResolveExplicitMaps (unflatten extras guard)",
-      "lineAtProof": 222,
-      "lineCurrent": 245,
-      "mutator": "Logical mutation",
-      "original": "TryGetValue(tgtName, out var uex) && (uex.When is not null || uex.HasNullSub)",
-      "mutated": "TryGetValue(tgtName, out var uex) || (uex.When is not null || uex.HasNullSub)",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "On a miss the out tuple is default (When null, HasNullSub false) and both forms are false. On a hit both are true, because all four producers of ExtrasByTarget (ReadMapPropertyExtras, MatchPairProps, the co-located host reader, MapConfig MapOr) admit an entry only when HasNullSub || When is not null.",
-      "anchor": "Issues/ledgers/pipeline-mutation-survivors.md § ResolveExplicitMaps"
-    },
-    {
-      "leg": "pipeline",
-      "file": "src/DwarfMapper.Generator/Pipeline/MapperExtractor.Members.Phases.cs",
-      "member": "ResolveExplicitMaps (hasExtras)",
-      "lineAtProof": 347,
-      "lineCurrent": 368,
-      "mutator": "Logical mutation",
-      "original": "lookups.ExtrasByTarget.TryGetValue(tgtName, out var shareExtras) &&",
-      "mutated": "lookups.ExtrasByTarget.TryGetValue(tgtName, out var shareExtras) ||",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "Identical argument to the unflatten extras guard: a miss yields a default tuple whose HasNullSub/When test is false, a hit yields an entry every producer admitted only with HasNullSub || When is not null, so the right operand equals the lookup result on every input.",
-      "anchor": "Issues/ledgers/pipeline-mutation-survivors.md § ResolveExplicitMaps"
-    },
-    {
-      "leg": "pipeline",
-      "file": "src/DwarfMapper.Generator/Pipeline/MapperExtractor.Members.Phases.cs",
-      "member": "ResolveExplicitMaps (synthBeforeConversion snapshot)",
-      "lineAtProof": 330,
-      "lineCurrent": 351,
-      "mutator": "Conditional (true) mutation",
-      "original": "var synthBeforeConversion = req.StringFormats is not null && req.StringFormats.ContainsKey(tgtName)",
-      "mutated": "var synthBeforeConversion = true",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "The snapshot is read at exactly one site, inside the StringFormats.TryGetValue branch; for a member with no format the forced snapshot is a HashSet nothing reads, for one with a format the original took it too. Emitted text identical.",
-      "anchor": "Issues/ledgers/pipeline-mutation-survivors.md § ResolveExplicitMaps"
-    },
-    {
-      "leg": "pipeline",
-      "file": "src/DwarfMapper.Generator/Pipeline/MapperExtractor.Members.Phases.cs",
-      "member": "ResolveExplicitMaps (When-predicate search)",
-      "lineAtProof": 536,
-      "lineCurrent": 558,
-      "mutator": "Statement mutation",
-      "original": "break;",
-      "mutated": "(the break after ok = true removed)",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "The loop body's only effect is ok = true; nothing resets ok and a later iteration can only set it again. Removing the early exit changes the iteration count, not the outcome.",
-      "anchor": "Issues/ledgers/pipeline-mutation-survivors.md § ResolveExplicitMaps"
     },
     {
       "leg": "pipeline",

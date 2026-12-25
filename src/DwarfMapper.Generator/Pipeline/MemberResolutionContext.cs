@@ -38,10 +38,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///         members the argument positions have to be checked too.
         ///     </para>
         ///     <para>
-        ///         Three of <c>ResolveMembers</c>' parameters are deliberately absent: <c>flattenRoots</c>,
-        ///         <c>mapPropertyExtras</c> and <c>mapperReservedConverters</c> are consumed by the prologue to
-        ///         build <see cref="MemberLookups" /> and no pass reads them again. A bundle that carries fields
-        ///         nobody reads teaches a reader the wrong thing about what resolution depends on.
+        ///         Two of <c>ResolveMembers</c>' parameters are deliberately absent: <c>flattenRoots</c> and
+        ///         <c>mapPropertyExtras</c> are consumed by the prologue to build <see cref="MemberLookups" /> and no
+        ///         pass reads them again. A bundle that carries fields nobody reads teaches a reader the wrong thing
+        ///         about what resolution depends on.
         ///     </para>
         ///     <para>
         ///         This is NOT <c>ResolveMembers</c>' own signature refactored -- that method still takes its
@@ -63,7 +63,8 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AutoCandidates,
             EnumPolicy EnumPolicy,
             NullStrategy NullStrategy,
-            List<string> ReinterpretMembers,
+            // Destination members carrying a [Reinterpret], each once however often it is named.
+            HashSet<string> ReinterpretMembers,
             // Destination members carrying an explicit [MapShare]. Empty, never null: "the caller forced nothing"
             // is a real answer every pass reads the same way, and a nullable set here would put a `?? false` at
             // each of them.
@@ -83,25 +84,104 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Name, ITypeSymbol Type)>? ExtraParams,
             Dictionary<string, string>? StringFormats,
             bool RequiredMembersAlreadySatisfied,
-            IReadOnlyCollection<string>? FactoryExcludedMembers,
+            bool BuiltByFactory,
             // Source members disowned by [MapIgnoreSource]; read only by the DWARF064 shadow rule. Empty, never null.
-            HashSet<string> IgnoredSourceMembers)
+            HashSet<string> IgnoredSourceMembers,
+            HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
             /// <summary>This resolution's policy half, for the conversion resolvers (round 31 T08).</summary>
-            public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options);
+            public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters) { Place = PairPlace.Member };
+
+            /// <summary>What it says about how a member is copied, reporting into <paramref name="acc" />.</summary>
+            public CopyRequest Copies(MemberAccumulators acc)
+            {
+                return new CopyRequest(ReinterpretMembers, ShareMembers, DenseEnumMembers, Settings, AllMethods, AutoCandidates, NestedRegistry, Location, acc.Synthesized, acc.Diagnostics);
+            }
         }
+
+        /// <summary>
+        ///     What the directives of a map say about how a value is copied, and what it takes to judge and to follow them: one
+        ///     value for a member and for a constructor's argument (<see cref="TryCopyAsDirected" />).
+        /// </summary>
+        /// <param name="Reinterpreted">The members a <c>[Reinterpret]</c> names.</param>
+        /// <param name="Shared">The members a <c>[MapShare]</c> names.</param>
+        /// <param name="Dense">The members a <c>[MapDenseEnumKeys]</c> names, with the offset each one states.</param>
+        /// <param name="Settings">The policy the element conversions are resolved under.</param>
+        /// <param name="AllMethods">The methods an element could be converted by.</param>
+        /// <param name="AutoCandidates">Those of them the generator writes.</param>
+        /// <param name="NestedRegistry">What is known of the pair of the elements.</param>
+        /// <param name="Location">Where to report.</param>
+        /// <param name="Synthesized">Takes the helper that copies.</param>
+        /// <param name="Diagnostics">Takes what there is to report.</param>
+        private sealed record CopyRequest(
+            HashSet<string> Reinterpreted,
+            HashSet<string> Shared,
+            Dictionary<string, int> Dense,
+            ResolutionSettings Settings,
+            IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AllMethods,
+            IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AutoCandidates,
+            NestedMappingRegistry NestedRegistry,
+            LocationInfo? Location,
+            Dictionary<string, SynthesizedMethod> Synthesized,
+            List<DiagnosticInfo> Diagnostics)
+        {
+            /// <summary>The directives that name <paramref name="member" />, each with its id and with what it does to a value.</summary>
+            public IEnumerable<(DiagnosticDescriptor Descriptor, string Directive, string Nature)> Naming(string member)
+            {
+                if (Reinterpreted.Contains(member))
+                {
+                    yield return (DiagnosticDescriptors.ReinterpretInvalid, "[Reinterpret]", "the block copy hands over the bytes of the array and calls nothing");
+                }
+
+                if (Dense.ContainsKey(member))
+                {
+                    yield return (DiagnosticDescriptors.DenseEnumInvalid, "[MapDenseEnumKeys]", "the dense fill writes each dictionary value straight into its slot and calls nothing");
+                }
+
+                if (Shared.Contains(member))
+                {
+                    yield return (DiagnosticDescriptors.ShareInvalid, "[MapShare]", "a share assigns the source reference and nothing else");
+                }
+            }
+
+            /// <summary>Reports each directive that names <paramref name="member" />, for the one reason that nothing is copied into it.</summary>
+            public void RefuseAll(string member, string why)
+            {
+                foreach (var (descriptor, directive, _) in Naming(member)) Refuse(descriptor, directive, member, why);
+            }
+
+            /// <summary>Reports the one <paramref name="directive" /> that cannot be followed for <paramref name="member" />.</summary>
+            public void Refuse(DiagnosticDescriptor descriptor, string directive, string member, string why)
+            {
+                Diagnostics.Add(new DiagnosticInfo(descriptor, Location, $"{directive} member '{member}' {why}", MemberName: member));
+            }
+        }
+
+        /// <summary>
+        ///     A value a <c>[MapProperty]</c> moves and what the directive says about it, for the one rule a member and a
+        ///     constructor's argument share (<see cref="TryApplyModifiers" />).
+        /// </summary>
+        /// <param name="Target">The name the directive gives the target.</param>
+        /// <param name="SourceType">The type of the source member.</param>
+        /// <param name="TargetType">The type of the member or of the parameter that takes the value.</param>
+        /// <param name="Use">The converter the directive names.</param>
+        /// <param name="Extras">What a null becomes, and the guard.</param>
+        /// <param name="Format">Its <c>StringFormat</c>, with the helpers there were before the conversion was resolved.</param>
+        /// <param name="Location">Where to report.</param>
+        private sealed record DirectedValue(
+            string Target,
+            ITypeSymbol SourceType,
+            ITypeSymbol TargetType,
+            string? Use,
+            (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault) Extras,
+            (string Format, IReadOnlyList<string> HelpersBefore)? Format,
+            LocationInfo? Location);
 
         /// <summary>
         ///     The name lookups the prologue derives from a <see cref="MemberRequest" /> and every pass then reads.
         ///     Nothing writes to these after construction.
         /// </summary>
         /// <remarks>
-        ///     <para>
-        ///         <c>ReservedConverters</c> is the field worth naming: it looks mutable, and it is -- but its only
-        ///         three write-sites are in the prologue, so it is settled before any pass runs and belongs on this
-        ///         side of the line. That was established by grepping write-sites, which is also how
-        ///         <c>diagnostics</c> was kept OUT of this record.
-        ///     </para>
         ///     <para>
         ///         A BUNDLE OVER THE CALLER'S OWN INSTANCES, not a copy. <c>ResolveMembers</c> keeps using its
         ///         locals directly and hands the passes this view of them; the collections are the same objects,
@@ -114,7 +194,6 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, ITypeSymbol> WritableByName,
             Dictionary<string, List<(string Name, ITypeSymbol Type)>> SourceGroups,
             List<(string Root, IReadOnlyList<(string Name, ITypeSymbol Type)> Leaves, bool NullableHop)> FlattenInfos,
-            HashSet<string> ReservedConverters,
             Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>
                 ExtrasByTarget);
 

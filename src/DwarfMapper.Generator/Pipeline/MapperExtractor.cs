@@ -189,7 +189,7 @@ namespace DwarfMapper.Generator.Pipeline
             // endpoint whose consumption this walk cannot see — in which case the class-site verdict stands down
             // rather than guess (a false "names nothing" would break a working suppression, B19's exact genre).
             var liveClassIgnores = new HashSet<string>(IgnoreNameComparer);
-            var ignorableNamesMemo = new Dictionary<ITypeSymbol, HashSet<string>>(SymbolEqualityComparer.Default);
+            var ignorableMembersMemo = new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default);
             var classIgnoreLivenessBlinded = false;
 
             // ReadIgnores above accepts the one-argument [MapIgnore("Member")] and drops everything else. What it
@@ -227,7 +227,8 @@ namespace DwarfMapper.Generator.Pipeline
             var caseInsensitive = ReadCaseInsensitive(opts);
             var generateExtensions = ReadGenerateExtensions(opts); // default true (opt-out)
             var registerCollectionShapes = ReadRegisterCollectionShapes(opts); // default true (opt-out)
-            var handWrittenProvides = CollectHandWrittenProvides(classSymbol, diagnostics);
+            var own = new OwnMethods(classSymbol, separateEmit ? emitClassName : null, ctx.SemanticModel.Compilation);
+            var handWrittenProvides = CollectHandWrittenProvides(own, diagnostics);
             // The convenience facade caches a `new()` mapper singleton, so it can only be emitted for a mapper
             // that has an accessible parameterless constructor (the implicit one counts).
             // For separateEmit the cached facade singleton is `new <Host>Mapper()` — the generated mapper always
@@ -293,12 +294,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var synthesized = new Dictionary<string, SynthesizedMethod>(StringComparer.Ordinal);
             var allMethods = CollectMethods(classSymbol);
-
-            // Converters dedicated to a specific member by Use=, anywhere on this mapper. Collected once at
-            // MAPPER scope, not per method: a helper written for one method's member must not be
-            // auto-adopted by a different method either, and a per-method set cannot see that.
-            var mapperReservedConverters = CollectReservedConverterNames(classSymbol);
-            var mapperMethods = CollectMapperMethods(classSymbol);
+            var mapperMethods = CollectMapperMethods(own);
 
             // ── [GenerateMap<S,T>] pairs, collected HERE rather than at their emission loop far below ──────────
             // Collect every (source, target) pair to emit: the [GenerateMap<S,T>] attributes, then — for each
@@ -320,6 +316,8 @@ namespace DwarfMapper.Generator.Pipeline
             var hostDirectives = separateEmit
                 ? ReadCoLocatedHostDirectives(classSymbol, genPairs, diagnostics)
                 : EmptyHostDirectives;
+            var mapperReservedConverters = CollectReservedConverters(
+                MethodsNamedForOneUse(classSymbol, pairProps, pairConstructors, genPairs, hostDirectives), allMethods, ctx.SemanticModel.Compilation, allowNonPublic);
 
             ExpandWrapperMaps(classSymbol, genPairs, diagnostics, genLoc);
 
@@ -366,18 +364,16 @@ namespace DwarfMapper.Generator.Pipeline
             // NestedMappingRegistry: local to this Extract call (contains ISymbol — never stored in model).
             var nestedRegistry = new NestedMappingRegistry();
 
-            // Span and async-stream methods do not resolve members themselves — they map the ELEMENT pair through
-            // an auto-synthesized mapper, and synthesized mappers do not run the source-coverage gate. So
-            // RequiredMapping = Both reported unconsumed source members at every other endpoint and silently
-            // nothing at these two. Record the element pairs here and run coverage when the synthesis loop has
-            // actually resolved them, which reuses the real resolution instead of duplicating the matching rules.
-            var elementPairsOwedCoverage =
-                new List<(ITypeSymbol Src, ITypeSymbol Tgt, LocationInfo? Loc, List<string> IgnoreSources)>();
+            // A map of a collection, and one that dispatches, resolves no member itself: its elements and arms go to
+            // helpers, and a helper does not answer for its source. So RequiredMapping = Both said nothing at these. They are
+            // noted here and judged once the helpers are built, by the real resolution instead of a copy of its rules.
+            var sourceCoverageOwed =
+                new List<(List<string> Converters, LocationInfo? Loc, List<string> IgnoreSources)>();
 
             // The three bundles the per-method loop threads. Built ONCE, here, so every value is decided at
             // a single site — the property that made required parameters the right answer to ISSUE-044, kept
             // while the parameter list that answer cost us goes away.
-            var decls = new MapperDeclarations(classSymbol, allMethods, mapperMethods, classIgnores,
+            var decls = new MapperDeclarations(own, allMethods, mapperMethods, classIgnores,
                 classIgnoreSources, mapperReservedConverters, valueProviders, pairProps, pairIgnores,
                 pairValues, pairConstructors, pairNullSkips, beforeHookDefs, afterHookDefs, genPairs);
 
@@ -388,24 +384,41 @@ namespace DwarfMapper.Generator.Pipeline
             // is the single site where every value it reads is decided.
             nestedRegistry.SetPairCustomizationRule((s, t) => DescribeElementPairCustomization(decls, genComp, s, t));
             nestedRegistry.SetDeclaredRouteRule((name, paramType) => IsDeclaredDispatchOrFlattenMethod(classSymbol, name, paramType));
+            nestedRegistry.SetSharedNameRule(name => SharesItsName(decls, name));
+            if (separateEmit)
+            {
+                nestedRegistry.SetCallRule(own.Call);
+            }
 
             var policy = new MapperPolicy(allowNonPublic, caseInsensitive, classAutoNest, explicitOnly,
                 ignoreObsolete, implicitConversions, isPreserveMode, isSetNullMode, skipNullSrc, maxDepth,
                 nameConvention, referenceHandling, requiredMapping, nullCollections, nullStrategy, enumPolicy);
 
-            var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
-                publicMethodLocs, liveClassIgnores, elementPairsOwedCoverage, ignorableNamesMemo);
+            // Round 37 P-01: whether a block copy gives each element what the synthesized element map gives it. Same
+            // channel as the customization rule above; wired after `policy`, whose member-matching flags it reads.
+            nestedRegistry.SetBlockCopyRule((s, t) => ElementMapIsAFieldCopy(decls, policy, genComp, nestedRegistry, s, t));
 
-            foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>())
+            // Round 37 C-27: whether the map of a member or an element could give its struct anything.
+            nestedRegistry.SetNothingToSetRule((s, t) => OnlyDefaultCanBeBuilt(genComp, policy.AllowNonPublic, s, t) &&
+                                                         !HasDeclaredFactory(decls, s, t) &&
+                                                         !AfterHookFills(decls, genComp, s, t));
+
+            var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
+                publicMethodLocs, liveClassIgnores, sourceCoverageOwed, ignorableMembersMemo);
+
+            foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
+                nestedRegistry.Inside = HasHelpersOfItsOwn(decls, method) ? method : null;
                 ProcessDeclaredMethod(method, ctx, decls, policy, acc, ref classIgnoreLivenessBlinded, ct);
             }
+
+            nestedRegistry.Inside = null;
 
             // ── [GenerateMap<TSrc, TTgt>] — low-ceremony attribute-declared mappers ──────
             ExtractGenerateMapPairs(ctx, decls, policy, acc, genPairs, genComp, genLoc, hostDirectives);
             // ── Drain the NestedMappingRegistry queue ────────────────────────────────
             var pendingNestedModels = new List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)>();
-            DrainNestedMappingQueue(ctx, decls, policy, acc, genPairs, genComp, pendingNestedModels, ct);
+            DrainNestedMappingQueue(ctx, decls, policy, acc, pendingNestedModels, ct);
             // ── Recursion-capability analysis ────────────────────────────────────────
             // Now that the full dependency graph is known, compute which pairs are on cycles.
             nestedRegistry.ComputeRecursionCapability();
@@ -455,6 +468,8 @@ namespace DwarfMapper.Generator.Pipeline
                 });
             }
 
+            // ── A hook a dispatch shares with the map of its arm runs there, once for the object ──
+            LeaveHooksToTheMapsOfTheArms(methods);
             // ── DWARF076: declared create-map whose source and target are the same type ──
             ReportSelfMapWithoutConfiguration(methods, publicMethodLocs, diagnostics, classSymbol);
             // ── DWARF060: same-source / multiple-target signature collision ──────────
@@ -463,10 +478,19 @@ namespace DwarfMapper.Generator.Pipeline
             // Owned here because later phases read them; the phase below is what fills them.
             var declaredNameCount = CountHandWrittenConverters(classSymbol);
             var allCallGraph = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            // Keyed like the call graph's nodes (DeclKey): an overloaded name is one entry per overload on a cycle.
+            // The declared maps called through a depth companion: those on a cycle and, under Preserve, those that share the
+            // identity map of their caller. Keyed like the call graph's nodes (DeclKey), one entry per overload.
             var selfRecursivePublicMethods = new HashSet<string>(StringComparer.Ordinal);
 
-            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, recursionCapableNames, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+            DetectDeclaredMethodsOnRecursionCycle(methods, nestedRegistry, pendingNestedModels, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+            // ── Preserve: a declared map that another map calls keeps identity in the caller's map ──
+            if (isPreserveMode)
+            {
+                RefuseTwoWaysToMapOneObject(decls, nestedRegistry, methods, allCallGraph, diagnostics);
+                KeepMapsNamedByUseApart(methods, mapperReservedConverters);
+                ShareTheIdentityMapWithDeclaredMaps(methods, declaredNameCount, selfRecursivePublicMethods, allCallGraph);
+            }
+
             // ── DWARF030: while converter names are still the call graph's own node names ──
             ReportCyclicConstructorParameters(methods, allCallGraph, publicMethodLocs, pendingNestedModels, diagnostics, isPreserveMode, declaredNameCount);
             // ── DWARF059: a factory that is a mapping method itself, and leads back to its pair ──
@@ -480,16 +504,10 @@ namespace DwarfMapper.Generator.Pipeline
             MarkRecursionCapableCallers(methods, nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
             // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
             PropagateContextToPublicMethodsSecondPass(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, isPreserveMode, declaredNameCount);
-            // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
-            ThreadContextThroughDispatchArms(methods, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
-            // ── MF-B fix: Preserve + [MapDerivedType] dispatch wrapper synthesis ─────────
-            SynthesizePreserveDispatchWrappers(methods, recursionCapableNames, synthesized, maxDepth, isPreserveMode);
             // ── Plan 19 C2: Preserve mode post-processing ───────────────────────────
             MarkPreserveModeMethods(methods, isPreserveMode);
             // ── OnCycle = SetNull post-processing (None mode) ────────────────────────
             ApplySetNullPostPass(methods, isSetNullMode, diagnostics, genLoc, classSymbol);
-            // ── Round 35 T23: a Nullable<T> lift into a union types its null arm ─────
-            TypeTheUnionLifts(methods);
 
             // Report DWARF031 if the registry cap was exceeded.
             if (nestedRegistry.CapExceeded)
@@ -556,8 +574,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // DWARF095, pair-scoped: the type argument matched a pair, so DWARF056 stays quiet, but the name
                 // matches no member of that type — consumed, yet excluding nothing. Judged against the type alone
                 // (not an endpoint walk), so no liveness blinding applies.
-                else if (!IgnorableMemberNames(pi.Target, ctx.SemanticModel.Compilation, allowNonPublic, ignorableNamesMemo)
-                             .Contains(pi.Member))
+                else if (!IgnorableMembers(pi.Target, ctx.SemanticModel.Compilation, allowNonPublic, ignorableMembersMemo)
+                             .ContainsKey(pi.Member))
                 {
                     var target = pi.Target.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
@@ -584,10 +602,11 @@ namespace DwarfMapper.Generator.Pipeline
             // DWARF084/085: [RestatesBase] pairs, checked against the base pair they name. Runs here because it
             // needs the RESOLVED mappings — the point is to catch a restatement that is present but no longer does
             // the same thing, which no count of attributes could see.
-            CheckRestatedBases(classSymbol,
-                methods,
-                LocationInfo.From(classSyntax.Identifier.GetLocation()),
-                diagnostics);
+            CheckRestatedBases(ctx.SemanticModel.Compilation,
+                decls,
+                policy,
+                acc,
+                LocationInfo.From(classSyntax.Identifier.GetLocation()));
 
             // A mapper nested inside another type (e.g. inside the service that owns it) must have its generated
             // half re-declared inside that same containing type. Skipped for the co-located ([GenerateMap]) form,
@@ -670,13 +689,22 @@ namespace DwarfMapper.Generator.Pipeline
         {
             for (var type = mapper; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
                 foreach (var member in type.GetMembers())
-                    if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsAbstract: false } method &&
-                        !(method.IsPartialDefinition && method.PartialImplementationPart is null))
+                    if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsAbstract: false } method && IsWrittenByHand(method))
                     {
                         return true;
                     }
 
             return false;
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="method" /> is its author's own, body and all. The other kind is a partial declaration
+        ///     nobody has implemented, which asks for a body: a map. Of a partial method that is implemented both halves are
+        ///     its author's, and a second body beside theirs is <c>CS0757</c> (round 37, E-19).
+        /// </summary>
+        private static bool IsWrittenByHand(IMethodSymbol method)
+        {
+            return !method.IsPartialDefinition || method.PartialImplementationPart is not null;
         }
 
         /// <summary>
@@ -695,8 +723,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var m in classSymbol.GetMembers().OfType<IMethodSymbol>())
-                if (m is { MethodKind: MethodKind.Ordinary, ReturnsVoid: false, Parameters.Length: 1 } &&
-                    !(m.IsPartialDefinition && m.PartialImplementationPart is null))
+                if (m is { MethodKind: MethodKind.Ordinary, ReturnsVoid: false, Parameters.Length: 1 } && IsWrittenByHand(m))
                 {
                     counts.TryGetValue(m.Name, out var prev);
                     counts[m.Name] = prev + 1;
@@ -733,24 +760,16 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
-        // ISSUE-044: required for the same reason as ReadableMembers/WritableMembers — this wrapper composes
-        // both, so a defaulted call here drops the mapper's AllowNonPublic opt-in just as silently.
+        // ISSUE-044: required for the same reason as ReadableMembers/WritableMembers — the walk composes both, so a
+        // defaulted call here drops the mapper's AllowNonPublic opt-in just as silently.
         private static IEnumerable<(string Name, ITypeSymbol Type)> ReadOnlyMembers(
             ITypeSymbol type,
             Compilation? compilation,
             bool allowNonPublic)
         {
-            var writable = new HashSet<string>(WritableMembers(type, compilation, allowNonPublic).Select(m => m.Name),
-                StringComparer.Ordinal);
-            return ReadableMembers(type, compilation, allowNonPublic).Where(m => !writable.Contains(m.Name));
+            return MemberFacts.ReadOnly(type, compilation, allowNonPublic).Select(m => (m.Name, m.Type));
         }
 
-        /// <summary>
-        ///     Returns the set of member names (case-insensitive) that are <c>required</c> AND satisfied via
-        ///     a constructor parameter, but whose constructor does NOT carry
-        ///     <c>[SetsRequiredMembers]</c>. These members must also be emitted in the object initializer to
-        ///     avoid CS9035.
-        /// </summary>
         /// <summary>
         ///     Whether the chosen constructor carries <c>[SetsRequiredMembers]</c>, which makes C# treat every
         ///     <c>required</c> member as already satisfied.
@@ -777,13 +796,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     registration and would get none, with no indication why. The shape is checked here and refused with
         ///     DWARF082 rather than dropped.
         /// </remarks>
-        private static List<HandWrittenProvide> CollectHandWrittenProvides(
-            INamedTypeSymbol classSymbol,
-            List<DiagnosticInfo>? diagnostics = null)
+        private static List<HandWrittenProvide> CollectHandWrittenProvides(OwnMethods own, List<DiagnosticInfo> diagnostics)
         {
             var result = new List<HandWrittenProvide>();
 
-            foreach (var member in classSymbol.GetMembers())
+            foreach (var member in own.Declaring.GetMembers())
             {
                 if (member is not IMethodSymbol method)
                 {
@@ -802,27 +819,36 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (!shapeOk)
                 {
-                    diagnostics?.Add(new DiagnosticInfo(
+                    diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.ProvidesMapInvalidShape,
                         LocationInfo.FromFirst(method.Locations),
                         method.Name));
                     continue;
                 }
 
-                result.Add(new HandWrittenProvide(
-                    method.Name,
-                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.IsStatic));
+                if (own.CanCall(method, diagnostics))
+                {
+                    result.Add(new HandWrittenProvide(
+                        method.Name,
+                        TypeNames.Identity(method.Parameters[0].Type),
+                        TypeNames.Identity(method.ReturnType),
+                        method.IsStatic,
+                        own.Through));
+                }
             }
 
             return result;
         }
 
+        /// <summary>
+        ///     Of the names that the parameters of <paramref name="ctor" /> go by (<see cref="ConstructorDirectives.NamesOf(IMethodSymbol)" />), those
+        ///     of one that sets a <c>required</c> member: C# wants that member in the object initializer as well (CS9035), unless the
+        ///     constructor says <c>[SetsRequiredMembers]</c>.
+        /// </summary>
         private static HashSet<string> ComputeRequiredMustInitialize(
             IMethodSymbol ctor,
             INamedTypeSymbol targetType,
-            HashSet<string> consumedParams)
+            ConstructorDirectives directives)
         {
             // If the chosen ctor is annotated [SetsRequiredMembers], C# considers all required members
             // satisfied — no double-set needed.
@@ -831,58 +857,80 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (ctorHasSetsRequired)
             {
-                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                return new HashSet<string>(StringComparer.Ordinal);
             }
 
-            // Collect required member names from the target type hierarchy.
-            var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var current in TypeAndBasesBelowObject(targetType))
+            // The parameters that set a required member, from the target type hierarchy.
+            var required = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var current in MemberFacts.TypeAndBasesBelowObject(targetType))
                 foreach (var member in current.GetMembers())
-                    switch (member)
+                    if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true } && directives.ParameterNamed(ctor, member.Name) is { } parameter)
                     {
-                        case IPropertySymbol p when p.IsRequired:
-                            required.Add(p.Name);
-                            break;
-
-                        case IFieldSymbol f when f.IsRequired:
-                            required.Add(f.Name);
-                            break;
+                        required.Add(parameter.Name);
                     }
 
-            // The intersection: consumed params that are also required members.
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in consumedParams)
-                if (required.Contains(name))
-                {
-                    result.Add(name);
-                }
-
-            return result;
+            return directives.NamesOf(ctor, parameter => required.Contains(parameter.Name));
         }
 
         /// <summary>
-        ///     The destination-member names an unscoped <c>[MapIgnore]</c> can legitimately name on a target:
+        ///     The destination members an unscoped <c>[MapIgnore]</c> can legitimately name on a target, by name:
         ///     WRITABLE members (excluded from mapping) plus READ-ONLY members (an ignore there suppresses the
         ///     silent-loss warning — see the read-only guard in <c>ResolveMembers</c>). Derived from the same two
         ///     member walks resolution consults, with the set's own comparer, so the question asked is "could real
         ///     resolution have read this name?" rather than a re-guess of what resolution does.
         /// </summary>
-        private static HashSet<string> IgnorableMemberNames(
+        private static Dictionary<string, ISymbol> IgnorableMembers(
             ITypeSymbol target,
             Compilation compilation,
             bool allowNonPublic,
-            Dictionary<ITypeSymbol, HashSet<string>> memo)
+            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> memo)
         {
             if (memo.TryGetValue(target, out var cached))
             {
                 return cached;
             }
 
-            var names = new HashSet<string>(IgnoreNameComparer);
-            foreach (var m in WritableMembers(target, compilation, allowNonPublic)) names.Add(m.Name);
-            foreach (var m in ReadOnlyMembers(target, compilation, allowNonPublic)) names.Add(m.Name);
-            memo[target] = names;
-            return names;
+            var members = new Dictionary<string, ISymbol>(IgnoreNameComparer);
+            foreach (var m in MemberFacts.Writable(target, compilation, allowNonPublic)) members[m.Name] = m.Symbol;
+            foreach (var m in MemberFacts.ReadOnly(target, compilation, allowNonPublic)) members[m.Name] = m.Symbol;
+            memo[target] = members;
+            return members;
+        }
+
+        /// <summary>
+        ///     The directives of a map as its target's constructor reads them. Of the ignores, those that name one of
+        ///     <paramref name="members" /> (<see cref="IgnorableMembers" />): any other excludes nothing, and is reported
+        ///     for it (<c>DWARF095</c>). A copy, because <c>[FlattenGraph]</c> later adds the members it fills to
+        ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever. Of the
+        ///     <paramref name="retired" /> members (<see cref="RetiredMembers" />) as well: a private field can bear a parameter's name.
+        /// </summary>
+        private static ConstructorDirectives DirectivesForTheConstructor(
+            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
+            HashSet<string> ignores,
+            Dictionary<string, ISymbol> members,
+            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras,
+            IReadOnlyDictionary<string, string>? formats,
+            List<string> retired)
+        {
+            return new ConstructorDirectives(members,
+                explicitMaps,
+                ignores.Where(members.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToList(),
+                ExtrasByTarget(extras),
+                formats,
+                retired.Where(members.ContainsKey).ToList());
+        }
+
+        /// <summary>
+        ///     What the <c>[MapProperty]</c> directives of a map say beyond their two names, by the name each gives its target. Of
+        ///     several for one target the last is kept; the second is reported whatever it says (<c>DWARF011</c>).
+        /// </summary>
+        private static Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> ExtrasByTarget(
+            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras)
+        {
+            var byTarget = new Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>(StringComparer.Ordinal);
+            foreach (var e in extras ?? [])
+                byTarget[e.Target] = (e.HasNullSub, e.NullSub, e.When, e.NullSubLiteral, e.KeepDefault);
+            return byTarget;
         }
 
         /// <summary>
@@ -903,11 +951,11 @@ namespace DwarfMapper.Generator.Pipeline
             bool allowNonPublic,
             LocationInfo? methodLocation,
             List<DiagnosticInfo> diagnostics,
-            Dictionary<ITypeSymbol, HashSet<string>> memo)
+            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> memo)
         {
-            var names = IgnorableMemberNames(targetType, compilation, allowNonPublic, memo);
+            var members = IgnorableMembers(targetType, compilation, allowNonPublic, memo);
             foreach (var n in classIgnores)
-                if (names.Contains(n))
+                if (members.ContainsKey(n))
                 {
                     liveClassIgnores.Add(n);
                 }
@@ -918,7 +966,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             foreach (var n in ReadIgnores(method))
-                if (!names.Contains(n))
+                if (!members.ContainsKey(n))
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
                         methodLocation,
@@ -1714,14 +1762,14 @@ namespace DwarfMapper.Generator.Pipeline
             // validate before calling (see the summary), so this is the non-failing path by construction.
             if (valueType is { TypeKind: TypeKind.Enum })
             {
-                var enumFqn = valueType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var enumFqn = TypeNames.Identity(valueType);
                 var enumValue = SymbolDisplay.FormatPrimitive(value, false, false) ?? "null";
                 return $"({enumFqn})({enumValue})";
             }
 
             var formatted = SymbolDisplay.FormatPrimitive(value, true, false) ?? "null";
             return targetType.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal
-                ? $"({targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({formatted})"
+                ? $"({TypeNames.Identity(targetType)})({formatted})"
                 : formatted;
         }
 
@@ -1751,9 +1799,19 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            return TryFormatConstant(value, targetType, compilation, out literal, out why);
+            if (TryFormatConstant(value, targetType, compilation, out literal, out why))
+            {
+                return true;
+            }
+
+            why = "[MapValue] " + why;
+            return false;
         }
 
+        /// <summary>
+        ///     The C# literal of an attribute's constant, for a <c>[MapValue]</c> or a <c>NullSubstitute</c>. <paramref name="why" />
+        ///     there is none leaves out which of the two it was: the caller says so.
+        /// </summary>
         private static bool TryFormatConstant(
             TypedConstant tc,
             ITypeSymbol targetType,
@@ -1766,7 +1824,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (!IsRenderableConstant(tc))
             {
                 why =
-                    $"[MapValue] constant for '{targetType.ToDisplayString()}' must be a string, bool, char, numeric, enum, or null";
+                    $"constant for '{targetType.ToDisplayString()}' must be a string, bool, char, numeric, enum, or null";
                 return false;
             }
 
@@ -1777,7 +1835,7 @@ namespace DwarfMapper.Generator.Pipeline
                                    nt.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
                 if (!acceptsNull)
                 {
-                    why = $"[MapValue] cannot assign null to non-nullable type '{targetType.ToDisplayString()}'";
+                    why = $"cannot assign null to non-nullable type '{targetType.ToDisplayString()}'";
                     return false;
                 }
 
@@ -1800,7 +1858,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Why a non-null <c>[MapValue]</c> constant of <paramref name="constantType" /> cannot be assigned to
+        ///     Why a non-null constant of <paramref name="constantType" /> cannot be assigned to
         ///     <paramref name="targetType" />, or <see langword="null" /> when it can.
         /// </summary>
         /// <remarks>
@@ -1816,7 +1874,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return $"[MapValue] {(isEnum ? "enum constant" : "constant")} of type '{constantType?.ToDisplayString()}' is not assignable to '{targetType.ToDisplayString()}'";
+            return $"{(isEnum ? "enum constant" : "constant")} of type '{constantType?.ToDisplayString()}' is not assignable to '{targetType.ToDisplayString()}'";
         }
 
         /// <summary>
@@ -1977,7 +2035,7 @@ namespace DwarfMapper.Generator.Pipeline
             // retiring it, not required to keep reading it — so it does not surface DWARF039.
             if (policy.IgnoreObsolete)
             {
-                foreach (var s in ObsoleteMemberNames(sourceType))
+                foreach (var s in ObsoleteMemberNames(sourceType, compilation, policy.AllowNonPublic))
                     ignoreSources.Add(s);
             }
 
@@ -2012,7 +2070,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ignoreSources.Add(s);
             if (policy.IgnoreObsolete)
             {
-                foreach (var s in ObsoleteMemberNames(sourceType))
+                foreach (var s in ObsoleteMemberNames(sourceType, compilation, policy.AllowNonPublic))
                     ignoreSources.Add(s);
             }
 
@@ -2034,7 +2092,8 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.UnconsumedSourceMember,
                         location,
-                        name));
+                        name,
+                        MessageArg2: sourceType.ToDisplayString()));
                 }
         }
 

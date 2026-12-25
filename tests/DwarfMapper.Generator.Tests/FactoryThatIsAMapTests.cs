@@ -21,6 +21,10 @@ namespace DwarfMapper.Generator.Tests
 
         private const string Pair = "[GenerateMap<Node, NodeDto>] [MapConstructor<Node, NodeDto>(nameof(Make))]";
 
+        private const string Other = " public class Other { public int Id { get; set; } public Node? Next { get; set; } }";
+
+        private const string OtherPair = " [GenerateMap<Other, NodeDto>] [MapConstructor<Other, NodeDto>(nameof(Make))]";
+
         private const string Animals = """
             public class Animal { public Animal? Friend { get; set; } }
             public class Dog : Animal { }
@@ -100,9 +104,11 @@ namespace DwarfMapper.Generator.Tests
                 // A dispatch, whose arms are the ones that lead back.
                 (Animals, "[GenerateMap<Animal, AnimalDto>] [MapConstructor<Animal, AnimalDto>(nameof(Make))]",
                     "[MapDerivedType<Dog, DogDto>] [MapDerivedType<Animal, AnimalDto>] public partial AnimalDto Make(Animal a);", 1),
-                // C# calls the closest overload, wherever it is declared.
-                (Node, Pair, "private static NodeDto Make(object o) => new(); public partial NodeDto Make(Node n);", 1),
-                (Node, Pair, "public partial NodeDto Make(Node n); private static NodeDto Make(object o) => new();", 1),
+                (Node, "[GenerateMap<Node, NodeDto>]",
+                    "public partial NodeDto Make(Node n); private static void Configure(MapConfig<Node, NodeDto> c) => c.Construct(Make);", 1),
+                // C# calls the closest overload, wherever it is declared. The other one is the factory of another pair.
+                (Node + Other, Pair + OtherPair, "private static NodeDto Make(object o) => new(); public partial NodeDto Make(Node n);", 1),
+                (Node + Other, Pair + OtherPair, "public partial NodeDto Make(Node n); private static NodeDto Make(object o) => new();", 1),
             };
             var data = new TheoryData<string, string, string, string, int>();
             foreach (var options in Options)
@@ -117,7 +123,11 @@ namespace DwarfMapper.Generator.Tests
         {
             var reported = GeneratorTestHarness.Run(Source(types, onClass, methods, options)).Diagnostics.Where(d => d.Id == "DWARF059").ToList();
             Assert.Equal(reports, reported.Count);
-            Assert.All(reported, d => Assert.Contains("leads back to", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            Assert.All(reported, d => Assert.Matches(
+                @"^\[MapConstructor<(.+), (.+)>\(""(\w+)""\)\]: the factory is itself a mapping method, and what it maps leads back to '\1' → '\2'\. Both the factory and the map that calls it map the " +
+                @"members, so every level down would be mapped twice as often as the one above it\. Let the factory only construct the target, or remove the \[MapConstructor\] and the pair's " +
+                @"\[GenerateMap\] and let '\3' map the pair$",
+                d.GetMessage(CultureInfo.InvariantCulture)));
         }
 
         /// <summary>The leaf of a flattened node is converted by a pair whose factory flattens the graph again.</summary>
@@ -133,6 +143,7 @@ namespace DwarfMapper.Generator.Tests
         /// <summary>A factory may be a mapping method where nothing it maps leads back, whatever else is recursive below it.</summary>
         [Theory]
         [InlineData("")]
+        [InlineData("OnCycle = OnCycleStrategy.SetNull")]
         [InlineData("ReferenceHandling = ReferenceHandlingStrategy.Preserve")]
         public void A_factory_that_maps_something_else_is_kept(string options)
         {
@@ -154,6 +165,7 @@ namespace DwarfMapper.Generator.Tests
         /// <summary>A factory written by hand constructs what it likes in a recursive pair.</summary>
         [Theory]
         [InlineData("")]
+        [InlineData("OnCycle = OnCycleStrategy.SetNull")]
         [InlineData("ReferenceHandling = ReferenceHandlingStrategy.Preserve")]
         public void A_factory_written_by_hand_is_kept(string options)
         {
@@ -175,7 +187,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("private static NodeDto Make(object o) => new() { Id = 1 }; private static NodeDto Make(string s) => new() { Id = 2 };", 1)]
         public void A_factory_is_the_overload_that_is_called(string overloads, int expected)
         {
-            Assert.Equal(expected, Run(Source(Node, Pair + " [MapIgnore<NodeDto>(\"Id\")]", overloads, run: "return new M().Map(new Node()).Id;")));
+            Assert.Equal(expected,
+                Run(Source(Node, Pair + " [MapIgnore<NodeDto>(\"Id\")] [MapIgnore<NodeDto>(\"Next\")]", overloads, run: "return new M().Map(new Node()).Id;")));
         }
 
         /// <summary>The overload that is called gives something else, which was CS1061 or CS0029 in the generated file.</summary>

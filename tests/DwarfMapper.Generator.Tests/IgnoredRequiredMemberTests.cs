@@ -46,6 +46,29 @@ namespace DwarfMapper.Generator.Tests
             Assert.NotEmpty(GeneratorAssert.Reports(src, Id));
         }
 
+        /// <summary>A field can be <c>required</c> as well as a property.</summary>
+        [Theory]
+        [InlineData("Doc Map(Src s)")]
+        [InlineData("System.Linq.IQueryable<Doc> Project(System.Linq.IQueryable<Src> s)")]
+        public void Reports_when_a_required_field_is_ignored(string map)
+        {
+            var src = $$"""
+                        using DwarfMapper;
+                        namespace Demo;
+                        public class Src { public string Name { get; set; } = ""; }
+                        public class Doc { public required string Id; public string Name { get; set; } = ""; }
+
+                        [DwarfMapper]
+                        public partial class M
+                        {
+                            [MapIgnore(nameof(Doc.Id))]
+                            public partial {{map}};
+                        }
+                        """;
+
+            Assert.Single(GeneratorAssert.Reports(src, Id));
+        }
+
         [Fact]
         public void The_message_names_the_member_and_offers_MapValue()
         {
@@ -69,8 +92,7 @@ namespace DwarfMapper.Generator.Tests
 
             // Naming CS9035 is what connects this diagnostic to the compiler error the consumer would otherwise
             // see alone, and [MapValue] is the remedy three separate migrations each had to discover unaided.
-            Assert.Contains("CS9035", message, StringComparison.Ordinal);
-            Assert.Contains("[MapValue", message, StringComparison.Ordinal);
+            Assert.Contains("(CS9035). Supply a placeholder with [MapValue(\"Id\", …)], map it, or drop `required` from the member", message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -178,13 +200,15 @@ namespace DwarfMapper.Generator.Tests
             // constructor must STILL appear in the object initializer (ComputeRequiredMustInitialize exists for
             // exactly that), so ignoring it emitted `new C(X: s.X) { … }` with X omitted — CS9035 in the
             // consumer's .g.cs and no DWARF079, the silent shape this diagnostic exists to prevent.
+            // The parameter has a default, so that the constructor can do without it: one that cannot is reported first
+            // (ConstructorSetMemberDirectiveTests).
             const string src = """
                                using DwarfMapper;
                                namespace Demo;
                                public class Src { public int X { get; set; } public string Name { get; set; } = ""; }
                                public class C
                                {
-                                   public C(int X) { this.X = X; }
+                                   public C(int X = 1) { this.X = X; }
                                    public required int X { get; set; }
                                    public string Name { get; set; } = "";
                                }
@@ -227,6 +251,42 @@ namespace DwarfMapper.Generator.Tests
 
             GeneratorAssert.CompilesClean(src);
             GeneratorAssert.DoesNotReport(src, Id);
+        }
+
+        /// <summary>
+        ///     A projection builds its target in an initializer as well, behind a constructor call when the type wants one, and it
+        ///     never asked: the member was left out and CS9035 pointed at the generated file (round 37, M-15).
+        /// </summary>
+        [Theory]
+        [InlineData("public string Name { get; set; } = \"\";", true)]
+        [InlineData("public Doc(string name) { Name = name; } public string Name { get; }", true)]
+        [InlineData("[SetsRequiredMembers] public Doc() { Id = \"generated\"; } public string Name { get; set; } = \"\";", false)]
+        [InlineData("[SetsRequiredMembers] public Doc(string name) { Id = \"generated\"; Name = name; } public string Name { get; }", false)]
+        public void A_projection_asks_the_same_of_the_member(string rest, bool reported)
+        {
+            var src = $$"""
+                        using System.Diagnostics.CodeAnalysis;
+                        using System.Linq;
+                        using DwarfMapper;
+                        namespace Demo;
+                        public class Src { public string Name { get; set; } = ""; }
+                        public class Doc { public required string Id { get; set; } {{rest}} }
+
+                        [DwarfMapper]
+                        public partial class M
+                        {
+                            [MapIgnore(nameof(Doc.Id))]
+                            public partial IQueryable<Doc> Project(IQueryable<Src> s);
+                        }
+                        """;
+            if (reported)
+            {
+                Assert.Contains("CS9035", Assert.Single(GeneratorAssert.Reports(src, Id)).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            }
+            else
+            {
+                GeneratorAssert.CompilesClean(src);
+            }
         }
 
         [Fact]

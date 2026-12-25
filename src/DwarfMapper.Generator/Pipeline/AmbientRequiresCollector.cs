@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
+using DwarfMapper.Generator.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -18,7 +19,6 @@ namespace DwarfMapper.Generator.Pipeline
     internal static class AmbientRequiresCollector
     {
         private const string FacadeInterface = "DwarfMapper.IDwarfMapper";
-        private static readonly SymbolDisplayFormat Fq = SymbolDisplayFormat.FullyQualifiedFormat;
 
         /// <summary>Cheap syntactic gate: any <c>receiver.Map&lt;...&gt;(...)</c> or bare <c>Map&lt;...&gt;(...)</c> invocation.</summary>
         public static bool IsFacadeMapCall(SyntaxNode node, CancellationToken _)
@@ -194,7 +194,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return (source.ToDisplayString(Fq), destination.ToDisplayString(Fq));
+            return (TypeNames.Identity(source), TypeNames.Identity(destination));
         }
     }
 }

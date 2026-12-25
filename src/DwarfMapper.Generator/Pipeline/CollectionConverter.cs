@@ -27,18 +27,6 @@ namespace DwarfMapper.Generator.Pipeline
             (SpecialType.System_Single, SpecialType.System_Double)
         };
 
-        // Nullable-aware fully-qualified format — includes ? on nullable reference type arguments.
-        // Used for PARAMETER types so the helper signature accepts nullable-annotated source types
-        // (e.g. Dictionary<string, List<int>?>) without a CS8620 mismatch.
-        // Internal (not private): round 29 T0.2b reuses it for the span map's declared parameter/return
-        // types (ReadOnlySpan<C?> / Span<D?>) — the same CS8611 partial-signature mismatch a plain
-        // FullyQualifiedFormat produces here (it silently drops the '?' on the span's nullable-annotated
-        // reference type argument) is the same hole this format was built to close.
-        internal static readonly SymbolDisplayFormat NullableFullyQualifiedFormat =
-            SymbolDisplayFormat.FullyQualifiedFormat
-                .WithMiscellaneousOptions(
-                    SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
         // ─── Projection-translatability classification ────────────────────────────
         /// <summary>
         ///     Returns true when the target collection kind is safe to inline into an
@@ -258,8 +246,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     pre-sizing, and whether a null source maps to null.
         /// </param>
         /// <param name="elemConverter">
-        ///     Name of the helper each element is passed through, or <see langword="null" /> when elements are
-        ///     copied directly.
+        ///     The call each element is passed through, or <see langword="null" /> when elements are copied directly. It takes
+        ///     <c>(ctx, depth+1)</c> when the element itself is a recursion-capable synthesized object mapper.
         /// </param>
         /// <param name="elemNull">
         ///     What the emitted element expression does about a null element — throw, take the underlying default,
@@ -271,42 +259,30 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Produces a distinct helper (name contains <c>_p</c> tag) so Preserve and None helpers
         ///     for the same collection type coexist in the same mapper class.
         /// </param>
-        /// <param name="elemNeedsCtx">
-        ///     When true, the element converter requires <c>(ctx, depth+1)</c> extra arguments.
-        ///     This is true when the element itself is a recursion-capable synthesized object mapper.
-        /// </param>
-        /// <param name="elemConverterParamIsNonNullableRef">
-        ///     True when the element converter is a user-declared method whose parameter is a non-nullable reference.
-        /// </param>
-        /// <param name="elemConverterReturnIsNullableRef">
-        ///     True when the element converter is a user-declared method declared to return a nullable reference.
-        /// </param>
         public static string Synthesize(
             Dictionary<string, SynthesizedMethod> synth,
             ITypeSymbol srcType,
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem,
             Shape shape,
-            string? elemConverter,
+            ConverterCall? elemConverter,
             NullHandling elemNull,
-            bool isPreserve = false,
-            bool elemNeedsCtx = false,
-            bool elemConverterParamIsNonNullableRef = false,
-            bool elemConverterReturnIsNullableRef = false)
+            bool isPreserve = false)
         {
+            var elemNeedsCtx = elemConverter is { TakesContext: true };
             // Use nullable-aware format for element type so emitted container types and Add() calls match
             // nullable element types (e.g. List<List<int>?> not List<List<int>>).
-            var elemFq = FqTypeArg(tgtElem);
+            var elemFq = TypeNames.Declared(tgtElem);
             // A nullable-reference ELEMENT (`Child?[]`, `List<Child?>`) reaching a synthesized object helper: the
             // helper takes a non-nullable parameter and null-guards internally (null in, null out), exactly like the
             // converters on the member path, so the argument is null-forgiven the same way. Left bare it was a
             // CS8604 per element from inside the generated file — in a consumer where a null element is the NORMAL
             // case (an "empty slot"), and where no pragma or .editorconfig can reach a generated tree.
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
-            var srcFq = Fq(srcType);
+            var srcFq = TypeNames.Identity(srcType);
             // Nullable-aware param type: strips outer nullable annotation then re-adds ?, preserving
             // inner nullable type arguments (e.g. Dictionary<string, List<int>?> → Dictionary<string, List<int>?>?).
-            var srcParamType = FqNullableParam(srcType);
+            var srcParamType = TypeNames.AdmittingNull(srcType);
             var nullTag = shape.NullAsNull ? "_nn" : "";
             // Helper-name tag encodes which body variant is emitted (find-or-build memoizes by name):
             //   "_p" = Preserve (threads ctx AND register-before-fill) — UNCHANGED from before.
@@ -339,21 +315,20 @@ namespace DwarfMapper.Generator.Pipeline
                 _ => "ImmutableHashSet<" + elemFq + ">"
             };
 
-            var name = GeneratedNames.Collection + StableHash.Fnv1a(srcFq + "=>" + targetTag + nullTag + preserveTag);
+            // Keyed on the source as the helper's parameter declares it, inner annotations included. `List<string?>` and
+            // `List<string>` print alike in the plain format, yet their bodies differ (the nullable one null-tests each
+            // element) and so do their parameter types. Keyed on the plain name, the member mapped first wrote the helper
+            // for both (round 37, C-01). A source without an inner annotation prints as it did, so its helper keeps its name.
+            //
+            // The types say which converter the elements go through, save for one that a declared map has for itself.
+            var name = GeneratedNames.Collection + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + targetTag + nullTag + preserveTag) + GeneratedNames.EndingOf(elemConverter?.Method);
             if (synth.ContainsKey(name))
             {
                 return name;
             }
 
             var identity = SymbolEqualityComparer.Default.Equals(srcElem, tgtElem) && elemConverter is null && elemNull == NullHandling.None;
-            var item = ElementExpr("__item",
-                elemConverter,
-                elemNull,
-                elemFq,
-                elemNeedsCtx,
-                srcElemIsNullableRef,
-                elemConverterParamIsNonNullableRef: elemConverterParamIsNonNullableRef,
-                elemConverterReturnIsNullableRef: elemConverterReturnIsNullableRef);
+            var item = ElementExpr("__item", elemConverter, elemNull, elemFq, srcElemIsNullableRef);
             var itemReadTwice = ElementExprReadsItemTwice(elemNull);
 
             // Effective preserve: are we emitting register-before-fill for THIS collection? (Preserve only.)
@@ -388,17 +363,15 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Re-emits an EXISTING collection helper (keyed by <paramref name="existingName" />) so it threads
         ///     <c>(ctx, depth)</c> and routes each element through <paramref name="ctxElementConverter" />
         ///     (a recursion-capable method — typically a <c>__DwarfMap_Depth_*</c> companion). Used by the
-        ///     post-pass when a None-mode collection's element method is discovered to be self-recursive:
-        ///     the originally-emitted body (which called the public entry on a fresh context → StackOverflow)
-        ///     is overwritten in place with a depth-guarded, ctx-threaded body. Overwriting in place keeps the helper name stable, so existing member
+        ///     post-pass when the collection's element method is found to be self-recursive or, under Preserve, to share
+        ///     the identity map of its caller: the originally-emitted body, which called the public entry on a fresh
+        ///     context, is overwritten in place with a depth-guarded, ctx-threaded body. Overwriting in place keeps the
+        ///     helper name stable, so existing member
         ///     references stay valid — they just gain <c>ConverterNeedsDepthCtx = true</c>.
         ///     <para>
-        ///         The helper it replaces keeps its register-before-fill (<see cref="SynthesizedMethod.RegistersBeforeFill" />).
-        ///         This used to be dropped on the assumption that under Preserve every element that could take the
-        ///         context later is routed through its depth companion when the helper is first built (round 35
-        ///         T12). A <c>[FlattenGraph]</c> method over a STRUCT is not: the companion route is for reference
-        ///         types, so the helper over it is re-emitted here once the method turns out to be on a cycle - and a
-        ///         list two members shared came out as two lists, with no diagnostic.
+        ///         The helper it replaces keeps its register-before-fill (<see cref="SynthesizedMethod.RegistersBeforeFill" />):
+        ///         under Preserve a list two members share is one list, whatever its elements turn out to need. This used to be
+        ///         dropped, and such a list over a <c>[FlattenGraph]</c> method on a cycle came out as two, with no diagnostic.
         ///     </para>
         /// </summary>
         public static void SynthesizeInPlace(
@@ -408,29 +381,20 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem,
             Shape shape,
-            string ctxElementConverter,
-            NullHandling elemNull,
-            bool elemConverterParamIsNonNullableRef = false,
-            bool elemConverterReturnIsNullableRef = false)
+            ConverterCall ctxElementConverter,
+            NullHandling elemNull)
         {
-            var elemFq = FqTypeArg(tgtElem);
+            var elemFq = TypeNames.Declared(tgtElem);
             // A nullable-reference ELEMENT (`Child?[]`, `List<Child?>`) reaching a synthesized object helper: the
             // helper takes a non-nullable parameter and null-guards internally (null in, null out), exactly like the
             // converters on the member path, so the argument is null-forgiven the same way. Left bare it was a
             // CS8604 per element from inside the generated file — in a consumer where a null element is the NORMAL
             // case (an "empty slot"), and where no pragma or .editorconfig can reach a generated tree.
             var srcElemIsNullableRef = srcElem.IsReferenceType && srcElem.NullableAnnotation == NullableAnnotation.Annotated;
-            var srcFq = Fq(srcType);
-            var srcParamType = FqNullableParam(srcType);
+            var srcFq = TypeNames.Identity(srcType);
+            var srcParamType = TypeNames.AdmittingNull(srcType);
             // Recursion-capable element → identity fast-path is never applicable; element call threads ctx.
-            var item = ElementExpr("__item",
-                ctxElementConverter,
-                elemNull,
-                elemFq,
-                true,
-                srcElemIsNullableRef,
-                elemConverterParamIsNonNullableRef: elemConverterParamIsNonNullableRef,
-                elemConverterReturnIsNullableRef: elemConverterReturnIsNullableRef);
+            var item = ElementExpr("__item", ctxElementConverter, elemNull, elemFq, srcElemIsNullableRef);
             // Threaded for uniformity with Synthesize, not because it can be observed here: this overload always
             // passes threadCtx: true, and the array fast path that consumes the flag requires !threadCtx.
             var itemReadTwice = ElementExprReadsItemTwice(elemNull);
@@ -622,7 +586,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("var __r = " + arrayAlloc + ";");
                     if (registerBeforeFill)
                     {
-                        e.Writer.Line("ctx.SetReference(src, __r);");
+                        e.Writer.Line("ctx.SetReferenceAs<" + e.Elem + "[]>(src, __r);");
                     }
 
                     if (shape.SourceIsArray && !registerBeforeFill && !e.ThreadCtx)
@@ -659,7 +623,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Unknown-count path: must buffer first; register after allocating final array.
                     // B3 fix: under Preserve, check TryGetReference BEFORE the fill loop (two parents sharing
                     // the same unknown-count source must produce ONE target array, not two independent copies).
-                    // SetReference is called immediately after ToArray() so the second parent finds the array.
+                    // SetReferenceAs is called immediately after ToArray() so the second parent finds the array.
                     // Note: a cycle THROUGH this array (element refers back to the source array during fill)
                     // cannot be reconstructed correctly because the final array doesn't exist until after fill.
                     // That degenerate case is documented: register-before-fill is structurally impossible for
@@ -688,7 +652,7 @@ namespace DwarfMapper.Generator.Pipeline
                         // change Preserve semantics depending on the source's runtime type.
                         if (registerBeforeFill)
                         {
-                            e.Writer.Line("ctx.SetReference(src, __ra);");
+                            e.Writer.Line("ctx.SetReferenceAs<" + e.Elem + "[]>(src, __ra);");
                         }
 
                         e.Writer.Line("return __ra;");
@@ -699,7 +663,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("var __r = __buf.ToArray();");
                     if (registerBeforeFill)
                     {
-                        e.Writer.Line("ctx.SetReference(src, __r);");
+                        e.Writer.Line("ctx.SetReferenceAs<" + e.Elem + "[]>(src, __r);");
                     }
 
                     e.Writer.Line("return __r;");
@@ -731,7 +695,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
                     e.Writer.Line("if (ctx.TryGetReference<" + listFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + listFq + "(" + CapacityArg(shape) + ");");
-                    e.Writer.Line("ctx.SetReference(src, __r);");
+                    e.Writer.Line("ctx.SetReferenceAs<" + listFq + ">(src, __r);");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
                     e.Writer.Line("return __r;");
                 }
@@ -805,7 +769,7 @@ namespace DwarfMapper.Generator.Pipeline
                     e.Writer.Line("if (src is null) return " + emptyExpr + ";");
                     e.Writer.Line("if (ctx.TryGetReference<" + setFq + ">(src, out var __cc)) return __cc;");
                     e.Writer.Line("var __r = new " + setFq + "(" + CapacityArg(shape) + ");");
-                    e.Writer.Line("ctx.SetReference(src, __r);");
+                    e.Writer.Line("ctx.SetReferenceAs<" + setFq + ">(src, __r);");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __r.Add(" + e.Item + "); }");
                     e.Writer.Line("return __r;");
                 }
@@ -860,7 +824,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Size is known up front (src.Length / src.Count): allocate the exact array once and fill it by
                     // index. Cheapest possible independent copy — one allocation, no List growth/reallocation, no
                     // per-Add bounds+version checks — and the source is enumerated exactly ONCE.
-                    e.Writer.Line("var __a = new " + e.Elem + "[" + cap + "];");
+                    e.Writer.Line("var __a = " + ArrayNewExpr(e.Elem, cap) + ";");
                     e.Writer.Line("var __i = 0;");
                     e.Writer.Line("foreach (var __item in " + shape.SourceExpr + ") { __a[__i++] = " + e.Item + "; }");
                     e.Writer.Line("return __a;");
@@ -1012,9 +976,9 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem)
         {
-            var elem = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcArrayType);
+            var elem = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcArrayType);
             var name = GeneratedNames.Blit + StableHash.Fnv1a(srcFq + "=>" + elem + "[]");
             if (synth.ContainsKey(name))
             {
@@ -1022,9 +986,9 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var w = new CodeWriter(1);
-            // FqNullableParam, as every other collection helper: the call site passes the member as declared, and a
+            // Admitting null, as every other collection helper: the call site passes the member as declared, and a
             // nullable-annotated one against a non-nullable parameter was CS8604 in the consumer's .g.cs.
-            using (w.Block("private static " + elem + "[] " + name + "(" + FqNullableParam(srcArrayType) + " src)"))
+            using (w.Block("private static " + elem + "[] " + name + "(" + TypeNames.AdmittingNull(srcArrayType) + " src)"))
             {
                 w.Line("if (src is null) return global::System.Array.Empty<" + elem + ">();");
                 w.Line("var __r = new " + elem + "[src.Length];");
@@ -1082,9 +1046,9 @@ namespace DwarfMapper.Generator.Pipeline
             BlitStorage source,
             BlitStorage target)
         {
-            var elem = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcCollType);
+            var elem = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcCollType);
             var listFq = "global::System.Collections.Generic.List<" + elem + ">";
             var iaFq = "global::System.Collections.Immutable.ImmutableArray<" + elem + ">";
             var ret = target switch
@@ -1126,7 +1090,7 @@ namespace DwarfMapper.Generator.Pipeline
             var w = new CodeWriter(1);
             // The nullable-aware parameter for a reference storage (SynthesizeBlit's reason); an ImmutableArray is a
             // struct, and `?` would make it a Nullable<T> without IsDefaultOrEmpty.
-            var param = source == BlitStorage.ImmutableArray ? srcFq : FqNullableParam(srcCollType);
+            var param = source == BlitStorage.ImmutableArray ? srcFq : TypeNames.AdmittingNull(srcCollType);
             using (w.Block("private static " + ret + " " + name + "(" + param + " src)"))
             {
                 // An ImmutableArray<T> is a struct: it is never null, but it CAN be `default`, which wraps a
@@ -1203,9 +1167,9 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem)
         {
-            var dst = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcArrayType);
+            var dst = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcArrayType);
             var name = GeneratedNames.Widen + StableHash.Fnv1a(srcFq + "=>" + dst + "[]");
             if (synth.ContainsKey(name))
             {
@@ -1213,8 +1177,8 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var w = new CodeWriter(1);
-            // FqNullableParam: see SynthesizeBlit.
-            using (w.Block("private static " + dst + "[] " + name + "(" + FqNullableParam(srcArrayType) + " src)"))
+            // Admitting null: see SynthesizeBlit.
+            using (w.Block("private static " + dst + "[] " + name + "(" + TypeNames.AdmittingNull(srcArrayType) + " src)"))
             {
                 w.Line("if (src is null) return global::System.Array.Empty<" + dst + ">();");
                 w.Line("var __r = new " + dst + "[src.Length];");
@@ -1269,9 +1233,9 @@ namespace DwarfMapper.Generator.Pipeline
             BlitStorage source,
             BlitStorage target)
         {
-            var elem = Fq(tgtElem);
-            var srcE = Fq(srcElem);
-            var srcFq = Fq(srcCollType);
+            var elem = TypeNames.Identity(tgtElem);
+            var srcE = TypeNames.Identity(srcElem);
+            var srcFq = TypeNames.Identity(srcCollType);
             var listFq = "global::System.Collections.Generic.List<" + elem + ">";
             var iaFq = "global::System.Collections.Immutable.ImmutableArray<" + elem + ">";
             var ret = target switch
@@ -1303,7 +1267,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var w = new CodeWriter(1);
             // The nullable-aware parameter for a reference storage, as SynthesizeBlitListShape and for its reason.
-            var param = source == BlitStorage.ImmutableArray ? srcFq : FqNullableParam(srcCollType);
+            var param = source == BlitStorage.ImmutableArray ? srcFq : TypeNames.AdmittingNull(srcCollType);
             using (w.Block("private static " + ret + " " + name + "(" + param + " src)"))
             {
                 // An ImmutableArray<T> is a struct: never null, but `default` wraps a null array and faults on AsSpan().
@@ -1354,22 +1318,19 @@ namespace DwarfMapper.Generator.Pipeline
         // ─── Helpers ─────────────────────────────────────────────────────────────
 
         /// <summary>
-        ///     Generates a correct C# array creation expression for element type <paramref name="elem" />
-        ///     with a size expression. Handles jagged arrays like <c>int[]</c> → <c>new int[n][]</c>
-        ///     instead of the invalid <c>new int[][n]</c>.
+        ///     The expression that creates an array of <paramref name="elem" />. C# writes the size in the FIRST brackets of the new
+        ///     array, and those of an element that is an array itself come after them: <c>new long[n][][]</c>, <c>new int[n][,]</c>.
+        ///     A <c>?</c> closes the element, whatever brackets it has: <c>new long[]?[n]</c>.
         /// </summary>
         private static string ArrayNewExpr(string elem, string sizeExpr)
         {
-            // If elem ends with "[]", it's a jagged array element.
-            // C# syntax: new ElemBase[size][] (size goes on the FIRST bracket)
-            if (elem.EndsWith("[]", StringComparison.Ordinal))
+            var brackets = elem.Length;
+            while (elem[brackets - 1] == ']')
             {
-                var baseType = elem.Substring(0, elem.Length - 2);
-                var bracketRep = elem.Substring(baseType.Length); // "[]"
-                return "new " + baseType + "[" + sizeExpr + "]" + bracketRep;
+                brackets = elem.LastIndexOf('[', brackets - 1);
             }
 
-            return "new " + elem + "[" + sizeExpr + "]";
+            return "new " + elem.Substring(0, brackets) + "[" + sizeExpr + "]" + elem.Substring(brackets);
         }
 
         /// <summary>
@@ -1417,24 +1378,20 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="item">The source-side expression naming the element being converted.</param>
         /// <param name="conv">
-        ///     Name of the helper the element is passed through, or <see langword="null" /> when the element is
-        ///     copied directly.
+        ///     The call the element is passed through, or <see langword="null" /> when the element is copied directly.
         /// </param>
         /// <param name="nh">What the emitted expression does about a null element.</param>
         /// <param name="elemFq">The fully-qualified destination element type.</param>
-        /// <param name="needsCtx">
-        ///     When true, the converter requires the <paramref name="ctxDepthArgs" /> tail as extra arguments.
-        /// </param>
         /// <param name="srcElemIsNullableRef">
         ///     True when the source element type is a nullable reference type.
         /// </param>
         /// <param name="ctxDepthArgs">
-        ///     The literal <c>(ctx, depth)</c> tail appended when <paramref name="needsCtx" /> is true. Defaults to
+        ///     The literal <c>(ctx, depth)</c> tail appended when <paramref name="conv" /> takes the context. Defaults to
         ///     the synthesized-helper-body spelling (<c>", ctx, depth + 1"</c> — the local parameter names
         ///     <see cref="EmitBody" /> declares). Round 29 T0.2b: the span map's INLINE element loop shares this
         ///     rule but lives in the caller's own method body, where the shared context local is
         ///     <c>__dwarf_ctx</c> and there is no recursion depth to increment (a fresh depth-0 call per element,
-        ///     exactly like the async-stream loop's <c>EmitElementContext</c> — see <c>MapEmitter.SpanMap.cs</c>),
+        ///     exactly like the async-stream loop's <c>EmitContextLocal</c> — see <c>MapEmitter.SpanMap.cs</c>),
         ///     so that caller passes <c>", __dwarf_ctx, 0"</c> instead of accepting the default.
         /// </param>
         /// <param name="indexExpr">
@@ -1452,33 +1409,14 @@ namespace DwarfMapper.Generator.Pipeline
         ///     there is no index expression they could pass; forking a second literal for them instead of
         ///     falling back would be the duplication this method exists to avoid.
         /// </param>
-        /// <param name="elemConverterParamIsNonNullableRef">
-        ///     Round 29 T2.9: the element twin of <c>MemberMap.ConverterParamIsNonNullableRef</c> — true when
-        ///     <paramref name="conv" /> is a map/converter method the USER declared whose parameter is a
-        ///     NON-nullable reference. Resolved where the element converter is chosen (the collection and
-        ///     dictionary arms of <c>TryResolveConversion</c>, and the span / async-stream endpoints), because
-        ///     that is the only place with a semantic model to ask, and passed down rather than re-derived here
-        ///     from the converter's NAME — which is exactly the <c>IsSynthesized</c> proxy this replaces.
-        /// </param>
-        /// <param name="elemConverterReturnIsNullableRef">
-        ///     Round 29 T2.9, the RETURN half: true when <paramref name="conv" /> is a user-declared converter
-        ///     DECLARED to return a nullable reference while the destination element type is not, so the CALL'S
-        ///     RESULT is forgiven as well as (or instead of) its argument. Without it a
-        ///     <c>partial ChildDto? ToDto(Child c)</c> element converter emitted CS8600 on the cast and CS8604 on
-        ///     the <c>Add</c>. Resolved and REPORTED (DWARF107) at the same site as the argument half, because
-        ///     this forgiveness actually stores a null the destination's annotation forbids.
-        /// </param>
         internal static string ElementExpr(
             string item,
-            string? conv,
+            ConverterCall? conv,
             NullHandling nh,
             string elemFq,
-            bool needsCtx = false,
             bool srcElemIsNullableRef = false,
             string ctxDepthArgs = ", ctx, depth + 1",
-            string? indexExpr = null,
-            bool elemConverterParamIsNonNullableRef = false,
-            bool elemConverterReturnIsNullableRef = false)
+            string? indexExpr = null)
         {
             var nullMessageExpr = indexExpr is null
                 ? "\"Collection element was null\""
@@ -1495,9 +1433,6 @@ namespace DwarfMapper.Generator.Pipeline
                 };
             }
 
-            // When the element converter is recursion-capable (under Preserve mode), thread the (ctx, depth) tail.
-            var extra = needsCtx ? ctxDepthArgs : "";
-
             // Null-forgive a nullable-reference element into a non-nullable converter parameter. Kept on the
             // `is null ? null :` arm too: several callers hand this method an expression rather than a local (see
             // ElementExprReadsItemTwice), and flow analysis does not track an indexer across two reads. Round 29
@@ -1513,16 +1448,14 @@ namespace DwarfMapper.Generator.Pipeline
             // the recovered fact, resolved from the user's own method signatures at the resolution site and
             // handed down, because this method has no semantic model to ask. Same shape as the member path's
             // needsBang, deliberately — one rule, two spellings would be the next drift.
-            var forgive = srcElemIsNullableRef && (GeneratedNames.IsSynthesized(conv) || elemConverterParamIsNonNullableRef) ? "!" : "";
+            var forgive = srcElemIsNullableRef && (GeneratedNames.IsSynthesized(conv.Method) || conv.ForgivesArgument) ? "!" : "";
 
-            // The result bang rides on Call so every arm below gets it — the lift's non-null arm, the
+            // The result bang rides on the call so every arm below gets it — the lift's non-null arm, the
             // ThrowIfNull unwrap and the bare call alike. `(T)Conv(x)!` parses as `(T)(Conv(x)!)`, which is what
             // the cast on the lift arms needs.
-            var resultBang = elemConverterReturnIsNullableRef ? "!" : "";
-
             string Call(string arg)
             {
-                return conv + "(" + arg + extra + ")" + resultBang;
+                return conv.EmitFor(arg, ctxDepthArgs);
             }
 
             return nh switch
@@ -1737,36 +1670,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var i in t.AllInterfaces)
                 yield return i;
-        }
-
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
-        /// <summary>
-        ///     Formats a type argument with nullable annotation preserved (e.g. <c>List&lt;int&gt;?</c>).
-        ///     Used for element types in the generated container type names and Add() calls so nullable
-        ///     element types (e.g. element <c>List&lt;int&gt;?</c>) are correctly reflected in the helper.
-        /// </summary>
-        private static string FqTypeArg(ITypeSymbol t)
-        {
-            return t.ToDisplayString(NullableFullyQualifiedFormat);
-        }
-
-        /// <summary>
-        ///     Computes the nullable-outer parameter type for a collection/dict helper method.
-        ///     Strips any OUTER nullable annotation (e.g. <c>List&lt;int&gt;?</c> → <c>List&lt;int&gt;</c>),
-        ///     formats with inner nullable annotations preserved, then adds <c>?</c> for the outer nullable.
-        ///     This ensures the helper accepts both nullable and non-nullable outer types while correctly
-        ///     matching inner-nullable type arguments (e.g. <c>Dictionary&lt;string, List&lt;int&gt;?&gt;</c>).
-        /// </summary>
-        private static string FqNullableParam(ITypeSymbol t)
-        {
-            // Strip outer nullable annotation so we don't double-annotate (List<int>? → List<int>).
-            // Inner annotations on type arguments are preserved by the nullable format.
-            var stripped = t.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-            return stripped.ToDisplayString(NullableFullyQualifiedFormat) + "?";
         }
 
         // ─── Target kinds ─────────────────────────────────────────────────────────

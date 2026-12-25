@@ -48,7 +48,7 @@ namespace DwarfMapper.Generator.Tests
             var generated = GeneratorAssert.EmitsCompilableCode(src);
 
             var construct = generated.IndexOf("var __dwarf_t = new global::Demo.Dst()", StringComparison.Ordinal);
-            var register = generated.IndexOf(".SetReference(s, __dwarf_t);", construct, StringComparison.Ordinal);
+            var register = generated.IndexOf(">(s, __dwarf_t);", construct, StringComparison.Ordinal);
             var next = generated.IndexOf("__dwarf_t.Next = ", register, StringComparison.Ordinal);
             Assert.True(construct >= 0 && register > construct && next > register, generated);
             Assert.Contains("V = s.V,", generated.Substring(construct, register - construct), StringComparison.Ordinal);

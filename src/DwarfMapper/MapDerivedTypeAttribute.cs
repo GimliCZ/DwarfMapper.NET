@@ -13,6 +13,11 @@ namespace DwarfMapper
     ///     is never shadowed by a base-type arm. Unregistered runtime types throw
     ///     <see cref="ArgumentException" /> (loud, never silent).
     /// </summary>
+    /// <remarks>
+    ///     An arm is mapped by the mapping method of the class that takes its source type, when there is one, and by a
+    ///     generated map otherwise. Another dispatch counts only when it is declared for the arm's own source type, or when
+    ///     it gives that type a more derived target than this method returns.
+    /// </remarks>
     // A dispatch arm needs a base/derived HIERARCHY to dispatch over; the flat DTO pair has none, so both forms
 // were measured against a compilation where nothing could be more derived than anything else.
 //

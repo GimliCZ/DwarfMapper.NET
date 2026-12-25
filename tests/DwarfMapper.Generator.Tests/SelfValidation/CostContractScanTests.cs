@@ -91,6 +91,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // ── DwarfRefContext: allocated per invocation, threaded through recursion ─────────────────────
             ["DwarfRefContext.TryGetReference"] = "AmbientCostContractTests.Ref_context_cost_is_flat_over_time",
             ["DwarfRefContext.SetReference"] = "AmbientCostContractTests.Ref_context_cost_is_flat_over_time",
+            ["DwarfRefContext.SetReferenceAs"] = "AmbientCostContractTests.Ref_context_cost_is_flat_over_time",
             ["DwarfRefContext.TryEnterNode"] = "AmbientCostContractTests.Ref_context_cost_is_flat_over_time",
             ["DwarfRefContext.ExitNode"] = "AmbientCostContractTests.Ref_context_cost_is_flat_over_time",
             ["DwarfRefContext.MaxDepth"] =

@@ -12,7 +12,15 @@ namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
     ///     Proves whether two distinct unmanaged structs are byte-identical in layout AND field-name-aligned,
-    ///     so a positional reinterpret equals DwarfMapper's name-based mapping. Recurses through nested structs.
+    ///     so a positional reinterpret puts every field where DwarfMapper's name-based mapping looks for it. Recurses
+    ///     through nested structs.
+    ///     <para>
+    ///         That the mapping also WORKS field by field - no accessor body, constructor, skipped or unreachable
+    ///         member in the way - is a question about the element map, not the layout, and the automatic block
+    ///         copy asks it separately (<c>MapperExtractor.ElementMapIsAFieldCopy</c>, round 37 P-01).
+    ///         <c>[Reinterpret]</c> is the user's instruction: it asks only that the bytes line up
+    ///         (<see cref="SameBytesIgnoringNames" />).
+    ///     </para>
     ///     <para>
     ///         Five of its helpers — <see cref="PrimitiveSize" />, <see cref="InstanceFields" />,
     ///         <see cref="IsSourceSequential" />, <see cref="FieldsSpanPartialDeclarations" /> and
@@ -193,6 +201,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///         TYPES differ is not reported at all: nothing about it suggests the caller expected a blit.
         ///     </para>
         ///     <para>
+        ///         Asked only once the element pair resolved, with no conversion of the user's own: the hint says the
+        ///         element loop is taken. An <c>[InlineArray]</c> pair never gets here. Where the block copy misses it,
+        ///         its element map is refused (DWARF121, round 37 P-03), so the length check this method made for it
+        ///         went with that, and nothing reports a count that differs except the refusal itself.
+        ///     </para>
+        ///     <para>
         ///         The name-mismatch case is the one this exists for. Such a pair is byte-identical and one rename
         ///         away from the fast path, and nothing in the build would otherwise say so.
         ///     </para>
@@ -351,14 +365,6 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            var inlineA = InlineArrayLength(a);
-            var inlineB = InlineArrayLength(b);
-            if (inlineA != inlineB)
-            {
-                reason = $"'{a.Name}' is {InlineArrayWord(inlineA)} and '{b.Name}' is {InlineArrayWord(inlineB)}: an [InlineArray] repeats its one field, so the two counts must agree";
-                return true;
-            }
-
             for (var i = 0; i < fa.Count; i++)
                 if (!SameFixedBuffer(fa[i], fb[i]))
                 {
@@ -381,11 +387,6 @@ namespace DwarfMapper.Generator.Pipeline
         private static string SizeWord(int size)
         {
             return size == 0 ? "its natural size" : $"an explicit Size of {size.ToString(CultureInfo.InvariantCulture)}";
-        }
-
-        private static string InlineArrayWord(int length)
-        {
-            return length == 0 ? "not an inline array" : $"an [InlineArray({length.ToString(CultureInfo.InvariantCulture)})]";
         }
 
         private static string FixedBufferWord(IFieldSymbol f)
@@ -664,8 +665,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     repeats its single field <c>n</c> times in the runtime layout, so — like an explicit
         ///     <c>StructLayoutAttribute.Size</c> — it changes the bytes
         ///     without changing the field list, and two such structs share a layout only when their counts agree.
+        ///     Any type may be asked: one that is not a named struct carries no such attribute.
         /// </summary>
-        public static int InlineArrayLength(INamedTypeSymbol t)
+        public static int InlineArrayLength(ITypeSymbol t)
         {
             foreach (var attr in t.GetAttributes())
                 if (KnownNames.IsAttributeClass(attr.AttributeClass, "System.Runtime.CompilerServices.InlineArrayAttribute") &&

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: MemberFacts.Readable — no-compilation internal opt-in, cross-assembly InternalsVisibleTo gate, interface static member skip (+1 more)
+// Covers: MemberFacts.Readable — no-compilation internal opt-in, cross-assembly InternalsVisibleTo gate, interface static member skip (+2 more)
 using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Generator.Core;
@@ -76,6 +76,34 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var type = compilation.GetTypeByMetadataName("T.IShape")!;
 
             Assert.Equal(["Id"], ReadableNames(type, compilation, allowNonPublic: false));
+        }
+
+        /// <summary>
+        ///     One member for each name, the one that <c>x.Name</c> is in the generated file. What a class implements explicitly has no
+        ///     name on it, while an interface has the names of those it extends.
+        /// </summary>
+        [Theory]
+        [InlineData("Derived", false, "Derived.A Base.B Derived.C Base.D")]
+        [InlineData("Derived", true, "Derived.A Derived.B Derived.C Base.D")]
+        [InlineData("IDerived", false, "IDerived.A IBase.E")]
+        public void A_name_means_the_most_derived_member_in_reach(string name, bool allowNonPublic, string expected)
+        {
+            var compilation = Compile("Named",
+                """
+                namespace T
+                {
+                    public interface IBase { int A { get; } int E { get; } }
+                    public interface IDerived : IBase { new int A { set; } }
+                    public class Base { public int A { get; set; } public int B; public int C { get; set; } public int D { get; set; } }
+                    public class Derived : Base, IBase
+                    {
+                        public new int A { get; } internal new int B; public new static int C; private new int D { get; set; } int IBase.E => 1; public int this[int i] => i;
+                    }
+                }
+                """);
+            var type = compilation.GetTypeByMetadataName("T." + name)!;
+
+            Assert.Equal(expected, string.Join(" ", MemberFacts.Named(type, compilation, allowNonPublic).Where(m => m is not IPropertySymbol { IsIndexer: true }).Select(m => m.ContainingType.Name + "." + m.Name).OrderBy(m => m[^1])));
         }
     }
 }

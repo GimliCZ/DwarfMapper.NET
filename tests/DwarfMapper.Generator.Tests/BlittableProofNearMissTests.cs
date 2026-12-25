@@ -43,8 +43,8 @@ namespace DwarfMapper.Generator.Tests
         ///         The phrase table above pins that each branch reports, and it has to stay short because a
         ///         companion scan matches those phrases against the source literals - which carry
         ///         <c>{placeholders}</c>, not values. What it cannot pin is the part a reader actually needs:
-        ///         WHICH size, WHICH inline-array length, WHICH field names. Those come from helpers
-        ///         (<c>SizeWord</c>, <c>InlineArrayWord</c>) and from interpolation, so a mutant that empties
+        ///         WHICH size, WHICH field names. Those come from a helper (<c>SizeWord</c>) and from
+        ///         interpolation, so a mutant that empties
         ///         one leaves "'SrcV' occupies  and 'DstV' " - still containing the phrase, still reporting,
         ///         and useless. Each sentence is stated here exactly once, whole.
         ///     </para>
@@ -54,6 +54,27 @@ namespace DwarfMapper.Generator.Tests
         public void Each_reason_that_quotes_a_value_spells_it_out(string expected, string source)
         {
             Assert.Contains(expected, NearMissReason(source), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     The array arm's own words around the reason: the member, the shape, and the copy it takes. Round 37 P-03
+        ///     moved the report below the element pair's resolution; the phrase table and the quoted reasons above match
+        ///     the reason alone, so a sentence that lost its subject still passed them.
+        /// </summary>
+        [Fact]
+        public void The_array_hint_names_the_member_and_the_copy_it_takes()
+        {
+            Assert.StartsWith("'V' maps an array whose element types are nearly layout-identical, so it takes the element-by-element copy: ",
+                NearMissReason("""
+                               using DwarfMapper;
+                               namespace Demo;
+                               public struct SrcV { public int X; public int Y; }
+                               public struct DstV { public int X; public int Z; }
+                               public class C { public SrcV[] V { get; set; } = System.Array.Empty<SrcV>(); }
+                               public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
+                               [DwarfMapper] public partial class M { public partial D Map(C c); }
+                               """),
+                StringComparison.Ordinal);
         }
 
         public static TheoryData<string, string> EveryQuotedReason()
@@ -74,20 +95,6 @@ namespace DwarfMapper.Generator.Tests
                                                                                           public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
                                                                                           [DwarfMapper] public partial class M { public partial D Map(C c); }
                                                                                           """
-                },
-                {
-                    // Both arms of InlineArrayWord, likewise, with the repeat count in the sentence.
-                    "'SrcV' is not an inline array and 'DstV' is an [InlineArray(4)]", """
-                                                                                       using System.Runtime.CompilerServices;
-                                                                                       using DwarfMapper;
-                                                                                       namespace Demo;
-                                                                                       public struct SrcV { public int E; }
-                                                                                       [InlineArray(4)]
-                                                                                       public struct DstV { public int E; }
-                                                                                       public class C { public SrcV[] V { get; set; } = System.Array.Empty<SrcV>(); }
-                                                                                       public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
-                                                                                       [DwarfMapper] public partial class M { public partial D Map(C c); }
-                                                                                       """
                 },
                 {
                     // The field-name mismatch names BOTH fields and says why it matters; a mutant that keeps
@@ -214,19 +221,6 @@ namespace DwarfMapper.Generator.Tests
                                                     public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
                                                     [DwarfMapper] public partial class M { public partial D Map(C c); }
                                                     """
-                },
-                {
-                    "[InlineArray] repeats its one field", """
-                                                          using System.Runtime.CompilerServices;
-                                                          using DwarfMapper;
-                                                          namespace Demo;
-                                                          public struct SrcV { public int E; }
-                                                          [InlineArray(4)]
-                                                          public struct DstV { public int E; }
-                                                          public class C { public SrcV[] V { get; set; } = System.Array.Empty<SrcV>(); }
-                                                          public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
-                                                          [DwarfMapper] public partial class M { public partial D Map(C c); }
-                                                          """
                 },
                 {
                     "fixed buffer's length is part of the layout", """
@@ -363,6 +357,53 @@ namespace DwarfMapper.Generator.Tests
             // Informational, never a build break: DWARF070 already taught this project what a warning costs
             // under TreatWarningsAsErrors.
             Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        }
+
+        /// <summary>
+        ///     Round 37, P-03. The hint says the element loop is taken, so it is not given beside the element pair's own
+        ///     refusal. An <c>[InlineArray]</c> pair the block copy misses is refused (DWARF121): no element loop maps
+        ///     it, and the length that kept it off the block copy is no longer a reason anything reports.
+        /// </summary>
+        [Fact]
+        public void An_inline_array_pair_the_block_copy_misses_is_refused_with_no_hint_beside_it()
+        {
+            const string s = """
+                             using System.Runtime.CompilerServices;
+                             using DwarfMapper;
+                             namespace Demo;
+                             public struct SrcV { public int E; }
+                             [InlineArray(4)]
+                             public struct DstV { public int E; }
+                             public class C { public SrcV[] V { get; set; } = System.Array.Empty<SrcV>(); }
+                             public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
+                             [DwarfMapper] public partial class M { public partial D Map(C c); }
+                             """;
+            var (diagnostics, _) = GeneratorTestHarness.Run(s);
+            Assert.Contains(diagnostics, d => d.Id == "DWARF121");
+            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF100");
+        }
+
+        /// <summary>
+        ///     The same rule for any near-miss pair: under <c>[AutoNest(false)]</c> no element map is built, the element
+        ///     pair is DWARF005, and the hint that it "takes the element-by-element copy" would be false beside it.
+        /// </summary>
+        [Fact]
+        public void A_near_miss_pair_refused_under_AutoNest_false_gets_no_hint_beside_the_refusal()
+        {
+            const string s = """
+                             using System.Runtime.InteropServices;
+                             using DwarfMapper;
+                             namespace Demo;
+                             public struct SrcV { public int X; public int Y; }
+                             [StructLayout(LayoutKind.Auto)]
+                             public struct DstV { public int X; public int Y; }
+                             public class C { public SrcV[] V { get; set; } = System.Array.Empty<SrcV>(); }
+                             public class D { public DstV[] V { get; set; } = System.Array.Empty<DstV>(); }
+                             [DwarfMapper(AutoNest = false)] public partial class M { public partial D Map(C c); }
+                             """;
+            var (diagnostics, _) = GeneratorTestHarness.Run(s);
+            Assert.Contains(diagnostics, d => d.Id == "DWARF005");
+            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF100");
         }
 
         [Fact]

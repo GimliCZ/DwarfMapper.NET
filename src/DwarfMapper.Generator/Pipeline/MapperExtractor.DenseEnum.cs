@@ -12,64 +12,22 @@ namespace DwarfMapper.Generator.Pipeline
     internal static partial class MapperExtractor
     {
         /// <summary>
-        ///     The prefix every helper <see cref="DenseEnumProof.Synthesize" /> writes carries. Read back by
-        ///     <see cref="ReportUnappliedDenseEnumDirectives" /> to tell "the directive fired" from "the directive
-        ///     named a member resolution never reached".
-        /// </summary>
-        private const string DenseHelperPrefix = GeneratedNames.DenseEnum;
-
-        /// <summary>
-        ///     Everything true of a <c>[MapDenseEnumKeys]</c> APPLICATION regardless of the member it names —
-        ///     the checks that can be made from the attribute list and the destination type alone — and the
-        ///     member→offset table the two resolution sites then read.
+        ///     The offset each <c>[MapDenseEnumKeys]</c> states for its member. What its target and its value say about a name is
+        ///     judged with the other two copy directives (<see cref="ReportCopiesOfNothing" />).
         /// </summary>
         /// <remarks>
-        ///     <para>
-        ///         Kept beside its <c>[Reinterpret]</c> and <c>[MapShare]</c> twins rather than inside
-        ///         <see cref="TryPlanDense" />, and for the same reason: <see cref="TryPlanDense" /> is only ever
-        ///         called for a member that WAS matched, so a name matching nothing never reaches it. A directive
-        ///         naming a member that does not exist is a typo, and a typo that maps the dictionary the ordinary
-        ///         way is the "accepted it, changed nothing, said nothing" shape this round exists to remove.
-        ///     </para>
-        ///     <para>
-        ///         Duplicate applications are refused rather than resolved. <c>[MapDenseEnumKeys("C", Offset = 1)]</c>
-        ///         beside <c>[MapDenseEnumKeys("C", Offset = 2)]</c> is a contradiction with two different
-        ///         emitted index computations behind it; picking one by declaration order would emit arithmetic
-        ///         the consumer never chose, and which one they got would depend on the order Roslyn happened to
-        ///         return the attributes in.
-        ///     </para>
+        ///     Duplicate applications are refused rather than resolved. <c>[MapDenseEnumKeys("C", Offset = 1)]</c> beside
+        ///     <c>[MapDenseEnumKeys("C", Offset = 2)]</c> is a contradiction with two different emitted index computations behind
+        ///     it; picking one by declaration order would emit arithmetic the consumer never chose, and which one they got would
+        ///     depend on the order Roslyn happened to return the attributes in.
         /// </remarks>
         /// <param name="directives">Every application, in source order, from <c>ReadDenseEnumKeys</c>.</param>
-        /// <param name="targetType">The destination type whose writable members the names are checked against.</param>
-        /// <param name="settings">
-        ///     The resolution's settings: the compilation for the writable-member walk, and AllowNonPublic for whether
-        ///     non-public destination members count as writable.
-        /// </param>
-        /// <param name="ignores">The effective <c>[MapIgnore]</c> set.</param>
-        /// <param name="mapValues">The <c>[MapValue]</c> directives, which claim a member outright.</param>
-        /// <param name="location">Where every refusal is reported.</param>
+        /// <param name="location">Where a refusal is reported.</param>
         /// <param name="diagnostics">Refusal sink.</param>
-        /// <returns>The surviving member→offset table, keyed ordinally.</returns>
-        private static Dictionary<string, int> ValidateDenseEnumDirectives(
-            List<(string Member, int Offset)> directives,
-            INamedTypeSymbol targetType,
-            ResolutionSettings settings,
-            HashSet<string> ignores,
-            IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)>
-                mapValues,
-            LocationInfo? location,
-            List<DiagnosticInfo> diagnostics)
+        /// <returns>The member→offset table, keyed ordinally, with the first application for each member.</returns>
+        private static Dictionary<string, int> DenseOffsets(List<(string Member, int Offset)> directives, LocationInfo? location, List<DiagnosticInfo> diagnostics)
         {
             var byMember = new Dictionary<string, int>(StringComparer.Ordinal);
-            if (directives.Count == 0)
-            {
-                return byMember;
-            }
-
-            var writableNames = new HashSet<string>(
-                WritableMembers(targetType, settings.Compilation, settings.Options.AllowNonPublic).Select(m => m.Name),
-                StringComparer.Ordinal);
-
             foreach (var (member, offset) in directives)
             {
                 if (byMember.ContainsKey(member))
@@ -79,33 +37,6 @@ namespace DwarfMapper.Generator.Pipeline
                         $"[MapDenseEnumKeys] names member '{member}' more than once; the two applications would " +
                         "index the same array differently and only one of them can be emitted — keep the one " +
                         "whose Offset you meant",
-                        MemberName: member));
-                    continue;
-                }
-
-                if (ignores.Contains(member))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, location, member,
-                        MessageArg2: "[MapDenseEnumKeys]"));
-                    continue;
-                }
-
-                if (mapValues.Any(v => StringComparer.Ordinal.Equals(v.Target, member)))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DenseEnumInvalid,
-                        location,
-                        $"[MapDenseEnumKeys] member '{member}' is also assigned by [MapValue], which supplies the " +
-                        "value outright; there is no source dictionary left to index — remove one of them",
-                        MemberName: member));
-                    continue;
-                }
-
-                if (!writableNames.Contains(member))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DenseEnumInvalid,
-                        location,
-                        $"[MapDenseEnumKeys] member '{member}' does not name a writable destination member of " +
-                        $"'{targetType.ToDisplayString()}'",
                         MemberName: member));
                     continue;
                 }
@@ -166,75 +97,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             converter = DenseEnumProof.Synthesize(synth, srcType, tgtType, plan, offset);
             return true;
-        }
-
-        /// <summary>
-        ///     Reports every <c>[MapDenseEnumKeys]</c> that named a real, writable member which resolution then
-        ///     never reached — a directive that changed nothing and said nothing.
-        /// </summary>
-        /// <remarks>
-        ///     The prologue catches a name that matches no member; <see cref="TryPlanDense" /> catches a member
-        ///     whose shape cannot be proven. Between them sits a member that exists and is writable but that
-        ///     neither resolution site ever offered the directive: one bound to a constructor parameter, one
-        ///     claimed by an earlier pass, one flattened. In every such case the consumer wrote a directive that
-        ///     is not in force, and the dictionary they believe is being indexed densely is not.
-        /// </remarks>
-        /// <param name="denseMembers">The validated member→offset table.</param>
-        /// <param name="result">The resolved member maps.</param>
-        /// <param name="location">Where a refusal is reported.</param>
-        /// <param name="diagnostics">
-        ///     Refusal sink, also READ: a member already refused by <see cref="TryPlanDense" /> carries a
-        ///     <c>DWARF105</c> naming it, and reporting a second, vaguer one about the same member would make the
-        ///     specific message harder to find rather than easier.
-        /// </param>
-        /// <param name="start">
-        ///     Where THIS resolution's entries begin in <paramref name="diagnostics" />. The list belongs to the
-        ///     mapper CLASS and every method appends to it, so scanning the whole thing would let a refusal
-        ///     raised for one method silence this report for another method that names the same member — two
-        ///     independent questions with one answer between them.
-        /// </param>
-        private static void ReportUnappliedDenseEnumDirectives(
-            Dictionary<string, int> denseMembers,
-            List<MemberMap> result,
-            LocationInfo? location,
-            List<DiagnosticInfo> diagnostics,
-            int start)
-        {
-            if (denseMembers.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var member in denseMembers.Keys.OrderBy(k => k, StringComparer.Ordinal))
-            {
-                if (result.Any(m => StringComparer.Ordinal.Equals(m.TargetName, member) &&
-                                    m.ConverterMethod is { } c &&
-                                    c.StartsWith(DenseHelperPrefix, StringComparison.Ordinal)))
-                {
-                    continue;
-                }
-
-                var alreadyRefused = false;
-                for (var i = start; i < diagnostics.Count; i++)
-                    if (ReferenceEquals(diagnostics[i].Descriptor, DiagnosticDescriptors.DenseEnumInvalid) &&
-                        StringComparer.Ordinal.Equals(diagnostics[i].MemberName, member))
-                    {
-                        alreadyRefused = true;
-                        break;
-                    }
-
-                if (alreadyRefused)
-                {
-                    continue;
-                }
-
-                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.DenseEnumInvalid,
-                    location,
-                    $"[MapDenseEnumKeys] member '{member}' was never reached by member resolution, so the " +
-                    "directive is not in force: the member is bound elsewhere (a constructor parameter, an " +
-                    "earlier directive, a flattened path) and is not being filled from an enum-keyed dictionary",
-                    MemberName: member));
-            }
         }
     }
 }

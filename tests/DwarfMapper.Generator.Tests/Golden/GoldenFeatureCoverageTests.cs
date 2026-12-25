@@ -203,6 +203,78 @@ namespace DwarfMapper.Generator.Tests.Golden
                     // closing paren exists only on the return-side arm, and the `Free` member in the same case
                     // (a nullable destination) proves it is not sprayed on every call.
                     "NullableReturnConverter", "Strict = a.Strict is null ? null! : ToDto(a.Strict)!"
+                },
+                {
+                    // The SetNull update entering its own source. Before round 37 (E-08) an update-into method built a
+                    // context with no mode and never put its root in it, so no update emitted this line under any mode.
+                    // The Preserve twin in the same case registers the destination instead.
+                    "UpdateIntoReferenceModes", "_ = __dwarf_ctx.TryEnterNode(f);"
+                },
+                {
+                    // A named constructor argument written inside the SetNull guard of the public method, 16 spaces in
+                    // (inside its `try`).
+                    "SetNullConstructorArguments", "                id: n.Id,"
+                },
+                {
+                    // The factory-built target gets its intermediate before the leaf is written.
+                    "ConstructorFactoryUnflatten", "if (__dwarf_target.Address is null) __dwarf_target.Address = new "
+                },
+                {
+                    // The create map's When member, written after construction inside the SetNull guard's `try`.
+                    "SetNullDeferredMembers", "            if (Labelled(n)) __dwarf_target.Label = n.Label;"
+                },
+                {
+                    // The nullable-value dictionary has its own helper: shared with the plain one, its parameter was
+                    // the plain type.
+                    "CollectionHelperPerNullableSource", "global::System.Collections.Generic.Dictionary<string, string?>? src"
+                },
+                {
+                    // The nullable pair's own helper, its return type and its parameter both annotated.
+                    "DenseEnumNullableValue", "global::Demo.Buf3<string?> __DwarfDense_"
+                },
+                {
+                    // The lift's converted value cast to the destination, which no member was before round 37 (C-16).
+                    "NullIntoNullableStruct", "Cost = s.Cost.HasValue ? (global::Demo.Price?)"
+                },
+                {
+                    "OverloadedHooks", "Finish((global::Demo.Animal)s, (global::Demo.AnimalDto)__dwarf_target);"
+                },
+                {
+                    "DispatchHooks", "if (s switch { global::Demo.Dog _ => false, _ => true }) Check(s);"
+                },
+                {
+                    "PreservedHooks", "Finish(ref __dwarf_t);"
+                },
+                {
+                    "SharedIdentity", "if (s switch { global::Demo.Dog _ => false, _ => true }) ctx.SetReferenceAs<global::Demo.AnimalDto>(s, __dwarf_target);"
+                },
+                {
+                    "CopiedArguments", "Names: s.Names ?? global::System.Array.Empty<string>()"
+                },
+                {
+                    // The ending of a helper that one map has for itself.
+                    "HelpersOfOneMap", "_inside"
+                },
+                {
+                    // Into the update's own destination, under the name its author gave it.
+                    "UpdateAndFactoryHooks", "        Finish(s, d);"
+                },
+                {
+                    // After the object was entered, inside the `try` that leaves it again.
+                    "SetNullHooks", "            Check(n);"
+                },
+                {
+                    "HeteroFlattenGraphIntoArray", "    private global::Demo.FsNodeDto[] __DwarfMap_FlattenGraphArr_"
+                },
+                {
+                    // The walk from the list, beside the two from a node.
+                    "SeveralWalks", "(global::System.Collections.Generic.IEnumerable<global::Demo.Node>? entry)"
+                },
+                {
+                    "PreservedDictionaries", "ctx.SetReferenceAs<global::System.Collections.Generic.Dictionary<int, global::Demo.ItemDto>>(src, __r);"
+                },
+                {
+                    "SetNullDictionaries", "(__kv.Value, ctx, depth + 1); }"
                 }
             };
         }

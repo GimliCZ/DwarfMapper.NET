@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -22,7 +23,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         it, which is mechanical and over once, and drifting from the base later, which is silent and
         ///         only ever drifts toward wrong data. This closes the second half without introducing override
         ///         semantics that would have to interact with pair-scoped attributes, <c>[MapDerivedType]</c> and
-        ///         the policy layer. See <c>Issues/Rount18/Decisions.md</c> §D4.
+        ///         the policy layer. See <c>Issues/round18/Decisions.md</c> §D4.
         ///     </para>
         ///     <para>
         ///         The comparison is on RESOLVED mappings, not on attribute text. A restatement that is present but
@@ -30,70 +31,99 @@ namespace DwarfMapper.Generator.Pipeline
         ///         mapping the raw value — is exactly the failure worth catching, and it is invisible to any check
         ///         that counts attributes or reads marker comments.
         ///     </para>
+        ///     <para>
+        ///         And on every member the base pair settles, whoever sets it. It read the list of assigned members alone
+        ///         (round 37, M-06): a pair of positional records passed whatever it did, a member the base assigned and the
+        ///         derived target took through its constructor was "not mapped", and an ignore was forgotten in silence.
+        ///     </para>
         /// </remarks>
         private static void CheckRestatedBases(
-            INamedTypeSymbol classSymbol,
-            List<MapMethodModel> methods,
-            LocationInfo? classLocation,
-            List<DiagnosticInfo> diagnostics)
+            Compilation compilation,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            MapperAccumulators acc,
+            LocationInfo? classLocation)
         {
-            var declarations = ReadRestatesBase(classSymbol, classLocation);
-            if (declarations.Count == 0)
+            foreach (var (source, target, overrides, location) in ReadRestatesBase(decls.ClassSymbol, classLocation))
             {
-                return;
+                if (!TryFindBasePair(decls, acc.Methods, source, target, out var above, out var refusal))
+                {
+                    Refuse(refusal);
+                    continue;
+                }
+
+                var derived = Compared(source, target);
+                var basePair = Compared(above.Source, above.Target);
+                if (basePair.Maps.Count == 0)
+                {
+                    continue; // Refused, each with an error of its own: there is nothing to compare with until one of them is a map.
+                }
+
+                var restated = derived.Maps.Select(map => (Map: map, Base: MapsMostLike(map, basePair.Maps))).ToList();
+                if (restated.Find(pair => pair.Base.Count > 1) is { Base: { } alike } unclear)
+                {
+                    Refuse($"finds more than one map of the base pair '{Written(above.Source, above.Target)}' that '{unclear.Map.MethodName}' could " +
+                           $"restate ({string.Join(", ", alike.Select(map => map.MethodName))}). Give the map and the one it restates one name, or drop the attribute.");
+                    continue;
+                }
+
+                ReportDrift(derived, basePair, restated.ConvertAll(pair => (pair.Map, pair.Base[0])), overrides, location, acc.Diagnostics);
+
+                void Refuse(string reason) => acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.RestatesBaseUnresolved,
+                    location,
+                    $"[RestatesBase<{source.ToDisplayString()}, {target.ToDisplayString()}>] {reason}"));
             }
 
-            // Every pair this class actually maps at the top level, by (sourceFqn, targetFqn). Nested synthesized
-            // helpers are excluded: they are not declarations, so there is nothing for an author to restate.
-            var declaredPairs = new List<(ITypeSymbol Src, ITypeSymbol Tgt, MapMethodModel Model)>();
-            foreach (var m in methods)
+            ComparedPair Compared(ITypeSymbol source, ITypeSymbol target)
             {
-                if (GeneratedNames.IsAnySynthesized(m.MethodName))
+                var declared = MapsOf(acc.Methods, source, target).FindAll(map => !GeneratedNames.IsAnySynthesized(map.MethodName));
+                var mapping = MapsOf(acc.Methods, source, target).FindAll(map => map.DerivedTypeArms.Count == 0);
+                var said = declared.FindAll(map => map.DerivedTypeArms.Count == 0);
+                if (said.Count == 0)
                 {
-                    continue;
+                    // A dispatch leads the objects of its own pair to a map that has its directives, and is what they are compared
+                    // as. Other maps of the pair, for members, need not have them.
+                    said.AddRange(declared.SelectMany(dispatch => dispatch.DerivedTypeArms.Select(arm => MapCalled(mapping, arm))
+                                                                          .OfType<MapMethodModel>()
+                                                                          .Select(map => map with { MethodName = dispatch.MethodName })));
                 }
 
-                var src = ResolveByFqn(classSymbol, m.ParameterTypeFullName);
-                var tgt = ResolveByFqn(classSymbol, m.ReturnTypeFullName);
-                if (src is not null && tgt is not null)
-                {
-                    declaredPairs.Add((src, tgt, m));
-                }
-            }
-
-            foreach (var (derivedSrc, derivedTgt, overrides, location) in declarations)
-            {
-                var derived = declaredPairs.Find(p =>
-                    SymbolEqualityComparer.Default.Equals(p.Src, derivedSrc) && SymbolEqualityComparer.Default.Equals(p.Tgt, derivedTgt));
-
-                if (derived.Model is null)
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.RestatesBaseUnresolved,
-                        location,
-                        $"[RestatesBase<{derivedSrc.ToDisplayString()}, {derivedTgt.ToDisplayString()}>] names a " + "pair this mapper does not declare. Add the pair it is about " + $"([GenerateMap<{derivedSrc.ToDisplayString()}, {derivedTgt.ToDisplayString()}>] or a " + "partial method for it), or fix the type arguments."));
-                    continue;
-                }
-
-                if (!TryFindBasePair(declaredPairs, derivedSrc, derivedTgt, out var basePair, out var ambiguous))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.RestatesBaseUnresolved,
-                        location,
-                        ambiguous is null
-                            ? $"[RestatesBase<{derivedSrc.ToDisplayString()}, {derivedTgt.ToDisplayString()}>] " +
-                              "finds no base pair to restate on this mapper. A base pair is one whose SOURCE is a " +
-                              $"base class of '{derivedSrc.ToDisplayString()}' and whose TARGET is a base class of " +
-                              $"'{derivedTgt.ToDisplayString()}', declared on this same mapper. Declare it, or " +
-                              "remove the attribute — there is nothing for it to check."
-                            : $"[RestatesBase<{derivedSrc.ToDisplayString()}, {derivedTgt.ToDisplayString()}>] finds " + $"more than one equally-close base pair ({ambiguous}). Only base CLASSES are walked, " + "so this means two candidates sit at the same depth; declare the pair you mean and " + "remove the other, or drop the attribute."));
-                    continue;
-                }
-
-                ReportDrift(derived.Model, basePair.Model, derivedTgt, basePair.Tgt, overrides, location, diagnostics);
+                return new ComparedPair(target,
+                    IgnorableMembers(target, compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
+                    said);
             }
         }
 
+        /// <summary>One of the two pairs of a comparison.</summary>
+        /// <param name="Target">What its maps make or fill.</param>
+        /// <param name="Members">The members of it that a directive can name.</param>
+        /// <param name="Maps">Its maps that map members: none when each of them was refused.</param>
+        private sealed record ComparedPair(ITypeSymbol Target, Dictionary<string, ISymbol> Members, List<MapMethodModel> Maps);
+
         /// <summary>
-        ///     The most-derived declared pair strictly above <paramref name="derivedSrc" />/<paramref name="derivedTgt" />.
+        ///     Of the maps of a base pair the one that <paramref name="map" /> restates, since each of them has directives of its
+        ///     own: an update for an update, then the one that takes the same beside its source, then the one of the same name.
+        ///     More than one when nothing tells them apart.
+        /// </summary>
+        private static List<MapMethodModel> MapsMostLike(MapMethodModel map, List<MapMethodModel> ofTheBase)
+        {
+            var closest = ofTheBase.Max(Likeness);
+            return ofTheBase.FindAll(restated => Likeness(restated) == closest);
+
+            int Likeness(MapMethodModel restated) =>
+                (restated.IsUpdateInto == map.IsUpdateInto ? 4 : 0) +
+                (restated.ExtraParameters == map.ExtraParameters ? 2 : 0) +
+                (string.Equals(restated.MethodName, map.MethodName, StringComparison.Ordinal) ? 1 : 0);
+        }
+
+        private static string Written(ITypeSymbol source, ITypeSymbol target)
+        {
+            return source.ToDisplayString() + " -> " + target.ToDisplayString();
+        }
+
+        /// <summary>
+        ///     The declared pair nearest above <paramref name="source" />/<paramref name="target" /> that maps members, or in
+        ///     <paramref name="refusal" /> why there is nothing to compare.
         /// </summary>
         /// <remarks>
         ///     Only base CLASSES are walked, deliberately. An interface base has no single distance, so "the
@@ -101,119 +131,121 @@ namespace DwarfMapper.Generator.Pipeline
         ///     configuration a drift check compares against is worse than refusing.
         /// </remarks>
         private static bool TryFindBasePair(
-            List<(ITypeSymbol Src, ITypeSymbol Tgt, MapMethodModel Model)> declaredPairs,
-            ITypeSymbol derivedSrc,
-            ITypeSymbol derivedTgt,
-            out (ITypeSymbol Src, ITypeSymbol Tgt, MapMethodModel Model) basePair,
-            out string? ambiguous)
+            MapperDeclarations decls,
+            List<MapMethodModel> methods,
+            ITypeSymbol source,
+            ITypeSymbol target,
+            out (ITypeSymbol Source, ITypeSymbol Target) basePair,
+            out string refusal)
         {
             basePair = default;
-            ambiguous = null;
-
-            var best = -1;
-            var tied = new List<string>();
-
-            foreach (var candidate in declaredPairs)
+            refusal = "";
+            if (!Declares(decls, source, target))
             {
-                var srcDepth = BaseDepth(derivedSrc, candidate.Src);
-                var tgtDepth = BaseDepth(derivedTgt, candidate.Tgt);
-                if (srcDepth <= 0 || tgtDepth <= 0)
-                {
-                    continue; // not a STRICT base on both sides
-                }
-
-                var depth = srcDepth + tgtDepth;
-                if (best < 0 || depth < best)
-                {
-                    best = depth;
-                    basePair = candidate;
-                    tied.Clear();
-                    tied.Add(candidate.Src.ToDisplayString() + " -> " + candidate.Tgt.ToDisplayString());
-                }
-                else if (depth == best)
-                {
-                    tied.Add(candidate.Src.ToDisplayString() + " -> " + candidate.Tgt.ToDisplayString());
-                }
-            }
-
-            if (best < 0)
-            {
+                refusal = "names a pair this mapper does not declare. Add the pair it is about " +
+                          $"([GenerateMap<{source.ToDisplayString()}, {target.ToDisplayString()}>] or a partial method for it), or fix the type arguments.";
                 return false;
             }
 
-            if (tied.Count > 1)
+            if (OnlyDispatches(methods, source, target))
             {
-                ambiguous = string.Join(", ", tied);
+                refusal = "names a pair that only hands its objects on to other maps and maps no member itself, so there is " +
+                          "nothing of it to compare. Put the attribute on the pairs its arms lead to, or remove it.";
                 return false;
             }
 
-            return true;
+            var above = BaseClasses(source)
+                .SelectMany((s, up) => BaseClasses(target).Select((t, across) => (Source: s, Target: t, Distance: up + across)))
+                .Where(pair => Declares(decls, pair.Source, pair.Target))
+                .OrderBy(pair => pair.Distance)
+                .ToList();
+            var mapping = above.Where(pair => !OnlyDispatches(methods, pair.Source, pair.Target)).ToList();
+            var nearest = mapping.Where(pair => pair.Distance == mapping[0].Distance).ToList();
+
+            if (nearest.Count > 1)
+            {
+                refusal = $"finds more than one equally-close base pair ({string.Join(", ", nearest.Select(pair => Written(pair.Source, pair.Target)))}). " +
+                          "Only base CLASSES are walked, so this means two candidates sit at the same depth; declare the pair you mean and " +
+                          "remove the other, or drop the attribute.";
+            }
+            else if (nearest.Count == 1)
+            {
+                basePair = (nearest[0].Source, nearest[0].Target);
+                return true;
+            }
+            else if (above.Count > 0)
+            {
+                refusal = $"finds no base pair to restate on this mapper. '{Written(above[0].Source, above[0].Target)}' only hands its objects on to " +
+                          "other maps and maps no member itself, so there is nothing to compare with. Declare a pair of base types that " +
+                          "maps members, or remove the attribute.";
+            }
+            else
+            {
+                refusal = "finds no base pair to restate on this mapper. A base pair is one whose SOURCE is a " +
+                          $"base class of '{source.ToDisplayString()}' and whose TARGET is a base class of " +
+                          $"'{target.ToDisplayString()}', declared on this same mapper. Declare it, or " +
+                          "remove the attribute — there is nothing for it to check.";
+            }
+
+            return false;
         }
 
-        /// <summary>Steps from <paramref name="derived" /> up to <paramref name="candidate" />; 0 if not a strict base.</summary>
-        private static int BaseDepth(ITypeSymbol derived, ITypeSymbol candidate)
+        /// <summary>
+        ///     Every map from <paramref name="source" /> to <paramref name="target" /> that was built, written for members of
+        ///     that pair included.
+        /// </summary>
+        private static List<MapMethodModel> MapsOf(List<MapMethodModel> methods, ITypeSymbol source, ITypeSymbol target)
         {
-            var depth = 0;
-            for (var t = derived.BaseType; t is not null; t = t.BaseType)
-            {
-                depth++;
-                if (SymbolEqualityComparer.Default.Equals(t, candidate))
-                {
-                    return depth;
-                }
-            }
+            var from = TypeNames.Identity(source);
+            var to = TypeNames.Identity(target);
+            return methods.FindAll(map => string.Equals(map.ParameterTypeFullName, from, StringComparison.Ordinal) &&
+                                          string.Equals(map.ReturnTypeFullName, to, StringComparison.Ordinal));
+        }
 
-            return 0;
+        /// <summary>Whether the pair is a <c>[MapDerivedType]</c> dispatch without a map of its own behind it.</summary>
+        private static bool OnlyDispatches(List<MapMethodModel> methods, ITypeSymbol source, ITypeSymbol target)
+        {
+            var maps = MapsOf(methods, source, target);
+            return maps.Count > 0 && maps.TrueForAll(map => map.DerivedTypeArms.Count > 0);
+        }
+
+        /// <summary>The base classes of <paramref name="type" />, the nearest first.</summary>
+        private static IEnumerable<ITypeSymbol> BaseClasses(ITypeSymbol type)
+        {
+            for (var t = type.BaseType; t is not null; t = t.BaseType) yield return t;
         }
 
         private static void ReportDrift(
-            MapMethodModel derived,
-            MapMethodModel baseModel,
-            ITypeSymbol derivedTgt,
-            ITypeSymbol baseTgt,
-            IReadOnlyCollection<string> overrides,
+            ComparedPair derived,
+            ComparedPair basePair,
+            List<(MapMethodModel Map, MapMethodModel Base)> restated,
+            HashSet<string> overrides,
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics)
         {
             var drifted = new List<string>();
             var dropped = new List<string>();
+            var admitted = new List<string>();
 
-            foreach (var baseMember in baseModel.Members)
+            foreach (var (map, ofTheBase) in restated)
             {
-                if (overrides.Contains(baseMember.TargetName, StringComparer.Ordinal))
-                {
-                    continue;
-                }
+                var values = ValuesByMember(map, derived.Members).ToDictionary(given => given.Member, given => given.Value, StringComparer.Ordinal);
+                foreach (var (member, value) in ValuesByMember(ofTheBase, basePair.Members))
+                    if (!values.TryGetValue(member, out var own))
+                    {
+                        // Mapped in the base, unmapped here. Usually an [MapIgnore] the base does not have — the
+                        // shape that quietly stops carrying a value.
+                        Add(dropped, member);
+                    }
+                    // Record equality catches everything the mapping actually does: the converter, the null
+                    // substitute, the When predicate, the source path. Comparing attribute text would not.
+                    else if (own != value)
+                    {
+                        Add(drifted, member);
+                    }
 
-                // A member the derived target REDECLARES (a `new` member of a different type) is a different
-                // member wearing the same name; comparing their mappings would be comparing two unrelated things.
-                if (!SameMemberType(baseTgt, derivedTgt, baseMember.TargetName))
-                {
-                    continue;
-                }
-
-                var derivedMember = derived.Members.FirstOrDefault(m =>
-                    string.Equals(m.TargetName, baseMember.TargetName, StringComparison.Ordinal));
-
-                if (derivedMember is null)
-                {
-                    // Mapped in the base, unmapped here. Usually an [MapIgnore] the base does not have — the
-                    // shape that quietly stops carrying a value.
-                    dropped.Add(baseMember.TargetName);
-                    continue;
-                }
-
-                // Record equality catches everything the mapping actually does: the converter, the null
-                // substitute, the When predicate, the source path. Comparing attribute text would not.
-                if (derivedMember != baseMember)
-                {
-                    drifted.Add(baseMember.TargetName);
-                }
-            }
-
-            if (drifted.Count == 0 && dropped.Count == 0)
-            {
-                return;
+                foreach (var member in ofTheBase.IgnoredMembers.Where(values.ContainsKey))
+                    Add(admitted, member);
             }
 
             var parts = new List<string>();
@@ -227,13 +259,24 @@ namespace DwarfMapper.Generator.Pipeline
                 parts.Add("does not map " + Join(dropped) + ", which the base pair maps");
             }
 
-            var first = drifted.Count > 0 ? drifted[0] : dropped[0];
+            if (admitted.Count > 0)
+            {
+                parts.Add("maps " + Join(admitted) + ", which the base pair ignores");
+            }
+
+            if (parts.Count == 0)
+            {
+                return;
+            }
+
+            var first = drifted.Concat(dropped).Concat(admitted).First();
+            var (here, there) = restated[0];
 
             diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.RestatedBaseDrift,
                 location,
-                $"'{derived.ParameterTypeFullName}' -> '{derived.ReturnTypeFullName}' declares [RestatesBase] but " +
+                $"'{here.ParameterTypeFullName}' -> '{here.ReturnTypeFullName}' declares [RestatesBase] but " +
                 string.Join(", and it ", parts) +
-                $". The base pair is '{baseModel.ParameterTypeFullName}' -> '{baseModel.ReturnTypeFullName}'. " +
+                $". The base pair is '{there.ParameterTypeFullName}' -> '{there.ReturnTypeFullName}'. " +
                 "Restate the base configuration here, or — if the difference is intended — say so with " +
                 "[RestatesBase(Overrides = new[] { \"" +
                 first +
@@ -241,7 +284,58 @@ namespace DwarfMapper.Generator.Pipeline
                 MemberName: first,
                 // Handed to the code fix so it copies from the pair the GENERATOR chose, rather than re-deriving
                 // the base-pair rule in a second place that is free to disagree.
-                SourcePair: baseModel.ParameterTypeFullName + "|" + baseModel.ReturnTypeFullName));
+                SourcePair: there.ParameterTypeFullName + "|" + there.ReturnTypeFullName));
+
+            void Add(List<string> names, string member)
+            {
+                // Each member once, though two maps of the pair can drift in it, and each in a way of its own. A member the
+                // derived target REDECLARES (a `new` member of a different type) is a different member wearing the same name;
+                // comparing their mappings would be comparing two unrelated things.
+                if (!overrides.Contains(member) &&
+                    !drifted.Concat(dropped).Concat(admitted).Contains(member, StringComparer.Ordinal) &&
+                    SameMemberType(basePair.Target, derived.Target, member))
+                {
+                    names.Add(member);
+                }
+            }
+        }
+
+        /// <summary>
+        ///     What <paramref name="map" /> gives each member of its target, in the order it does: through the constructor, under
+        ///     the name of the member the parameter sets, and then by itself - which stays, where it gives a member both.
+        /// </summary>
+        private static IEnumerable<(string Member, MemberMap Value)> ValuesByMember(MapMethodModel map, Dictionary<string, ISymbol> members)
+        {
+            return map.ConstructorArguments.Select(argument => (Member: SetBy(argument.TargetName), Value: argument))
+                .Concat(map.Members.Select(member => (Member: member.TargetName, Value: member)))
+                .GroupBy(given => given.Member, StringComparer.Ordinal)
+                .Select(given => (given.Key, ByWhatItMakes(given.Last().Value) with { TargetName = given.Key }));
+
+            // As the map itself has it (ConstructorDirectives.ParameterNamed): the member spelled like the parameter comes first, but
+            // no field comes before a property.
+            string SetBy(string parameter) => members
+                .Where(member => StringComparer.OrdinalIgnoreCase.Equals(member.Key, parameter))
+                .OrderByDescending(member => member.Value is IPropertySymbol)
+                .ThenByDescending(member => StringComparer.Ordinal.Equals(member.Key, parameter))
+                .Select(member => member.Key)
+                .FirstOrDefault() ?? parameter;
+        }
+
+        /// <summary>
+        ///     What <paramref name="value" /> gives its member, without what only says WHERE the value goes: that is a matter of the
+        ///     target's shape, and two targets of one hierarchy differ in it without a difference in the mapping. And without what
+        ///     only says how a call is written - the ending of a helper that the map has for itself, the cast that tells an overload
+        ///     from a closer one: the member is mapped as the other one's is.
+        /// </summary>
+        private static MemberMap ByWhatItMakes(MemberMap value)
+        {
+            return value with
+            {
+                ConverterMethod = GeneratedNames.WithoutEnding(value.ConverterMethod),
+                ConverterParameter = value.ConverterParameter is { } parameter ? parameter with { ArgumentCast = null } : null,
+                MustInitialize = false,
+                SourceReachesSourceType = false
+            };
         }
 
         private static string Join(List<string> names)
@@ -261,71 +355,31 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         internal static bool SameMemberType(ITypeSymbol baseTgt, ITypeSymbol derivedTgt, string memberName)
         {
-            var baseType = MemberTypeOf(baseTgt, memberName);
-            var derivedType = MemberTypeOf(derivedTgt, memberName);
-
-            return baseType is not null && derivedType is not null && SymbolEqualityComparer.Default.Equals(baseType, derivedType);
+            return TypesOf(baseTgt, memberName).Intersect(TypesOf(derivedTgt, memberName), SymbolEqualityComparer.Default).Any();
         }
 
-        private static ITypeSymbol? MemberTypeOf(ITypeSymbol type, string memberName)
+        /// <summary>
+        ///     The type of the member <paramref name="memberName" /> stands for: of a dotted name the one it begins with, which
+        ///     is put together from such names. For a constructor parameter that sets no member of its name, its own type, in
+        ///     each constructor that has one.
+        /// </summary>
+        private static IEnumerable<ITypeSymbol> TypesOf(ITypeSymbol type, string memberName)
         {
+            var name = memberName.Split('.')[0];
             for (var t = type; t is not null; t = t.BaseType)
-                foreach (var m in t.GetMembers(memberName))
+                foreach (var m in t.GetMembers(name))
                     switch (m)
                     {
-                        case IPropertySymbol p: return p.Type;
+                        case IPropertySymbol p: return [p.Type];
 
-                        case IFieldSymbol f: return f.Type;
+                        case IFieldSymbol f: return [f.Type];
                     }
 
-            return null;
-        }
-
-        /// <summary>Resolves a <c>global::</c>-rooted display name back to the symbol, within this compilation.</summary>
-        private static ITypeSymbol? ResolveByFqn(INamedTypeSymbol classSymbol, string fqn)
-        {
-            // The models carry display strings rather than symbols (they must stay value-equatable), so the check
-            // has to get back to symbols to ask about base chains and member types. Matching against the pairs the
-            // class itself declares keeps this to a small, local search rather than a compilation-wide lookup.
-            foreach (var (_, ac) in WithNonNullKey(classSymbol.GetAttributes(), a => a.AttributeClass))
-            {
-                if (ac.TypeArguments.Length != 2)
-                {
-                    continue;
-                }
-
-                foreach (var candidate in ac.TypeArguments)
-                    if (string.Equals(candidate.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                            fqn,
-                            StringComparison.Ordinal))
-                    {
-                        return candidate;
-                    }
-            }
-
-            foreach (var m in classSymbol.GetMembers().OfType<IMethodSymbol>())
-            {
-                if (m.MethodKind != MethodKind.Ordinary || m.Parameters.Length != 1)
-                {
-                    continue;
-                }
-
-                if (string.Equals(m.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                        fqn,
-                        StringComparison.Ordinal))
-                {
-                    return m.Parameters[0].Type;
-                }
-
-                if (string.Equals(m.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                        fqn,
-                        StringComparison.Ordinal))
-                {
-                    return m.ReturnType;
-                }
-            }
-
-            return null;
+            return type.GetMembers(WellKnownMemberNames.InstanceConstructorName)
+                .OfType<IMethodSymbol>()
+                .SelectMany(ctor => ctor.Parameters)
+                .Where(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal))
+                .Select(parameter => parameter.Type);
         }
 
         private static List<(ITypeSymbol Src, ITypeSymbol Tgt, HashSet<string> Overrides, LocationInfo? Loc)>

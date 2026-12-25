@@ -21,11 +21,237 @@ section must stay under 125,000 characters.
   and nothing reported it. The substitute is the more specific statement, so the skip now leaves that member alone,
   as it already did for `When =` and `[MapValue]` members. A null source now stores the substitute. Fix: if a
   mapper relied on the old result, remove that member's `NullSubstitute`.
+- **Under `ReferenceHandling = Preserve`, an update-into method keeps one target per source, as a create map does.**
+  `Update(src, dest)` created its reference context without the identity map. One source object reached through two
+  members became two target objects. A back-reference to the object being updated mapped copies of it until the depth
+  bound threw. Now both members get the same target, and a back-reference to the source is the destination instance
+  itself. Fix: if a caller relied on separate copies, do that update with a mapper that does not use `Preserve`.
+- **`[MapCollectionKey]` now merges by key under a null skip or a `When` predicate.** With `SkipNullSourceMembers`,
+  `[MapNullSkip]` or a `When` predicate on the same member, the update replaced the destination list with a copy of the
+  source list. That dropped every element the source did not mention and changed the list instance, and nothing
+  reported it. The keyed merge now runs under every guard, and a `When` predicate decides whether it runs at all. Fix:
+  if a mapper relied on the replacement, remove its `[MapCollectionKey]`.
+- **Under `OnCycle = SetNull`, a `[MapConstructor]` factory constructs every node of a recursive pair.** The body that
+  guards a cycle built the target with `new T { … }` and never called the factory. Whatever the factory set was lost on
+  every node, with no diagnostic, and a target without a usable constructor did not compile (CS7036 in the generated
+  file). The factory now constructs the target, as it already did by default and under `Preserve`. Fix: if a mapper
+  relied on the skipped factory under `SetNull`, remove its `[MapConstructor]`.
+- **A source collection with nullable elements, or a source dictionary with nullable values, gets its own helper.**
+  `List<string?>` and `List<string>` mapped to the same destination shared one generated helper, built for whichever
+  member was mapped first (`Dictionary<string, string?>` and `Dictionary<string, string>` likewise). After the plain
+  member, a null element of the nullable one reached the non-nullable destination without the null handling
+  `NullStrategy` asks for (`Throw` by default). The only sign, in either order, was CS8620 inside the generated file.
+  Each source now gets its own helper, and a null is handled as it already was when the nullable member was mapped
+  first or alone. Fix: if a mapper relied on the null passing through, make the destination element or value nullable
+  (`List<string?>`).
+- **Two nested types that differ in a nullable type argument get a map each.** `Holder<string?>` and `Holder<string>`
+  mapped to one destination shared one generated map, built for whichever member was mapped first; so did two
+  destinations such as `Box<string?>` and `Box<string>`, the elements of two lists, the cases of two C# 15 unions and
+  the nested types of a `[MapTo]` pair. After the plain member, the null inside the nullable one was stored in a
+  non-nullable destination without `DWARF070` (`DWARFR15` in the registry), and a null element of a list inside it was
+  copied where `NullStrategy` throws by default. The only sign, in either order, was CS8620 or CS8619 inside the
+  generated file. Each pair now has its own map and its own reports, and what is wrong with both is still said once.
+  Fix: if a mapper relied on the null passing through, make the destination nullable.
+- **A collection of structs is copied in one block only where mapping one element copies it field by field.** An
+  array, list, immutable array or span of two structs with the same layout was copied with `MemoryMarshal.Cast` in
+  place of the map built for one element, and the copy did not do what that map does. It copied an `[Obsolete]` member
+  that `IgnoreObsoleteMembers` leaves at its default, and a private field the map cannot reach. It bypassed property
+  accessors with a body (a `field` keyword setter that clamps, a property that stores into another field), the
+  constructor the map calls, and a conversion or pair-scoped directive for a nested struct. A pair the map refuses (a
+  get-only member, two names that differ only in case) was copied instead of reported. Nothing reported any of it. The
+  block copy now runs only where the element map writes every field from the field of the same name and does nothing
+  else. Elsewhere each element goes through that map, and a pair it refuses is refused in a collection too. Those
+  collections now take the element loop, which is slower. Fix: if a mapper relied on the block copy, mark the
+  collection member `[Reinterpret]`, which copies the bytes as instructed.
+- **An `[InlineArray]` struct mapped as an object is refused, with the new `DWARF121` (Error).** An inline array
+  declares one field, its first element, and the object map worked on that field alone. A map between an inline array
+  and another type copied element 0 (a public field) or nothing (the usual private `_e0`), and a plain struct mapped
+  into an inline array filled element 0 alone. It happened wherever DwarfMapper builds an object map: a mapping method,
+  `[GenerateMap]`, update-into, a member, a constructor parameter, a dictionary value, an optional member, the
+  elements of a collection that is not block-copied, a projection, and the `[MapTo]` registry. Nothing reported it.
+  One inline array type on both sides of a member is still assigned as it is, a conversion the mapper declares for the
+  pair is still used, and an array, list or span map of two inline arrays that line up is still block-copied whole.
+  Fix: declare a method on the mapper that takes the one inline array and returns the other (a `[MapTo]` pair moves
+  to a `[DwarfMapper]` class), or keep one inline array type on both sides.
+- **The `[MapTo]` registry refuses what it cannot write, instead of mapping it to an empty value.** It builds an
+  object with `new T { ... }` and assigns the writable members, and a destination with none went through without a
+  word. A nullable value that needs a conversion (`Kind?` to `KindDto?`, `long?` to `int?`, one struct's `Money?` to
+  another's `Price?`) arrived as `null` even when the source held one. A `DateTimeOffset` into a `DateOnly`, a
+  `TimeSpan` into a `TimeOnly`, a `KeyValuePair` into one of other types and a readonly struct arrived as their
+  default. It happened to members and to collection elements. Those are now `DWARFR05`, and such a type named in
+  `[MapTo(typeof(...))]` is `DWARFR01`. A read-only member beside writable ones was skipped in the same silence; it is
+  now the new `DWARFR18` (Error), the registry's `DWARF007`. What C# converts implicitly (`int?` to `long?`) still
+  maps. Fix: map the pair with a `[DwarfMapper]` class, which maps nullable values and takes a converter for the rest;
+  for `DWARFR18`, make the member settable or write `[MapIgnore]` on the source member.
+- **An `[AfterMap]` hook that takes a struct target by value is refused by every map that would call it (`DWARF023`).**
+  A declared map already said so. A `[GenerateMap]` pair, a nested member, a collection element and a `[MapDerivedType]`
+  dispatch left the hook out without a word, and the value it was to fix stayed as mapped. Take the target by `ref`, or
+  declare a parameter type the struct does not convert to. The report no longer withholds the whole mapper.
+- **Hooks run for nested objects under `ReferenceHandling = Preserve` and `OnCycle = SetNull` as they do by default.**
+  Under `Preserve` a `[BeforeMap]` or `[AfterMap]` hook ran for the object handed to the mapping method alone. It was
+  left out for every member, collection element and dictionary value below it, and nothing reported it: a validation did
+  not validate, and a member the hook fills stayed empty. Under `SetNull` the same happened to the before-hooks of
+  elements, dictionary values and objects whose type leads back to itself. Both kinds now run once for each object. An
+  object reached again under `Preserve` is not mapped again and runs none. Fix: if a mapper relied on the hook running
+  for the outermost object only, declare the hook for that object's type.
+- **A hook runs once for an object behind a `[MapDerivedType]` dispatch.** A hook that takes the base types applies to
+  the dispatch and to the map of each arm, and both ran it: twice for every object, three times behind a dispatch in a
+  dispatch. A hook that adds to a value added it twice. The map of the arm now runs it, together with the hooks declared
+  for the derived type, in the order the mapper declares them. The dispatch runs a hook only for an arm that leads to a
+  method written by hand. A C# 15 union map and the maps of its cases follow the same rule. Fix: if a mapper relied on
+  the second run, do the work twice in the hook.
+- **Under `ReferenceHandling = Preserve`, a target type and one that derives from it get an object each.** An `Order`
+  whose `Buyer` and `Payer` are the same `Customer`, mapped to a `CustomerDto` and to its base type `CustomerRef`, got one
+  `CustomerDto` for both, or two objects, depending on which member came first in the alphabet. The member of the base
+  type then held everything the derived type adds, and its own map did not run: a `[MapIgnore]` or a hook declared for it
+  had no effect. The same happened to one source array (`CustomerDto[]` as `CustomerRef[]`), and a `[MapDerivedType]`
+  dispatch handed out what another map had made of its source. Nothing reported it. Each target type now gets its own
+  object, and members of one target type still share theirs. Fix: if a mapper relied on the shared object, declare both
+  members with the same type.
+- **Under `ReferenceHandling = Preserve`, an object held twice is one target, also where a declared map converts it.** A
+  mapping method that another map calls opened an identity map of its own for each call. One object in two members or two
+  constructor arguments came out as two objects when a declared map converted it (with `AutoNest = false`), a
+  `[GenerateMap]` pair, a `[FlattenGraph]` map, a map of a struct that holds the object, or a `[MapDerivedType]` dispatch
+  whose arm is a declared map or a method written by hand. For the last two it happened in lists and dictionaries too, and
+  for every declared map in a span or an async stream. Nothing reported it. The maps one call leads to now share its
+  identity map, and a method written by hand behind a dispatch, with the hooks around it, runs once for each object. A
+  null that reaches such a map through a nullable member is now handed on, as a nested map does, where it was an
+  `ArgumentNullException`; `DWARF070` still reports it. Fix: if a mapper relied on separate objects, do that map with a
+  mapper that does not use `Preserve`.
+- **A struct nothing can be set of is converted or refused, instead of being mapped to its default.** A struct that holds
+  a value but has no settable member and no constructor that takes one (`JsonElement`, `Half`, a readonly struct with a
+  private constructor) was built as an empty object: `new JsonElement { }`, whatever the source held, with no diagnostic.
+  It happened to a member, a constructor argument, the elements of a collection, a span or an async stream, a declared
+  map, a `[GenerateMap]` pair, the element type of a projection and the nodes of a `[FlattenGraph]`. Such a struct is now
+  a value: a method of the mapper that takes the one type and returns the other converts it, or the type's own conversion
+  operator, which was not asked before. Without either the pair is `DWARF005` (`DWARF028` in a projection), also where a
+  read-only member of the same name made it `DWARF007` until now. An array or list of two such structs is refused like a
+  single one; `[Reinterpret]` still copies its bytes. A flattened graph refuses every node type it cannot fill, a number,
+  an enum, `string` and `object` included (`DWARF034`, an arm of a mixed graph `DWARF035`). A struct that an `[AfterMap]`
+  takes by `ref`, or that a `[MapConstructor]` factory builds, is still mapped. Fix: write a method on the mapper that
+  takes the source type and returns the struct.
+- **A `[MapProperty]` that names a member applies when a constructor parameter sets that member.** A parameter is matched
+  to its member without regard to case, but a directive reached the parameter only under the parameter's own name. For a
+  class with `Dst(string text)` and a get-only `Text`, `[MapProperty(nameof(Src.Other), nameof(Dst.Text))]` was dropped,
+  its `Use` with it, and `Text` got the source member of its own name. Nothing reported it. The parameter now takes the
+  directive under either name; two directives for one parameter are `DWARF011`, and one in a third spelling, which was
+  dropped as well, is `DWARF008`. A positional record, whose parameter and member are spelled alike, was not affected.
+  Fix: if a mapper relied on the dropped directive, remove it.
+- **Beside a member that is spelled as the constructor's parameter, one that differs in case alone is mapped by itself.** For
+  a class with `Dst(string text)`, a property `text` and a settable `Text`, both counted as set by the parameter: a
+  directive for `Text` was dropped by `.Map`, and without one `Text` stayed at its default, with nothing reported. It is
+  assigned now, and a map that has nothing for it is `DWARF001`. Fix: map the member, or name it in a `[MapIgnore]`.
+- **What a directive says of a member holds for the parameter that `NameConvention.Flexible` finds for it.** A query follows
+  the convention to a constructor's parameter: `first_name` sets `FirstName`. A `[MapIgnore]` for `FirstName` was dropped
+  there and is `DWARF079` or `DWARF028` now, as for a parameter `firstName`. A `[MapProperty]` for it, which was `DWARF008`
+  for a get-only member and applied after the constructor for a settable one, gives the parameter its value. A `required`
+  member is set in the initializer as well, where the generated file did not compile. Fix: give the parameter a source, or
+  mark a constructor without it `[DwarfMapperConstructor]`.
+- **A method a member names with `Use` is for the members that name it, wherever a value is converted.** A method named
+  with `Use`, or as a `[MapConstructor]` factory, is not taken for another member whose types it fits. Constructor
+  parameters matched by name, dotted targets and the leaves of a `[FlattenGraph]` node took it all the same, and every
+  member did when a `MapConfig` method named it: with a `string Mask(int)` named for one member, a record's `string`
+  parameter got the mask of its `int`, where a property of the same types got the number. When the method named is a
+  mapping method, its own `[MapIgnore]`, `[MapProperty]` and other directives also applied to every other member and
+  element of its pair, so what it leaves out was left out there too; they hold for the object it maps and for those of
+  the pair inside it. A factory could also make a record's parameter ambiguous (`DWARF013`). A conversion that had only such a method to go by is now `DWARF005`, as it already was for a
+  property. Fix: name the method on each member it is meant for, or on none; a method no `Use` names is found by its
+  types.
+- **A `Use` or a `[MapConstructor]` holds back the overload it means and no other.** Every method of the name was kept from
+  other members, so an `InDto Conv(In i)` beside the `string Conv(int i)` a member names was never asked for an `In`: the
+  object was mapped member by member, or it was `DWARF005`. Such a method is found by its types again, like every other
+  method of the mapper, and beside a map of the same types it is `DWARF013`. Fix: move a method that should not convert
+  anything by itself to another class.
+- **The method that is chosen for a value is the one that is called.** A converter that the mapper found by its types, or
+  that a `Use` names, was called by its name alone, and C# can find another method of that name closer to the value. Beside
+  `int Conv(Shape s)`, a member of a derived type got what `int Conv(Circle c, int digits = 2)` made of it, or a `params` or
+  a generic method, and nothing reported it. None of these is a converter for the member, and none is called any more. Fix:
+  where the other method is the one you want, give it the member's type as its only parameter and name it with `Use`.
+- **A map with further parameters follows what it says about its pair inside the object it makes as well, and each of two
+  dispatches for one pair follows its own.** A method that takes further parameters, `Map(User u, int tenant)`, was
+  followed for the user it is called with and for no user inside: a member that it ignores, renames or sets was mapped by
+  its name there, and nothing reported it. Of two `[MapDerivedType]` methods for one pair, the second took the directives
+  of the first for the arm of its own type. Both follow their own now, as a method that takes the source alone does. What
+  another mapping method of the mapper takes over on the way is mapped by that one, as before, with all that is in it.
+  Under `ReferenceHandling = Preserve` one object has one counterpart, so a mapper in which one call would map objects of
+  the pair in two ways, to different values, is refused (`DWARF032`). Fix: to have the directives for all of them, write
+  them for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`, `[MapProperty<TSource, TTarget>("…", "…")]`); to map
+  the objects inside without them, declare a mapping method for the pair that has none.
+- **`RequiredMapping = Both` asks every map the mapper declares.** A `[GenerateMap]` pair, a map of a collection or a
+  dictionary, a `[MapDerivedType]` method and the map of a union never reported a source member that nothing reads
+  (`DWARF039`), nor did a span or stream map whose elements are collections. A pair answers for itself now, a map of a
+  collection for its elements, a dispatch for its arms and a union map for its cases, unless the mapper declares a map for
+  those, which answers there. The report names the type the member belongs to. It is still a hint, so this concerns a
+  mapper that has raised `DWARF039` to an error. Fix: map the member, or accept it with `[MapIgnoreSource("…")]` on the
+  method or the mapper.
+- **`[MapIgnore]` holds for a member that a constructor sets.** The constructor was given the source's value for the
+  member all the same, in every form an ignore is written in (on the method, on the mapper, `[MapIgnore<TTarget>]`,
+  `MapConfig`, on the member itself), and nothing reported that the ignore did nothing. That is every member of a
+  positional record, and any member that a constructor parameter sets. The parameter of an ignored member is now left
+  out of the call and takes its default, and a constructor that can do without it is preferred to one that cannot. A
+  parameter without a default cannot be left out, so the ignore is refused with `DWARF079` (Error), which used to be
+  about `required` members alone. A `[MapProperty]` for the ignored member, under either of its two names, is `DWARF012`
+  as it is elsewhere. A projection can leave no argument out, so a member that its method or the mapper ignores is
+  refused there although the parameter has a default (`DWARF028`). Fix: give the parameter a default, map it from
+  another source member, or mark a constructor without it `[DwarfMapperConstructor]`. An ignore written for the whole
+  mapper but meant for one map belongs on the method of that map, or in `[MapIgnore<TTarget>("…")]`.
+- **A `[MapIgnore]` on the mapper holds where `.Map` meets a pair the mapper declares inside another object.** A member,
+  an element or a dictionary value of the pair is mapped by a method of its own where the declared one cannot be called:
+  under `ReferenceHandling = Preserve` and `OnCycle = SetNull`, and in every mode when the pair is declared by a method
+  that updates an object or takes further parameters. That method looked at the ignore only for a pair declared by a
+  partial method that takes the source alone, so for a `[GenerateMap]` pair and for the other methods it set the member
+  that the declared map leaves alone. Fix: if the nested object is meant to have the member, write the ignore for the
+  pairs it is about, `[MapIgnore<TTarget>("…")]`.
+- **`IgnoreObsoleteMembers` holds for a member that a constructor sets, and inside the objects of a projection.** The
+  option leaves an `[Obsolete]` member out of the map, but a constructor's parameter for such a member was given the
+  source's value all the same, by `.Map` and by `.Project`, and nothing reported it. Below its top level a projection
+  did not look at the option at all, and filled the member of a nested object that `.Map` leaves alone. Such a parameter
+  is now left out of the call and takes its default, and a constructor that can do without it is preferred to one that
+  cannot. A parameter without a default is refused (`DWARF079`), as is any in a projection, whose expression tree can
+  leave no argument out (`DWARF028`). Fix: give the parameter a default, name the member in a `[MapProperty]`, which maps
+  it all the same, or mark a constructor without the parameter `[DwarfMapperConstructor]`.
+- **A `When` guard on a member that is set while the object is built is refused with `DWARF050` (Error).** A guard leaves
+  an assignment out, and such a member has none: a constructor's parameter sets it, as with every member of a positional
+  record, or it is `init`-only or `required` and stands in the object initializer. For a constructor's argument the
+  guard was dropped without a report, and the source's value was passed although the predicate said no. For an
+  `init`-only or a `required` member the generated file did not compile (`CS8852`, `CS9035`). An update-into, which writes
+  into an object that is there, still guards a `required` member. Fix: remove the guard, or give the member an ordinary
+  setter and no parameter; a converter named with `Use` can decide by the value alone what is written.
+- **A `[MapProperty]` for a member that a `[MapConstructor]` factory sets is reported as a warning (`DWARF080`).** The
+  factory builds the object, so the generated map cannot write an `init`-only, `required` or read-only member
+  afterwards, and what the directive asks for is not done. It was reported only where the source happened to have a member
+  of the same name as well, as a hint. That hint stays one, and is now given for a read-only member too. Beside a
+  `[MapIgnore]` for the same member the directive is `DWARF012`, as it is elsewhere. Fix: bind the constructor's parameters
+  with `[MapProperty]` instead of naming a factory, let the factory take the value over itself, or put `[MapIgnore]` in
+  place of the directive.
 - **A `[MapConstructor]` factory that is itself a mapping method is refused where it leads back to its pair
   (`DWARF059`).** A factory constructs the target, and the map that calls it sets the members. A mapping method in that
   place, such as `partial NodeDto Make(Node n)` for `Node` to `NodeDto`, sets them as well, so with a `Node` that holds a
   `Node` every level down was mapped twice as often as the one above it. Fix: let the factory only construct the target,
   or remove the `[MapConstructor]` and the pair's `[GenerateMap]` and let the mapping method map the pair.
+- **`[MapShare]`, `[Reinterpret]` and `[MapDenseEnumKeys]` hold wherever the member's value comes from and whoever sets
+  the member, or are refused.** The first two did nothing, without a report, for a member that a constructor sets, for a
+  flattened one and for one that a mapping parameter fills; `[Reinterpret]` did nothing beside any `[MapProperty]` for its
+  member. `[MapDenseEnumKeys]` was an error there that did not say why. All three are followed now, so such a share hands
+  over the source's own object where it was copied, and such a block copy the bytes of an array whose elements were
+  converted one by one. What cannot be followed is an error (`DWARF104`, `DWARF022`, `DWARF105`) that says why: a parameter
+  left to its default, a member the `[MapConstructor]` factory sets, one put together from dotted targets, a `[MapProperty]`
+  with `Use`, `When`, `NullSubstitute` or `StringFormat` beside it, or two of the three directives for one member. Fix:
+  remove the directive where you want the copy the member had.
+- **`[RestatesBase]` compares what a constructor sets and what the base pair ignores too, and so reports drift it passed
+  over (`DWARF085`, Warning).** It read the members a map assigns and nothing else. A pair of positional records was never compared, a
+  `[MapIgnore]` of the base pair was not looked for in the derived one, a dotted target was left out, and of a derived
+  pair's `Map` and `Update` the first alone was checked. A base pair that only dispatches, a `[MapDerivedType]` map over
+  abstract types, has no member to compare; the attribute did nothing there, and is now refused with `DWARF084`. Fix:
+  restate what the message names, or list the member in `Overrides` when the difference is meant.
+
+### New diagnostics
+
+- `DWARF121` (Error) - an `[InlineArray]` struct cannot be mapped as an object.
+- `DWARF122` (Error) - a map of a type that hosts its own maps needs a method of the type that the mapper generated for it
+  cannot call. Such code did not compile before either.
+- `DWARFR18` (Error) - a source member of a `[MapTo]` pair matches a read-only destination member, so its value would
+  be lost.
 
 ### Changed
 
@@ -36,9 +262,30 @@ section must stay under 125,000 characters.
 - **Generated code:** one collection helper per container the generator builds. A source mapped to `List<T>`,
   `IList<T>` and `IReadOnlyList<T>` shares one helper instead of getting three identical ones, and likewise the set
   kinds and each immutable interface beside its concrete type. Behaviour is unchanged.
+- **Generated code:** a member whose type is proven immutable (an `ImmutableList<string>` on both sides) takes the source's
+  own object also where it is a constructor's argument, a flattened member or filled by a mapping parameter. There it was
+  copied, where every other member is shared without being asked.
+- **`DWARF106` (Info) names a method for a whole collection that is not called.** `List<Dto> Convert(List<Order> all)` has
+  the signature of a converter, and a method for one value is used by its signature. A collection is mapped element by
+  element all the same, which nothing said. The hint names the method and, where a `[MapProperty]` can name a converter, the
+  way to have it called. What is mapped does not change.
 
 ### Fixed
 
+- **A null stays null in a nullable struct whose type converts from a reference.** A null `string? Id` mapped to a
+  `UserId? Id`, where `UserId` declares `implicit operator UserId(string)`, came out as `UserId(null)`: C# passed the
+  `null` in the generated conditional to that operator. Any implicit operator of the struct that takes a reference or a
+  nullable value did it, whether or not the map used it. Members, constructor arguments, mapping parameters, flattened
+  and unflattened members and the nodes of a `[FlattenGraph]` were affected; collections, dictionaries and projections
+  were not. The null now stays null, as documented, and no operator is called for it.
+- **A converter the mapper declares for a nullable struct pair is no longer refused by the attempts it replaces.**
+  With `[AutoNest(false)]`, a `Money? Price` mapped to a `MoneyDto? Price` through `MoneyDto? Conv(Money? m)` got
+  `DWARF005` twice and no code: the pair was first tried unwrapped (`Money` to `MoneyDto`), and those failed
+  attempts were still reported after `Conv` had been adopted for the pair as written. Their reports are now
+  withdrawn once a converter maps the pair; a pair that nothing converts is reported as before.
+- **`DWARF100` is no longer reported beside the error of the pair it describes.** An array member whose element pair
+  was refused, such as a struct pair under `[AutoNest(false)]` (`DWARF005`), also got the hint that it "takes the
+  element-by-element copy". The hint is now given once the element pair maps, as the span map already did.
 - **A release candidate's GitHub Release is marked as a pre-release.** The release workflow created every GitHub
   Release as a full release, so v1.1.0-rc.1 showed as the repository's latest release while nuget.org listed it as
   a pre-release (that Release was corrected by hand). A version with a pre-release part, such as 1.2.0-rc.1, now
@@ -51,11 +298,164 @@ section must stay under 125,000 characters.
   source. The map now keeps every target of a source and each lookup asks for its own type: members of the same
   target type still share one instance, and cycles are still rebuilt. Code generated by earlier versions keeps
   working against this runtime; regenerating it is what fixes the cast.
+- **`NullSubstitute` and `StringFormat` apply where a constructor sets the member.** For a positional record, or any member
+  that a constructor parameter sets, both were dropped: a null reached a parameter that forbids one, with a `DWARF070`
+  that recommends the very `NullSubstitute` already written, and a number came out as the default text or through
+  whatever method of the mapper takes an `int` and returns a `string`. They now apply to the argument as they do to a
+  member, with the same checks (`DWARF049`, `DWARF073`). `KeepDefault` on such a member accepts nothing and is `DWARF116`.
+- **A `StringFormat` on a dotted target is refused with `DWARF045`**, as `When` and `NullSubstitute` are. It was dropped
+  without a report, and the member got whatever conversion its two types have. A `KeepDefault` there without a guard is
+  `DWARF116`.
+- **A `NullSubstitute` for a value that is never null is `DWARF049`.** For an `int` source it was written as
+  `source.Count ?? 5`, which does not compile (`CS0019` in the generated file).
 - **A `Use` is checked against the overload C# calls.** The first overload declared that takes the member and gives what
   the destination holds was accepted, while the call in the generated file goes to the closest one. Where that one gives
   something else, the generated file did not compile (`CS0029`); it is `DWARF014` now.
+- **A converter runs although another method of its name fits the value more closely.** The call was written by the name
+  alone. Beside a closer method that gives something else, or nothing, the generated file did not compile (`CS0029`), nor
+  beside one that is as close (`CS0121`), nor in a mapper whose `[GenerateMap]` pairs, all called `Map`, take a type and
+  one derived from it. A map that shares its name with the method that converts for it, `partial string Map(int n)` beside
+  `string Map(long n)`, compiled and called itself, so every value ended in an `InsufficientExecutionStackException`.
+- **`IgnoreObsoleteMembers` asks the member that a name means.** A member declared `new` was left out for an `[Obsolete]` one
+  that it hides, and a public one for a private `[Obsolete]` one of its name further down, so its value was not mapped and
+  nothing reported it. An `[Obsolete]` member that an interface inherits from another is left out now like one of its own:
+  a map into the interface was refused for it (`DWARF007`), and one out of it had to read it (`DWARF039`).
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
+- **A settable member is mapped behind a `[MapConstructor]` factory whatever a field is called.** For a class with a
+  `private readonly` field or a constant `items` and a property `Items`, the source's `Items` was left out, with nothing
+  reported: a field that only the constructor can set was taken for the property of that name in another case.
+- **A projection initializes a `required` member that a constructor parameter sets.** C# wants such a member in the
+  object initializer too, unless the constructor says `[SetsRequiredMembers]`. `.Map` wrote it there and `.Project` did
+  not, so the generated file did not compile (`CS9035`), for the projected type and for one nested in it.
+- **A recursive map can share its name with a map that updates an object.** `partial NodeDto Map(Node n)` beside
+  `partial void Map(Node n, NodeDto t)`, with a `Node` that holds a `Node`, did not compile: the generator wrote a second
+  `private partial` method nobody declared (`CS0759`). The same happened beside a map with a parameter of its own
+  (`CS0111`, `CS0121`) and to a stream map held by a member or a list (`CS0759`, `CS1503`). A map that `DWARF001` refuses
+  is now called by its own name, so the other maps no longer add `CS0103` to its error. The elements of a span map and a
+  stream map share one context per call whether or not the name of their map is overloaded.
+- **Two maps no longer hand an object back and forth.** An arm of a `[MapDerivedType]` dispatch could be mapped by
+  another dispatch whose arm was mapped by this one: `[MapDerivedType<Dog, DogDto>]` on both `DogDto One(IPet)` and
+  `DogDto Two(IBark)` was enough, and so was a dispatch over `Dog` beside one over `Animal` that both return `PetDto`.
+  Two maps of one enum, number or text under two names used each other in the same way. The build was clean and no object
+  ever got through. An arm now uses another dispatch only when that one is declared for the arm's own source type or gives
+  it a more derived target; what is left is a map of its own. An arm is also no longer handed to a dispatch that has an arm
+  for some of its objects only, or for none, and throws for the rest, and dispatches that share an arm can stand beside a
+  map declared for it (`DWARF013` before).
+- **A map of a number, text or enum does the conversion it is declared for.** It used another map of the mapper that takes
+  a wider type or gives a narrower one: beside `string Two(int)`, `string One(char)` gave `"97"` for `'a'`, and beside
+  `float Two(string)`, `double One(string)` gave what a `float` can hold. A method written by hand is still used.
+- **A dictionary whose key and value both lead to a recursive map compiles.** A `Dictionary<Node, Section>`, where `Node`
+  holds a `Node` and `Section` a `List<Node>`, called the map of the value (or of the key, the other way round) without the
+  depth counter that map takes (`CS7036` in the generated file).
+- **Under `ReferenceHandling = Preserve`, a map can call a `[MapDerivedType]` dispatch over siblings.** A member held by a
+  dispatch with an arm for an `Oak` and one for an `Elm`, neither target derived from the other, did not compile (`CS8506`).
+  Nor did a member mapped by another method of the dispatch's name: its call was turned to the dispatch (`CS1503`).
+- **A `[BeforeMap]` or `[AfterMap]` hook runs although another method of its name fits the map more closely.** The hook
+  was called by its name alone, and C# chose among the methods of that name by the map's own types. Of two hooks
+  `Finish(Animal, AnimalDto)` and `Finish(Dog, DogDto)` the second ran twice for a `Dog` and the first never; a plain
+  method `Finish(Dog, DogDto)` ran in place of the hook. Nothing reported it. Two hooks neither of which fits better were
+  a `CS0121` in the generated file, and a hook called `Map` beside a `[GenerateMap]` pair called the generated map without
+  end. The call now writes the types the hook declares where its name is shared.
+- **An `[AfterMap]` hook runs on a `readonly` struct or a C# 15 union it takes by value, and through an `in` parameter.**
+  Nothing it does could be lost there. A declared map refused it (`DWARF023`), every other map left it out.
+- **Under `ReferenceHandling = Preserve`, a second reference to a source mapped to a struct gets the mapped value.** The
+  map kept the struct before it was filled, and what it kept is a copy: with one `Body` in `A`, `B` and a list, `A` was
+  right, and `B` and the list elements were the struct's default, with no diagnostic. A struct filled through its
+  constructor or `init` properties alone was right. A cycle through such a struct was cut by the same empty copy; it is
+  reconstructed now, because the list, array, dictionary or class that holds the struct closes it. Only a cycle through
+  immutable collections and structs alone cannot be built, and throws `DwarfMappingDepthException`.
+- **Under `OnCycle = SetNull`, an update-into method cuts a cycle where the create map cuts it.** Its reference context
+  had no on-stack guard behind it. A back-reference to the object being updated, or any other cycle below the update,
+  ran to `DwarfMappingDepthException` instead of being set to null. The update's own source is now on the stack from
+  the start.
+- **Under `OnCycle = SetNull`, a method whose source or destination is a struct cuts the cycles below it.** The context
+  that method created had no on-stack guard, so a cycle in one of its members ran to `DwarfMappingDepthException`
+  instead of being set to null. No diagnostic said so when the source was the struct. A pair with a struct destination
+  still falls back to the depth bound itself (`DWARF108`), but every pair below it with a reference source and a
+  reference destination now cuts its cycles.
+- **A `[MapConstructor]` factory beside an unflatten target (`[MapProperty("City", "Address.City")]`) no longer throws.**
+  The map wrote `Address.City` straight after the factory call and threw `NullReferenceException` when the factory left
+  `Address` null. The intermediate is now created first when it is null, as it already was without a factory. An
+  intermediate the factory did create is kept.
+- **`[MapDenseEnumKeys]` with a nullable reference value no longer warns in the generated file.** A
+  `Dictionary<Platform, string?>` into slots that admit null raised CS8620, because the generated helper declared its
+  parameter as `Dictionary<Platform, string>`. A generic inline array such as `Buf3<string?>` also raised CS8619. The
+  helper now declares both types with their annotations, and a plain and a nullable source each get their own helper.
+- **`[FlattenGraph]` from a dictionary into an array compiles.** `Dictionary<string, Node> Entries` flattened into
+  `NodeDto[] Nodes` gave CS1503 twice in the generated file, with or without `[MapDerivedType]`: the array wrapper took
+  an `IEnumerable<Node>` where the walk takes the dictionary. Into a `List<NodeDto>` it already worked.
+- **`DWARF081` no longer compares maps of two different pairs.** One mapper reaching `Holder<string>` and another
+  reaching `Holder<string?>` were reported as one pair mapped two ways.
+- **`RequiredMapping = Both` checks every span and async-stream method.** Two methods over the same element types share
+  the element's map, and only the first was checked for source members nothing reads: a `[MapIgnoreSource]` on that one
+  hid the member for the other. Nullable struct elements (`ReadOnlySpan<Src?>`) were not checked at all. Both now report
+  `DWARF039`.
+- **`DWARF039` no longer names a member that a constructor reads.** In a span map, a stream map and a projection, an
+  element that is built through its constructor, as every positional record is, was reported as leaving unread the
+  members its parameters take.
+- **A `[MapDerivedType]` method with a mapping parameter after the source is refused by name (`DWARF003`).** It was left
+  to the compiler (`CS0759` and `CS8795` in the generated file), as the map of a collection was before.
+- **The `[MapTo]` registry reports a nested pair it cannot map once.** Every further member that needed the pair repeated
+  the same report at the same place.
+- **A conversion operator of a generic type no longer warns in the generated file.** A `Wrapper<string>` and a
+  `Wrapper<string?>` member converted by the same operator shared one generated call, typed for `Wrapper<string>`
+  (CS8620), and an operator returning `Box<string?>` was called through a method returning `Box<string>` (CS8619).
+- **A conversion operator that returns a nullable reference no longer warns in the generated file.** Calling
+  `implicit operator string?(UserId id)` was CS8600 and CS8603 there, even for a `string?` member. Into a
+  destination that forbids null the operator is now reported as `DWARF107`, as a converter method is.
+- **A null on its way into a conversion operator is handled as it is for a converter method.** The operator was given
+  the null with nothing said: a null `string?` mapped through `implicit operator Tag(string text)` reached the operator,
+  which usually threw on it, even for a `Tag?` that could hold the null. Where the destination is a nullable reference
+  the null now stays null and the operator is not called; where it is not nullable the member is reported as
+  `DWARF070`. An operator whose own parameter is nullable is still given the null.
+- **`DWARF070` covers a converter into a value type.** `string? Count` into `int Count` through your own
+  `static int Parse(string text)` was CS8604 inside the generated file, on a member, an element, a dictionary value,
+  a constructor argument or a mapping parameter. It is now reported at the mapper, as it already was for a converter
+  into a reference type.
+- **`DWARF070` covers an unflattened member (`[MapProperty("City", "Address.City")]`).** A nullable source there was
+  CS8601 inside the generated file, or CS8604 through a converter.
+- **A `[MapDerivedType]` arm over a C# 15 union takes the case as the union declares it.** An attribute cannot write
+  `Holder<string?>`, so an arm naming `Holder<string>` mapped that case as if its value could not be null, without
+  `DWARF070`. An arm's target case had the same gap, with CS8620 in the generated file.
+- **A `[MapDerivedType]` method whose parameter is named with a keyword compiles under `ReferenceHandling = Preserve`.**
+  `AnimalDto Map(Animal @class)` was repeated without the `@` in the private copy of the dispatch that a member's
+  mapping calls, so the generated file did not parse.
+- **A `KeepDefault = true` with no guard is reported (`DWARF116`) beside a shared or densely filled member too.** It is
+  accepted for a default that nothing leaves in place, and was passed over where the value is not converted.
+- **`[RestatesBase]` no longer refuses pairs that are declared, or reports members that agree.** An `Update` beside a
+  `Map` made the base pair ambiguous with itself, and a map with a mapping parameter or only an `Update` was "not
+  declared". Either was `DWARF084`, an error, so the mapper got no code at all. A member that one target assigns and the
+  other takes through its constructor was `DWARF085` ("does not map"), although both maps gave it the same value. And a
+  pair whose own map is refused is no longer called undeclared beside the error that says why.
+- **A projection compiles where the object of a member has a member named with a keyword.** `@class` was written as `class`
+  in the initializer of such an object, and the generated file did not parse.
+- **A projection that ignores a `required` member is refused with `DWARF079`**, as a map is. It left the member out of the
+  initializer, and the only sign was CS9035 inside the generated file.
+- **A type that hosts its own maps can use its own methods in them.** `[GenerateMap]` on a DTO generates a mapper of its
+  own beside it, and that mapper called the DTO's converters, `When` guards, `[MapValue]` providers, factories, hooks and
+  `[ProvidesMap]` methods by their bare names, which mean nothing in another class: CS0103 in the generated file. They are
+  called through the DTO now. One that is not `static`, or not at least `internal`, is refused with `DWARF122`. A partial
+  method of the DTO is no longer written into the generated mapper (CS0759).
+- **A converter whose name is a keyword converts the elements of a collection.** `static string @class(int value)` worked
+  for a member, and for a list, an array, a dictionary key or a dictionary value it was called without the `@`, so the
+  generated file did not parse.
+- **A `When` guard is checked against the overload C# calls.** `string Check(Order o)` beside `bool Check(object o)` was
+  accepted and gave CS0029 inside the generated file. It is `DWARF050` now.
+- **A partial method with both halves written by hand is not implemented again.** It got a second body in the generated file
+  (CS0757). It is a method like any other now, and converts what it converts.
+- **A method makes the collection that only a method can make.** `string` to `List<string>`, or a `SortedSet<T>`, was
+  `DWARF027` beside a method on the mapper with exactly those types, unless a member named it with `Use`; for a `string[]`
+  the same method was used. It is used for both now, and so is a map declared for a type that is a collection too.
+- **A map from `int?` to an array by a method that takes `int` is refused.** `partial string[] Map(int? n)` beside
+  `string[] Digits(int n)` gave CS1503 inside the generated file. It is `DWARF117` now, as for a single value.
+- **Arrays of arrays of arrays compile.** A `long[][][]` made from an `int[][][]`, and an `IEnumerable<long[]>` made from a
+  `List<int[]>`, were created with the size in the wrong brackets (`new long[][][n]`): CS0178 and CS1586 inside the generated
+  file.
+- **Each `[FlattenGraph]` walk goes by its own directive.** Two methods of a mapper that flatten the same nodes shared one
+  walk. With `[MapDerivedType]` arms of its own the second method used those of the first: it made the first one's DTOs, or
+  threw `ArgumentException` for a node it has an arm for. And where one starts from a `Node` and the other from a
+  `List<Node>`, on two methods or on one, the generated file did not compile (CS1503).
 
 ## [1.1.0-rc.1] - 2026-12-06
 

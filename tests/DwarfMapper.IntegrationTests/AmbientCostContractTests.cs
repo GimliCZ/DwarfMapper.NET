@@ -172,6 +172,8 @@ namespace DwarfMapper.IntegrationTests
                     var key = new object();
                     ctx.SetReference(key, new object());
                     ctx.TryGetReference(key, out _);
+                    ctx.SetReferenceAs(key, "target");
+                    ctx.TryGetReference<string>(key, out _);
                 },
                 10_000);
 

@@ -54,5 +54,63 @@ namespace DwarfMapper.Generator.Tests.Core
         {
             Assert.False(GeneratedNames.IsUserConv("MapFlat"));
         }
+
+        /// <summary>
+        ///     What the operator says about null is the END of the name, after the hash: a user type called
+        ///     <c>Tag_takesNull</c> or <c>Tag_orNull</c> sits before it and says nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("Tag_To_String_0123abcd", true, false)]
+        [InlineData("Tag_To_String_0123abcd" + GeneratedNames.TakesNull, false, false)]
+        [InlineData("Tag_To_String_0123abcd" + GeneratedNames.OrNull, true, true)]
+        [InlineData("Tag_To_String_0123abcd" + GeneratedNames.TakesNull + GeneratedNames.OrNull, false, true)]
+        [InlineData("Tag_takesNull_To_Tag_orNull_0123abcd", true, false)]
+        public void The_end_of_an_operator_s_name_says_what_it_does_with_null(string rest, bool forbidsNull, bool mayReturnNull)
+        {
+            var name = GeneratedNames.UserConv + rest;
+
+            Assert.Equal(forbidsNull, GeneratedNames.IsUserConvForbiddingNull(name));
+            Assert.Equal(mayReturnNull, GeneratedNames.IsNullableUserConv(name));
+        }
+
+        /// <summary>
+        ///     Which map has a helper for itself is the END of the helper's name as well. A type of the user's that is called
+        ///     like it stands before the hash of the pair, and a method of the user's is no helper.
+        /// </summary>
+        [Theory]
+        [InlineData(null, "")]
+        [InlineData("Map_inside0123abcd", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_0123ABCD", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_inside_0123ABCD", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_inside0123abcd_0123ABCD", "")]
+        [InlineData(GeneratedNames.ObjectMap + "Tag_Tag_0123ABCD_inside0123abcd", "_inside0123abcd")]
+        [InlineData(GeneratedNames.Collection + "0123abcd_inside0123abcd", "_inside0123abcd")]
+        [InlineData(GeneratedNames.Dictionary + "0123abcd", "")]
+        public void The_end_of_a_helper_s_name_says_which_map_has_it_for_itself(string? name, string ending)
+        {
+            ArgumentNullException.ThrowIfNull(ending);
+
+            Assert.Equal(ending, GeneratedNames.EndingOf(name));
+            Assert.Equal(name?[..^ending.Length], GeneratedNames.WithoutEnding(name));
+        }
+
+        [Fact]
+        public void The_ending_a_map_gives_its_helpers_is_the_one_read_from_their_names()
+        {
+            var ending = GeneratedNames.EndingFor("Demo.M.Short(Demo.User)");
+
+            Assert.Equal(ending, GeneratedNames.EndingOf(GeneratedNames.ObjectMap + "Tag_Tag_0123ABCD" + ending));
+            Assert.NotEqual(ending, GeneratedNames.EndingFor("Demo.M.Short(Demo.User, int)"));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("MapFlat")]
+        [InlineData("Map" + GeneratedNames.OrNull)]
+        public void A_name_that_is_not_an_operator_s_says_nothing_about_null(string? name)
+        {
+            Assert.False(GeneratedNames.IsUserConvForbiddingNull(name));
+            Assert.False(GeneratedNames.IsNullableUserConv(name));
+        }
     }
 }

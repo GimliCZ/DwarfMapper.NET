@@ -52,14 +52,14 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
-            // Same shared-context rule as the async-stream emission above (see EmitElementContext): a
+            // Same shared-context rule as the async-stream emission above (see EmitContextLocal): a
             // ctx-carrying element converter gets ONE DwarfRefContext for the whole call, so two span slots
             // holding the same source object land the SAME target instance under Preserve. Without it the call
             // below is missing the converter's required (ctx, depth) tail: CS7036 in the generated file (B33).
             var elem = method.ElementMember;
             if (elem.ConverterMethod is not null && elem.ConverterNeedsDepthCtx)
             {
-                EmitElementContext(sb, method, indent);
+                EmitContextLocal(sb, method, indent);
             }
 
             sb.Append(indent).Append("    for (int __i = 0; __i < ").Append(src).AppendLine(".Length; __i++)");
@@ -69,7 +69,7 @@ namespace DwarfMapper.Generator.Pipeline
             // (null → null, value → converter → re-wrapped), never handed bare to a synthesized helper's
             // non-nullable parameter (that was CS1503 in the consumer's build; nobody had ever declared
             // Span<P?> in the corpus before). ", __dwarf_ctx, 0" replaces the shared helper's own "ctx, depth +
-            // 1" tail: the context local this method's own body declares (see EmitElementContext above) is
+            // 1" tail: the context local this method's own body declares (see EmitContextLocal above) is
             // named __dwarf_ctx, and a span element is always a fresh depth-0 call, exactly like the
             // async-stream loop's element converter call just above in this file.
             var elemNh = elem.NullHandling;
@@ -93,21 +93,15 @@ namespace DwarfMapper.Generator.Pipeline
             sb.Append(indent).Append("        ").Append(dst).Append("[__i] = ")
                 .Append(CollectionConverter.ElementExpr(
                     needsLocal ? "__item" : src + "[__i]",
-                    elem.EmitConverterMethod,
+                    elem.Converter,
                     elemNh,
                     method.SpanTargetElementFullName,
-                    elem.ConverterNeedsDepthCtx,
                     elem.SourceIsNullableRef,
                     ", __dwarf_ctx, 0",
                     // Round 29 T0.2b review fix round 1: __i is always in scope in this inline loop (unlike
                     // several CollectionConverter target shapes, which is why this argument is opt-in), so a
                     // ThrowIfNull element here can always name which index was null.
-                    "__i",
-                    // Round 29 T2.9: the user-declared-converter half of the forgiveness decision, resolved at
-                    // the span endpoint's own resolution site (MapperExtractor.Phases) and carried here on the
-                    // element MemberMap, exactly as SourceIsNullableRef is.
-                    elem.ConverterParamIsNonNullableRef,
-                    elem.ConverterReturnIsNullableRef))
+                    "__i"))
                 .AppendLine(";");
 
             if (needsLocal)

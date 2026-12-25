@@ -130,6 +130,15 @@ namespace DwarfMapper.Generator.Core
         }
 
         /// <summary>
+        ///     The name of the method <paramref name="call" /> calls, as its symbol has it. A method of a type that hosts its
+        ///     maps is called through the type (<c>global::Demo.OrderDto.@class</c>), and is looked for, and spoken of, by name.
+        /// </summary>
+        public static string MethodOf(string call)
+        {
+            return Unescaped(call.Substring(call.LastIndexOf('.') + 1));
+        }
+
+        /// <summary>
         ///     The same, for a dotted member PATH — every segment independently.
         /// </summary>
         /// <remarks>

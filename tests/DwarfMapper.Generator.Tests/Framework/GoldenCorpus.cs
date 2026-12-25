@@ -768,6 +768,453 @@ namespace DwarfMapper.Generator.Tests.Framework
                                                    public partial ChildDto ToChildDto(Child c);
                                                }
                                                """, "DwarfGenerator");
+
+            // An update-into method under reference handling (round 37, E-08 and E-08b). The update builds its context in
+            // the mapper's mode and puts its own root in it: Preserve registers the destination being updated, SetNull
+            // enters the source. A struct source gets the SetNull context with no entry, and a create map between two
+            // structs still builds that context for the pairs below it. The corpus had no update-into under either mode,
+            // so the two root lines were pinned nowhere: the mutation run over the fix left their text alive.
+            yield return ("UpdateIntoReferenceModes", """
+                                                      #nullable enable
+                                                      using System.Collections.Generic;
+                                                      using DwarfMapper;
+                                                      namespace Demo;
+                                                      public class Folder { public string Name { get; set; } = ""; public List<Doc> Docs { get; set; } = new(); }
+                                                      public class Doc { public int Id { get; set; } public Folder? Owner { get; set; } }
+                                                      public class FolderDto { public string Name { get; set; } = ""; public List<DocDto> Docs { get; set; } = new(); }
+                                                      public class DocDto { public int Id { get; set; } public FolderDto? Owner { get; set; } }
+                                                      public struct Wrap { public Folder? Head { get; set; } }
+                                                      public class WrapDto { public FolderDto? Head { get; set; } }
+                                                      public struct WrapValue { public FolderDto? Head { get; set; } }
+                                                      [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                                                      public partial class MP
+                                                      {
+                                                          public partial FolderDto Map(Folder f);
+                                                          public partial void Update(Folder f, FolderDto d);
+                                                      }
+                                                      [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                                      public partial class MS
+                                                      {
+                                                          public partial FolderDto Map(Folder f);
+                                                          public partial void Update(Folder f, FolderDto d);
+                                                          public partial void UpdateWrap(Wrap w, WrapDto d);
+                                                          public partial WrapValue MapWrap(Wrap w);
+                                                      }
+                                                      """, "DwarfGenerator");
+
+            // OnCycle = SetNull on a recursive pair built through a constructor: two named arguments and three members
+            // left for the object initializer (round 37). The mutation run over E-03, which re-indented this part of the
+            // guarded body, found it covered but pinned by no golden case: dropping an argument name, the line break
+            // before the initializer, an indentation or the comma after an initializer member changed no test result.
+            yield return ("SetNullConstructorArguments", """
+                                                         #nullable enable
+                                                         using DwarfMapper;
+                                                         namespace Demo;
+                                                         public class Node { public int Id { get; set; } public string Name { get; set; } = ""; public int V { get; set; } public string Note { get; set; } = ""; public Node? Next { get; set; } }
+                                                         public class NodeDto
+                                                         {
+                                                             public NodeDto(int id, string name) { Id = id; Name = name; }
+                                                             public int Id { get; }
+                                                             public string Name { get; }
+                                                             public int V { get; set; }
+                                                             public string Note { get; set; } = "";
+                                                             public NodeDto? Next { get; set; }
+                                                         }
+                                                         [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                                         public partial class M { public partial NodeDto Map(Node n); }
+                                                         """, "DwarfGenerator");
+
+            // A [MapConstructor] factory beside an unflatten target, in the default mode (round 37, E-04). The factory
+            // branch of the default body wrote `__dwarf_target.Address.City` straight after the factory call and threw
+            // NullReferenceException when the factory left Address null; it now creates the intermediate first, after
+            // the member loop. No golden case had a factory and an unflatten target on one pair.
+            yield return ("ConstructorFactoryUnflatten", """
+                                                         #nullable enable
+                                                         using DwarfMapper;
+                                                         namespace Demo;
+                                                         public class Order { public int Id { get; set; } public string City { get; set; } = ""; }
+                                                         public class AddressDto { public string City { get; set; } = ""; public string Zip { get; set; } = ""; }
+                                                         public class OrderDto { public int Id { get; set; } public string Tag { get; set; } = ""; public AddressDto? Address { get; set; } }
+                                                         [DwarfMapper]
+                                                         [GenerateMap<Order, OrderDto>]
+                                                         [MapConstructor<Order, OrderDto>(nameof(Create))]
+                                                         [MapIgnore<OrderDto>(nameof(OrderDto.Tag))]
+                                                         [MapProperty<Order, OrderDto>(nameof(Order.City), "Address.City")]
+                                                         public partial class M
+                                                         {
+                                                             private static OrderDto Create(Order o) => new OrderDto { Tag = "made" };
+                                                         }
+                                                         """, "DwarfGenerator");
+
+            // Deferred members under OnCycle = SetNull (round 37). The create map of a recursive pair writes its When
+            // member after construction, inside the guard; the update-into writes its When-guarded recursive member
+            // with the context and depth 0. The mutation run over E-04, which touched both calls, found their text
+            // pinned by no golden case: an empty indentation, or an empty depth argument, changed no test result.
+            yield return ("SetNullDeferredMembers", """
+                                                    #nullable enable
+                                                    using DwarfMapper;
+                                                    namespace Demo;
+                                                    public class Node { public int V { get; set; } public string? Label { get; set; } public Node? Next { get; set; } }
+                                                    public class NodeDto { public int V { get; set; } public string? Label { get; set; } public NodeDto? Next { get; set; } }
+                                                    [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                                    public partial class M
+                                                    {
+                                                        private static bool Labelled(Node n) => n.Label is not null;
+                                                        private static bool Linked(Node n) => n.Next is not null;
+                                                        [MapProperty(nameof(Node.Label), nameof(NodeDto.Label), When = nameof(Labelled))]
+                                                        public partial NodeDto Map(Node n);
+                                                        [MapProperty(nameof(Node.Next), nameof(NodeDto.Next), When = nameof(Linked))]
+                                                        public partial void Update(Node n, NodeDto d);
+                                                    }
+                                                    """, "DwarfGenerator");
+
+            // A plain and a nullable-element source of one shape, mapped to one destination (round 37, C-01). The
+            // helpers were named on the plain type, so the member mapped first wrote one helper for both. No golden
+            // case had the two side by side: every corpus source of a shape carried one annotation.
+            yield return ("CollectionHelperPerNullableSource", """
+                                                               #nullable enable
+                                                               using System.Collections.Generic;
+                                                               using DwarfMapper;
+                                                               namespace Demo;
+                                                               public class Src
+                                                               {
+                                                                   public List<string> A { get; set; } = new();
+                                                                   public List<string?> B { get; set; } = new();
+                                                                   public Dictionary<string, string> C { get; set; } = new();
+                                                                   public Dictionary<string, string?> D { get; set; } = new();
+                                                               }
+                                                               public class Dst
+                                                               {
+                                                                   public List<string> A { get; set; } = new();
+                                                                   public List<string> B { get; set; } = new();
+                                                                   public Dictionary<string, string> C { get; set; } = new();
+                                                                   public Dictionary<string, string> D { get; set; } = new();
+                                                               }
+                                                               [DwarfMapper]
+                                                               public partial class M { public partial Dst Map(Src s); }
+                                                               """, "DwarfGenerator");
+
+            // [MapDenseEnumKeys] over a nullable and a plain reference value, into a generic inline array (round 37,
+            // C-11). The helper's signature carries both types' annotations, and each pair gets its own helper. The
+            // corpus's one other dense case maps `int` into a non-generic inline array.
+            yield return ("DenseEnumNullableValue", """
+                                                    #nullable enable
+                                                    using System.Collections.Generic;
+                                                    using System.Runtime.CompilerServices;
+                                                    using DwarfMapper;
+                                                    namespace Demo;
+                                                    public enum Platform { Web = 0, Ios = 1, Android = 2 }
+                                                    [InlineArray(3)] public struct Buf3<T> { private T _e0; }
+                                                    public sealed class Src
+                                                    {
+                                                        public Dictionary<Platform, string?> Notes { get; set; } = new();
+                                                        public Dictionary<Platform, string> Names { get; set; } = new();
+                                                    }
+                                                    public sealed class Dst { public Buf3<string?> Notes { get; set; } public Buf3<string> Names { get; set; } }
+                                                    [DwarfMapper]
+                                                    public partial class M
+                                                    {
+                                                        [MapDenseEnumKeys(nameof(Dst.Notes))]
+                                                        [MapDenseEnumKeys(nameof(Dst.Names))]
+                                                        public partial Dst Map(Src s);
+                                                    }
+                                                    """, "DwarfGenerator");
+
+            // A null into a nullable struct (round 37, C-16): the lift casts to the destination's type, as a member, a
+            // constructor argument and a flattened graph's node. No case here lifted any of them into a Nullable<T>, so
+            // the untyped null went through the struct's own operator with the whole corpus green.
+            yield return ("NullIntoNullableStruct", """
+                                                    #nullable enable
+                                                    using System.Collections.Generic;
+                                                    using DwarfMapper;
+                                                    namespace Demo;
+                                                    public struct UserId
+                                                    {
+                                                        public string Text;
+                                                        public static implicit operator UserId(string text) => new UserId { Text = text };
+                                                    }
+                                                    public struct Money { public int Cents { get; set; } }
+                                                    public struct Price { public int Cents { get; set; } }
+                                                    public class Src { public string? Id { get; set; } public Money? Cost { get; set; } }
+                                                    public record Dst(UserId? Id) { public Price? Cost { get; set; } }
+                                                    public class Node { public string? Id { get; set; } public Money? Cost { get; set; } public Node? Next { get; set; } }
+                                                    public class NodeDto { public UserId? Id { get; set; } public Price? Cost { get; set; } }
+                                                    public class Root { public List<Node> Entries { get; set; } = new(); }
+                                                    public class RootDto { public List<NodeDto> Nodes { get; set; } = new(); }
+                                                    [DwarfMapper]
+                                                    public partial class M
+                                                    {
+                                                        public partial Dst Map(Src s);
+                                                        [FlattenGraph(nameof(Root.Entries), nameof(RootDto.Nodes))]
+                                                        public partial RootDto Map(Root r);
+                                                    }
+                                                    """, "DwarfGenerator");
+
+            // Hooks whose name the mapper gives another method too (round 37, H-04): the call writes the types the hook
+            // declares, or C# takes the overload closer to the map's. The one hook case above has its name to itself.
+            yield return ("OverloadedHooks", """
+                                             #nullable enable
+                                             using DwarfMapper;
+                                             namespace Demo;
+                                             public class Animal { public int X { get; set; } }
+                                             public class Dog : Animal { }
+                                             public class AnimalDto { public int X { get; set; } }
+                                             public class DogDto : AnimalDto { }
+                                             [DwarfMapper]
+                                             public partial class M
+                                             {
+                                                 public partial DogDto Map(Dog s);
+                                                 [BeforeMap] private void Check(Animal s) { }
+                                                 private void Check(Dog s) { }
+                                                 [AfterMap] private void Finish(Animal s, AnimalDto d) { }
+                                                 [AfterMap] private void Finish(Dog s, DogDto d) { }
+                                             }
+                                             """, "DwarfGenerator");
+
+            // Hooks behind a dispatch (round 37, M-05): the map of the arm runs them, and the dispatch asks which arm it is
+            // to run them for the one that is a method written by hand. No case above has both a dispatch and a hook.
+            yield return ("DispatchHooks", """
+                                           #nullable enable
+                                           using DwarfMapper;
+                                           namespace Demo;
+                                           public abstract class Animal { public int X { get; set; } }
+                                           public class Dog : Animal { }
+                                           public class Cat : Animal { }
+                                           public abstract class AnimalDto { public int X { get; set; } }
+                                           public class DogDto : AnimalDto { }
+                                           public class CatDto : AnimalDto { }
+                                           [DwarfMapper]
+                                           public partial class M
+                                           {
+                                               [MapDerivedType<Dog, DogDto>]
+                                               [MapDerivedType<Cat, CatDto>]
+                                               public partial AnimalDto Map(Animal s);
+                                               private static CatDto Convert(Cat s) => new CatDto { X = s.X };
+                                               [BeforeMap] private void Check(Animal s) { }
+                                               [AfterMap] private void Finish(Animal s, AnimalDto d) { }
+                                           }
+                                           """, "DwarfGenerator");
+
+            // Hooks of a nested object under Preserve (round 37, E-02): after the identity lookup, and what a ref hook leaves
+            // is registered again. The hook case above is a flat map in the default mode.
+            yield return ("PreservedHooks", """
+                                            #nullable enable
+                                            using DwarfMapper;
+                                            namespace Demo;
+                                            public class Node { public int X { get; set; } public Node? Next { get; set; } }
+                                            public class NodeDto { public int X { get; set; } public NodeDto? Next { get; set; } }
+                                            [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                                            public partial class M
+                                            {
+                                                public partial NodeDto Map(Node s);
+                                                [BeforeMap] private void Check(Node s) { }
+                                                [AfterMap] private void Finish(ref NodeDto d) { }
+                                            }
+                                            """, "DwarfGenerator");
+
+            // Under Preserve a declared map that another map calls takes the identity map of its caller (round 37, M-08): a
+            // plain map and a dispatch, from a member, a list and an immutable array. The dispatch keeps the identity of the
+            // arm a method by hand maps. In every Preserve case above, the maps that share an object are nested ones.
+            yield return ("SharedIdentity", """
+                                            #nullable enable
+                                            using System.Collections.Generic;
+                                            using System.Collections.Immutable;
+                                            using DwarfMapper;
+                                            namespace Demo;
+                                            public class Tag { public int Id { get; set; } }
+                                            public class TagDto { public int Id { get; set; } }
+                                            public abstract class Animal { public int X { get; set; } }
+                                            public class Dog : Animal { public Tag? Tag { get; set; } }
+                                            public class Cat : Animal { }
+                                            public abstract class AnimalDto { public int X { get; set; } }
+                                            public class DogDto : AnimalDto { public TagDto? Tag { get; set; } }
+                                            public class CatDto : AnimalDto { }
+                                            public class Zoo { public Animal? Star { get; set; } public List<Animal> All { get; set; } = new(); public ImmutableArray<Tag> Tags { get; set; } }
+                                            public class ZooDto { public AnimalDto? Star { get; set; } public List<AnimalDto> All { get; set; } = new(); public ImmutableArray<TagDto> Tags { get; set; } }
+                                            [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve, AutoNest = false)]
+                                            public partial class M
+                                            {
+                                                public partial ZooDto Map(Zoo s);
+                                                [MapDerivedType<Dog, DogDto>]
+                                                [MapDerivedType<Cat, CatDto>]
+                                                public partial AnimalDto Map(Animal s);
+                                                public partial DogDto Map(Dog s);
+                                                public partial TagDto Map(Tag s);
+                                                private static CatDto Convert(Cat s) => new CatDto { X = s.X };
+                                                [AfterMap] private void Finish(Animal s, AnimalDto d) { }
+                                            }
+                                            """, "DwarfGenerator");
+
+            // The directives that say how a member is copied, and the share that needs none, for the arguments of a
+            // constructor and for a flattened member (round 37, M-01 and M-29). Every case above has them on members the map
+            // assigns from the source member of that name.
+            yield return ("CopiedArguments", """
+                                             #nullable enable
+                                             using System.Collections.Generic;
+                                             using System.Collections.Immutable;
+                                             using System.Runtime.CompilerServices;
+                                             using DwarfMapper;
+                                             namespace Demo;
+                                             public enum Kind { A, B }
+                                             [InlineArray(2)] public struct Slots { private int _e0; }
+                                             public class Deep { public ImmutableList<string> Tags { get; set; } = ImmutableList<string>.Empty; }
+                                             public class Src { public int[] Items { get; set; } = new[] { 1 }; public IReadOnlyList<string> Names { get; set; } = new List<string>(); public Dictionary<Kind, int> Counts { get; set; } = new(); public ImmutableList<string> Marks { get; set; } = ImmutableList<string>.Empty; public Deep Deep { get; set; } = new(); }
+                                             public record Dst(uint[] Items, IReadOnlyList<string> Names, Slots Counts, ImmutableList<string> Marks) { public ImmutableList<string> Tags { get; set; } = ImmutableList<string>.Empty; }
+                                             [DwarfMapper]
+                                             public partial class M
+                                             {
+                                                 [Reinterpret(nameof(Dst.Items))]
+                                                 [MapShare(nameof(Dst.Names))]
+                                                 [MapDenseEnumKeys(nameof(Dst.Counts))]
+                                                 [Flatten(nameof(Src.Deep))]
+                                                 public partial Dst Map(Src s);
+                                             }
+                                             """, "DwarfGenerator");
+
+            // Two maps that have helpers for themselves: one that a member names with Use, and one that takes a parameter more.
+            // What they say about a user holds for the users inside the one they map, in whatever holds them, and for no other
+            // (round 37, M-39 and M-42). No case above has a map of either kind that leads back to its own pair.
+            yield return ("HelpersOfOneMap", """
+                                             #nullable enable
+                                             using System.Collections.Generic;
+                                             using DwarfMapper;
+                                             namespace Demo;
+                                             public class User { public string Name { get; set; } = ""; public int Tenant { get; set; } public List<User> Staff { get; set; } = new(); public Dictionary<string, User> Named { get; set; } = new(); public Team? Team { get; set; } }
+                                             public class UserDto { public string Name { get; set; } = ""; public int Tenant { get; set; } public List<UserDto> Staff { get; set; } = new(); public Dictionary<string, UserDto> Named { get; set; } = new(); public TeamDto? Team { get; set; } }
+                                             public class Team { public User? Lead { get; set; } }
+                                             public class TeamDto { public UserDto? Lead { get; set; } }
+                                             public class Ticket { public User By { get; set; } = new(); public User For { get; set; } = new(); public List<User> Readers { get; set; } = new(); }
+                                             public class TicketDto { public UserDto By { get; set; } = new(); public UserDto For { get; set; } = new(); public List<UserDto> Readers { get; set; } = new(); }
+                                             [DwarfMapper]
+                                             public partial class M
+                                             {
+                                                 [MapProperty(nameof(Ticket.By), nameof(TicketDto.By), Use = nameof(Short))]
+                                                 public partial TicketDto Map(Ticket t);
+                                                 [MapIgnore(nameof(UserDto.Name))]
+                                                 public partial UserDto Short(User u);
+                                                 [MapIgnore(nameof(UserDto.Team))]
+                                                 public partial UserDto Map(User u, int tenant);
+                                             }
+                                             """, "DwarfGenerator");
+
+            // Where a hook is called from, for the maps no case above has one in: an update, a map that starts from what a
+            // factory made, and both ends of a map that keeps track of the objects it is in.
+            yield return ("UpdateAndFactoryHooks", """
+                                                   #nullable enable
+                                                   using DwarfMapper;
+                                                   namespace Demo;
+                                                   public class Src { public int X { get; set; } }
+                                                   public class Dst { public int X { get; set; } }
+                                                   public class Made { public int X { get; set; } }
+                                                   [DwarfMapper]
+                                                   [GenerateMap<Src, Made>]
+                                                   [MapConstructor<Src, Made>(nameof(Make))]
+                                                   public partial class M
+                                                   {
+                                                       public partial void Update(Src s, Dst d);
+                                                       private static Made Make(Src s) => new Made();
+                                                       [BeforeMap] private void Check(Src s) { }
+                                                       [AfterMap] private void Finish(Src s, Dst d) { }
+                                                       [AfterMap] private void Complete(Src s, Made d) { }
+                                                   }
+                                                   """, "DwarfGenerator");
+
+            yield return ("SetNullHooks", """
+                                          #nullable enable
+                                          using DwarfMapper;
+                                          namespace Demo;
+                                          public class Node { public int Id { get; set; } public Node? Next { get; set; } }
+                                          public class NodeDto { public int Id { get; set; } public NodeDto? Next { get; set; } }
+                                          [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)]
+                                          public partial class M
+                                          {
+                                              public partial NodeDto Map(Node n);
+                                              [BeforeMap] private void Check(Node n) { }
+                                              [AfterMap] private void Finish(Node n, NodeDto d) { }
+                                          }
+                                          """, "DwarfGenerator");
+
+            // The graph of HeteroFlattenGraph into an array: the walk fills a list, and a helper of its own makes the array of it.
+            yield return ("HeteroFlattenGraphIntoArray", """
+                                                         using DwarfMapper;
+                                                         using System;
+                                                         using System.Collections.Generic;
+                                                         namespace Demo;
+                                                         public abstract class FsNode { public string Name { get; set; } = ""; }
+                                                         public class Folder : FsNode { public List<FsNode> Children { get; set; } = new(); }
+                                                         public class FileNode : FsNode { public long Size { get; set; } }
+                                                         public abstract class FsNodeDto { public string Name { get; set; } = ""; }
+                                                         public class FolderDto : FsNodeDto { public List<FsNodeDto>? Children { get; set; } }
+                                                         public class FileNodeDto : FsNodeDto { public long Size { get; set; } }
+                                                         public class Tree { public FsNode? Root { get; set; } }
+                                                         public class TreeDto { public FsNodeDto[] Nodes { get; set; } = Array.Empty<FsNodeDto>(); }
+                                                         [DwarfMapper]
+                                                         public partial class M
+                                                         {
+                                                             [FlattenGraph(nameof(Tree.Root), nameof(TreeDto.Nodes))]
+                                                             [MapDerivedType<Folder, FolderDto>]
+                                                             [MapDerivedType<FileNode, FileNodeDto>]
+                                                             public partial TreeDto Map(Tree t);
+                                                         }
+                                                         """, "DwarfGenerator");
+
+            // Walks of one mapper over the same nodes: from a node and from a list of them, and with arms of their own. Each has a
+            // helper of its own, and those of a node are shared.
+            yield return ("SeveralWalks", """
+                                          using DwarfMapper;
+                                          using System.Collections.Generic;
+                                          namespace Demo;
+                                          public abstract class Node { public int Id { get; set; } }
+                                          public class Leaf : Node { public Node? Next { get; set; } }
+                                          public class Twig : Node { public int Size { get; set; } }
+                                          public abstract class NodeDto { public int Id { get; set; } }
+                                          public class LeafDto : NodeDto { }
+                                          public class TwigDto : NodeDto { public int Size { get; set; } }
+                                          public class Tree { public Node? Root { get; set; } public List<Node> Roots { get; set; } = new(); }
+                                          public class TreeDto { public List<NodeDto> One { get; set; } = new(); public List<NodeDto> All { get; set; } = new(); }
+                                          public class LeavesDto { public List<NodeDto> One { get; set; } = new(); }
+                                          [DwarfMapper]
+                                          public partial class M
+                                          {
+                                              [FlattenGraph(nameof(Tree.Root), nameof(TreeDto.One))]
+                                              [FlattenGraph(nameof(Tree.Roots), nameof(TreeDto.All))]
+                                              [MapDerivedType<Leaf, LeafDto>]
+                                              [MapDerivedType<Twig, TwigDto>]
+                                              public partial TreeDto ToTree(Tree t);
+
+                                              [FlattenGraph(nameof(Tree.Root), nameof(LeavesDto.One))]
+                                              [MapDerivedType<Leaf, LeafDto>]
+                                              public partial LeavesDto ToLeaves(Tree t);
+                                          }
+                                          """, "DwarfGenerator");
+
+            // Dictionaries of objects in the two modes that keep a context: each helper hands it on to the map of the values, and
+            // under Preserve the one that fills a dictionary somebody else may hold registers it first.
+            yield return ("PreservedDictionaries", """
+                                                   #nullable enable
+                                                   using DwarfMapper;
+                                                   using System.Collections.Generic;
+                                                   using System.Collections.Immutable;
+                                                   namespace Demo;
+                                                   public class Item { public int N { get; set; } }
+                                                   public class ItemDto { public int N { get; set; } }
+                                                   public class Src { public Dictionary<int, Item> D { get; set; } = new(); public Dictionary<int, Item> I { get; set; } = new(); }
+                                                   public class Dst { public Dictionary<int, ItemDto> D { get; set; } = new(); public ImmutableDictionary<int, ItemDto> I { get; set; } = ImmutableDictionary<int, ItemDto>.Empty; }
+                                                   [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)] public partial class M { public partial Dst Map(Src s); }
+                                                   """, "DwarfGenerator");
+
+            yield return ("SetNullDictionaries", """
+                                                 #nullable enable
+                                                 using DwarfMapper;
+                                                 using System.Collections.Generic;
+                                                 using System.Collections.Immutable;
+                                                 namespace Demo;
+                                                 public class Item { public int N { get; set; } }
+                                                 public class ItemDto { public int N { get; set; } }
+                                                 public class Src { public Dictionary<int, Item> D { get; set; } = new(); public Dictionary<int, Item> I { get; set; } = new(); }
+                                                 public class Dst { public Dictionary<int, ItemDto> D { get; set; } = new(); public ImmutableDictionary<int, ItemDto> I { get; set; } = ImmutableDictionary<int, ItemDto>.Empty; }
+                                                 [DwarfMapper(OnCycle = OnCycleStrategy.SetNull)] public partial class M { public partial Dst Map(Src s); }
+                                                 """, "DwarfGenerator");
         }
 
         private static string Mapper(string methodDeclaration)

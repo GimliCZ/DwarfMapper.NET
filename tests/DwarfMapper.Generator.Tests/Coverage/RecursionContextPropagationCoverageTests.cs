@@ -8,7 +8,7 @@ using Xunit;
 // CONSTRUCTOR ARGUMENT, or into a member that calls a [MapDerivedType] dispatch method. Every recursion fixture
 // the suite had routed the cycle through settable members, so the ctor-arg halves of these passes — separate
 // loops that read almost identically to the member halves — had never run:
-//   - SynthesizePreserveDispatchWrappers: a caller of a public dispatch method is redirected to the wrapper;
+//   - ShareTheIdentityMapWithDeclaredMaps: under Preserve a caller of a public dispatch method calls its companion;
 //   - MarkRecursionCapableCallers: a self-recursive declared method's ctor args (self-call, another recursive
 //     declared method, a recursion-capable synthesized pair), and a non-recursive caller's ctor args;
 //   - the call graph's overload expansion, when the recursive declared methods share one name;
@@ -18,8 +18,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
     public class RecursionContextPropagationCoverageTests
     {
         // ACYCLIC on purpose. Give Animal a self-referencing member (Friend) and ToDto is on a real cycle through its
-        // own arm: its callers are then redirected to its depth companion before the wrapper pass runs, and that
-        // shape is pinned in MapDerivedTypeGeneratorTests instead.
+        // own arm, which asks for the companion by itself; that shape is pinned in MapDerivedTypeGeneratorTests.
         private const string AcyclicAnimals = """
                                               public abstract class Animal { public string Name { get; set; } = ""; }
                                               public class Dog : Animal { public string Breed { get; set; } = ""; }
@@ -28,7 +27,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                               """;
 
         [Fact]
-        public void Preserve_ctor_arg_calling_a_recursion_capable_dispatch_method_goes_through_the_dispatch_wrapper()
+        public void Preserve_ctor_arg_calling_a_dispatch_method_hands_it_the_context()
         {
             var src = "using DwarfMapper;\nnamespace Demo;\n" + AcyclicAnimals + """
                                                                                 public class Zoo { public Animal Star { get; set; } = new Dog(); }
@@ -45,18 +44,15 @@ namespace DwarfMapper.Generator.Tests.Coverage
 
             var generated = GeneratorAssert.EmitsCompilableCode(src);
             // Calling ToDto directly would open a fresh identity map per call and lose the shared graph.
-            Assert.Contains("star: __DwarfMap_Disp_global__Demo_Animal_global__Demo_AnimalDto_", generated, StringComparison.Ordinal);
-            Assert.Contains(GeneratorAssert.NormalizeLocals("(z.Star!, __dwarf_ctx, 0));"),
-                GeneratorAssert.NormalizeLocals(generated), StringComparison.Ordinal);
+            Assert.Contains("star: __DwarfMap_Depth_ToDto(z.Star!, __dwarf_ctx, 0));", generated, StringComparison.Ordinal);
         }
 
         [Fact]
-        public void Preserve_dispatch_method_nobody_calls_threads_its_own_context_and_synthesizes_no_wrapper()
+        public void Preserve_dispatch_method_nobody_calls_threads_its_own_context_and_gets_no_companion()
         {
             // Under Preserve every auto-nested object mapper is forced recursion-capable for uniform identity
             // tracking, so the arm still needs the shared context — which the dispatch method opens itself. The
-            // ctx-accepting wrapper exists for CALLERS that must share a context; with none, it used to be emitted
-            // anyway as a private method nothing called.
+            // companion exists for CALLERS that must share a context; with none, it would be a private method nothing calls.
             const string src = """
                                using DwarfMapper;
                                namespace Demo;
@@ -76,7 +72,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             Assert.Contains("global::Demo.Dog __s => __DwarfMap_Obj_global__Demo_Dog_global__Demo_DogDto_", generated, StringComparison.Ordinal);
             Assert.Contains(GeneratorAssert.NormalizeLocals("(__s, __dwarf_ctx, 0),"),
                 GeneratorAssert.NormalizeLocals(generated), StringComparison.Ordinal);
-            Assert.DoesNotContain("__DwarfMap_Disp_", generated, StringComparison.Ordinal);
+            Assert.DoesNotContain("__DwarfMap_Depth_", generated, StringComparison.Ordinal);
         }
 
         [Fact]

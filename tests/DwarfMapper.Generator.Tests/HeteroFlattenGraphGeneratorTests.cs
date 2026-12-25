@@ -196,8 +196,10 @@ namespace DwarfMapper.Generator.Tests
                           public partial TreeDto Map(Tree t);
                       }
                       """;
-            var (diags, _) = GeneratorTestHarness.Run(src);
-            Assert.Contains(diags, d => d.Id == "DWARF035" || d.Id == "DWARF034");
+            Assert.Equal(
+                "[MapDerivedType] target type 'global::Demo.FileDto2' is not assignable to target collection element type 'global::Demo.FsNodeDto'; " +
+                "each derived DTO type must inherit from or implement the base DTO.",
+                OnlyRefusal(src));
         }
 
         // ── 9. DWARF035: derived source not assignable to node base ──────────────
@@ -219,8 +221,17 @@ namespace DwarfMapper.Generator.Tests
                           public partial TreeDto Map(Tree t);
                       }
                       """;
-            var (diags, _) = GeneratorTestHarness.Run(src);
-            Assert.Contains(diags, d => d.Id == "DWARF035" || d.Id == "DWARF034");
+            Assert.Equal(
+                "[MapDerivedType] source type 'global::Demo.Unrelated' is not assignable to node base type 'global::Demo.FsNode'; " +
+                "each derived node type must inherit from or implement the node base.",
+                OnlyRefusal(src));
+        }
+
+        /// <summary>The text of the one refusal: the other arm is in order, and says nothing.</summary>
+        private static string OnlyRefusal(string source)
+        {
+            return Assert.Single(GeneratorTestHarness.Run(source).Diagnostics, d => d.Id is "DWARF034" or "DWARF035")
+                .GetMessage(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         // ── 10. Hetero: leaf members preserved in per-type helpers ───────────────

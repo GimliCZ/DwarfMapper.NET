@@ -3,6 +3,7 @@
 // Covers: MapperExtractor.CollectFactoryExcludedMembers — interface base-walk to null, and readonly/const/required field arms
 using System;
 using System.Globalization;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -63,8 +64,11 @@ namespace DwarfMapper.Generator.Tests.Coverage
                 GeneratorAssert.NormalizeLocals(generated), StringComparison.Ordinal);
             Assert.DoesNotContain(GeneratorAssert.NormalizeLocals("__dwarf_target.C"),
                 GeneratorAssert.NormalizeLocals(generated), StringComparison.Ordinal);
-            var owned = Assert.Single(diagnostics, d => d.Id == "DWARF080");
-            Assert.StartsWith("Destination member 'Q' is init-only or required", owned.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            // Both fields lose the source's value to the factory; a constant holds none.
+            var owned = diagnostics.Where(d => d.Id == "DWARF080").Select(d => d.GetMessage(CultureInfo.InvariantCulture)).ToList();
+            Assert.Equal(2, owned.Count);
+            Assert.Single(owned, m => m.StartsWith("Destination member 'Q' can only be set while the object is built", StringComparison.Ordinal));
+            Assert.Single(owned, m => m.StartsWith("Destination member 'R' can only be set while the object is built", StringComparison.Ordinal));
         }
     }
 }

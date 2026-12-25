@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: MapperExtractor.ValidateDenseEnumDirectives — ignore conflict (DWARF012), MapValue conflict beside another refusal (DWARF105) (+1 more)
+// Covers: MapperExtractor.ReportCopiesOfNothing — ignore conflict (DWARF012), MapValue conflict beside another refusal (DWARF105) (+1 more)
 using System;
 using System.Globalization;
 using System.Linq;
 using Xunit;
 
 // Two conflicts [MapDenseEnumKeys] must refuse rather than resolve silently, each reached by nothing before:
-// - the member is also ignored: the prologue reports the ignore/explicit conflict instead of planning a fill;
-// - the member is claimed by a Use= converter while ANOTHER dense member was already refused: the check for an
-//   earlier refusal scans the diagnostics this resolution raised, and must step over another member's DWARF105 and
-//   over a different descriptor to find — or not find — the one naming this member.
+// - the member is also ignored: the ignore/explicit conflict is reported instead of a fill being planned;
+// - the member is claimed by a Use= converter while ANOTHER dense member is refused: each of the two is named once,
+//   for its own reason.
 namespace DwarfMapper.Generator.Tests.Coverage
 {
     public class DenseEnumDirectiveConflictCoverageTests
@@ -64,12 +63,11 @@ namespace DwarfMapper.Generator.Tests.Coverage
         }
 
         /// <summary>
-        ///     A dense member bound through the CONSTRUCTOR is never offered the directive, and nothing refused it
-        ///     earlier, so the "not in force" report fires — after stepping over another member's refusal and over a
-        ///     diagnostic of a different kind raised by the same resolution.
+        ///     A dense member bound through the CONSTRUCTOR is judged with the argument, and refused for what is wrong with
+        ///     it: this source is no dictionary. The members are not looked at after that, so nothing about <c>Y</c> is said.
         /// </summary>
         [Fact]
-        public void A_constructor_bound_dense_member_is_reported_as_not_in_force_beside_other_diagnostics()
+        public void A_constructor_bound_dense_member_is_refused_for_what_its_argument_is()
         {
             var (diagnostics, _) = GeneratorTestHarness.Run(Shapes + """
                                                                     public sealed class A { public Counts3 X { get; set; } public Dictionary<Platform, int> Y { get; set; } = new(); }
@@ -85,10 +83,9 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                                                     }
                                                                     """);
 
-            Assert.Contains(diagnostics, d => d.Id == "DWARF064");
-            var notInForce = Assert.Single(diagnostics,
-                d => d.Id == "DWARF105" && d.GetMessage(CultureInfo.InvariantCulture).Contains("member 'X' was never reached", StringComparison.Ordinal));
-            Assert.Contains("a constructor parameter", notInForce.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var text = Assert.Single(diagnostics, d => d.Id == "DWARF105").GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("[MapDenseEnumKeys] member 'X'", text, StringComparison.Ordinal);
+            Assert.Contains("Counts3", text, StringComparison.Ordinal);
         }
     }
 }

@@ -3,17 +3,16 @@
 using System;
 using Xunit;
 
-// Covers: MapperExtractor.SynthesizePreserveDispatchWrappers — a settable-member caller of an acyclic dispatch method shares one ctx wrapper
-// SynthesizePreserveDispatchWrappers redirects a caller of a recursion-capable public [MapDerivedType] dispatch method
-// to the private ctx-accepting wrapper, so two members reaching one source object land in ONE identity map. The
-// constructor-argument arm was pinned (RecursionContextPropagationCoverageTests); the MEMBER arm — the far more common
-// settable-property shape — had never executed.
+// Covers: MapperExtractor.ShareTheIdentityMapWithDeclaredMaps — a settable-member caller of an acyclic dispatch method hands its context on
+// Two members reaching one source object land in ONE identity map, because they call the private context-taking companion
+// of the [MapDerivedType] dispatch and not the public method, which opens a map of its own. The constructor-argument half
+// is in RecursionContextPropagationCoverageTests; what the shared map does at run time is in PreserveSharedObjectTests.
 namespace DwarfMapper.Generator.Tests.Coverage
 {
-    public class PreserveDispatchWrapperMemberTests
+    public class PreserveDispatchMemberTests
     {
         [Fact]
-        public void Members_calling_an_acyclic_dispatch_method_go_through_one_shared_context_wrapper()
+        public void Members_calling_an_acyclic_dispatch_method_hand_it_their_context()
         {
             const string src = """
                                using DwarfMapper;
@@ -35,13 +34,9 @@ namespace DwarfMapper.Generator.Tests.Coverage
 
             var generated = GeneratorAssert.EmitsCompilableCode(src);
 
-            const string wrapper = "__DwarfMap_Disp_global__Demo_Animal_global__Demo_AnimalDto_";
-            Assert.Contains("__dwarf_t.First = " + wrapper, generated, StringComparison.Ordinal);
-            Assert.Contains("__dwarf_t.Second = " + wrapper, generated, StringComparison.Ordinal);
-            Assert.Contains(GeneratorAssert.NormalizeLocals("(z.Second!, __dwarf_ctx, 0);"),
-                GeneratorAssert.NormalizeLocals(generated), StringComparison.Ordinal);
-            Assert.Contains("private global::Demo.AnimalDto " + wrapper, generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("First = Map(", generated, StringComparison.Ordinal);
+            Assert.Contains("__dwarf_t.First = __DwarfMap_Depth_Map(z.First!, __dwarf_ctx, 0);", generated, StringComparison.Ordinal);
+            Assert.Contains("__dwarf_t.Second = __DwarfMap_Depth_Map(z.Second!, __dwarf_ctx, 0);", generated, StringComparison.Ordinal);
+            Assert.Contains("private global::Demo.AnimalDto __DwarfMap_Depth_Map(global::Demo.Animal a, global::DwarfMapper.DwarfRefContext ctx, int depth)", generated, StringComparison.Ordinal);
         }
     }
 }

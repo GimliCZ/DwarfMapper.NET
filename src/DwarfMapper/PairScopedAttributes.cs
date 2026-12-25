@@ -47,7 +47,8 @@ namespace DwarfMapper
 
         /// <summary>
         ///     Optional name of a conversion method on the mapper that transforms the source value into the
-        ///     destination type (takes the source member type, returns the destination member type).
+        ///     destination type (takes the source member type, returns the destination member type). It is then for
+        ///     the members that name it: no other member is converted by it.
         /// </summary>
         public string? Use { get; set; }
 

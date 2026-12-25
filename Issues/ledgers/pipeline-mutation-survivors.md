@@ -138,7 +138,9 @@ afterwards produces nothing from it: `ApplySkipNullSourceMembers` skips it (`Val
 DWARF070 report needs `NullRefIntoNonNullable`, source coverage's `AddConsumed` ignores `""`, and the dense
 post-pass reads only members a validated directive names — and `ValidateDenseEnumDirectives` refuses a
 directive beside a `[MapValue]`. Weaker because it rests on the error-suppresses-emission invariant rather
-than on the language; it becomes killable the day a refused mapper emits anything.
+than on the language; it becomes killable the day a refused mapper emits anything. (2026-12-23, round 37: the
+dense post-pass and `ValidateDenseEnumDirectives` are gone. `ReportCopiesOfNothing`, in their place, reads
+`acc.Result` for dotted target names alone, and a `[MapValue]` that gets this far names a writable member.)
 
 **`""` → `"Stryker was here!"` as the constant member's `SourceName`** (line 156, String) and **the same on
 the Use= member** (line 174, String) — *proven.* Consumers of `SourceName` for a member whose
@@ -169,6 +171,10 @@ req.StringFormats.TryGetValue(tgtName, out var fmt))`. For a member with no form
 **`break;` in the When-predicate search** (line 536, Statement) — *proven.* The loop body's only effect is
 `ok = true`; nothing resets `ok`, and a later iteration can only set it again. Removing the early exit
 changes the iteration count, not the outcome.
+
+*All four retired 2026-12-23:* round 37 replaced these expressions, so none of the mutants exists. The argument for the first
+two had stopped being true in round 32, when `KeepDefault` alone became an entry of `ExtrasByTarget`. See
+`equivalent-mutants.md`, "Rows retired on 2026-12-23".
 
 ### `ResolveAutoMatchedMembers`
 

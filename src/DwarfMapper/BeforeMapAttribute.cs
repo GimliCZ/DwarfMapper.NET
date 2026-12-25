@@ -6,7 +6,8 @@ namespace DwarfMapper
 {
     /// <summary>
     ///     Marks a method to run before mapping. Signature: <c>void Hook(TSource source)</c>.
-    ///     Applies to every mapping method whose source type is assignable to the parameter.
+    ///     Applies to every mapping method whose source type is assignable to the parameter, the maps of nested members and
+    ///     collection elements included, and runs once for each object mapped.
     /// </summary>
     [DwarfSurface(SurfaceCategory.ConsumerDirective)]
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]

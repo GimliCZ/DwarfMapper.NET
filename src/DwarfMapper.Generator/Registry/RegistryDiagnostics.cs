@@ -19,7 +19,7 @@ namespace DwarfMapper.Generator.Registry
         public static readonly DiagnosticDescriptor InvalidTarget = new(
             "DWARFR01",
             "Invalid [MapTo] target",
-            "[MapTo] target {0} is not a mappable type (must be a non-abstract class or struct, and not the source type itself)",
+            "[MapTo] target {0} is not a mappable type (must be a non-abstract class, or a struct the registry can write a member of, and not a built-in type, a nullable value or the source type itself)",
             Category,
             DiagnosticSeverity.Error,
             true);
@@ -175,6 +175,18 @@ namespace DwarfMapper.Generator.Registry
             "DWARFR17",
             "[MapProperty] destination member not found",
             "[MapProperty] destination member {0} does not exist or is not writable (names match exactly, including case)",
+            Category,
+            DiagnosticSeverity.Error,
+            true);
+
+        // The registry's DWARF007. Its completeness gate walks the members it can WRITE, so a read-only one was never
+        // asked about and the source value meant for it was dropped in silence (round 37, R-08). An Error, as DWARF007
+        // is. Message composed at the site ("{0}") because the remedy differs: [MapIgnore] on the source member accepts
+        // the loss at a target, and the class model's pair-scoped one does for a nested type.
+        public static readonly DiagnosticDescriptor ReadOnlyDestinationMember = new(
+            "DWARFR18",
+            "Destination member is read-only",
+            "{0}",
             Category,
             DiagnosticSeverity.Error,
             true);
