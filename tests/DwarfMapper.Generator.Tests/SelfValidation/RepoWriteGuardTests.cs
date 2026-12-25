@@ -144,6 +144,8 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                     (1, "the NoWarn-audit framework-skip pwsh battery script, temp directory only"),
                 ["DwarfMapper.Generator.Tests/SelfValidation/UnmutatedSourcesMarkingTests.cs"] =
                     (1, "WriteTemp helper: a fake repository (project, sources, leg configs) + the pwsh battery script, " + "temp directory only"),
+                ["DwarfMapper.Generator.Tests/SelfValidation/UnassignedJobRerunTests.cs"] =
+                    (1, "the re-run verdict pwsh battery script, temp directory only"),
                 ["DwarfMapper.Generator.Tests/SelfValidation/ProjectOrderRerollTests.cs"] =
                     (1, "WriteTemp helper: a fake Stryker script + the pwsh battery script, temp directory only"),
                 ["DwarfMapper.Generator.Tests/SelfValidation/RefPackLookupTests.cs"] =

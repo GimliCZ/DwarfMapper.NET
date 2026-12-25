@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Starts a CI run again when all it lacks is a machine (round 37).
+#
+# GitHub gives up on a job it finds no hosted runner for after about a quarter of an hour ("The job was not acquired by
+# Runner of type hosted even after multiple attempts") and records it as cancelled, without a runner and without a step.
+# From 2026-12-08 to 12-25 that turned five nightlies red that had nothing wrong with them, every time for want of a macOS
+# machine, and a red that says nothing teaches everybody to read past the next one. The first of them that was started
+# again by hand was green.
+#
+# What is repeated is decided by Get-RerunVerdict in scripts/gate-checks.ps1 (UnassignedJobRerunTests): a run in which
+# EVERY job that is not green got no machine, up to its fourth attempt. A failed test, a time limit or a job somebody
+# cancelled leaves the run as it is. A run a person cancelled ends as `cancelled` and not as `failure`, so it never gets here.
+#
+# Actions are pinned to full commit SHAs; the trailing `# vN` is the human-readable version. Bump BOTH together.
+name: rerun-unassigned
+on:
+  # The trigger is dangerous where the job runs what the other run was about. This one checks out the default branch, takes
+  # nothing from the other run but its number and its attempt, and reads the rest from the API.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ CI ]
+    types: [ completed ]
+permissions: {}
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-26.04   # not ubuntu-latest: see the note at the top of ci.yml
+    permissions:
+      contents: read
+      actions: write   # start the failed jobs of a run again
+    timeout-minutes: 5
+    steps:
+      # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
+      # behaviour; the recorded baseline is what a later round tightens to an allow-list (block mode).
+      - uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Start the run again if all it lacks is a machine
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          . ./scripts/gate-checks.ps1
+          $run = "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID"
+          $jobs = @(gh api --paginate "$run/attempts/$env:ATTEMPT/jobs?per_page=100" --jq '.jobs[]' | ForEach-Object { $_ | ConvertFrom-Json })
+          if ($LASTEXITCODE -ne 0) { throw "the jobs of run $env:RUN_ID could not be read" }
+          $verdict = Get-RerunVerdict -Jobs $jobs -Attempt $env:ATTEMPT
+          "run $env:RUN_ID, attempt $($env:ATTEMPT): $verdict" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          if ($verdict -notlike 'rerun:*') { exit 0 }
+          gh api -X POST "$run/rerun-failed-jobs"
+          if ($LASTEXITCODE -ne 0) { throw "run $env:RUN_ID could not be started again" }

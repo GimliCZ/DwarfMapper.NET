@@ -1189,3 +1189,24 @@ function Assert-ZizmorReportClean {
         throw "zizmor: $($open.Count) open finding(s). Fix each one, or suppress it in the workflow's text with '# zizmor: ignore[<rule>]' and the reason beside it."
     }
 }
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# Is a finished run to be started again? "rerun: ..." only where everything in it that is not green is a
+# job GitHub found no machine for: it gives such a job up after about a quarter of an hour and records it as
+# cancelled, without a runner and without a step. Anything else that is not green leaves the run as it is,
+# whatever stands beside it, because somebody has to read it. $Jobs are the jobs of one attempt as the API
+# gives them; the caller asks only about runs that ended in a failure, which one a person cancelled does not.
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+function Get-RerunVerdict {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Jobs, [Parameter(Mandatory)] [int] $Attempt, [int] $MaxAttempts = 4)
+
+    if ($Jobs.Count -eq 0) { return 'leave: the run has no jobs to judge' }
+    $open = @($Jobs | Where-Object { $_.conclusion -notin 'success', 'skipped' })
+    if ($open.Count -eq 0) { return 'leave: every job is green' }
+    foreach ($job in $open) {
+        $begun = @($job.steps | Where-Object { $null -ne $_ }).Count -gt 0 -or -not [string]::IsNullOrEmpty($job.runner_name)
+        if ($begun -or $job.conclusion -ne 'cancelled') { return "leave: $($job.name) ended with $($job.conclusion)" }
+    }
+    if ($Attempt -ge $MaxAttempts) { return "leave: attempt $Attempt was the last one" }
+    "rerun: no machine was found for $(@($open | ForEach-Object { $_.name }) -join ', ')"
+}

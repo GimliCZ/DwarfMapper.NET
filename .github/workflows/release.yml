@@ -20,9 +20,14 @@ on:
     tags: [ 'v*' ]
 permissions:
   contents: read
+env:
+  # As in ci.yml: how long vstest waits for a test host to answer, in seconds. The default 90 aborted a run there.
+  VSTEST_CONNECTION_TIMEOUT: 300
 jobs:
   release:
     runs-on: ubuntu-26.04
+    # The suite takes about 7 min here and the rest seconds. Without a limit a hang would hold the job for six hours.
+    timeout-minutes: 45
     permissions:
       contents: write      # create the GitHub Release
       id-token: write       # OIDC for keyless Sigstore signing (ties to this repo's identity)
@@ -49,7 +54,7 @@ jobs:
       # (CiToolPrerequisiteScanTests checks both). Missing here, it stopped the first tag, v1.1.0-rc.1, before the pack.
       - run: dotnet tool install --global dotnet-ilverify --version 10.0.11
       # Category!=Perf: wall-clock ratio tests run in CI's nightly perf-tests job, never on a release runner.
-      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=Perf"
+      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=Perf" --blame-hang --blame-hang-timeout 5m
       - run: dotnet pack DwarfMapper.NET.sln -c Release --no-build -o artifacts -p:Version=$VERSION -p:ContinuousIntegrationBuild=true
 
       # ── SBOM (CycloneDX, machine-readable — CRA Annex I) ─────────────────────
