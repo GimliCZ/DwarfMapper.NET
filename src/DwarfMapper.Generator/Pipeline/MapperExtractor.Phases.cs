@@ -1700,8 +1700,8 @@ namespace DwarfMapper.Generator.Pipeline
             if (objInitOnly)
             {
                 ctorArgs = Array.Empty<MemberMap>();
-                consumedParams = [];
-                requiredMustInitialize = [];
+                consumedParams = new HashSet<string>(StringComparer.Ordinal);
+                requiredMustInitialize = new HashSet<string>(StringComparer.Ordinal);
             }
             else
             {
@@ -3135,7 +3135,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
                     genConsumed = CollectFactoryExcludedMembers(genTgtNamed);
-                    genRequiredInit = [];
+                    genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                              genTgtNamed,
@@ -3152,8 +3152,8 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = [];
-                    genRequiredInit = [];
+                    genConsumed = new HashSet<string>(StringComparer.Ordinal);
+                    genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
                 }
                 else
                 {
@@ -3688,7 +3688,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // and required members are excluded — the factory owns them. Same shape as the declared path.
                 nestedCtorArgs = Array.Empty<MemberMap>();
                 nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
-                nestedRequiredMustInit = [];
+                nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
             }
             else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                          nestedTgt,
@@ -3707,8 +3707,8 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = [];
-                nestedRequiredMustInit = [];
+                nestedConsumed = new HashSet<string>(StringComparer.Ordinal);
+                nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
             }
             else
             {
