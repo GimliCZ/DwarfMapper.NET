@@ -218,9 +218,17 @@ attributes, or write the ignore of the class on the methods that it is meant for
 ## dwarf013
 **Ambiguous conversion method** · Error
 
-More than one mapping method can convert the member's types. **Fix:** disambiguate with
-`[MapProperty(src, tgt, Use = nameof(M))]`. A method named there is for the members that name it, so of two methods the
-one that no member names is left for the rest.
+More than one mapping method can convert the member's types, and none of them is for exactly these types, or more than one
+is. One for exactly the member's types goes first, whatever else could take the value: of `Map(Team)` and `Map(TeamBase)` a
+`Team` is mapped by `Map(Team)`. The message says which of the two it is.
+
+**Fix:** where none is for exactly these types, declare one that is. Else, or where no method of the pair's own is wanted,
+disambiguate with `[MapProperty(src, tgt, Use = nameof(M))]`. A method named there is for the members that name it, so of two
+methods the one that no member names is left for the rest. (Under `ReferenceHandling = Preserve` an object that a `Use` makes
+would lose its identity, which is [DWARF032](#dwarf032); a map declared for exactly the types keeps it.)
+
+A method for the value inside a `Nullable<T>` cannot take its null. Where another method can, that one is called, as C# would:
+of `Show(int)` and `Any(object?)`, an `int?` goes to `Any`. A method for exactly `int?` goes before both.
 
 ## dwarf014
 **Conversion method not found** · Error

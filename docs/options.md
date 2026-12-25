@@ -137,8 +137,9 @@ attribute. Two consequences follow from it, and both are enforced:
   that is in it; a directive written for the pair on the mapper class (`[MapIgnore<TTarget>("…")]`) holds there too.
   (Under `ReferenceHandling = Preserve`, a mapper in which one call would map such objects in two ways, to different
   values, is `DWARF032`.)
-- **Two matching methods are a build error** (`DWARF013`), never an arbitrary choice. Picking one would make
-  the mapping depend on declaration order.
+- **Of several matching methods the one for exactly the two types goes first**, as it does in a call written by hand,
+  and wherever it stands in the class. Where none is, or two are, it is a build error (`DWARF013`), never an arbitrary
+  choice: picking one would make the mapping depend on declaration order.
 
 **The method that is chosen is the one that is called.** A converter takes the value and nothing more, and gives something
 back. Another method of its name can be closer to the value in C#'s eyes and still be no converter for it: one that is

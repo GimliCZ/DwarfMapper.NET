@@ -557,8 +557,9 @@ public partial class OrderMapper
   direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
   into which the path would write. A target path deeper than one level is also `DWARF045`, and so
   is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
-- An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
-  all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
+- Of several methods that could convert a value the one for exactly its types goes first; two that fit equally well are
+  `DWARF013`. An invalid `Use` method is `DWARF014`. If no conversion is possible at all, the build still fails: `DWARF005`,
+  no implicit conversion between the mapped members.
 
 **Constant & computed values (`[MapValue]`).** Assign a destination member that has no source — and count it as mapped (
 suppressing `DWARF001`):

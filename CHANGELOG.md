@@ -433,6 +433,11 @@ section must stay under 125,000 characters.
 - **A map under `ReferenceHandling = Preserve` allocates less.** What it keeps of the objects that are mapped already is a table
   of its own now, not a `Dictionary`, and takes 0.6 of the memory on average over the sizes of a graph. Right behind a power of
   two it can take more, 1.4 times as much for 17 objects. The time is the same.
+- **A mapping method for exactly the two types goes before others that could take the value.** With `Map(Team)` beside
+  `Map(TeamBase)`, or `Show(Guid)` beside `Show(object)`, a member was refused with `DWARF013` as if the two fitted equally
+  well, and under `ReferenceHandling = Preserve` there was no way out: a `Use` is `DWARF032` there. C# calls the exact one, and
+  so does the mapper now. Where none is exact, `DWARF013` says that declaring one settles it. Nothing that built before
+  changes: an `int?` still goes to the method that takes its null where one for `int` cannot.
 
 ### Fixed
 

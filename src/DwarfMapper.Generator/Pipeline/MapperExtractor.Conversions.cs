@@ -403,7 +403,12 @@ namespace DwarfMapper.Generator.Pipeline
             FindUserDeclaredConversion(req, out var found, out var ambiguous);
             if (ambiguous)
             {
-                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion, req.Location, req.TargetName));
+                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion,
+                    req.Location,
+                    req.TargetName,
+                    MessageArg2: found is { } first && IsForExactly(req, first.ParamType, first.ReturnType)
+                        ? "; disambiguate with [MapProperty(Use = ...)]"
+                        : ", none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]"));
                 return false;
             }
 
@@ -508,13 +513,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="req">the conversion request describing the source and target types and the candidates.</param>
         /// <param name="found">
-        ///     the first matching method's name and parameter type, and whether it is one of the mapper's maps, or
-        ///     <see langword="null" /> when none matched. One value rather than three <c>out</c>s, so a name never travels
-        ///     without the parameter type it was matched on.
+        ///     the matching method's name, parameter type and return type, and whether it is one of the mapper's maps, or
+        ///     <see langword="null" /> when none matched: the one for exactly the two types, whatever else matches, or the first.
+        ///     One value rather than four <c>out</c>s, so a name never travels without the types it was matched on.
         /// </param>
         /// <param name="ambiguous">
-        ///     <see langword="true" /> when more than one matched — the arm's DWARF013 refusal, reported by the
-        ///     caller that owns the decision rather than by this query.
+        ///     <see langword="true" /> when more than one matched equally well — the arm's DWARF013 refusal, reported by the
+        ///     caller that owns the decision rather than by this query. One for exactly the two types is the pair's own, and what C#
+        ///     would call: to take it is no choice that depends on the order of the methods. No other is closer than the rest.
         /// </param>
         /// <remarks>
         ///     Two sources of user candidates: <c>AutoCandidates</c> (partial mapper methods, S → D object-level
@@ -531,26 +537,50 @@ namespace DwarfMapper.Generator.Pipeline
         ///         resolves at the top of the chain and is unaffected — only auto-adoption is blocked.
         ///     </para>
         /// </remarks>
-        private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType, bool IsMap)? found, out bool ambiguous)
+        private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)? found, out bool ambiguous)
         {
             found = null;
             ambiguous = false;
+            var exactly = false;
+            foreach (var method in ThoseThatConvert(req))
+            {
+                var isExact = IsForExactly(req, method.ParamType, method.ReturnType);
+                if (found is null || (isExact && !exactly))
+                {
+                    (found, exactly, ambiguous) = (method, isExact, false);
+                }
+                else
+                {
+                    ambiguous |= isExact == exactly;
+                }
+            }
 
+            // One for what a Nullable<T> holds cannot take its null. Another that can is what C# would call, so it is no closer
+            // than that one, which is asked for next: for the pair as it is written (TryResolveConversion).
+            if (exactly && req.WrittenAs is { } written && IsNullableValue(written.SrcType, out _))
+                foreach (var other in ThoseThatConvert(written).Take(1))
+                    (found, ambiguous) = (other, true);
+        }
+
+        /// <summary>The maps of the mapper and the methods written by hand that convert the pair, in this order.</summary>
+        private static IEnumerable<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)> ThoseThatConvert(ConversionRequest req)
+        {
             // For a type that hosts its maps these are the maps of its mapper. A name in a Use or a [MapConstructor] is that of
             // a method of the type, so it holds none of them back.
             foreach (var c in req.AutoCandidates)
                 if (Fits(req.Compilation, c, req.SrcType, req.TgtType) &&
                     (req.NestedRegistry.CallsAnotherType || !req.ReservedConverters.Contains((c.Name, TypeNames.Identity(c.ParamType)))))
                 {
-                    ambiguous |= found is not null;
-                    found ??= (c.Name, c.ParamType, true);
+                    yield return (c.Name, c.ParamType, c.ReturnType, true);
                 }
 
-            foreach (var m in WrittenByHandFor(req))
-            {
-                ambiguous |= found is not null;
-                found ??= (m.Name, m.ParamType, false);
-            }
+            foreach (var m in WrittenByHandFor(req)) yield return (m.Name, m.ParamType, m.ReturnType, false);
+        }
+
+        /// <summary>Whether a method with that parameter and that return type takes and makes exactly the two types of the pair.</summary>
+        private static bool IsForExactly(ConversionRequest req, ITypeSymbol parameter, ITypeSymbol made)
+        {
+            return SymbolEqualityComparer.Default.Equals(parameter, req.SrcType) && SymbolEqualityComparer.Default.Equals(made, req.TgtType);
         }
 
         /// <summary>
@@ -600,7 +630,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         cost every Preserve-mode collection of a declared struct pair its fast path for nothing.
         ///     </para>
         /// </remarks>
-        private static bool PrefersSynthesizedObjectMap(ConversionRequest req, (string Name, ITypeSymbol ParamType, bool IsMap) found)
+        private static bool PrefersSynthesizedObjectMap(ConversionRequest req, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap) found)
         {
             // Round 35 T13: a [MapDerivedType] dispatch does NOT yield. The synthesized form maps the declared
             // types' members and cannot choose the destination type from the runtime type, so a Dog held as an

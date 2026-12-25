@@ -113,7 +113,8 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor AmbiguousConversion = new(
             "DWARF013",
             "Ambiguous conversion method",
-            "Cannot map to '{0}': more than one mapping method converts these types; disambiguate with [MapProperty(Use = ...)]",
+            // {1} is what to do, which is not the same where none of them is for exactly these types (AdoptUserDeclaredConversion).
+            "Cannot map to '{0}': more than one mapping method converts these types{1}",
             Category,
             DiagnosticSeverity.Error,
             true,

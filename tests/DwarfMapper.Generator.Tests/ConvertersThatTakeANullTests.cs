@@ -119,6 +119,50 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(expected, GeneratorTestHarness.RunProbe(Source("member", "int?", to, value, "private static " + converters)));
         }
 
+        /// <summary>
+        ///     Of two methods for a plain value the one for exactly its type goes first. It cannot take the null of a nullable
+        ///     one, and where another can, C# calls that: so it was, whatever the target takes, and so it is.
+        /// </summary>
+        [Theory]
+        [InlineData("Spot")]
+        [InlineData("Spot?")]
+        [InlineData("Place")]
+        [InlineData("Place?")]
+        public void One_for_what_is_inside_does_not_go_before_one_that_takes_the_null(string to)
+        {
+            ArgumentNullException.ThrowIfNull(to);
+            var made = to.TrimEnd('?');
+            var inside = $"private static {made} Far(Point p) => new(100 + p.X); ";
+            foreach (var wide in new[] { "object?", "Point?", "System.IEquatable<Point>?" })
+            foreach (var converters in new[] { inside + $"private static {made} Any({wide} o) => new(o is null ? -1 : 7);", $"private static {made} Any({wide} o) => new(o is null ? -1 : 7); " + inside })
+            foreach (var options in new[] { "", "NullStrategy = NullStrategy.SetDefault", "ReferenceHandling = ReferenceHandlingStrategy.Preserve" })
+            {
+                Assert.Equal((wide, options, made + " { X = -1 }"), (wide, options, GeneratorTestHarness.RunProbe(Source("member", "Point?", to, "null", converters, options))));
+                Assert.Equal((wide, options, made + " { X = 7 }"), (wide, options, GeneratorTestHarness.RunProbe(Source("member", "Point?", to, "new Point(3)", converters, options))));
+            }
+        }
+
+        /// <summary>Where none takes the null, the one for exactly what is inside is as good for a nullable value as for a plain one.</summary>
+        [Theory]
+        [InlineData("string Plain(int v) => \"plain\" + v; private static string Wide(long v) => \"wide\" + v;")]
+        [InlineData("string Wide(long v) => \"wide\" + v; private static string Plain(int v) => \"plain\" + v;")]
+        public void One_for_what_is_inside_goes_before_one_that_takes_no_null_either(string converters)
+        {
+            Assert.Equal("plain3", GeneratorTestHarness.RunProbe(Source("member", "int?", "string", "3", "private static " + converters)));
+            Assert.Equal(nameof(InvalidOperationException), GeneratorTestHarness.RunProbe(Source("member", "int?", "string", "null", "private static " + converters)));
+        }
+
+        /// <summary>It is no way out either where two others can take the null. One for exactly the nullable type is.</summary>
+        [Fact]
+        public void Two_that_take_the_null_beside_one_for_what_is_inside_are_refused()
+        {
+            const string three = "private static string Plain(int v) => \"\"; private static string Show(object? v) => \"\"; private static string Form(System.IFormattable? v) => \"\"; ";
+            Assert.All(GeneratorAssert.Reports(Source("member", "int?", "string", "3", three), "DWARF013"), d => Assert.Equal(
+                "Cannot map to 'Value': more than one mapping method converts these types, none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]",
+                d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.Equal("own3", GeneratorTestHarness.RunProbe(Source("member", "int?", "string", "3", three + "private static string Own(int? v) => \"own\" + v;")));
+        }
+
         /// <summary>It is a converter like any other: a result that may be null is DWARF107 where the member takes none.</summary>
         [Fact]
         public void A_result_that_may_be_null_is_reported()
@@ -128,10 +172,18 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
         }
 
-        /// <summary>Two methods for one pair are refused, as they are where nothing is nullable, in either order.</summary>
+        /// <summary>One for exactly the nullable type goes before one that takes any object, in either order.</summary>
         [Theory]
-        [InlineData("string", "string Describe(int? v) => \"\"; private static string Show(object? v) => \"\";")]
-        [InlineData("string", "string Show(object? v) => \"\"; private static string Describe(int? v) => \"\";")]
+        [InlineData("string Describe(int? v) => \"some\" + v; private static string Show(object? v) => \"show\";")]
+        [InlineData("string Show(object? v) => \"show\"; private static string Describe(int? v) => \"some\" + v;")]
+        public void The_one_for_the_nullable_type_goes_first(string converters)
+        {
+            Assert.Equal("some3", GeneratorTestHarness.RunProbe(Source("member", "int?", "string", "3", "private static " + converters)));
+            Assert.Equal("some", GeneratorTestHarness.RunProbe(Source("member", "int?", "string", "null", "private static " + converters)));
+        }
+
+        /// <summary>Two methods for one pair are refused, as they are where nothing is nullable.</summary>
+        [Theory]
         [InlineData("string", "string Describe(int? v) => \"\"; private static string Name(int? v) => \"\";")]
         [InlineData("int", "int OrZero(int? v) => v ?? 0; private static int OrOne(int? v) => v ?? 1;")]
         public void Two_methods_for_it_are_refused(string to, string converters)
