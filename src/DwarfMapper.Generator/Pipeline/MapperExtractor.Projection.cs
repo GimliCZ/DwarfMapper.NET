@@ -1037,8 +1037,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Use fully-qualified Enumerable.Select to avoid needing 'using System.Linq' in generated code.
-                var srcElemFqn = TypeNames.Identity(srcElem);
-                var tgtElemFqn = TypeNames.Identity(tgtElem);
+                var srcElemFqn = TypeNames.Declared(srcElem);
+                var tgtElemFqn = TypeNames.Declared(tgtElem);
                 var srcItems = IsNullableValue(srcType, out _) ? srcExpr + ".Value" : srcExpr;
                 var selectCall =
                     $"global::System.Linq.Enumerable.Select<{srcElemFqn}, {tgtElemFqn}>({srcItems}, {elemParam} => {elemExpr})";
@@ -1598,13 +1598,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Whether a projection source expression needs a null-navigation guard. A reference type needs one
-        ///     only when it is nullable-annotated (<c>T?</c>) or nullable-oblivious (compiled with
-        ///     <c>#nullable disable</c>). A NON-nullable-annotated reference is guaranteed non-null, so guarding it
-        ///     would assign <c>null</c> to a (possibly non-nullable) target — a false CS8601/CS8603 in strict-
-        ///     nullable hosts. This honours the consumer's own nullable annotations instead of guarding blindly.
-        /// </summary>
-        /// <summary>
         ///     Operand for a null guard inside a projection tree. Reference-typed operands are cast to object so the
         ///     guard is plain reference equality - never a call to a user-defined <c>operator ==</c>. Two distinct
         ///     failures follow from emitting the bare comparison:
@@ -1623,13 +1616,21 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </list>
         ///     Value-typed operands (<c>Nullable&lt;T&gt;</c>) keep <c>== null</c>, which is already a HasValue test and
         ///     has no user operator to bind to. <c>is null</c> is not an option here: pattern matching is illegal in
-        ///     expression trees.
+        ///     expression trees. The cast is to <c>object?</c>: the guard stands where a null can come, and a cast that promises
+        ///     there is none is CS8600 in a file the consumer cannot edit.
         /// </summary>
         private static string NullGuardOperand(string expr, ITypeSymbol type)
         {
-            return type.IsReferenceType ? "(object)(" + expr + ")" : expr;
+            return type.IsReferenceType ? "(object?)(" + expr + ")" : expr;
         }
 
+        /// <summary>
+        ///     Whether a projection source expression needs a null-navigation guard. A reference type needs one
+        ///     only when it is nullable-annotated (<c>T?</c>) or nullable-oblivious (compiled with
+        ///     <c>#nullable disable</c>). A NON-nullable-annotated reference is guaranteed non-null, so guarding it
+        ///     would assign <c>null</c> to a (possibly non-nullable) target — a false CS8601/CS8603 in strict-
+        ///     nullable hosts. This honours the consumer's own nullable annotations instead of guarding blindly.
+        /// </summary>
         private static bool ProjectionSourceMayBeNull(ITypeSymbol type)
         {
             return type.IsReferenceType ? type.NullableAnnotation != NullableAnnotation.NotAnnotated : IsNullableValue(type, out _);

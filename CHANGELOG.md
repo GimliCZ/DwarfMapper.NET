@@ -731,6 +731,10 @@ section must stay under 125,000 characters.
   `DWARF063` too. An object that only the map of its base class or of an interface would take is still reported: that map
   leaves out what only the object's own type has. A class of your own that can be enumerated is such an object as well,
   unless an array or a collection of .NET's is asked for.
+- **A query over what may be null compiles without a warning.** A `Project` method over an optional object, list or array
+  (`Address?`, `List<Line>?`) wrote a null test that warned inside the generated file (`CS8600`), and one over a list of
+  optional elements (`List<Line?>`, `List<string?>`) three more (`CS8620`, `CS8603`, `CS8619`). Nobody can silence a warning
+  there, so with warnings as errors such a query did not build. The rows a query returns are the same.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
