@@ -1483,13 +1483,18 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         reading is wanted.
         ///     </para>
         ///     <para>
+        ///         Two more since round 37: <c>[MapShare]</c> and <c>[Reinterpret]</c> on a query, which makes no copy they
+        ///         could be about, and any directive on a method that is written by hand, where no map is generated that
+        ///         could go by it. The last is reported at the directive, since the method is not what is wrong.
+        ///     </para>
+        ///     <para>
         ///         The message is composed at report time (<c>MessageFormat</c> is the pass-through <c>{0}</c>)
         ///         because it names the directive as written, the method, the endpoint and the pair.
         ///     </para>
         /// </remarks>
         public static readonly DiagnosticDescriptor DirectiveNotReadAtThisEndpoint = new(
             "DWARF092",
-            "Directive is not read at this mapping endpoint",
+            "Directive is not read where it stands",
             "{0}",
             Category,
             DiagnosticSeverity.Warning,

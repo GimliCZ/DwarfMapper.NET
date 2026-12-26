@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: KnownNames.AttributeSimpleName — null-class arm no compilation reaches (+1 more: IsAttributeNamed)
+// Covers: KnownNames.AttributeSimpleName — null-class arm no compilation reaches (+2 more: IsAttributeNamed, IsOurs)
 using System;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
@@ -19,6 +19,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             [CSharpSyntaxTree.ParseText("""
                                         namespace DwarfMapper { public sealed class ProvidesMapAttribute : System.Attribute { } }
                                         namespace Other { public sealed class ProvidesMapAttribute : System.Attribute { } }
+                                        namespace DwarfMapper.Samples { public sealed class ProvidesMapAttribute : System.Attribute { } }
                                         """)],
             [GeneratorTestHarness.ReferenceTo(typeof(object).Assembly)]);
 
@@ -30,6 +31,16 @@ namespace DwarfMapper.Generator.Tests.Coverage
         {
             Assert.Null(KnownNames.AttributeSimpleName(null));
             Assert.False(KnownNames.IsAttributeNamed(null, KnownNames.ProvidesMap, KnownNames.Ns));
+            Assert.False(KnownNames.IsOurs(null));
+        }
+
+        [Theory]
+        [InlineData("DwarfMapper.ProvidesMapAttribute", true)]
+        [InlineData("DwarfMapper.Samples.ProvidesMapAttribute", false)]
+        [InlineData("Other.ProvidesMapAttribute", false)]
+        public void An_attribute_class_is_ours_by_its_namespace_alone(string metadataName, bool ours)
+        {
+            Assert.Equal(ours, KnownNames.IsOurs(Named(metadataName)));
         }
 
         [Fact]

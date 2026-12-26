@@ -1805,16 +1805,17 @@ mapped types: `void Hook(TSource)` for `[BeforeMap]`, `void Hook(TTarget)` or `v
 ---
 
 ## dwarf092
-**Directive is not read at this mapping endpoint** · Warning
+**Directive is not read where it stands** · Warning
 
 Some directives are read at **one** mapping endpoint and at no other. Written on one of the other four they are
 read by nobody — the identical text on the identical mapper class would mean one thing on one overload and
 nothing on the next four — so they are reported.
 
-Three families share this id. Three directives are about the destination the mapper **constructs and
+Several families share this id. Three directives are about the destination the mapper **constructs and
 returns**, so only the create map reads them; one is about a destination that **already exists**, so only the
-update-into reads it; and one is read at **both** of the endpoints that resolve destination members one at a
-time, and at neither of the three that do not. First the create-map three:
+update-into reads it; one is read at **both** of the endpoints that resolve destination members one at a
+time, and at neither of the three that do not; and two are about a **copy**, which a query does not make. On a
+method that is **written by hand** no directive is read at all. First the create-map three:
 
 <!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
 ```csharp
@@ -1918,8 +1919,32 @@ public partial class M
 the array, both ends, in a width that cannot wrap. The other three endpoints do not prove it, which is the same
 asymmetry `[MapCollectionKey]` carries above.
 
-**Fix:** declare the directive at its **home** endpoint over the same pair — a create map for the first three,
-an update-into for `[MapCollectionKey]`, and either a create map or an update-into for `[MapDenseEnumKeys]`. For the create-map three, at the two **element-wise** endpoints that
+`[MapShare]` leaves out a copy and `[Reinterpret]` makes one in a block, so both are about what a map does with the
+memory of its source. A query is an expression that its provider runs, and it makes each collection anew from what the
+provider reads: there it reads neither. (At a span map and an async stream they are [`DWARF090`](#dwarf090).)
+
+A directive is about a map that is **generated**. On a method that is written by hand — a converter, a hook, or a
+partial method whose body you supply — nothing is generated that could go by it:
+
+<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
+```csharp
+[DwarfMapper]
+public partial class M
+{
+    public partial List<TownDto> Map(List<Town> towns);
+
+    [MapIgnore("Number")]                          // DWARF092 — the body sets Number, whatever stands above it
+    private static TownDto Hand(Town t) => new() { Number = t.Number };
+}
+```
+
+Such a method carries `[BeforeMap]`, `[AfterMap]` or `[ProvidesMap]`, which say what it is for; any other directive on
+it is reported at the directive itself.
+
+**Fix:** declare the directive at its **home** endpoint over the same pair — a create map for the first three and for
+the two about a copy, an update-into for `[MapCollectionKey]`, and either a create map or an update-into for
+`[MapDenseEnumKeys]`. On a method written by hand, move it to the map it is meant for, or do in the body what it says.
+For the create-map three, at the two **element-wise** endpoints that
 is more than advice: a span or async-stream map resolves its element pair through a **declared** mapping
 method for that pair where one exists, so the create map carrying the directive is what the emitted loop
 calls, and the directive reaches the element-wise endpoint through it:
@@ -1932,6 +1957,7 @@ calls, and the directive reaches the element-wise endpoint through it:
 | `[ReverseMap]` on **any** of the four | the same on a `partial Dst Map(Src s)`, with the inverse declared as a `partial Src Back(Dst d)` | the inverse emits `A = d.B`; without `[ReverseMap]` the same two methods are `DWARF001`. **No transfer**, at any of the four — `[ReverseMap]` does not change what the create map emits, so the element-wise adoption above does not carry it, and the message deliberately does not claim it does |
 | `[MapCollectionKey("Items", "Id")]` on **any** of the other four | the same on a `partial void Update(Order o, OrderDto d)` beside it | the update-into emits the key index and the replace-or-append merge, and the method you wrote it on is unchanged. **No transfer**, at any of the four, including element-wise — what a span or stream loop adopts is a declared **create** map for the element pair, and an update-into is not one |
 | `[MapDenseEnumKeys("Counts")]` on a projection, a span map or an async stream | the same on a `partial StatsDto Map(Stats s)` or a `partial void Update(Stats s, StatsDto d)` beside it | either home endpoint emits the indexed fill and proves it. **No transfer**, including element-wise — this directive configures a member of the pair the method itself names, so an adopted sibling brings its own applications and not this one |
+| `[MapShare("Data")]` or `[Reinterpret("Data")]` on a projection | the same on a `partial Dst Map(Src s)` | applied **at the create map**. Nothing carries it to the query |
 
 The directive is quoted back in the **form you wrote it** — `[MapDerivedType<Dog, DogDto>]` stays generic and
 `[MapDerivedType(typeof(Dog), typeof(DogDto))]` stays open — rather than normalized into whichever one the

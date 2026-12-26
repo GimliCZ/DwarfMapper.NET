@@ -3395,8 +3395,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>Whether an attribute of ours stands on <paramref name="method" />, whichever.</summary>
         private static bool HasDirectives(IMethodSymbol method)
         {
-            return method.GetAttributes().Any(a =>
-                string.Concat(KnownNames.AttributeClassName(a.AttributeClass)).StartsWith(KnownNames.Ns + ".", StringComparison.Ordinal));
+            return method.GetAttributes().Any(a => KnownNames.IsOurs(a.AttributeClass));
         }
 
         /// <summary>

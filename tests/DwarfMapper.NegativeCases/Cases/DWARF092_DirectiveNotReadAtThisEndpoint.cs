@@ -48,6 +48,14 @@
 // EXPECT-MESSAGE DWARF092: Declare it on an update-into over the same pair
 // EXPECT-MESSAGE DWARF092: A key-based upsert MERGES the source elements
 //
+//       Two more since round 37. [MapShare] and [Reinterpret] are about a copy, and a query makes none that they
+//       could leave out or make in a block. And a method that is written by hand reads no directive: its body
+//       sets the member that is left out above it.
+// EXPECT-MESSAGE DWARF092: [MapShare("Items")] on 'ProjectOrders' is not read at the projection endpoint
+// EXPECT-MESSAGE DWARF092: 'Items' is not shared with the source here
+// EXPECT-MESSAGE DWARF092: [MapIgnore("Label")] on 'LineByHand' is not read: it is about a map that is generated, and 'LineByHand' is written by hand
+// EXPECT-MESSAGE DWARF092: Put it on the map it is meant for, or do in the body what it says
+//
 //       DWARF103 rides along, and is declared rather than suppressed. 'GraphNodeDto' is a sealed class
 //       holding one int, mapped as the element of TreeRootDto.Flat — exactly the shape the transfer-model
 //       hint exists for, so it fires here for the right reason and this file is where that becomes visible.
@@ -169,4 +177,14 @@ public partial class DirectiveNotReadAtThisEndpointMapper
 
     [MapCollectionKey("Items", "Id")]
     public partial OrderDto MapOrder(Order src);
+
+    [MapShare("Items")]
+    public partial IQueryable<OrderDto> ProjectOrders(IQueryable<Order> q);
+
+    [MapIgnore("Label")]
+    public static OrderLine LineByHand(OrderLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return new OrderLine { Id = line.Id, Label = line.Label };
+    }
 }

@@ -848,5 +848,33 @@ namespace DwarfMapper.Generator.Tests
                                           """, "DWARF090");
         }
 
+        /// <summary>Neither was reported on a query, the one endpoint where nothing read them and nothing said so (round 37, M-34).</summary>
+        [Theory]
+        [InlineData("[MapShare(\"Data\")]", "A query is an expression that its provider runs, and it makes each collection anew from what the provider reads, so 'Data' is not shared with the source here.")]
+        [InlineData("[Reinterpret(\"Data\")]", "A query is an expression that its provider runs, and a copy of memory cannot be part of one, so 'Data' is mapped as it is without the directive.")]
+        public void A_directive_about_a_copy_is_refused_on_a_query_and_nowhere_else_under_this_id(string directive, string why)
+        {
+            const string types = """
+                                 using System;
+                                 using System.Collections.Generic;
+                                 using System.Linq;
+                                 using DwarfMapper;
+                                 namespace Demo;
+                                 public sealed class Src { public int[] Data { get; set; } = []; }
+                                 public sealed class Dst { public int[] Data { get; set; } = []; }
+
+                                 """;
+
+            Assert.Equal($"{directive} on 'Project' is not read at the projection endpoint. {why} Declare it on a create map over the same pair — {directive} on a " +
+                         "`partial Dst <Name>(Src s)` on this mapper class — which does honour it.",
+                Assert.Single(GeneratorAssert.Reports(types + "[DwarfMapper] public partial class M { " + directive + " public partial IQueryable<Dst> Project(IQueryable<Src> q); }", "DWARF092"))
+                      .GetMessage(CultureInfo.InvariantCulture));
+
+            foreach (var elsewhere in new[]
+                     {
+                         "public partial Dst Map(Src s);", "public partial void Put(Src s, Dst d);", "public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);", "public partial IAsyncEnumerable<Dst> MapStream(IAsyncEnumerable<Src> s);"
+                     })
+                GeneratorAssert.DoesNotReport(types + "[DwarfMapper] public partial class M { " + directive + " " + elsewhere + " }", "DWARF092");
+        }
     }
 }

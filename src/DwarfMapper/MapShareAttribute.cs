@@ -60,12 +60,12 @@ namespace DwarfMapper
     ///         member failing either is refused with <c>DWARF104</c> rather than quietly copied.
     ///     </para>
     /// </remarks>
-    // AppliesTo is narrowed rather than left at All: the share is decided where a destination MEMBER is
-    // assigned, which is the create map and the update-into. A projection is translated by a query provider that
-    // reads the member access itself — there is no helper call to remove; a span map and an async stream are
-    // element-wise and carry no per-member configuration surface at all.
+    // AppliesTo is narrowed rather than left at All: the endpoints that a method declares. The share is decided where a
+    // destination MEMBER is assigned, which is the create map and the update-into. The other three answer that they do
+    // not read it: a projection is an expression that its provider runs (DWARF092), and a span map and an async stream
+    // are element-wise and carry no per-member configuration surface at all (DWARF090).
     [DwarfSurface(SurfaceCategory.ConsumerDirective,
-        AppliesTo = SurfaceEndpoints.CreateMap | SurfaceEndpoints.UpdateInto |
+        AppliesTo = SurfaceEndpoints.CreateMap | SurfaceEndpoints.UpdateInto | SurfaceEndpoints.Projection |
                              SurfaceEndpoints.SpanMap | SurfaceEndpoints.AsyncStream,
         ProbeKey = "shareable-readonly-member")]
 // The default flat DTO pair has no collection member at all, so [MapShare] on it names nothing and the cell

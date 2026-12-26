@@ -96,7 +96,7 @@ severity a project sees.
 | `DWARF089` | Warning | Directive on a co-located host member cannot be applied |
 | `DWARF090` | Warning | Member directive is not applied element-wise |
 | `DWARF091` | Warning | Mapping hook on a partial method with no body |
-| `DWARF092` | Warning | Directive is not read at this mapping endpoint |
+| `DWARF092` | Warning | Directive is not read where it stands |
 | `DWARF093` | Warning | [GenerateWrapperMap] has no declared pair to expand |
 | `DWARF094` | Error | [GenerateMap] duplicates an existing map method |
 | `DWARF095` | Warning | [MapIgnore] names no destination member |

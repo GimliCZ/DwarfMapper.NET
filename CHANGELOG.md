@@ -456,6 +456,11 @@ section must stay under 125,000 characters.
   pair-scoped attribute whose loss nothing reported: with a mistyped pair, or one turned round, nulls went on to overwrite
   what they were meant to leave alone. A warning, so a build with warnings as errors can stop on it. Fix: name the pair
   that is mapped, or remove the attribute.
+- **A directive on a method that is written by hand is reported** (`DWARF092`). A directive is about a map that is
+  generated: a converter, a hook, or a partial method whose body you supply goes by its body alone, so a member left out
+  with `[MapIgnore]` above it was mapped as before, without a word. The same for `[MapShare]` and `[Reinterpret]` on a
+  query, which makes no copy they could be about. To move on, put the directive on the map it is meant for, or do in the
+  body what it says.
 
 ### Fixed
 

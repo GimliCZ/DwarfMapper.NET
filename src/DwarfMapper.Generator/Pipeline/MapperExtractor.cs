@@ -223,6 +223,8 @@ namespace DwarfMapper.Generator.Pipeline
                 ReportDirectivesOnMapperMembers(classSymbol, diagnostics);
             }
 
+            ReportDirectivesOnMethodsWrittenByHand(classSymbol, diagnostics);
+
             // Assembly-wide default options ([assembly: DwarfMapperDefaults(...)]) layer UNDER the mapper's own
             // options. Every option reader returns the first matching named argument across the attribute list, so
             // appending the assembly-defaults attribute AFTER the class's [DwarfMapper] attribute gives exactly the
@@ -1499,6 +1501,22 @@ namespace DwarfMapper.Generator.Pipeline
                         "either.",
                         MapEndpointKind.CreateMap,
                         false);
+            }
+
+            // ── Two arms about a copy, which every endpoint makes but the query ───────────────────────────────
+            // [MapShare] leaves out a copy and [Reinterpret] makes one in a block. The element-wise endpoints report
+            // them with the other member directives (DWARF090).
+            if (endpoint == MapEndpointKind.Projection)
+            {
+                foreach (var shared in ReadShareMembers(method))
+                    Report($"[MapShare(\"{shared}\")]",
+                        $"A query is an expression that its provider runs, and it makes each collection anew from what the provider reads, so '{shared}' is not shared with the source here.",
+                        MapEndpointKind.CreateMap);
+
+                foreach (var reinterpreted in ReadReinterpretMembers(method))
+                    Report($"[Reinterpret(\"{reinterpreted}\")]",
+                        $"A query is an expression that its provider runs, and a copy of memory cannot be part of one, so '{reinterpreted}' is mapped as it is without the directive.",
+                        MapEndpointKind.CreateMap);
             }
 
             void Report(
