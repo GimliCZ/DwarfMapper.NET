@@ -109,7 +109,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out _,
                         out var leafParameter,
                         req.NestedRegistry) ||
-                    FlatLeafBlockedUnderPreserve(req, acc, node.Target, leaf, leafConv))
+                    FlatLeafBlockedUnderPreserve(req, acc, node, leaf, leafConv))
                 {
                     continue;
                 }
@@ -197,11 +197,11 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var (name, _) in node.Leaves.Where(leaf => members.Exists(member => member.Name == leaf.Name)))
                 if (speakers.Find(map => map.Said.Ignored.Contains(name))?.Name is { } without && speakers.Find(map => !map.Said.Ignored.Contains(name))?.Name is { } with)
                 {
-                    var (source, target) = (TypeNames.InAMessage(node.Source), TypeNames.InAMessage(node.Target));
+                    var (source, target) = TypeNames.PairInAMessage(node.Source, node.Target);
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
                         req.Location,
-                        $"[FlattenGraph] makes a '{target}' of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
-                        $"let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<{target}>(\"{name}\")] if its nodes are to leave it out"));
+                        $"[FlattenGraph] makes {TypeNames.One(target)} of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
+                        $"let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<{TypeNames.PairInAnAttribute(node.Source, node.Target).Target}>(\"{name}\")] if its nodes are to leave it out"));
                 }
 
             DiagnosticInfo.DropRepeats(diagnostics, start);

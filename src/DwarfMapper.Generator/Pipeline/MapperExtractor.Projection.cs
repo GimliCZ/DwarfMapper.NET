@@ -1694,8 +1694,8 @@ namespace DwarfMapper.Generator.Pipeline
                 EmitDwarf028(diagnostics,
                     req.Location,
                     place.Member,
-                    $"'{TypeNames.InAMessage(srcType)}' to '{TypeNames.InAMessage(tgtType)}' has no map of its own, and more than one takes it: " +
-                    string.Join(" and ", others.Select(other => $"'{TypeNames.InAMessage(other.Source)}' to '{TypeNames.InAMessage(other.Target)}'")) +
+                    $"{Named(srcType, tgtType)} has no map of its own, and more than one takes it: " +
+                    string.Join(" and ", others.Select(other => Named(other.Source, other.Target))) +
                     "; declare a query or a map for exactly these types");
                 return null;
             }
@@ -1742,7 +1742,7 @@ namespace DwarfMapper.Generator.Pipeline
             if ((WhyNoneSpeaksForThePair(queries, "projected") ?? WhyNoneSpeaksForThePair(maps, "mapped")) is { } contradiction)
             {
                 req.Pairs[pair] = false;
-                EmitDwarf028(diagnostics, req.Location, place.Member, $"'{TypeNames.InAMessage(srcType)}' to '{TypeNames.InAMessage(tgtType)}' is {contradiction}");
+                EmitDwarf028(diagnostics, req.Location, place.Member, $"{Named(srcType, tgtType)} is {contradiction}");
                 return null;
             }
 
@@ -1807,6 +1807,12 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return innerBodyExpr;
+
+            static string Named(ITypeSymbol source, ITypeSymbol target)
+            {
+                var (from, to) = TypeNames.PairInAMessage(source, target);
+                return $"'{from}' to '{to}'";
+            }
         }
 
         /// <summary>

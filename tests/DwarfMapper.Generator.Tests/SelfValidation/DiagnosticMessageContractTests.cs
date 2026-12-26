@@ -37,7 +37,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// </remarks>
         private static readonly (string Id, string MustMention, string Why)[] RemedyContracts =
         [
-            ("DWARF007", "[MapIgnore(", "a read-only member the source would have filled needs an explicit decision"),
             ("DWARF014", "signature", "a Use= that does not resolve is almost always a signature mismatch"),
             ("DWARF078", "CS8795", "its entire job is connecting the cascade to its cause"),
             ("DWARF080", "[MapProperty]", "prefer constructor-parameter binding to a factory — the generalisable fix"),
@@ -51,7 +50,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // lines of tests/DwarfMapper.NegativeCases/Cases/DWARF084_*.cs and DWARF085_*.cs, which is the
             // stronger check: it reads what the consumer actually sees. Same reasoning for DWARF073/074, and for DWARF079,
             // whose ways out differ between a `required` member and one that a constructor parameter sets: the two
-            // DWARF079_*.cs cases pin each, [MapValue] for the first among them. And for DWARF001 and DWARF072: the directive they
+            // DWARF079_*.cs cases pin each, [MapValue] for the first among them. And for DWARF001, DWARF007 and DWARF072: the directive they
             // advise is the one that holds where the member is, on the method for the pair it maps, and with the types of the pair on
             // the class for any other. ExplicitOnlyHoldsForEveryPairTests writes each of them where the message says, beside the cases.
         ];

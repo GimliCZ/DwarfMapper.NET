@@ -266,7 +266,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
                 else if (!setWhileBuilding && (lost || inheritedTwice.Contains(readOnly.Name)))
                 {
-                    diagnostics.Add(NotAssignable(readOnly.Name, targetType, compilation, options.AllowNonPublic, location));
+                    diagnostics.Add(NotAssignable(readOnly.Name, req.Home, compilation, options.AllowNonPublic, location));
                 }
             }
 
@@ -1013,35 +1013,51 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>What follows the directives in a sentence that advises them.</summary>
             public string Place => IsTheMethod ? "" : ", on the mapper class";
 
+            /// <summary>
+            ///     What a sentence puts before a directive that names the type that is made and not what it is made of: a class can have more maps into
+            ///     that type, and the directive holds for each.
+            /// </summary>
+            public string InEveryMap => IsTheMethod ? "" : $"in {EveryMap} ";
+
+            private string EveryMap => $"every map into '{TypeNames.PairInAMessage(Source, Target).Target}'";
+
             /// <summary>The <paramref name="member" /> as a report names it: with its type, unless that is the one the method makes.</summary>
             public string Named(string member)
             {
-                return $"'{Path}{member}'" + (IsTheMethod ? "" : $" of '{TypeNames.InAMessage(Target)}'");
+                return $"'{Path}{member}'" + (IsTheMethod ? "" : $" of '{TypeNames.PairInAMessage(Source, Target).Target}'");
+            }
+
+            /// <summary>How a sentence tells its reader to write such a <paramref name="directive" />.</summary>
+            public string ToWrite(string directive)
+            {
+                return IsTheMethod ? $"annotate the method with {directive}" : $"write {directive} on the mapper class, where it holds for {EveryMap}";
             }
 
             /// <summary>The directive that maps <paramref name="member" /> from <paramref name="source" />, as a report shows it and as a code fix writes it.</summary>
             public (string Shown, string Written) MapFrom(string source, string member)
             {
-                return Directive("MapProperty", [Source, Target], $"\"{source}\", \"{member}\"");
+                return Directive("MapProperty", true, $"\"{source}\", \"{member}\"");
             }
 
             /// <summary>The same for the directive that leaves <paramref name="member" /> out.</summary>
             public (string Shown, string Written) LeaveOut(string member)
             {
-                return Directive("MapIgnore", [Target], $"\"{member}\"");
+                return Directive("MapIgnore", false, $"\"{member}\"");
             }
 
             /// <summary>The directive that gives <paramref name="member" /> a value, as a report shows it. Which value is for the reader to say.</summary>
             public string Give(string member)
             {
-                return Directive("MapValue", [Target], $"\"{member}\", …").Shown;
+                return Directive("MapValue", false, $"\"{member}\", …").Shown;
             }
 
-            private (string Shown, string Written) Directive(string name, ITypeSymbol[] pair, string members)
+            private (string Shown, string Written) Directive(string name, bool namesTheSource, string members)
             {
-                return ($"[{Spelled(TypeNames.InAnAttribute)}]", "global::DwarfMapper." + Spelled(TypeNames.InAnAttributeInFull));
+                return ($"[{Spelled(TypeNames.PairInAnAttribute(Source, Target))}]",
+                    "global::DwarfMapper." + Spelled((TypeNames.InAnAttributeInFull(Source), TypeNames.InAnAttributeInFull(Target))));
 
-                string Spelled(Func<ITypeSymbol, string> type) => name + (IsTheMethod ? "" : $"<{string.Join(", ", pair.Select(type))}>") + $"({members})";
+                string Spelled((string Source, string Target) pair) =>
+                    name + (IsTheMethod ? "" : $"<{(namesTheSource ? pair.Source + ", " : "")}{pair.Target}>") + $"({members})";
             }
         }
 
@@ -1070,8 +1086,7 @@ namespace DwarfMapper.Generator.Pipeline
                 MemberName: member,
                 MessageArg2: instead is InsteadOfAMap.Nothing
                     ? "drop `required` from the member"
-                    : (home.IsTheMethod ? $"annotate the method with {directive}" : $"write {directive} on the mapper class") +
-                      (leaveOut is null ? "; it is `required`, so it cannot be left out" : ""),
+                    : home.ToWrite(directive) + (leaveOut is null ? "; it is `required`, so it cannot be left out" : ""),
                 LeaveOutWith: leaveOut?.Written);
         }
 
@@ -1090,8 +1105,8 @@ namespace DwarfMapper.Generator.Pipeline
                 MemberName: member,
                 MessageArg2: $"Map it deliberately with {map.Shown}" +
                              (leaveOut is { } ignore
-                                 ? $" or skip it with {ignore.Shown}{home.Place}."
-                                 : (instead is InsteadOfAMap.AValue ? $" or give it a value with {home.Give(member)}" : "") + $"{home.Place}; it is `required`, so it cannot be skipped."),
+                                 ? $" or skip it {home.InEveryMap}with {ignore.Shown}{home.Place}."
+                                 : (instead is InsteadOfAMap.AValue ? $" or give it a value {home.InEveryMap}with {home.Give(member)}" : "") + $"{home.Place}; it is `required`, so it cannot be skipped."),
                 MapWith: map.Written,
                 LeaveOutWith: leaveOut?.Written);
         }
@@ -1132,7 +1147,7 @@ namespace DwarfMapper.Generator.Pipeline
                 member,
                 MemberName: member,
                 MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). " +
-                             (instead is InsteadOfAMap.AValue ? $"Supply a placeholder with {home.Give(member)}{(home.IsTheMethod ? "" : " on the mapper class")}, map it" : "Map it") +
+                             (instead is InsteadOfAMap.AValue ? $"Supply a placeholder {home.InEveryMap}with {home.Give(member)}{(home.IsTheMethod ? "" : " on the mapper class")}, map it" : "Map it") +
                              ", or drop `required` from the member");
         }
 

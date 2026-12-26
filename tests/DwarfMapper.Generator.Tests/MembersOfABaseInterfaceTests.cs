@@ -126,15 +126,19 @@ namespace DwarfMapper.Generator.Tests
         [MemberData(nameof(NamesThatMeanNone))]
         public void A_name_that_is_inherited_twice_is_reported(string form, string bases)
         {
+            // The pair of the factory is one that the class generates: there is no method to annotate.
+            var (member, ignore, advice) = form == "factory"
+                ? ("'Id' of 'IOrder'", "[MapIgnore<IOrder>(\"Id\")]", "(if intentional, write [MapIgnore<IOrder>(\"Id\")] on the mapper class, where it holds for every map into 'IOrder')")
+                : ("'Id'", "[MapIgnore(\"Id\")]", "(annotate the method with [MapIgnore(\"Id\")] if intentional)");
             foreach (var source in new[] { "public int Id { get; set; } = 5; ", "" })
             {
                 var declarations = bases + " public interface IOrder : IA, IB { string Name { get; set; } } public class Src { " + source + "public string Name { get; set; } = \"new\"; } public class Order { }";
                 // Whether the source has a value or not, so it speaks of none.
-                Assert.Equal("Destination member 'Id' " + InheritedTwice + ", and C# cannot tell which is meant, so nothing can assign it; declare it on the interface itself (annotate the method with [MapIgnore(\"Id\")] if intentional)",
+                Assert.Equal($"Destination member {member} " + InheritedTwice + ", and C# cannot tell which is meant, so nothing can assign it; declare it on the interface itself " + advice,
                     Message(Assert.Single(GeneratorAssert.Reports(Source(form, declarations), "DWARF007"))));
                 GeneratorAssert.DoesNotReport(Source(form, declarations), "DWARF001");
 
-                var (diagnostics, _) = GeneratorTestHarness.Run(Source(form, declarations, "[MapIgnore(\"Id\")]"));
+                var (diagnostics, _) = GeneratorTestHarness.Run(Source(form, declarations, ignore));
                 Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
             }
         }

@@ -32,6 +32,15 @@ namespace DwarfMapper.Generator.Core
         private static readonly SymbolDisplayFormat TypeArgumentOfAnAttributeInFull =
             SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
 
+        // The longer spellings of a pair, for two types that read the same in the shortest one.
+        private static readonly SymbolDisplayFormat MessageWithTheTypesAround = new(
+            typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypes,
+            genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+            miscellaneousOptions: SymbolDisplayFormat.MinimallyQualifiedFormat.MiscellaneousOptions);
+
+        private static readonly SymbolDisplayFormat TypeArgumentWithItsNamespace =
+            TypeArgumentOfAnAttributeInFull.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted);
+
         /// <summary>
         ///     The type itself, with no annotation at all: the operand of <c>typeof</c>, the key a pair is registered and
         ///     looked up by, and text in a message. <c>Box&lt;string?&gt;</c> and <c>Box&lt;string&gt;</c> are one type to
@@ -107,6 +116,36 @@ namespace DwarfMapper.Generator.Core
         internal static string InAnAttributeInFull(ITypeSymbol type)
         {
             return type.ToDisplayString(TypeArgumentOfAnAttributeInFull);
+        }
+
+        /// <summary>
+        ///     The types of a pair as a message names them, <see cref="InAMessage" />. Where the two would read the same, <c>Person</c> and
+        ///     <c>Person</c>, they come with the types they are in, or with their namespaces: as far as it takes to tell them apart.
+        /// </summary>
+        internal static (string Source, string Target) PairInAMessage(ITypeSymbol source, ITypeSymbol target)
+        {
+            return ToldApart(source, target, InAMessage, Unannotated(MessageWithTheTypesAround), Unannotated(SymbolDisplayFormat.CSharpErrorMessageFormat));
+
+            static Func<ITypeSymbol, string> Unannotated(SymbolDisplayFormat format) => type => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(format);
+        }
+
+        /// <summary>The types of a pair as a message tells its reader to write them, <see cref="InAnAttribute" />, told apart in the same way.</summary>
+        internal static (string Source, string Target) PairInAnAttribute(ITypeSymbol source, ITypeSymbol target)
+        {
+            return ToldApart(source, target, InAnAttribute, type => type.ToDisplayString(TypeArgumentWithItsNamespace));
+        }
+
+        /// <summary>The first of the <paramref name="spellings" /> in which the two differ. Where they do in none, as one type does not, the first.</summary>
+        private static (string Source, string Target) ToldApart(ITypeSymbol source, ITypeSymbol target, params Func<ITypeSymbol, string>[] spellings)
+        {
+            var spelled = Array.Find(spellings, spelling => spelling(source) != spelling(target)) ?? spellings[0];
+            return (spelled(source), spelled(target));
+        }
+
+        /// <summary>A type that a message calls <paramref name="name" />, with the article before it: <c>a 'Town'</c>, <c>an 'Address'</c>.</summary>
+        internal static string One(string name)
+        {
+            return $"{(name.IndexOfAny(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']) == 0 ? "an" : "a")} '{name}'";
         }
     }
 }

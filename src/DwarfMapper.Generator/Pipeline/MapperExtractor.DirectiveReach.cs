@@ -597,7 +597,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var sourceWhoseNullIsSkipped = SourceWhoseNullIsSkipped((map.Map.Source, map.Map.Target), decls.Own.Compilation, policy.AllowNonPublic, NamesComparedBy(policy), false);
             return model.Members.Any(member => !map.IsGathered(member.TargetName) && sourceWhoseNullIsSkipped(member) is { } type && (!type.IsReferenceType || SourceMayBeNullRef(type)))
-                ? new Fate($"a member whose source is null {(directive.Skips ? "takes the null" : "keeps its value")} as if nothing were said of it", $"[MapNullSkip<{PairOf(map)}>({BoolLiteral(!directive.Skips)})]")
+                ? new Fate($"a member whose source is null {(directive.Skips ? "is assigned" : "keeps its value")} as if nothing were said of it", $"[MapNullSkip<{PairOf(map)}>({BoolLiteral(!directive.Skips)})]")
                 : new Fate();
 
             bool Skips(bool byDefault)
@@ -619,7 +619,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>The types of a map as the type arguments of a directive for its pair.</summary>
         private static string PairOf(JudgedMap map)
         {
-            return TypeNames.InAnAttribute(map.Map.Source) + ", " + TypeNames.InAnAttribute(map.Map.Target);
+            var (source, target) = TypeNames.PairInAnAttribute(map.Map.Source, map.Map.Target);
+            return $"{source}, {target}";
         }
 
         /// <summary>The report (DWARF090) that <paramref name="directive" /> does not hold in <paramref name="map" />.</summary>
@@ -630,8 +631,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="isRead">Whether another map, or the update itself, goes by it.</param>
         private static DiagnosticInfo NotReached(WrittenDirective directive, IMethodSymbol method, JudgedMap map, Fate fate, bool isRead)
         {
-            var from = TypeNames.InAMessage(map.Map.Source);
-            var to = TypeNames.InAMessage(map.Map.Target);
+            var (from, to) = TypeNames.PairInAMessage(map.Map.Source, map.Map.Target);
             var inside = UpdatedTarget(method) is null ? "" : " inside the object that it updates";
             var through = map.Followed is null
                 ? "the map of that pair, which is shared by every route to it and takes its configuration only from directives that name the pair"
@@ -639,10 +639,13 @@ namespace DwarfMapper.Generator.Pipeline
             return new DiagnosticInfo(
                 DiagnosticDescriptors.DirectiveDoesNotReach,
                 LocationInfo.FromReference(directive.Place),
-                $"{directive.Written} on '{method.Name}' does not reach a '{from}'{inside}: it becomes a '{to}' through {through}. There {fate.Instead}. {RemedyFor(directive, map, fate, isRead)}");
+                $"{directive.Written} on '{method.Name}' does not reach {TypeNames.One(from)}{inside}: it becomes {TypeNames.One(to)} through {through}. There {fate.Instead}. {RemedyFor(directive, map, fate, isRead)}");
         }
 
-        /// <summary>What to write for <paramref name="directive" /> to hold in <paramref name="map" /> too, or where it is meant for nothing else, instead.</summary>
+        /// <summary>
+        ///     What to write for <paramref name="directive" /> to hold in <paramref name="map" /> too, or where it is meant for nothing else, instead.
+        ///     One that names the type that is made alone holds for every map into it, which can be more than the reader has in mind.
+        /// </summary>
         private static string RemedyFor(WrittenDirective directive, JudgedMap map, Fate fate, bool isRead)
         {
             if (directive.Attribute == KnownNames.Flatten)
@@ -651,18 +654,21 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var name = directive.Attribute.Substring(0, directive.Attribute.Length - nameof(Attribute).Length);
+            var (from, to) = TypeNames.PairInAMessage(map.Map.Source, map.Map.Target);
             if (directive.HasFormat || directive.Attribute is KnownNames.MapShare or KnownNames.Reinterpret)
             {
-                var from = TypeNames.InAMessage(map.Map.Source);
-                var where = map.Followed is null ? $"a declared map of the pair, 'partial {TypeNames.InAMessage(map.Map.Target)} <Name>({from} source)'," : $"'{map.Followed.Name}({from})'";
+                var where = map.Followed is null ? $"a declared map of the pair, 'partial {to} <Name>({from} source)'," : $"'{map.Followed.Name}({from})'";
                 return $"[{name}]{(directive.HasFormat ? " with a StringFormat" : "")} cannot name a pair: put it on {where} " +
                        (!isRead ? "instead." : fate.Meant is null ? "as well." : $"as well, or write {fate.Meant} on the mapper class to say that it is meant.");
             }
 
-            var pair = directive.Attribute is KnownNames.MapIgnore or KnownNames.MapValue ? TypeNames.InAnAttribute(map.Map.Target) : PairOf(map);
+            var namesTheSource = directive.Attribute is not (KnownNames.MapIgnore or KnownNames.MapValue);
+            var types = namesTheSource ? PairOf(map) : TypeNames.PairInAnAttribute(map.Map.Source, map.Map.Target).Target;
             var afterItsName = directive.Written.Substring(directive.Written.IndexOfAny(['(', ']']));
-            return $"Write [{name}<{pair}>{afterItsName} on the mapper class " +
-                   (!isRead ? "instead." : fate.Meant is null ? "for it to hold there too." : $"for it to hold there too, or {fate.Meant} to say that it is meant.");
+            return $"Write [{name}<{types}>{afterItsName} on the mapper class" +
+                   (!isRead ? " instead" : namesTheSource ? " for it to hold there too" : "") +
+                   (namesTheSource ? "" : $", where it holds for every map into '{to}'") +
+                   (isRead && fate.Meant is not null ? $", or {fate.Meant} to say that it is meant." : ".");
         }
 
         /// <summary>
@@ -776,14 +782,18 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>The report (DWARF090) that an ignore on the class does not hold in <paramref name="map" />, or <see langword="null" /> where there is none to make.</summary>
         private static DiagnosticInfo? NotReachedFromTheClass(WrittenDirective directive, JudgedMap map, bool isRead, MapperPolicy policy, BuiltMaps built)
         {
-            return FateOf(directive, map, policy, built) is { Instead: { } instead } fate
-                ? new DiagnosticInfo(
-                    DiagnosticDescriptors.DirectiveDoesNotReach,
-                    LocationInfo.FromReference(directive.Place),
-                    $"{directive.Written} on '{built.Decls.ClassSymbol.Name}' does not reach a '{TypeNames.InAMessage(map.Map.Source)}' that becomes a '{TypeNames.InAMessage(map.Map.Target)}': " +
-                    "it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
-                    $"There {instead}. {RemedyFor(directive, map, fate, isRead)}")
-                : null;
+            if (FateOf(directive, map, policy, built) is not { Instead: { } instead } fate)
+            {
+                return null;
+            }
+
+            var (from, to) = TypeNames.PairInAMessage(map.Map.Source, map.Map.Target);
+            return new DiagnosticInfo(
+                DiagnosticDescriptors.DirectiveDoesNotReach,
+                LocationInfo.FromReference(directive.Place),
+                $"{directive.Written} on '{built.Decls.ClassSymbol.Name}' does not reach {TypeNames.One(from)} that becomes {TypeNames.One(to)}: " +
+                "it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
+                $"There {instead}. {RemedyFor(directive, map, fate, isRead)}");
         }
 
         /// <summary>

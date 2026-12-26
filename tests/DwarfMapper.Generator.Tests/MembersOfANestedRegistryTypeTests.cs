@@ -205,6 +205,38 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     One directive holds for every type that its own is mapped to. Where the name is meant for another of them, the report says how each
+        ///     gets one, and that it is so.
+        /// </summary>
+        [Fact]
+        public void A_name_that_is_meant_for_another_destination_comes_with_the_way_to_give_each_its_own()
+        {
+            const string boxes = "[MapTo(typeof(LeftBox), typeof(RightBox))] public class Box { public Item Held { get; set; } = new(); } public class LeftBox { public LeftItem Held { get; set; } = new(); } public class RightBox { public RightItem Held { get; set; } = new(); }\n" +
+                                 "public class LeftItem { public int Left { get; set; } } public class RightItem { public int Right { get; set; } }\n" +
+                                 "public static class Probe { public static string Run() => new Box().ToLeftBox().Held.Left + \" \" + new Box().ToRightBox().Held.Right; }";
+            const string unknown = "DWARFR17: [MapProperty] destination member 'Left' on 'RightItem' does not exist or is not writable (names match exactly, including case)";
+            const string meant = "; where it is meant for another type that 'Item' is mapped to, ";
+
+            Assert.Equal([unknown + meant + "list the types in a [MapTo] on 'Item' and give the member one directive for each, in the order of the list"], Unknown("", "[MapProperty(\"Left\")]"));
+            Assert.Equal(Enumerable.Repeat(unknown + meant + "give the member one directive for each, in the order of the list", 2), Unknown("[MapTo(typeof(LeftItem), typeof(RightItem))]", "[MapProperty(\"Left\")]"));
+
+            var advised = Of("[MapTo(typeof(LeftItem), typeof(RightItem))]", "[MapProperty(\"Left\")] [MapProperty(\"Right\")]");
+            Assert.Equal(("", "5 5"), (Told(advised), GeneratorTestHarness.RunProbe(advised)));
+
+            // Beside a list that lacks a type the name is not meant for that one.
+            Assert.Equal("DWARFR02: Destination member 'Right' on 'RightItem' has no source member (add a source member, a [MapProperty] binding, or remove it)", Told(Of("[MapTo(typeof(LeftItem))]", "[MapProperty(\"Left\")]")));
+
+            // Each has its own, or there is no other: what is left is a wrong name.
+            Assert.Equal(Enumerable.Repeat(unknown, 2), Unknown("[MapTo(typeof(LeftItem), typeof(RightItem))]", "[MapProperty(\"Left\")] [MapProperty(\"Left\")]"));
+            Assert.Equal(["DWARFR17: [MapProperty] destination member 'Nmae' on 'ItemDto' does not exist or is not writable (names match exactly, including case)"],
+                Told(Head + "[MapTo(typeof(ItemDto))] public class Item { public int Name { get; set; } [MapProperty(\"Nmae\")] public int Other { get; set; } } public class ItemDto { public int Name { get; set; } }").Split('\n'));
+
+            static string Of(string onItem, string onMember) => Head.Replace("ItemDto", "LeftItem", StringComparison.Ordinal) + $"{onItem} public class Item {{ {onMember} public int Number {{ get; set; }} = 5; }}\n" + boxes;
+
+            static string[] Unknown(string onItem, string onMember) => Told(Of(onItem, onMember)).Split('\n').Where(d => d.StartsWith("DWARFR17", StringComparison.Ordinal)).ToArray();
+        }
+
+        /// <summary>
         ///     Two directives for three targets go with none of them. It is said at the type itself, and once for the map that
         ///     meets the type, however many of the targets that map needs. One goes with all of them, and so do three.
         /// </summary>
@@ -486,8 +518,11 @@ namespace DwarfMapper.Generator.Tests
             var readOnly = atTheRoot.Replace("Slim { ", "Slim { public int Dropped { get; } = 9; ", StringComparison.Ordinal);
             Assert.Equal("DWARFR18: Destination member 'Dropped' on 'Slim' is read-only; a matching source value cannot be assigned and would be lost (make it settable, or write [MapIgnore] on the source member if that is intentional)",
                 Told(Explicit(readOnly)));
+        }
 
-            static string Told(string source) => string.Join("\n", GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable).Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture)));
+        private static string Told(string source)
+        {
+            return string.Join("\n", GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable).Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture)));
         }
 
         private static string WouldBeWired(string member, string type, string remedy)

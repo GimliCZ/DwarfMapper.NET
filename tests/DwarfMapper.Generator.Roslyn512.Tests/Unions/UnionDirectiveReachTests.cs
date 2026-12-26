@@ -52,7 +52,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 
         private static string Said(string written, string from, string there, string remedy, string through = Shared)
         {
-            return $"DWARF090 Warning: {written} on 'Map' does not reach a '{from}': it becomes a '{from}Dto' through {through}. There {there} as if nothing were said of it. Write {remedy} on the mapper class instead.";
+            return $"DWARF090 Warning: {written} on 'Map' does not reach a '{from}': it becomes a '{from}Dto' through {through}. There {there} as if nothing were said of it. Write {remedy} on the mapper class instead{(remedy.Contains(", ", StringComparison.Ordinal) ? "" : $", where it holds for every map into '{from}Dto'")}.";
         }
 
         private static string Source(string members, string mode, string onClass)
@@ -111,7 +111,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 
             static string SaidOf(string from) =>
                 $"DWARF090 Warning: [MapIgnore(\"Number\")] on 'M' does not reach a '{from}' that becomes a '{from}Dto': it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
-                $"There 'Number' is mapped from 'Number' as if nothing were said of it. Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead.";
+                $"There 'Number' is mapped from 'Number' as if nothing were said of it. Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead, where it holds for every map into '{from}Dto'.";
         }
 
         /// <summary>A union is made of one of its cases and has no member of its own to leave out, also where a member holds it.</summary>
@@ -135,6 +135,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
         [InlineData("[MapProperty(\"Breed\", \"Name\")]", "'Name' is mapped from 'Name'", "[MapProperty<Dog, DogDto>(\"Breed\", \"Name\")]")]
         public void It_is_reported_for_the_cases_that_have_what_it_names(string directive, string there, string remedy)
         {
+            ArgumentNullException.ThrowIfNull(remedy);
             foreach (var map in new[] { Arms + One, OfAList })
                 Assert.Equal((map, Said(directive, "Dog", there, remedy)), (map, Reported(directive + " " + map)));
         }

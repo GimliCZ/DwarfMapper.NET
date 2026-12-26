@@ -173,7 +173,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var compilation = decls.Own.Compilation;
             var arms = DispatchArms(decls.ClassSymbol, map.Name, map.ParamType).FindAll(arm => HasImplicitConversion(compilation, source, arm.Src));
-            var (from, to, taken) = (TypeNames.InAMessage(source), TypeNames.InAMessage(target), TypeNames.InAMessage(map.ParamType));
+            var (from, to) = TypeNames.PairInAMessage(source, target);
+            var taken = TypeNames.InAMessage(map.ParamType);
             return decls.BeforeHookDefs.Concat(decls.AfterHookDefs)
                         .Where(hook => hook.AppliesTo(compilation, source, target) &&
                                        !hook.AppliesTo(compilation, map.ParamType, map.ReturnType) &&
@@ -181,8 +182,8 @@ namespace DwarfMapper.Generator.Pipeline
                         .Select(hook => new DiagnosticInfo(DiagnosticDescriptors.HookPassedOver,
                             LocationInfo.FromFirst(hook.Method.Locations),
                             $"[{(hook.Target is null ? "BeforeMap" : "AfterMap")}] method '{hook.Method.Name}({string.Join(", ", hook.Method.Parameters.Select(p => TypeNames.InAMessage(p.Type)))})' " +
-                            $"does not run where a '{from}' becomes a '{to}' inside another map: '{map.Name}({taken})' does that, and it runs the hooks for a '{taken}'; " +
-                            $"declare a map for exactly '{from}' to '{to}', or let the hook take a '{taken}'"))
+                            $"does not run where {TypeNames.One(from)} becomes {TypeNames.One(to)} inside another map: '{map.Name}({taken})' does that, and it runs the hooks for {TypeNames.One(taken)}; " +
+                            $"declare a map for exactly '{from}' to '{to}', or let the hook take {TypeNames.One(taken)}"))
                         .ToList();
         }
 

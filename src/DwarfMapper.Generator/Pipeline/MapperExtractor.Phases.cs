@@ -2154,7 +2154,7 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var (name, _) in ReadOnlyMembers(updTgt, comp, policy.AllowNonPublic))
                     if (!ofTheMethod.Contains(name) && said.Named.RemoveAll(map => map.Target == name) > 0)
                     {
-                        acc.Diagnostics.Add(NotAssignable(name, updTgt, comp, policy.AllowNonPublic, methodLocation));
+                        acc.Diagnostics.Add(NotAssignable(name, new DirectiveHome(updSrc, updTgt, true), comp, policy.AllowNonPublic, methodLocation));
                     }
 
                 var updAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
@@ -2271,7 +2271,7 @@ namespace DwarfMapper.Generator.Pipeline
                 for (var i = updDiagnosticsStart; i < acc.Diagnostics.Count; i++)
                     if (ReferenceEquals(acc.Diagnostics[i].Descriptor, DiagnosticDescriptors.AutoMatchDisabled) && acc.Diagnostics[i].MemberName is { } refused && updInitOnly.Contains(refused))
                     {
-                        acc.Diagnostics[i] = NotAssignable(refused, updTgt, comp, policy.AllowNonPublic, methodLocation);
+                        acc.Diagnostics[i] = NotAssignable(refused, new DirectiveHome(updSrc, updTgt, true), comp, policy.AllowNonPublic, methodLocation);
                     }
 
                 if (updInitOnly.Count > 0)
@@ -2282,7 +2282,7 @@ namespace DwarfMapper.Generator.Pipeline
                         if (updInitOnly.Contains(mm.TargetName) && !said.Ignored.Contains(mm.TargetName))
                         {
                             // A matching source value would be lost — loud, actionable (suggests [MapIgnore]).
-                            acc.Diagnostics.Add(NotAssignable(mm.TargetName, updTgt, comp, policy.AllowNonPublic, methodLocation));
+                            acc.Diagnostics.Add(NotAssignable(mm.TargetName, new DirectiveHome(updSrc, updTgt, true), comp, policy.AllowNonPublic, methodLocation));
                             continue; // cannot assign an init-only property post-construction
                         }
 
@@ -2438,8 +2438,8 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol tgtElem)
         {
             // The element pair, spelled the way the user wrote it. Built once: every phrase below names it.
-            var pair = "'" + srcElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) + "' → '" +
-                       tgtElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) + "'";
+            var (from, to) = TypeNames.PairInAMessage(srcElem, tgtElem);
+            var pair = "'" + from + "' → '" + to + "'";
 
             // Round 35 T2. Directives written ON the pair's declared partial customize the pair exactly as the
             // pair-scoped forms below do. Without reference handling the element resolves to that method and the loop
@@ -3326,17 +3326,16 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                var (source, target) = (Written(method.Parameters[0].Type), Written(method.ReturnType));
+                var (source, target) = TypeNames.PairInAMessage(method.Parameters[0].Type, method.ReturnType);
+                var (from, to) = TypeNames.PairInAnAttribute(method.Parameters[0].Type, method.ReturnType);
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReferenceHandlingUseConverter,
                     LocationInfo.FromFirst(method.Locations),
                     $"What '{method.Name}' says about '{source}' holds for every '{source}' inside the one it maps, and the rest of the mapper " +
                     "maps them otherwise. Under ReferenceHandling=Preserve one call keeps one result for each object, so an object that is " +
                     "reached in both ways would get the result of whichever comes first. Write the directives for the pair, on the mapper " +
-                    $"class ([MapIgnore<{target}>(...)], [MapProperty<{source}, {target}>(...)]), or declare another method that maps " +
+                    $"class ([MapIgnore<{to}>(...)], [MapProperty<{from}, {to}>(...)]), or declare another method that maps " +
                     $"'{source}' to '{target}': those inside are mapped by it then."));
             }
-
-            static string Written(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
 
             MapMethodModel? Helper(string name) => methods.Find(map => StringComparer.Ordinal.Equals(map.MethodName, name));
         }

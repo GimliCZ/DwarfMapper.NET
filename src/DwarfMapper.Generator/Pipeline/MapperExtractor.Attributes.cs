@@ -500,8 +500,7 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var earlier in result)
                     if (IsAboutPair(earlier, ac.TypeArguments[0], ac.TypeArguments[1]) && earlier.Enabled != enabled)
                     {
-                        var src = ac.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-                        var tgt = ac.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                        var (src, tgt) = TypeNames.PairInAnAttribute(ac.TypeArguments[0], ac.TypeArguments[1]);
                         diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.ContradictingPairNullSkip,
                             location,

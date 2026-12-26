@@ -6,9 +6,9 @@
 // EXPECT: DWARF090
 // EXPECT-MESSAGE DWARF090: [MapIgnore("Note")] on 'Houses' does not reach a 'Town' that becomes a 'TownDto': it holds for the pairs of types that the class declares
 // EXPECT-MESSAGE DWARF090: There 'Note' is mapped from 'Note' as if nothing were said of it.
-// EXPECT-MESSAGE DWARF090: Write [MapIgnore<TownDto>("Note")] on the mapper class for it to hold there too, or [MapProperty<Town, TownDto>("Note", "Note")] to say that it is meant.
+// EXPECT-MESSAGE DWARF090: Write [MapIgnore<TownDto>("Note")] on the mapper class, where it holds for every map into 'TownDto', or [MapProperty<Town, TownDto>("Note", "Note")] to say that it is meant.
 // EXPECT-MESSAGE DWARF090: [MapIgnore("Note")] on 'Streets' does not reach a 'Town' that becomes a 'TownDto'
-// EXPECT-MESSAGE DWARF090: Write [MapIgnore<TownDto>("Note")] on the mapper class instead.
+// EXPECT-MESSAGE DWARF090: Write [MapIgnore<TownDto>("Note")] on the mapper class instead, where it holds for every map into 'TownDto'.
 // EXPECT-CS:
 
 using System.Collections.Generic;

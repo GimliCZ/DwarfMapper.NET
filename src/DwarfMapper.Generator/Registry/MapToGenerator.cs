@@ -575,12 +575,26 @@ namespace DwarfMapper.Generator.Registry
             public string WayToNameIt(Given matched)
             {
                 var member = matched.Symbol.Name;
-                var leaveOut = "[MapIgnore<" + TypeNames.InAnAttribute(Target) + ">(\"" + member + "\")] leaves it out";
+                var (source, target) = TypeNames.PairInAnAttribute(Source, Target);
+                var leaveOut = "[MapIgnore<" + target + ">(\"" + member + "\")] leaves it out";
                 return matched.IsRead
                     ? "Name the destination deliberately with [MapProperty(\"" + member + "\")] on " + (Nested ? Shown(member) : "the source member") + "; one that has to stay unwritten goes from '" +
                       Target.Name + "', or the pair to the [DwarfMapper] class model, where " + leaveOut + "."
-                    : "Map the pair with the [DwarfMapper] class model, where [MapProperty<" + TypeNames.InAnAttribute(Source) + ", " + TypeNames.InAnAttribute(Target) + ">(\"" + member + "\", \"" + member +
+                    : "Map the pair with the [DwarfMapper] class model, where [MapProperty<" + source + ", " + target + ">(\"" + member + "\", \"" + member +
                       "\")] names it and " + leaveOut + ": a directive on " + Shown(member) + " is about the map that the type hosts.";
+            }
+
+            /// <summary>
+            ///     What to do where the name that is <paramref name="given" /> for a member is meant for another type that the source is mapped to as
+            ///     well (DWARFR17). One directive holds for all of them; several go by the order of the types in the list of a <c>[MapTo]</c>.
+            /// </summary>
+            public string WayToNameOneForEach(Given given)
+            {
+                var listed = TargetsOf(MemberDirectives.MapToOn(Source)).Count;
+                return listed == 1 || MemberDirectives.Read(given.Symbol).Count > 1
+                    ? ""
+                    : "; where it is meant for another type that '" + Source.Name + "' is mapped to, " + (listed == 0 ? "list the types in a [MapTo] on '" + Source.Name + "' and " : "") +
+                      "give the member one directive for each, in the order of the list";
             }
 
             /// <summary>What to do about a value that would be lost on the read-only member it is meant for (DWARFR18).</summary>
@@ -589,7 +603,7 @@ namespace DwarfMapper.Generator.Registry
                 var member = lost.Symbol.Name;
                 return lost.IsRead
                     ? "write [MapIgnore] on " + (Nested ? Shown(member) : "the source member") + " if that is intentional"
-                    : "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + Target.Name + ">(\"" + member + "\")] states that losing it is intentional";
+                    : "map the pair with the [DwarfMapper] class model, where [MapIgnore<" + TypeNames.PairInAnAttribute(Source, Target).Target + ">(\"" + member + "\")] states that losing it is intentional";
             }
         }
 
@@ -1098,7 +1112,8 @@ namespace DwarfMapper.Generator.Registry
                         {
                             _diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
                                 named.Loc ?? _loc,
-                                $"'{destName}' on '{target.Name}'"));
+                                $"'{destName}' on '{target.Name}'",
+                                MessageArg2: place.WayToNameOneForEach(m)));
                             complete = false;
                         }
                         else if (readOnly.Contains(destName))

@@ -386,7 +386,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("public class Item { internal int Hidden { get; set; } } public class ItemDto { public int Hidden { get; set; } }", "[DwarfMapper(AllowNonPublic = true)]", "DWARF028",
             "Projection member 'One.Hidden' cannot be translated to SQL: the matching source member is non-public and AllowNonPublic is not honoured by projection")]
         [InlineData("public class Item { public int Id { get; set; } } public class ItemDto { public required int Id { get; set; } }", "[DwarfMapper] [MapIgnore<ItemDto>(\"Id\")]", "DWARF079",
-            "Destination member 'One.Id' cannot be ignored: it is `required`, so an object initializer that omits it does not compile (CS9035). Supply a placeholder with [MapValue<ItemDto>(\"Id\", …)] on the mapper class, map it, or drop")]
+            "Destination member 'One.Id' cannot be ignored: it is `required`, so an object initializer that omits it does not compile (CS9035). Supply a placeholder in every map into 'ItemDto' with [MapValue<ItemDto>(\"Id\", …)] on the mapper class, map it, or drop")]
         public void A_report_about_a_member_names_the_way_to_it(string types, string mapper, string id, string text)
         {
             var (diagnostics, _) = GeneratorTestHarness.Run(Usings + Boxed + $"{types}\n{mapper} public partial class M {{ {Boxes} }}");

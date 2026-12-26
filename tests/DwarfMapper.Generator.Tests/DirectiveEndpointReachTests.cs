@@ -331,6 +331,30 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("dropped", message, StringComparison.Ordinal);
         }
 
+        /// <summary>What becomes of the object is said in whole sentences, with the article that goes with each type.</summary>
+        [Fact]
+        public void A_dispatch_arm_outside_a_create_map_is_refused_in_sentences_about_its_types()
+        {
+            var message = Assert.Single(GeneratorAssert.Reports("""
+                                                                using DwarfMapper;
+                                                                namespace Demo;
+                                                                public class Animal { public int Id { get; set; } }
+                                                                public class Eagle : Animal { public int Width { get; set; } }
+                                                                public class AnimalDto { public int Id { get; set; } }
+                                                                public class EagleDto : AnimalDto { public int Width { get; set; } }
+
+                                                                [DwarfMapper]
+                                                                public partial class M
+                                                                {
+                                                                    [MapDerivedType<Eagle, EagleDto>]
+                                                                    public partial void Update(Animal s, AnimalDto d);
+                                                                }
+                                                                """, "DWARF092")).GetMessage(CultureInfo.InvariantCulture);
+
+            Assert.Contains("an 'Eagle' becomes an 'EagleDto' rather than an 'AnimalDto' — from the source's RUNTIME type", message, StringComparison.Ordinal);
+            Assert.Contains("an 'Eagle' is mapped as an 'Animal', so every member 'EagleDto' declares beyond 'AnimalDto' is dropped.", message, StringComparison.Ordinal);
+        }
+
         [Fact]
         public void The_open_form_is_refused_at_all_four_endpoints_that_are_not_a_create_map()
         {

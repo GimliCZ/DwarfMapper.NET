@@ -62,12 +62,21 @@ namespace DwarfMapper.Generator.Tests
 
         private static string Said(string written, string from, string to, string there, string remedy, string through = Shared, string severity = "Warning")
         {
-            return $"DWARF090 {severity}: {written} on 'Map' does not reach a '{from}': it becomes a '{to}' through {through}. There {there}. {remedy}";
+            return $"DWARF090 {severity}: {written} on 'Map' does not reach {ReportText.One(from)}: it becomes {ReportText.One(to)} through {through}. There {there}. {remedy}";
         }
 
         private static string ForItToo(string remedy, string meant)
         {
-            return $"Write {remedy} on the mapper class for it to hold there too, or {meant} to say that it is meant.";
+            var everywhere = Everywhere(remedy);
+            return $"Write {remedy} on the mapper class{(everywhere.Length > 0 ? everywhere : " for it to hold there too")}, or {meant} to say that it is meant.";
+        }
+
+        /// <summary>One that names the type that is made alone holds for more maps than the one it is advised for, and the report says so.</summary>
+        private static string Everywhere(string remedy)
+        {
+            return remedy.StartsWith("[MapIgnore<", StringComparison.Ordinal) || remedy.StartsWith("[MapValue<", StringComparison.Ordinal)
+                ? $", where it holds for every map into '{remedy[(remedy.IndexOf('<', StringComparison.Ordinal) + 1)..remedy.IndexOf(">(", StringComparison.Ordinal)]}'"
+                : "";
         }
 
         // ── A dispatch ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -83,7 +92,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[MapProperty(\"Note\", \"Note\", NullSubstitute = \"none\")]", "'Note' is mapped from 'Note'", "[MapProperty<Dog, DogDto>(\"Note\", \"Note\", NullSubstitute = \"none\")]", "[MapProperty<Dog, DogDto>(\"Note\", \"Note\")]", "Note", "none|null", "none|none")]
         [InlineData("[MapValue(\"Number\", 42)]", "'Number' is mapped from 'Number'", "[MapValue<DogDto>(\"Number\", 42)]", "[MapProperty<Dog, DogDto>(\"Number\", \"Number\")]", "Number", "42|7", "42|42")]
         [InlineData("[MapValue(\"Number\", Use = nameof(Fixed))]", "'Number' is mapped from 'Number'", "[MapValue<DogDto>(\"Number\", Use = nameof(Fixed))]", "[MapProperty<Dog, DogDto>(\"Number\", \"Number\")]", "Number", "42|7", "42|42")]
-        [InlineData("[MapNullSkip]", "a member whose source is null takes the null", "[MapNullSkip<Dog, DogDto>]", "[MapNullSkip<Dog, DogDto>(false)]", "Note", "init|null", "init|init")]
+        [InlineData("[MapNullSkip]", "a member whose source is null is assigned", "[MapNullSkip<Dog, DogDto>]", "[MapNullSkip<Dog, DogDto>(false)]", "Note", "init|null", "init|init")]
         public void An_arm_of_another_pair_is_reported(string directive, string there, string remedy, string meant, string read, string before, string after)
         {
             foreach (var mode in Modes)
@@ -95,6 +104,21 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Equal((mode, "", after), (mode, Reported(directive + " " + Arms, mode, remedy), OfBoth(directive + " " + Arms, mode, read, remedy)));
                 Assert.Equal((mode, "", before), (mode, Reported(directive + " " + Arms, mode, meant), OfBoth(directive + " " + Arms, mode, read, meant)));
             }
+        }
+
+        /// <summary>
+        ///     One that names the type that is made alone holds for every map into it, as its report says: for one that is declared for another
+        ///     source too, which the class had mapped with the member.
+        /// </summary>
+        [Fact]
+        public void What_is_advised_for_the_type_that_is_made_holds_for_every_map_into_it()
+        {
+            const string other = "public partial DogDto Other(Pup p); ";
+            const string types = "public class Pup : Dog { } ";
+            const string run = "var m = new M(); return $\"{m.Other(new Pup { Number = 3 }).Number}|{m.Map(new Dog()).Number}\";";
+
+            Assert.Equal("3|7", Result(other + "[MapIgnore(\"Number\")] " + Arms, "", run, types: types));
+            Assert.Equal(("", "0|0"), (Reported(other + "[MapIgnore(\"Number\")] " + Arms, "", "[MapIgnore<DogDto>(\"Number\")]", types), Result(other + "[MapIgnore(\"Number\")] " + Arms, "", run, "[MapIgnore<DogDto>(\"Number\")]", types)));
         }
 
         /// <summary>The other way round, in a class that skips a null.</summary>
@@ -191,7 +215,7 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void An_arm_is_reported_for_the_map_that_takes_it_and_for_no_namesake()
         {
-            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Circle", "CircleDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead.", ItsOwn("Own(Circle)")),
+            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Circle", "CircleDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'CircleDto'.", ItsOwn("Own(Circle)")),
                 Reported("[MapIgnore(\"Number\")] [MapDerivedType<Circle, CircleDto>] public partial ShapeDto Map(Shape s); public partial CircleDto Own(Circle c); public partial SquareDto Own(Square s); ", ""));
         }
 
@@ -213,7 +237,7 @@ namespace DwarfMapper.Generator.Tests
         {
             const string map = "public partial AnimalDto First(Animal a); [MapIgnore(\"Number\")] [MapDerivedType<Animal, AnimalDto>] public partial AnimalDto Map(Animal a); ";
 
-            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Animal", "AnimalDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead.", ItsOwn("First(Animal)")),
+            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Animal", "AnimalDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'AnimalDto'.", ItsOwn("First(Animal)")),
                 Reported(map, ""));
         }
 
@@ -232,7 +256,7 @@ namespace DwarfMapper.Generator.Tests
             }
 
             static string SaidOf(string from) =>
-                Said("[MapIgnore(\"Number\")]", from, from + "Dto", "'Number' is mapped from 'Number' as if nothing were said of it", $"Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead.");
+                Said("[MapIgnore(\"Number\")]", from, from + "Dto", "'Number' is mapped from 'Number' as if nothing were said of it", $"Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead, where it holds for every map into '{from}Dto'.");
         }
 
         /// <summary>Nothing follows the dispatch here either, so what cannot be said of a pair goes to the map that the arm has.</summary>
@@ -302,8 +326,8 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>An arm is asked about what it has, and one that has nothing of the kind is left alone.</summary>
         [Theory]
-        [InlineData("a member that only the arm has", "[MapIgnore(\"Breed\")] " + Arms, "[MapIgnore(\"Breed\")]", "Dog", "'Breed' is mapped from 'Breed' as if nothing were said of it", "Write [MapIgnore<DogDto>(\"Breed\")] on the mapper class instead.")]
-        [InlineData("one arm of two", "[MapIgnore(\"Number\")] [MapDerivedType<Circle, CircleDto>] [MapDerivedType<Town, TownDto>] public partial object Map(object o); ", "[MapIgnore(\"Number\")]", "Circle", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead.")]
+        [InlineData("a member that only the arm has", "[MapIgnore(\"Breed\")] " + Arms, "[MapIgnore(\"Breed\")]", "Dog", "'Breed' is mapped from 'Breed' as if nothing were said of it", "Write [MapIgnore<DogDto>(\"Breed\")] on the mapper class instead, where it holds for every map into 'DogDto'.")]
+        [InlineData("one arm of two", "[MapIgnore(\"Number\")] [MapDerivedType<Circle, CircleDto>] [MapDerivedType<Town, TownDto>] public partial object Map(object o); ", "[MapIgnore(\"Number\")]", "Circle", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'CircleDto'.")]
         [InlineData("a source that one arm of two has", "[MapProperty(\"Breed\", \"Name\")] [MapDerivedType<Circle, CircleDto>] [MapDerivedType<Dog, DogDto>] public partial object Map(object o); ", "[MapProperty(\"Breed\", \"Name\")]", "Dog", "'Name' is mapped from 'Name' as if nothing were said of it", "Write [MapProperty<Dog, DogDto>(\"Breed\", \"Name\")] on the mapper class instead.")]
         public void It_is_reported_for_the_arms_that_have_what_it_names(string what, string map, string written, string from, string there, string remedy)
         {
@@ -334,7 +358,7 @@ namespace DwarfMapper.Generator.Tests
             // Read by the arm of its own pair, and what the other one cannot do without: there is no other way out.
             const string labelled = "public class Hen { public string Name { get; set; } = \"n\"; } public class Chick : Hen { } public class HenDto { public string Name { get; set; } = \"\"; public string Label { get; set; } = \"\"; } public class ChickDto : HenDto { } ";
             const string value = "[MapValue(\"Label\", \"x\")] [MapDerivedType<Chick, ChickDto>] [MapDerivedType<Hen, HenDto>] public partial HenDto Map(Hen h); ";
-            Assert.Equal(Said("[MapValue(\"Label\", \"x\")]", "Chick", "ChickDto", "nothing is said of 'Label'", "Write [MapValue<ChickDto>(\"Label\", \"x\")] on the mapper class for it to hold there too."),
+            Assert.Equal(Said("[MapValue(\"Label\", \"x\")]", "Chick", "ChickDto", "nothing is said of 'Label'", "Write [MapValue<ChickDto>(\"Label\", \"x\")] on the mapper class, where it holds for every map into 'ChickDto'."),
                 Assert.Single(Reported(value, "", types: labelled).Split('\n'), r => r.StartsWith("DWARF090", StringComparison.Ordinal)));
             Assert.Equal("", Reported(value, "", "[MapValue<ChickDto>(\"Label\", \"x\")]", labelled));
         }
@@ -387,7 +411,7 @@ namespace DwarfMapper.Generator.Tests
                 Reported("[MapIgnore(\"Number\")] [MapDerivedType<Dog, DogDto>] public partial object Map(object o); " + hand, ""));
 
             // Beside an arm that is mapped by its members, it is about that one.
-            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Circle", "CircleDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead."),
+            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Circle", "CircleDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'CircleDto'."),
                 Reported("[MapIgnore(\"Number\")] [MapDerivedType<Dog, DogDto>] [MapDerivedType<Circle, CircleDto>] public partial object Map(object o); " + hand, ""));
         }
 
@@ -450,7 +474,7 @@ namespace DwarfMapper.Generator.Tests
             const string retired = "[MapIgnore(\"Label\")] public partial List<OldDto> Map(List<Old> all); ";
 
             Assert.Equal("", Reported(retired, "(IgnoreObsoleteMembers = true)", types: types));
-            Assert.Equal(OnAWhole("[MapIgnore(\"Label\")]", "'Label' is mapped from 'Label' as if nothing were said of it", "Write [MapIgnore<OldDto>(\"Label\")] on the mapper class instead.", "Old", "OldDto"), Reported(retired, "", types: types));
+            Assert.Equal(OnAWhole("[MapIgnore(\"Label\")]", "'Label' is mapped from 'Label' as if nothing were said of it", "Write [MapIgnore<OldDto>(\"Label\")] on the mapper class instead, where it holds for every map into 'OldDto'.", "Old", "OldDto"), Reported(retired, "", types: types));
 
             Assert.Equal(["DWARF007", "DWARF090"], Reported("[MapIgnore(\"City\")] public partial List<Shown> Map(List<Old> all); ", "", types: types).Split('\n').Select(r => r.Split(' ')[0]));
             Assert.Equal("", Reported("[MapIgnore(\"City\")] public partial List<Shown> Map(List<Old> all); ", "", "[MapIgnore<Shown>(\"City\")]", types));
@@ -458,7 +482,7 @@ namespace DwarfMapper.Generator.Tests
             // It takes both: a member that is not retired is not left out by the option, nor a retired one without it.
             const string lacking = "public class Plain { public string City { get; set; } = \"\"; public string Extra { get; set; } = \"\"; } public class Dated { public string City { get; set; } = \"\"; [Obsolete(\"no\")] public string Extra { get; set; } = \"\"; } ";
             foreach (var (to, option) in new[] { ("Plain", "(IgnoreObsoleteMembers = true)"), ("Dated", "") })
-                Assert.Equal((to, OnAWhole("[MapIgnore(\"Extra\")]", "nothing is said of 'Extra'", $"Write [MapIgnore<{to}>(\"Extra\")] on the mapper class instead.", "Town", to)),
+                Assert.Equal((to, OnAWhole("[MapIgnore(\"Extra\")]", "nothing is said of 'Extra'", $"Write [MapIgnore<{to}>(\"Extra\")] on the mapper class instead, where it holds for every map into '{to}'.", "Town", to)),
                     (to, Assert.Single(Reported($"[MapIgnore(\"Extra\")] public partial List<{to}> Map(List<Town> all); ", option, types: lacking).Split('\n'), r => r.StartsWith("DWARF090", StringComparison.Ordinal))));
         }
 
@@ -486,7 +510,7 @@ namespace DwarfMapper.Generator.Tests
         {
             foreach (var mode in Modes)
             {
-                Assert.Equal((what, mode, OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead."), "7"),
+                Assert.Equal((what, mode, OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'AnimalDto'."), "7"),
                     (what, mode, Reported("[MapIgnore(\"Number\")] " + map, mode), Result("[MapIgnore(\"Number\")] " + map, mode, $"return $\"{{{read}}}\";")));
                 Assert.Equal((what, mode, "", "0"), (what, mode, Reported(map, mode, "[MapIgnore<AnimalDto>(\"Number\")]"), Result(map, mode, $"return $\"{{{read}}}\";", "[MapIgnore<AnimalDto>(\"Number\")]")));
                 // One that stands on both is said of the pair, and it holds.
@@ -500,10 +524,10 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[MapProperty(\"Name\", \"Name\", Use = nameof(Mask))]", "'Name' is mapped from 'Name' as if nothing were said of it", "Write [MapProperty<Animal, AnimalDto>(\"Name\", \"Name\", Use = nameof(Mask))] on the mapper class instead.")]
         [InlineData("[MapProperty(\"Name\", \"Name\", When = nameof(Never))]", "'Name' is mapped from 'Name' as if nothing were said of it", "Write [MapProperty<Animal, AnimalDto>(\"Name\", \"Name\", When = nameof(Never))] on the mapper class instead.")]
         [InlineData("[MapProperty(\"Note\", \"Note\", NullSubstitute = \"none\")]", "'Note' is mapped from 'Note' as if nothing were said of it", "Write [MapProperty<Animal, AnimalDto>(\"Note\", \"Note\", NullSubstitute = \"none\")] on the mapper class instead.")]
-        [InlineData("[MapValue(\"Number\", 42)]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapValue<AnimalDto>(\"Number\", 42)] on the mapper class instead.")]
-        [InlineData("[MapValue(\"Number\", Use = nameof(Fixed))]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapValue<AnimalDto>(\"Number\", Use = nameof(Fixed))] on the mapper class instead.")]
-        [InlineData("[MapNullSkip]", "a member whose source is null takes the null as if nothing were said of it", "Write [MapNullSkip<Animal, AnimalDto>] on the mapper class instead.")]
-        [InlineData("[MapNullSkip(true)]", "a member whose source is null takes the null as if nothing were said of it", "Write [MapNullSkip<Animal, AnimalDto>(true)] on the mapper class instead.")]
+        [InlineData("[MapValue(\"Number\", 42)]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapValue<AnimalDto>(\"Number\", 42)] on the mapper class instead, where it holds for every map into 'AnimalDto'.")]
+        [InlineData("[MapValue(\"Number\", Use = nameof(Fixed))]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapValue<AnimalDto>(\"Number\", Use = nameof(Fixed))] on the mapper class instead, where it holds for every map into 'AnimalDto'.")]
+        [InlineData("[MapNullSkip]", "a member whose source is null is assigned as if nothing were said of it", "Write [MapNullSkip<Animal, AnimalDto>] on the mapper class instead.")]
+        [InlineData("[MapNullSkip(true)]", "a member whose source is null is assigned as if nothing were said of it", "Write [MapNullSkip<Animal, AnimalDto>(true)] on the mapper class instead.")]
         public void It_is_quoted_as_it_is_written_and_so_is_its_remedy(string directive, string there, string remedy)
         {
             ArgumentNullException.ThrowIfNull(remedy);
@@ -544,7 +568,7 @@ namespace DwarfMapper.Generator.Tests
             var map = $"public partial List<{Dto(from)}> Map(List<{from}> all); ";
             var remedy = $"[MapIgnore<{Dto(inTheRemedy)}>(\"Number\")]";
 
-            Assert.Equal(OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", $"Write {remedy} on the mapper class instead.", inTheText, Dto(inTheText)),
+            Assert.Equal(OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", $"Write {remedy} on the mapper class instead, where it holds for every map into '{Dto(inTheText)}'.", inTheText, Dto(inTheText)),
                 Reported("[MapIgnore(\"Number\")] " + map, "", types: types));
             Assert.Equal(("", "0"), (Reported(map, "", remedy, types), Result(map, "", $"return new M().Map(new List<{from}> {{ new() }})[0].Number.ToString();", remedy, types)));
 
@@ -565,7 +589,7 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Equal((what, mode, SaidOf(one) + "\n" + SaidOf(other)), (what, mode, Reported("[MapIgnore(\"Number\")] " + map, mode)));
 
             static string SaidOf(string from) =>
-                OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", $"Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead.", from, from + "Dto");
+                OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", $"Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead, where it holds for every map into '{from}Dto'.", from, from + "Dto");
         }
 
         /// <summary>An array of structs that is copied as a block is mapped member by member once something is said of its pair.</summary>
@@ -577,7 +601,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var read = make + " return made[0].Number + \" \" + made[0].Rest;";
 
-            Assert.Equal((OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<SpotDto>(\"Number\")] on the mapper class instead.", "Spot", "SpotDto"), "7 3"),
+            Assert.Equal((OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<SpotDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'SpotDto'.", "Spot", "SpotDto"), "7 3"),
                 (Reported("[MapIgnore(\"Number\")] " + map, ""), Result("[MapIgnore(\"Number\")] " + map, "", read)));
             Assert.Equal(("", "0 3"), (Reported(map, "", "[MapIgnore<SpotDto>(\"Number\")]"), Result(map, "", read, "[MapIgnore<SpotDto>(\"Number\")]")));
         }
@@ -595,7 +619,7 @@ namespace DwarfMapper.Generator.Tests
             const string read = "return new M().Map(new Rest[] { new() })[0].More is { } value ? value.ToString() : \"null\";";
             foreach (var mode in Modes)
             {
-                Assert.Equal((mode, OnAWhole("[MapNullSkip]", "a member whose source is null takes the null as if nothing were said of it", $"Write {remedy} on the mapper class instead.", "Rest", "RestDto"), "null"),
+                Assert.Equal((mode, OnAWhole("[MapNullSkip]", "a member whose source is null is assigned as if nothing were said of it", $"Write {remedy} on the mapper class instead.", "Rest", "RestDto"), "null"),
                     (mode, Reported("[MapNullSkip] " + map, mode, types: types), Result("[MapNullSkip] " + map, mode, read, types: types)));
                 Assert.Equal((mode, "", "5"), (mode, Reported(map, mode, remedy, types), Result(map, mode, read, remedy, types)));
             }
@@ -612,7 +636,7 @@ namespace DwarfMapper.Generator.Tests
         {
             foreach (var map in new[] { OfAList, OfASpan, OfAStream })
             {
-                Assert.Equal((map, OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead.", through: named ? ItsOwn("One(Animal)") : Shared)),
+                Assert.Equal((map, OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'AnimalDto'.", through: named ? ItsOwn("One(Animal)") : Shared)),
                     (map, Reported("[MapIgnore(\"Number\")] " + map + one, "", onClass)));
                 Assert.Equal((map, ""), (map, Reported("[MapIgnore(\"Number\")] " + map + (named ? "[MapIgnore(\"Number\")] " + one : one), "", onClass + (named ? "" : "[MapIgnore<AnimalDto>(\"Number\")]"))));
             }
@@ -631,7 +655,7 @@ namespace DwarfMapper.Generator.Tests
         {
             ArgumentNullException.ThrowIfNull(remedy);
             var member = remedy.Split('"')[^2] == "x" ? "Label" : remedy.Split('"')[^2];
-            var expected = OnAWhole(directive, $"nothing is said of '{member}'", $"Write {remedy} on the mapper class instead.", "Town", "Out");
+            var expected = OnAWhole(directive, $"nothing is said of '{member}'", $"Write {remedy} on the mapper class instead{Everywhere(remedy)}.", "Town", "Out");
             foreach (var map in new[] { "public partial List<Out> Map(List<Town> all); ", "public partial void Map(ReadOnlySpan<Town> all, Span<Out> into); ", "public partial IAsyncEnumerable<Out> Map(IAsyncEnumerable<Town> all); " })
             {
                 var reported = Reported(directive + " " + map, "", types: type).Split('\n');
@@ -653,7 +677,7 @@ namespace DwarfMapper.Generator.Tests
             var reported = Reported("[MapIgnore(\"Label\")] " + map, "", types: types).Split('\n');
 
             Assert.Equal(ids, string.Join(",", reported.Select(r => r.Split(' ')[0])));
-            Assert.Equal(OnAWhole("[MapIgnore(\"Label\")]", there, "Write [MapIgnore<Out>(\"Label\")] on the mapper class instead.", from, "Out"), reported[^1]);
+            Assert.Equal(OnAWhole("[MapIgnore(\"Label\")]", there, "Write [MapIgnore<Out>(\"Label\")] on the mapper class instead, where it holds for every map into 'Out'.", from, "Out"), reported[^1]);
             Assert.StartsWith("DWARF079 Error: Destination member 'Label' cannot be ignored: the constructor of 'Demo.Out' has to be given its parameter 'label'.", Reported(map, "", "[MapIgnore<Out>(\"Label\")]", types), StringComparison.Ordinal);
         }
 
@@ -673,7 +697,7 @@ namespace DwarfMapper.Generator.Tests
                 // The map of the elements does the same, and what it takes out is a member like any other.
                 const string one = "[Flatten(\"Place\")] public partial HomeDto One(Home h); ";
                 Assert.Equal((map, ""), (map, Reported("[Flatten(\"Place\")] " + map + one, "", types: types)));
-                Assert.Equal((map, OnAWhole("[MapIgnore(\"City\")]", "'City' is mapped from 'Place.City' as if nothing were said of it", "Write [MapIgnore<HomeDto>(\"City\")] on the mapper class instead.", "Home", "HomeDto", ItsOwn("One(Home)"))),
+                Assert.Equal((map, OnAWhole("[MapIgnore(\"City\")]", "'City' is mapped from 'Place.City' as if nothing were said of it", "Write [MapIgnore<HomeDto>(\"City\")] on the mapper class instead, where it holds for every map into 'HomeDto'.", "Home", "HomeDto", ItsOwn("One(Home)"))),
                     (map, Reported("[MapIgnore(\"City\")] " + map + one, "", types: types)));
                 Assert.Equal((map, ""), (map, Reported("[MapIgnore(\"City\")] " + map + one, "", "[MapIgnore<HomeDto>(\"City\")]", types)));
             }
@@ -770,7 +794,7 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Equal("", Reported("[MapNullSkip] " + ofTrees + one, "", types: types));
             Assert.Equal(("0", "0"), (Count(""), Count("[MapNullSkip<Tree, TreeDto>] ")));
-            Assert.Equal(OnAWhole("[MapNullSkip]", "a member whose source is null takes the null as if nothing were said of it", "Write [MapNullSkip<Noted, NotedDto>] on the mapper class instead.", "Noted", "NotedDto", ItsOwn("One(Noted)")),
+            Assert.Equal(OnAWhole("[MapNullSkip]", "a member whose source is null is assigned as if nothing were said of it", "Write [MapNullSkip<Noted, NotedDto>] on the mapper class instead.", "Noted", "NotedDto", ItsOwn("One(Noted)")),
                 Reported("[MapNullSkip] " + ofNoted + graph + "public partial NotedDto One(Noted n); ", "", types: types));
 
             string Count(string onClass) => Result(ofTrees + one, "", "return new M().Map(new List<Tree> { new() })[0].Flat.Count.ToString();", onClass, types);
@@ -798,7 +822,7 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void The_elements_of_a_stream_that_another_map_of_the_class_takes_are_reported()
         {
-            Assert.Equal(OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead."),
+            Assert.Equal(OnAWhole("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<AnimalDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'AnimalDto'."),
                 Reported("[MapIgnore(\"Number\")] public partial List<IAsyncEnumerable<AnimalDto>> Map(List<IAsyncEnumerable<Animal>> all); public partial IAsyncEnumerable<AnimalDto> Inner(IAsyncEnumerable<Animal> all); ", ""));
         }
 
@@ -848,7 +872,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number'", "[MapIgnore<Node>(\"Number\")]", "[MapProperty<NodeIn, Node>(\"Number\", \"Number\")]", "Number", "9|7|7|7", "9|0|0|0")]
         [InlineData("[MapProperty(\"Other\", \"Name\")]", "'Name' is mapped from 'Name'", "[MapProperty<NodeIn, Node>(\"Other\", \"Name\")]", "[MapProperty<NodeIn, Node>(\"Name\", \"Name\")]", "Name", "other|in|in|in", "other|other|other|other")]
         [InlineData("[MapValue(\"Number\", 42)]", "'Number' is mapped from 'Number'", "[MapValue<Node>(\"Number\", 42)]", "[MapProperty<NodeIn, Node>(\"Number\", \"Number\")]", "Number", "42|7|7|7", "42|42|42|42")]
-        [InlineData("[MapNullSkip]", "a member whose source is null takes the null", "[MapNullSkip<NodeIn, Node>]", "[MapNullSkip<NodeIn, Node>(false)]", "Note", "was|null|null|null", "was|init|init|init")]
+        [InlineData("[MapNullSkip]", "a member whose source is null is assigned", "[MapNullSkip<NodeIn, Node>]", "[MapNullSkip<NodeIn, Node>(false)]", "Note", "was|null|null|null", "was|init|init|init")]
         public void An_object_of_its_pair_inside_what_it_updates_is_reported(string directive, string there, string remedy, string meant, string read, string before, string after)
         {
             foreach (var mode in Modes)
@@ -906,7 +930,7 @@ namespace DwarfMapper.Generator.Tests
         private static string SaidOfAnUpdate(string written, string there, string remedy, string from = "NodeIn")
         {
             var to = from == "NodeIn" ? "Node" : from + "Dto";
-            return $"DWARF090 Warning: {written} on 'Map' does not reach a '{from}' inside the object that it updates: it becomes a '{to}' through {Shared}. There {there} as if nothing were said of it. {remedy}";
+            return $"DWARF090 Warning: {written} on 'Map' does not reach {ReportText.One(from)} inside the object that it updates: it becomes {ReportText.One(to)} through {Shared}. There {there} as if nothing were said of it. {remedy}";
         }
 
         /// <summary>What an update leaves alone, a new object may need: the map that makes one says so for itself.</summary>

@@ -379,7 +379,7 @@ Assigns a constant or computed value to a destination member that has no corresp
 
 ### attribute `MapValueAttribute<TTarget>`
 
-Assigns a constant or computed value to a source-less member of TTarget from the class — the pair-scoped counterpart of the method-level MapValueAttribute. It counts the member as mapped (suppressing DWARF001), so a [GenerateMap] pair whose target has a member with no source can be completed with no partial method. A pair-scoped attribute that matches no mapped pair is DWARF056. The same value/Use validation as the method-level twin applies: a constant that is not attribute-legal/assignable to the destination is DWARF040, a Use method that is not parameterless or whose return type is not assignable is DWARF041, and an unknown target or a missing value/Use is DWARF042.
+Assigns a constant or computed value to a source-less member of TTarget from the class — the pair-scoped counterpart of the method-level MapValueAttribute. It counts the member as mapped (suppressing DWARF001), so a [GenerateMap] pair whose target has a member with no source can be completed with no partial method. A pair-scoped attribute that matches no mapped pair is DWARF056. It is for every source. For the maps of one source alone, put [MapValue] on the partial method that maps it. The same value/Use validation as the method-level twin applies: a constant that is not attribute-legal/assignable to the destination is DWARF040, a Use method that is not parameterless or whose return type is not assignable is DWARF041, and an unknown target or a missing value/Use is DWARF042.
 
 | Member | Type | Default | Summary |
 |---|---|---|---|

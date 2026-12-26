@@ -758,17 +758,19 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     <c>DWARF007</c> for a member of <paramref name="target" /> that the generated code cannot assign. Of one that an
+        ///     <c>DWARF007</c> for a member of the type that is made which the generated code cannot assign. Of one that an
         ///     interface inherits twice it says so: that one is read-only in neither, and it is reported without a value for it too.
         /// </summary>
-        private static DiagnosticInfo NotAssignable(string name, ITypeSymbol target, Compilation compilation, bool allowNonPublic, LocationInfo? location)
+        private static DiagnosticInfo NotAssignable(string name, DirectiveHome home, Compilation compilation, bool allowNonPublic, LocationInfo? location)
         {
+            var leaveItOut = home.ToWrite(home.LeaveOut(name).Shown);
             return new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
                 location,
-                name,
-                MessageArg2: MemberFacts.InheritedTwice(target, compilation, allowNonPublic).Any(m => StringComparer.Ordinal.Equals(m.Name, name))
-                    ? "is inherited from more than one interface, and C# cannot tell which is meant, so nothing can assign it; declare it on the interface itself"
-                    : "is read-only; a matching source value cannot be assigned and would be lost");
+                home.Named(name),
+                MessageArg2: (MemberFacts.InheritedTwice(home.Target, compilation, allowNonPublic).Any(m => StringComparer.Ordinal.Equals(m.Name, name))
+                                 ? "is inherited from more than one interface, and C# cannot tell which is meant, so nothing can assign it; declare it on the interface itself"
+                                 : "is read-only; a matching source value cannot be assigned and would be lost") +
+                             (home.IsTheMethod ? $" ({leaveItOut} if intentional)" : $" (if intentional, {leaveItOut})"));
         }
 
         /// <summary>
@@ -1031,8 +1033,7 @@ namespace DwarfMapper.Generator.Pipeline
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics)
         {
-            var src = srcType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            var tgt = tgtType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var (src, tgt) = TypeNames.PairInAMessage(srcType, tgtType);
             var endpointName = endpoint switch
             {
                 MapEndpointKind.CreateMap => "create-map",
@@ -1065,16 +1066,15 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var (derivedSrc, derivedTgt, writtenGeneric) in
                          ReadDerivedTypeAttributes(method))
                 {
-                    var dSrc = derivedSrc.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-                    var dTgt = derivedTgt.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                    var (dSrc, dTgt) = TypeNames.PairInAMessage(derivedSrc, derivedTgt);
                     Report(
                         writtenGeneric
                             ? $"[MapDerivedType<{dSrc}, {dTgt}>]"
                             : $"[MapDerivedType(typeof({dSrc}), typeof({dTgt}))]",
-                        $"A dispatch arm decides which destination TYPE to construct — a '{dSrc}' becomes a " +
-                        $"'{dTgt}' rather than a '{tgt}' — from the source's RUNTIME type, and only the create " +
-                        $"map constructs one. Here the directive is discarded and a '{dSrc}' is mapped as a " +
-                        $"'{src}', so every member '{dTgt}' declares beyond '{tgt}' is dropped. The create map " +
+                        $"A dispatch arm decides which destination TYPE to construct — {TypeNames.One(dSrc)} becomes " +
+                        $"{TypeNames.One(dTgt)} rather than {TypeNames.One(tgt)} — from the source's RUNTIME type, and only the create " +
+                        $"map constructs one. Here the directive is discarded and {TypeNames.One(dSrc)} is mapped as " +
+                        $"{TypeNames.One(src)}, so every member '{dTgt}' declares beyond '{tgt}' is dropped. The create map " +
                         "also VALIDATES these arms (DWARF035 for a type that is not assignable, a duplicate " +
                         "source type, or a pair that is not mappable); nothing validated them here either.",
                         MapEndpointKind.CreateMap);

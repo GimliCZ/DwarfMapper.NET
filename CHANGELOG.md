@@ -403,11 +403,11 @@ section must stay under 125,000 characters.
   instead, and so were the elements of a list or a dictionary and the arm of a dispatch. An object inside a query and a
   node of a `[FlattenGraph]` were in every mode. What the declared map says, a `[MapIgnore]` for one, had no effect
   there, and nothing reported it. The same happened to a map that takes an interface of the source, to one that makes a
-  type derived from the destination's, and to a `[GenerateMap]` pair. All of them now go by that map. In a query, an
-  object that more than one such map takes, with none for exactly its types, is `DWARF028`; a node on which they differ
-  is `DWARF034`. What is declared for exactly the object's types has no part in the other map: a hook is reported
-  (`DWARF123`), and so is a `[MapProperty<S, T>]` or a `[MapNullSkip<S, T>]` (`DWARF056`). Fix: where such an object is to
-  be mapped otherwise, declare a map for exactly its types, or a query.
+  type derived from the destination's, and to a `[GenerateMap]` pair. All of them now go by that map; a node takes from it
+  what it leaves out, and nothing else. In a query, an object that more than one such map takes, with none for exactly its
+  types, is `DWARF028`; a node on which they differ is `DWARF034`. What is declared for exactly the object's types has no
+  part in the other map: a hook is reported (`DWARF123`), and so is a `[MapProperty<S, T>]` or a `[MapNullSkip<S, T>]`
+  (`DWARF056`). Fix: where such an object is to be mapped otherwise, declare a map for exactly its types, or a query.
 - **`AutoMatchMembers = false` holds for every object a mapper makes.** It was asked of the members that a mapping method maps
   itself, and of nothing else. The objects, elements and dictionary values inside, what a `[Flatten]` takes apart and a
   `[FlattenGraph]` collects, and the parameters of a constructor were matched by name all the same, without a report. Each
@@ -483,9 +483,10 @@ section must stay under 125,000 characters.
   that the class declares, by a mapping method, a query or a `[GenerateMap]`. An object of any other pair, one that a member, a
   collection, an arm, a query or a flattened graph leads to, is mapped without it, and nothing said so where a declared pair
   has the member too; where none has, `DWARF095` said that no such member exists. The report names the pair and what to
-  write: `[MapIgnore<Dst>("Member")]`, or a `[MapProperty<Src, Dst>("Member", "Member")]` where the member is meant to be
-  mapped. An ignore whose name nothing has is `DWARF095` now in a class with a map of a collection or a dispatch as well. Both
-  are warnings; what is mapped does not change.
+  write: `[MapIgnore<Dst>("Member")]`, which holds for every map into a `Dst`, or a
+  `[MapProperty<Src, Dst>("Member", "Member")]` where the member is meant to be mapped. An ignore whose name nothing has is
+  `DWARF095` now in a class with a map of a collection or a dispatch as well. Both are warnings; what is mapped does not
+  change.
 - **`[MapProperty<S, D>("Member", "Member")]` costs an array of structs its fast copy no longer**, where that is what the copy
   gives the member anyway.
 
@@ -782,6 +783,13 @@ section must stay under 125,000 characters.
   for a second destination that has no such member, so no directive was right for both: that destination leaves the member
   unread now. And a `[MapValue]` is not said to override the source's member any more (`DWARF064`), which nothing would have
   mapped.
+- **A report says which types it means, and how far its advice reaches.** Where the two types of a pair have one name,
+  `Api.Person` and `Domain.Person`, a report called both `Person`, and the `[MapIgnore<Person>("Member")]` it advised did not
+  compile, or named the wrong one. They are written as far as it takes to tell them apart. A `[MapIgnore<T>]` or `[MapValue<T>]`
+  that is advised on the mapper class comes with the note that it holds for every map into `T`. A read-only member of an object
+  inside another one (`DWARF007`) comes with the ignore for its type, no longer with one for the method, which had no effect
+  there. And where one directive on a member of a nested `[MapTo]` type is an error for a second destination (`DWARFR17`), the
+  report says how each destination gets its own.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

@@ -496,8 +496,7 @@ namespace DwarfMapper.Generator.Pipeline
             var instead = written.Place == PairPlace.Member && !(written.IsPreserve && written.TgtType.IsReferenceType)
                 ? $"; name it with Use in the [MapProperty] of '{written.TargetName}' to call it instead"
                 : "";
-            var from = written.SrcType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            var to = written.TgtType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var (from, to) = TypeNames.PairInAMessage(written.SrcType, written.TgtType);
             diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ConversionPassedOver,
                 written.Location,
                 $"A collection is mapped element by element, so '{method}', which converts '{from}' to '{to}' as a whole, is not called for '{written.TargetName}'{instead}"));

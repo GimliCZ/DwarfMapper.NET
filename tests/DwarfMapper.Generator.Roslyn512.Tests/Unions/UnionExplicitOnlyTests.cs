@@ -56,7 +56,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
 
         private static string OnTheClass(string member, string type)
         {
-            return $"DWARF072 Destination member '{member}' of '{type}Dto': Map it deliberately with [MapProperty<{type}, {type}Dto>(\"{member}\", \"{member}\")] or skip it with [MapIgnore<{type}Dto>(\"{member}\")], on the mapper class.";
+            return $"DWARF072 Destination member '{member}' of '{type}Dto': Map it deliberately with [MapProperty<{type}, {type}Dto>(\"{member}\", \"{member}\")] or skip it in every map into '{type}Dto' with [MapIgnore<{type}Dto>(\"{member}\")], on the mapper class.";
         }
 
         [Fact]
@@ -94,7 +94,7 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             const string wings = "public class Bird { } public class BirdDto { public int Wing { get; set; } } public union Any(Bird, Dog); public union AnyDto(BirdDto, DogDto); ";
             const string map = "public partial class M { [MapDerivedType<Bird, BirdDto>] [MapDerivedType<Dog, DogDto>] public partial AnyDto Map(Any p); }\n";
 
-            Assert.Equal("DWARF001 Destination member 'Wing' of 'BirdDto' has no matching source member; map it or write [MapIgnore<BirdDto>(\"Wing\")] on the mapper class",
+            Assert.Equal("DWARF001 Destination member 'Wing' of 'BirdDto' has no matching source member; map it or write [MapIgnore<BirdDto>(\"Wing\")] on the mapper class, where it holds for every map into 'BirdDto'",
                 Reported(Pets + wings + "[DwarfMapper] " + map));
             Roslyn512Harness.CompilesClean(Pets + wings + "[DwarfMapper] [MapIgnore<BirdDto>(\"Wing\")] " + map);
         }

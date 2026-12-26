@@ -498,6 +498,7 @@ namespace DwarfMapper.Generator.Pipeline
             public (MemberDirective? Said, string? Untold) For(ITypeSymbol source, int slot, int maps, Func<string, bool> isReadable)
             {
                 var member = $"'{Declaring.Name}.{Member}'";
+                var (from, to) = TypeNames.PairInAMessage(source, Host);
                 var isLeftOutBySome = Directives.Exists(d => d.Ignore);
                 if (AreForMapsOut)
                 {
@@ -508,13 +509,13 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     if (_sources.Count == 0 && Directives.Count != maps)
                     {
-                        return (null, Untold($"{Directives.Count} directives are stacked on {member}, and '{Host.Name}' declares {maps} map{(maps == 1 ? "" : "s")} into itself"));
+                        return (null, Untold($"{Directives.Count} directives are stacked on {member}, and '{to}' declares {maps} map{(maps == 1 ? "" : "s")} into itself"));
                     }
 
                     slot = _sources.Count == 0 ? slot : SlotOf(source);
                     if (slot < 0)
                     {
-                        return (null, isLeftOutBySome ? Untold($"The directives on {member} are stacked for the maps into '{Declaring.Name}', and which of them is meant for one from '{source.Name}' cannot be told") : null);
+                        return (null, isLeftOutBySome ? Untold($"The directives on {member} are stacked for the maps into '{Declaring.Name}', and which of them is meant for one from '{from}' cannot be told") : null);
                     }
                 }
 
@@ -525,12 +526,13 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // A class with maps of its own means one of those with a name that this source does not have.
-                return (null, _sources.Count > 0 ? null : Untold($"[MapProperty(\"{said.Name}\")] on {member} names no member of '{source.Name}'"));
+                return (null, _sources.Count > 0 ? null : Untold($"[MapProperty(\"{said.Name}\")] on {member} names no member of '{from}'"));
 
                 string Untold(string reason)
                 {
-                    return $"{reason}, so the map from '{source.Name}' into '{Host.Name}' goes by the member's own name. Say on '{Host.Name}' what holds for it: " +
-                           $"[MapIgnore<{Host.Name}>(\"{Member}\")], or [MapProperty<{source.Name}, {Host.Name}>(\"<source>\", \"{Member}\")].";
+                    var (typeFrom, typeTo) = TypeNames.PairInAnAttribute(source, Host);
+                    return $"{reason}, so the map from '{from}' into '{to}' goes by the member's own name. Say on '{to}' what holds for it: " +
+                           $"[MapIgnore<{typeTo}>(\"{Member}\")], or [MapProperty<{typeFrom}, {typeTo}>(\"<source>\", \"{Member}\")].";
                 }
             }
 

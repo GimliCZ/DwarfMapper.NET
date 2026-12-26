@@ -120,13 +120,17 @@ namespace DwarfMapper.Generator.Tests
 
         private static string Said(string from, string to, string remedy, string there = "'Number' is mapped from 'Number' as if nothing were said of it", string on = "M", string name = "Number")
         {
-            return $"DWARF090 Warning: [MapIgnore(\"{name}\")] on '{on}' does not reach a '{from}' that becomes a '{to}': it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], " +
-                   $"and this is none of them. There {there}. Write [MapIgnore<{to}>(\"{name}\")] on the mapper class {remedy}";
+            var (instead, orMeant) = remedy == Instead ? (Instead, "") : ("", remedy);
+            return $"DWARF090 Warning: [MapIgnore(\"{name}\")] on '{on}' does not reach {ReportText.One(from)} that becomes {ReportText.One(to)}: it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], " +
+                   $"and this is none of them. There {there}. Write [MapIgnore<{to}>(\"{name}\")] on the mapper class{instead}, where it holds for every map into '{to}'{orMeant}.";
         }
+
+        /// <summary>What is written holds nowhere, and goes.</summary>
+        private const string Instead = " instead";
 
         private static string OrMeant(string from, string to, string member = "Number", string name = "Number")
         {
-            return $"for it to hold there too, or [MapProperty<{from}, {to}>(\"{member}\", \"{name}\")] to say that it is meant.";
+            return $", or [MapProperty<{from}, {to}>(\"{member}\", \"{name}\")] to say that it is meant";
         }
 
         private static string SaysNothing(string name, string on = "M")
@@ -163,7 +167,7 @@ namespace DwarfMapper.Generator.Tests
             var left = $"[MapIgnore<{place.To}>(\"Number\")] ";
             foreach (var mode in place.IsQuery ? [""] : Modes)
             {
-                Assert.Equal((mode, Said(place.From, place.To, "instead."), place.Before), (mode, Reported(place, Ignored, mode), Result(place, Ignored, mode)));
+                Assert.Equal((mode, Said(place.From, place.To, Instead), place.Before), (mode, Reported(place, Ignored, mode), Result(place, Ignored, mode)));
                 Assert.Equal((mode, "", place.After), (mode, Reported(place, left, mode), Result(place, left, mode)));
 
                 // Beside the one for the pair it says nothing any more.
@@ -217,7 +221,7 @@ namespace DwarfMapper.Generator.Tests
             var place = new Place(map, run) { Types = "public record TownRow(int Number, int Rest); public class Bay { public Town In { get; set; } = new(); } public class BayDto { public TownRow In { get; set; } = null!; } ", To = "TownRow" };
 
             Assert.Equal((Said("Town", "TownRow", OrMeant("Town", "TownRow")), "7"), (Reported(place, Ignored, "", Elsewhere), Result(place, Ignored, "", Elsewhere)));
-            Assert.Equal((Said("Town", "TownRow", "instead."), "7"), (Reported(place, Ignored, ""), Result(place, Ignored, "")));
+            Assert.Equal((Said("Town", "TownRow", Instead), "7"), (Reported(place, Ignored, ""), Result(place, Ignored, "")));
             Assert.Equal(("", "7"), (Reported(place, Ignored + "[MapProperty<Town, TownRow>(\"Number\", \"Number\")] ", "", Elsewhere), Result(place, Ignored + "[MapProperty<Town, TownRow>(\"Number\", \"Number\")] ", "", Elsewhere)));
             Assert.StartsWith("DWARF079 Error: ", Reported(place, "[MapIgnore<TownRow>(\"Number\")] ", ""), StringComparison.Ordinal);
         }
@@ -246,7 +250,7 @@ namespace DwarfMapper.Generator.Tests
                         "public class NodeDto { public List<NodeDto>? Kids { get; set; } = new(); } public class TreeDto { public List<NodeDto> Flat { get; set; } = new(); } "
             };
 
-            Assert.Equal((Said("Node", "NodeDto", "instead.", "nothing is said of 'Kids'", name: "Kids"), "True"), (Reported(place, "[MapIgnore(\"Kids\")] ", ""), Result(place, "[MapIgnore(\"Kids\")] ", "")));
+            Assert.Equal((Said("Node", "NodeDto", Instead, "nothing is said of 'Kids'", name: "Kids"), "True"), (Reported(place, "[MapIgnore(\"Kids\")] ", ""), Result(place, "[MapIgnore(\"Kids\")] ", "")));
             Assert.Equal(("", "False"), (Reported(place, "[MapIgnore<NodeDto>(\"Kids\")] ", ""), Result(place, "[MapIgnore<NodeDto>(\"Kids\")] ", "")));
         }
 
@@ -309,7 +313,7 @@ namespace DwarfMapper.Generator.Tests
                         "public class Line { public Dot[] A { get; set; } = { }; } public class LineDto { public DotDto[] A { get; set; } = { }; } "
             };
 
-            Assert.Equal(Said("Dot", "DotDto", "instead."), Reported(place, Ignored, ""));
+            Assert.Equal(Said("Dot", "DotDto", Instead), Reported(place, Ignored, ""));
         }
 
         /// <summary>Another map of the pair can do what the copy does not. Then the directive is not one for nothing.</summary>
@@ -332,7 +336,7 @@ namespace DwarfMapper.Generator.Tests
                         "public class Bay { public Old In { get; set; } = new Old { Number = 7 }; public Old[] A { get; set; } = { new Old { Number = 7 } }; } public class BayDto { public OldDto In { get; set; } public OldDto[] A { get; set; } = { }; } "
             };
 
-            Assert.Equal((Said("Old", "OldDto", "instead."), "0|7"), (Reported(place, Ignored, "(IgnoreObsoleteMembers = true)"), Result(place, Ignored, "(IgnoreObsoleteMembers = true)")));
+            Assert.Equal((Said("Old", "OldDto", Instead), "0|7"), (Reported(place, Ignored, "(IgnoreObsoleteMembers = true)"), Result(place, Ignored, "(IgnoreObsoleteMembers = true)")));
         }
 
         /// <summary>That the memory is copied whatever is declared for the pair has a report of its own.</summary>
@@ -354,7 +358,7 @@ namespace DwarfMapper.Generator.Tests
                         "public class Row { public Gate[] A { get; set; } = { new Gate { At = 7 } }; } public class RowDto { public GateDto[] A { get; set; } = { }; } "
             };
 
-            Assert.Equal((Said("Gate", "GateDto", "instead.", "nothing is said of 'Number'"), "7"), (Reported(place, Ignored, ""), Result(place, Ignored, "")));
+            Assert.Equal((Said("Gate", "GateDto", Instead, "nothing is said of 'Number'"), "7"), (Reported(place, Ignored, ""), Result(place, Ignored, "")));
         }
 
         /// <summary>Arrays that stand inside a struct are copied with it, and their elements have a pair of their own.</summary>
@@ -368,7 +372,7 @@ namespace DwarfMapper.Generator.Tests
             foreach (var mode in Modes)
             {
                 Assert.Equal((mode, Said("Spot", "SpotDto", OrMeant("Spot", "SpotDto")), "7"), (mode, Reported(place, Ignored, mode, Elsewhere), Result(place, Ignored, mode, Elsewhere)));
-                Assert.Equal((mode, Said("Spot", "SpotDto", "instead."), "7"), (mode, Reported(place, Ignored, mode), Result(place, Ignored, mode)));
+                Assert.Equal((mode, Said("Spot", "SpotDto", Instead), "7"), (mode, Reported(place, Ignored, mode), Result(place, Ignored, mode)));
                 Assert.Equal((mode, "", "7"), (mode, Reported(place, Ignored + "[MapProperty<Spot, SpotDto>(\"Number\", \"Number\")] ", mode, Elsewhere), Result(place, Ignored + "[MapProperty<Spot, SpotDto>(\"Number\", \"Number\")] ", mode, Elsewhere)));
 
                 // Its one field stands for all of them and is no member of an object, and such an array is copied whole or not at all.
@@ -548,7 +552,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var place = new Place(map, "return $\"{m.Map(new List<Crowd> { new() })[0].Count}\";") { Types = "public class Crowd { public int Count { get; set; } = 7; } public class CrowdDto { public int Count { get; set; } } ", OnClass = onClass };
 
-            Assert.Equal((Said("Crowd", "CrowdDto", "instead.", "'Count' is mapped from 'Count' as if nothing were said of it", name: "Count"), "7"), (Reported(place, "[MapIgnore(\"Count\")] ", ""), Result(place, "[MapIgnore(\"Count\")] ", "")));
+            Assert.Equal((Said("Crowd", "CrowdDto", Instead, "'Count' is mapped from 'Count' as if nothing were said of it", name: "Count"), "7"), (Reported(place, "[MapIgnore(\"Count\")] ", ""), Result(place, "[MapIgnore(\"Count\")] ", "")));
             Assert.Equal(SaysNothing("Capacity"), Reported(place, "[MapIgnore(\"Capacity\")] ", ""));
         }
 
@@ -594,7 +598,7 @@ namespace DwarfMapper.Generator.Tests
             var reported = Reported(place, Ignored, "", Elsewhere).Split('\n');
 
             Assert.StartsWith(refusal, reported[0], StringComparison.Ordinal);
-            Assert.Equal((what, Said(from, to, "for it to hold there too.", "nothing is said of 'Number'")), (what, Assert.Single(reported.Skip(1))));
+            Assert.Equal((what, Said(from, to, "", "nothing is said of 'Number'")), (what, Assert.Single(reported.Skip(1))));
         }
 
         /// <summary>What a map that was refused would have led to is not known, and why it was refused is said.</summary>
@@ -636,7 +640,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var place = new Place("public partial ManyDto Map(Many m); public partial List<TownDto> Map(List<Town> l); public partial IQueryable<ManyDto> Project(IQueryable<Many> q); public partial HomeDto Map(Home h); public partial SpotDto[] Map(Spot[] l); public partial List<SpotDto> Map(List<Spot> l); ", "") { Types = Many };
 
-            Assert.Equal(string.Join("\n", Said("Spot", "SpotDto", "instead."), Said("Town", "TownDto", "instead.")), Reported(place, Ignored + Ignored, ""));
+            Assert.Equal(string.Join("\n", Said("Spot", "SpotDto", Instead), Said("Town", "TownDto", Instead)), Reported(place, Ignored + Ignored, ""));
         }
 
         /// <summary>Two instances of one type differ in what may be null alone, and a directive for the pair cannot tell them apart.</summary>
@@ -645,7 +649,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var place = new Place("public partial TubDto Map(Tub t); ", "") { Types = "public class Crate<T> { public int Number { get; set; } = 7; public T? Of { get; set; } } public class CrateDto { public int Number { get; set; } } public class Tub { public Crate<string> A { get; set; } = new(); public Crate<string?> B { get; set; } = new(); } public class TubDto { public CrateDto A { get; set; } = new(); public CrateDto B { get; set; } = new(); } " };
 
-            Assert.Equal(Said("Crate<string>", "CrateDto", "instead."), Reported(place, Ignored, ""));
+            Assert.Equal(Said("Crate<string>", "CrateDto", Instead), Reported(place, Ignored, ""));
         }
 
         [Fact]

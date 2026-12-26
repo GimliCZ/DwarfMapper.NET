@@ -175,7 +175,7 @@ namespace DwarfMapper.Generator.Registry
         public static readonly DiagnosticDescriptor MapPropertyUnknownTarget = new(
             "DWARFR17",
             "[MapProperty] destination member not found",
-            "[MapProperty] destination member {0} does not exist or is not writable (names match exactly, including case)",
+            "[MapProperty] destination member {0} does not exist or is not writable (names match exactly, including case){1}",
             Category,
             DiagnosticSeverity.Error,
             true);

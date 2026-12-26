@@ -4,7 +4,7 @@
 //       a member the method's target does not have, and the error stayed. It has to give the form that names the type.
 // EXPECT: DWARF001, DWARF078
 // EXPECT-MESSAGE DWARF001: 'Country' of 'AddressDto'
-// EXPECT-MESSAGE DWARF001: [MapIgnore<AddressDto>("Country")] on the mapper class
+// EXPECT-MESSAGE DWARF001: [MapIgnore<AddressDto>("Country")] on the mapper class, where it holds for every map into 'AddressDto'
 // EXPECT-CS: CS8795
 
 using DwarfMapper;

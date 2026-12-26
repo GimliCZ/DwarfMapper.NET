@@ -39,8 +39,8 @@ namespace DwarfMapper.Generator.Tests
 
         private static string Said(string kind, string hook, string map, string runs = "TeamBase", string from = "Team", string to = "TeamDto")
         {
-            return $"DWARF123 Warning: {kind} method '{hook}' does not run where a '{from}' becomes a '{to}' inside another map: '{map}' does that, and it runs the hooks for a '{runs}'; " +
-                   $"declare a map for exactly '{from}' to '{to}', or let the hook take a '{runs}'";
+            return $"DWARF123 Warning: {kind} method '{hook}' does not run where {ReportText.One(from)} becomes {ReportText.One(to)} inside another map: '{map}' does that, and it runs the hooks for {ReportText.One(runs)}; " +
+                   $"declare a map for exactly '{from}' to '{to}', or let the hook take {ReportText.One(runs)}";
         }
 
         [Theory]

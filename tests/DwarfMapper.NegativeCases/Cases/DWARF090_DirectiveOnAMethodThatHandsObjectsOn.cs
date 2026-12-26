@@ -5,9 +5,9 @@
 //       note went over to each of them, and only a span or stream map said so.
 // EXPECT: DWARF065, DWARF090
 // EXPECT-MESSAGE DWARF090: [MapIgnore("Note")] on 'MapAll' does not reach a 'Town': it becomes a 'TownDto' through the map of that pair
-// EXPECT-MESSAGE DWARF090: Write [MapIgnore<TownDto>("Note")] on the mapper class instead.
+// EXPECT-MESSAGE DWARF090: Write [MapIgnore<TownDto>("Note")] on the mapper class instead, where it holds for every map into 'TownDto'.
 // EXPECT-MESSAGE DWARF090: [MapIgnore("Note")] on 'Map' does not reach a 'Dog': it becomes a 'DogDto'
-// EXPECT-MESSAGE DWARF090: Write [MapIgnore<DogDto>("Note")] on the mapper class for it to hold there too
+// EXPECT-MESSAGE DWARF090: Write [MapIgnore<DogDto>("Note")] on the mapper class, where it holds for every map into 'DogDto', or
 // EXPECT-MESSAGE DWARF090: [MapIgnore("Note")] on 'Put' does not reach a 'Node' inside the object that it updates
 // EXPECT-MESSAGE DWARF090: or [MapProperty<Node, NodeDto>("Note", "Note")] to say that it is meant
 // EXPECT-MESSAGE DWARF065: Map the leaf members directly, or accept the replacement

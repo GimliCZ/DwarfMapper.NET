@@ -5,7 +5,7 @@
 // EXPECT: DWARF072, DWARF078
 // EXPECT-MESSAGE DWARF072: 'IsAdmin' of 'Role'
 // EXPECT-MESSAGE DWARF072: [MapProperty<RoleRequest, Role>("IsAdmin", "IsAdmin")]
-// EXPECT-MESSAGE DWARF072: [MapIgnore<Role>("IsAdmin")], on the mapper class
+// EXPECT-MESSAGE DWARF072: skip it in every map into 'Role' with [MapIgnore<Role>("IsAdmin")], on the mapper class
 // EXPECT-CS: CS8795
 
 using DwarfMapper;

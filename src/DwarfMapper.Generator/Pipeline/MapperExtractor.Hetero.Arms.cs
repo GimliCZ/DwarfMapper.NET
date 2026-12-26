@@ -175,7 +175,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool FlatLeafBlockedUnderPreserve(
             FlattenGraphRequest req,
             FlattenGraphAccumulators acc,
-            ITypeSymbol nodeDto,
+            FlatNode node,
             (string Name, ITypeSymbol Type) leaf,
             string? leafConv)
         {
@@ -192,7 +192,7 @@ namespace DwarfMapper.Generator.Pipeline
                 req.Location,
                 $"[FlattenGraph] cannot flatten member '{leaf.Name}' of type '{leaf.Type.ToDisplayString()}' under ReferenceHandling = Preserve; it is left " +
                 "at the destination's default. Leave it out on purpose with " +
-                $"[MapIgnore<{TypeNames.InAMessage(nodeDto)}>(\"{leaf.Name}\")] " +
+                $"[MapIgnore<{TypeNames.PairInAnAttribute(node.Source, node.Target).Target}>(\"{leaf.Name}\")] " +
                 "(an [AfterMap] hook can fill it), or use ReferenceHandling = None for this mapper."));
             return true;
         }

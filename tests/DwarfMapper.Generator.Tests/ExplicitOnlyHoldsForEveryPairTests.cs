@@ -142,14 +142,14 @@ namespace DwarfMapper.Generator.Tests
         private static string OnTheClass(Place place, string member)
         {
             return Refused($"'{place.InAQuery}{member}' of '{place.To}'",
-                $"Map it deliberately with [MapProperty<{place.From}, {place.To}>(\"{member}\", \"{member}\")] or skip it with [MapIgnore<{place.To}>(\"{member}\")], on the mapper class.");
+                $"Map it deliberately with [MapProperty<{place.From}, {place.To}>(\"{member}\", \"{member}\")] or skip it in every map into '{place.To}' with [MapIgnore<{place.To}>(\"{member}\")], on the mapper class.");
         }
 
         /// <summary>For an ignore of the class that names no type. The objects there are given nothing for the member, and the report says no more than that.</summary>
-        private static string Unreached(Place place, string instead = "instead")
+        private static string Unreached(Place place, string instead = " instead")
         {
-            return $"DWARF090 Warning: [MapIgnore(\"Rest\")] on 'M' does not reach a '{place.From}' that becomes a '{place.To}': it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
-                   $"There nothing is said of 'Rest'. Write [MapIgnore<{place.To}>(\"Rest\")] on the mapper class {instead}.";
+            return $"DWARF090 Warning: [MapIgnore(\"Rest\")] on 'M' does not reach {ReportText.One(place.From)} that becomes {ReportText.One(place.To)}: it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
+                   $"There nothing is said of 'Rest'. Write [MapIgnore<{place.To}>(\"Rest\")] on the mapper class{instead}, where it holds for every map into '{place.To}'.";
         }
 
         private static string Named(Place place, string member) => $"[MapProperty<{place.From}, {place.To}>(\"{member}\", \"{member}\")] ";
@@ -224,7 +224,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var place = Places[where];
             // The pair of the dispatch has the member as well, and there the ignore holds.
-            var unreached = where == "an arm" ? Unreached(place, "for it to hold there too") : Unreached(place);
+            var unreached = where == "an arm" ? Unreached(place, "") : Unreached(place);
             foreach (var mode in ModesOf(place))
                 Assert.Equal((mode, OnTheClass(place, "Number") + "\n" + OnTheClass(place, "Rest") + "\n" + unreached), (mode, Reported(place, "[MapIgnore(\"Rest\")] ", mode)));
         }
@@ -262,9 +262,9 @@ namespace DwarfMapper.Generator.Tests
             var number = isOfTheMethod ? "[MapProperty(\"Number\", \"Number\")]" : "[MapProperty<Town, TownRow>(\"Number\", \"Number\")]";
             var rest = isOfTheMethod ? "[MapProperty(\"Rest\", \"Rest\")]" : "[MapProperty<Town, TownRow>(\"Rest\", \"Rest\")]";
             var without = isOfTheMethod ? "[MapIgnore(\"Rest\")]" : "[MapIgnore<TownRow>(\"Rest\")]";
-            var (of, there) = isOfTheMethod ? ("", "") : (" of 'TownRow'", ", on the mapper class");
+            var (of, inEach, there) = isOfTheMethod ? ("", "", "") : (" of 'TownRow'", " in every map into 'TownRow'", ", on the mapper class");
             var forNumber = Refused("'Number'" + of, $"Map it deliberately with {number}{there}; the constructor has to be given its parameter 'Number', so it cannot be skipped.");
-            var forRest = Refused("'Rest'" + of, $"Map it deliberately with {rest} or skip it with {without}{there}.");
+            var forRest = Refused("'Rest'" + of, $"Map it deliberately with {rest} or skip it{inEach} with {without}{there}.");
             foreach (var mode in Modes)
             {
                 Assert.Equal((mode, forNumber + "\n" + forRest), (mode, Of(place, "", mode).Reported));
@@ -428,7 +428,7 @@ namespace DwarfMapper.Generator.Tests
                 return; // A node says nothing of what its source does not have.
             }
 
-            var said = $"DWARF001 Error: Destination member '{place.InAQuery}Rest' of '{place.To}' has no matching source member; map it or write [MapIgnore<{place.To}>(\"Rest\")] on the mapper class";
+            var said = $"DWARF001 Error: Destination member '{place.InAQuery}Rest' of '{place.To}' has no matching source member; map it or write [MapIgnore<{place.To}>(\"Rest\")] on the mapper class, where it holds for every map into '{place.To}'";
             foreach (var mode in ModesOf(place))
             {
                 Assert.Equal((mode, said), (mode, Told(Bare(Mapper(place, Named(place, "Number"), mode, "")))));
@@ -462,10 +462,10 @@ namespace DwarfMapper.Generator.Tests
         {
             var place = Places[where];
             var takesAValue = place.To is not ("NodeDto" or "LeafDto");
-            var value = takesAValue ? $" or give it a value with [MapValue<{place.To}>(\"Number\", …)]" : "";
+            var value = takesAValue ? $" or give it a value in every map into '{place.To}' with [MapValue<{place.To}>(\"Number\", …)]" : "";
             var refused = Refused($"'{place.InAQuery}Number' of '{place.To}'",
                 $"Map it deliberately with [MapProperty<{place.From}, {place.To}>(\"Number\", \"Number\")]{value}, on the mapper class; it is `required`, so it cannot be skipped.");
-            var way = takesAValue ? $"Supply a placeholder with [MapValue<{place.To}>(\"Number\", …)] on the mapper class, map it" : "Map it";
+            var way = takesAValue ? $"Supply a placeholder in every map into '{place.To}' with [MapValue<{place.To}>(\"Number\", …)] on the mapper class, map it" : "Map it";
             foreach (var mode in ModesOf(place))
             {
                 Assert.Equal((mode, refused), (mode, Told(Of(Named(place, "Rest"), mode, false))));
@@ -495,14 +495,14 @@ namespace DwarfMapper.Generator.Tests
         public void A_required_member_of_a_pair_of_the_class_is_not_offered_to_be_skipped(string map, string onClass, string run, bool isOfTheMethod)
         {
             var place = new Place(map, run) { OnClass = onClass };
-            var (pair, target, of, there) = isOfTheMethod ? ("", "", "", "") : ("<Town, TownDto>", "<TownDto>", " of 'TownDto'", " on the mapper class");
+            var (pair, target, of, inEach, there) = isOfTheMethod ? ("", "", "", "", "") : ("<Town, TownDto>", "<TownDto>", " of 'TownDto'", " in every map into 'TownDto'", " on the mapper class");
             var refused = Refused("'Number'" + of,
-                $"Map it deliberately with [MapProperty{pair}(\"Number\", \"Number\")] or give it a value with [MapValue{target}(\"Number\", …)]{(isOfTheMethod ? "" : ",")}{there}; it is `required`, so it cannot be skipped.");
+                $"Map it deliberately with [MapProperty{pair}(\"Number\", \"Number\")] or give it a value{inEach} with [MapValue{target}(\"Number\", …)]{(isOfTheMethod ? "" : ",")}{there}; it is `required`, so it cannot be skipped.");
             var rest = $"[MapProperty{pair}(\"Rest\", \"Rest\")] ";
 
             Assert.Equal(refused, Told(Of(rest)));
             Assert.Equal(("", "5|8"), (Told(Of(rest + $"[MapValue{target}(\"Number\", 5)] ")), GeneratorTestHarness.RunProbe(Of(rest + $"[MapValue{target}(\"Number\", 5)] "))));
-            Assert.Equal(CannotBeIgnored("Number", $"Supply a placeholder with [MapValue{target}(\"Number\", …)]{there}, map it"), Told(Of(rest + $"[MapIgnore{target}(\"Number\")] ")));
+            Assert.Equal(CannotBeIgnored("Number", $"Supply a placeholder{inEach} with [MapValue{target}(\"Number\", …)]{there}, map it"), Told(Of(rest + $"[MapIgnore{target}(\"Number\")] ")));
 
             string Of(string said)
             {
@@ -576,7 +576,7 @@ namespace DwarfMapper.Generator.Tests
                 return; // A node says nothing of what its source does not have.
             }
 
-            var said = $"DWARF001 Error: Destination member '{place.InAQuery}Number' of '{place.To}' has no matching source member; map it or write [MapValue<{place.To}>(\"Number\", …)] on the mapper class; " +
+            var said = $"DWARF001 Error: Destination member '{place.InAQuery}Number' of '{place.To}' has no matching source member; map it or write [MapValue<{place.To}>(\"Number\", …)] on the mapper class, where it holds for every map into '{place.To}'; " +
                        "it is `required`, so it cannot be left out";
             var value = $"[MapValue<{place.To}>(\"Number\", 5)] ";
             foreach (var mode in ModesOf(place))
@@ -614,6 +614,38 @@ namespace DwarfMapper.Generator.Tests
         private static string ByNames(string source) => source.Replace("AutoMatchMembers = false", "AutoMatchMembers = true", StringComparison.Ordinal);
 
         // ── Members that a directive cannot be followed for ───────────────────────────────────────────────────────
+
+        /// <summary>
+        ///     A member that nothing can set loses what the source has for it, which is reported with the ignore that holds there. A query and a node
+        ///     do not come to such a member.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(EachPlace))]
+        public void A_read_only_member_is_reported_with_the_ignore_for_its_pair(string where)
+        {
+            var place = Places[where];
+            if (place.InAQuery is not null || place.To is "NodeDto" or "LeafDto")
+            {
+                return;
+            }
+
+            var lost = $"DWARF007 Error: Destination member 'Number' of '{place.To}' is read-only; a matching source value cannot be assigned and would be lost " +
+                       $"(if intentional, write [MapIgnore<{place.To}>(\"Number\")] on the mapper class, where it holds for every map into '{place.To}')";
+            foreach (var mode in Modes)
+            {
+                Assert.Equal((mode, lost), (mode, Told(ReadOnly(Mapper(place, Named(place, "Rest"), mode, "")))));
+                Assert.Equal((mode, lost), (mode, Told(ByNames(ReadOnly(Mapper(place, "", mode, ""))))));
+
+                var left = ReadOnly(Mapper(place, Ignored(place, "Number") + Named(place, "Rest"), mode, "") + Probe(place));
+                Assert.Equal((mode, "", place.Each("9|8")), (mode, Told(left), GeneratorTestHarness.RunProbe(left)));
+            }
+
+            string ReadOnly(string source)
+            {
+                var member = source.IndexOf("public int Number { get; set; }", source.IndexOf($" {place.To} ", StringComparison.Ordinal), StringComparison.Ordinal);
+                return source.Remove(member, "public int Number { get; set; }".Length).Insert(member, "public int Number => 9;");
+            }
+        }
 
         /// <summary>
         ///     An update cannot set an init-only member, whatever maps it. So no mapping is advised for one: what the source has for it is lost, and
