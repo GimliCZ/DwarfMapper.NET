@@ -1165,21 +1165,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // generated file, in an expression tree the consumer can edit even less than a method body.
                     // Null-forgiven here, and DWARF070 carries the signal against the DTO — once per source
                     // member per method, whichever binding (initializer or constructor) reached it first.
-                    // A [MapProperty(AllowNull = true)] accepts it for the member it names - for the member's OWN value, because an
-                    // element or nested-object access reuses the member's name on its way down, and a statement about the member must
-                    // never accept a null inside it.
-                    if (place.Read is not null && req.AllowedNulls.ContainsKey(place.Member))
-                    {
-                        req.AllowedNulls[place.Member] = true;
-                    }
-                    else
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
-                            req.Location,
-                            place.Read is { } read ? NullSourceLabel(read) : NullSourceLabel(place.Member, NullSourceKind.CollectionElement),
-                            MemberName: place.Depth == 0 ? place.Member : null));
-                    }
-
+                    ReportForbiddenNull(place, req, diagnostics);
                     return place.Source + "!";
                 }
 
@@ -1616,6 +1602,26 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Reports that the null of <paramref name="place" /> goes where its type forbids one (DWARF070), unless a
+        ///     <c>[MapProperty(AllowNull = true)]</c> accepts it for the member it names - for the member's OWN value, because an
+        ///     element or nested-object access reuses the member's name on its way down, and a statement about the member must
+        ///     never accept a null inside it.
+        /// </summary>
+        private static void ReportForbiddenNull(ProjectionPlace place, ProjectionRequest req, List<DiagnosticInfo> diagnostics)
+        {
+            if (place.Read is not null && req.AllowedNulls.ContainsKey(place.Member))
+            {
+                req.AllowedNulls[place.Member] = true;
+                return;
+            }
+
+            diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
+                req.Location,
+                place.Read is { } read ? NullSourceLabel(read) : NullSourceLabel(place.Member, NullSourceKind.CollectionElement),
+                MemberName: place.Depth == 0 ? place.Member : null));
+        }
+
+        /// <summary>
         ///     Operand for a null guard inside a projection tree. Reference-typed operands are cast to object so the
         ///     guard is plain reference equality - never a call to a user-defined <c>operator ==</c>. Two distinct
         ///     failures follow from emitting the bare comparison:
@@ -1699,14 +1705,15 @@ namespace DwarfMapper.Generator.Pipeline
                 // Read as that map reads it, whose members the type can hide or implement out of sight, and given as the type asked for: a
                 // constructor that takes the narrower type is another one.
                 var (source, target) = others[0];
+                // Whether it may be missing is asked of what stands here, on either side.
                 var made = ResolveProjectionNestedObjectExpr(
                     (INamedTypeSymbol)source.WithNullableAnnotation(srcType.NullableAnnotation),
-                    target,
+                    (INamedTypeSymbol)target.WithNullableAnnotation(tgtType.NullableAnnotation),
                     place with { Source = $"(({TypeNames.Identity(source)}){place.Source}!)" },
                     req,
                     diagnostics);
                 return made is { } narrower && !SymbolEqualityComparer.Default.Equals(target, tgtType)
-                    ? $"({TypeNames.Identity(tgtType)}{(ProjectionSourceMayBeNull(srcType) ? "?" : "")})({narrower})"
+                    ? $"({TypeNames.Identity(tgtType)}{(ProjectionSourceMayBeNull(srcType) && tgtType.NullableAnnotation != NullableAnnotation.NotAnnotated ? "?" : "")})({narrower})"
                     : made;
             }
 
@@ -1797,7 +1804,15 @@ namespace DwarfMapper.Generator.Pipeline
                     return null;
                 }
 
-                return $"{NullGuardOperand(place.Source, srcType)} == null ? null : {innerBodyExpr}";
+                // A null where the type forbids one is reported, as that of a text is, when the source says that it can come. One that says
+                // nothing of nulls promises nothing. Either way it is the null written here that the compiler would warn of (CS8601, CS8603, CS8604),
+                // in a file that nobody can edit.
+                if (NullRefIntoNonNullableRef(srcType, tgtType))
+                {
+                    ReportForbiddenNull(place, req, diagnostics);
+                }
+
+                return $"{NullGuardOperand(place.Source, srcType)} == null ? null{(tgtType.NullableAnnotation == NullableAnnotation.NotAnnotated ? "!" : "")} : {innerBodyExpr}";
             }
 
             return innerBodyExpr;

@@ -796,6 +796,11 @@ section must stay under 125,000 characters.
 - **A tuple that C# converts element by element is refused in a query.** For `(int, string)` into `(long, string)` the generated
   file did not compile (`CS8144`), and with both tuples optional it did, and the query threw at its first use. It is `DWARF028`
   now. A map converts such a tuple as before, and a query hands over one whose elements have the same types.
+- **A null object that a query stores where its type forbids one is reported.** `Child?` into `ChildDto`, as a member, a
+  constructor's argument or an element of a collection, was stored without a word from the generator, and the generated file
+  had the compiler's own warning for it (`CS8601`, `CS8603`, `CS8604`), which nobody can fix or silence there and which breaks
+  a build that treats warnings as errors. It is `DWARF070` now, as for a `string?`, and `AllowNull = true` accepts it. The
+  generated file has no such warning either where the source's class says nothing of nulls (`#nullable disable`).
 
 ## [1.1.0-rc.1] - 2026-12-06
 
