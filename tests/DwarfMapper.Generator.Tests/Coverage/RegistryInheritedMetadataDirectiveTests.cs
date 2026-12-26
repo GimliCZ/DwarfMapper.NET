@@ -12,8 +12,8 @@ using Xunit;
 // Coverage suite for a [MapTo] source that INHERITS a member from a referenced assembly. MemberFacts.Readable walks the
 // whole base-type chain, so the base member's member-form directives are read. They come from metadata, where an
 // attribute has no application syntax: MemberDirectives.Read then has no file, span or location to record
-// (MemberDirectives.cs's `reference?.` arms), and MapToGenerator's DWARFR12 report falls back to the [MapTo] type's own
-// location (`d.Loc ?? location`) instead of reporting nowhere.
+// (MemberDirectives.cs's `reference?.` arms), and each report of MapToGenerator's about such a directive falls back to
+// the [MapTo] type's own location instead of reporting nowhere.
 namespace DwarfMapper.Generator.Tests.Coverage
 {
     public class RegistryInheritedMetadataDirectiveTests
@@ -25,6 +25,17 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var result = compilation.Emit(ms);
             Assert.True(result.Success, string.Join("\n", result.Diagnostics));
             return MetadataReference.CreateFromImage(ms.ToArray());
+        }
+
+        // The one report with this id, and the text it stands at.
+        private static (string Message, string At) Reported(string library, string consumer, string id)
+        {
+            var compilation = GeneratorTestHarness.BuildCompilation("RegistryInheritedMetadataDirective.Consumer", consumer, NullableContextOptions.Enable).AddReferences(Library(library));
+            CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+
+            var report = Assert.Single(diagnostics, x => x.Id == id);
+            var span = report.Location.GetLineSpan().Span;
+            return (report.GetMessage(CultureInfo.InvariantCulture), consumer.Split('\n')[span.Start.Line].Substring(span.Start.Character, span.End.Character - span.Start.Character));
         }
 
         [Fact]
@@ -78,6 +89,46 @@ namespace DwarfMapper.Generator.Tests.Coverage
             var span = d.Location.GetLineSpan().Span;
             Assert.Equal(3, span.Start.Line);
             Assert.Equal("Src", consumer.Split('\n')[3].Substring(span.Start.Character, span.End.Character - span.Start.Character));
+        }
+
+        [Fact]
+        public void Inherited_metadata_directives_that_go_with_no_target_are_reported_at_the_MapTo_source_type()
+        {
+            // DWARFR04 for a type inside the mapped one, whose member comes from the library with two directives.
+            var (message, at) = Reported("""
+                                         namespace Lib;
+                                         public class Base { [global::DwarfMapper.MapProperty("A")] [global::DwarfMapper.MapIgnore] public int A { get; set; } }
+                                         """,
+                """
+                namespace App;
+                public class Item : global::Lib.Base { }
+                public class ItemDto { public int A { get; set; } }
+                public class Dto { public ItemDto In { get; set; } = new(); }
+                [global::DwarfMapper.MapTo(typeof(Dto))]
+                public class Src { public Item In { get; set; } = new(); }
+                """, "DWARFR04");
+
+            Assert.StartsWith("The directives on 'A' of nested type 'Item' are stacked, one for each target of the type's own [MapTo], and 'ItemDto' is not one of its targets", message, StringComparison.Ordinal);
+            Assert.Equal("Src", at);
+        }
+
+        [Fact]
+        public void An_inherited_metadata_AllowNull_that_accepts_nothing_is_reported_at_the_MapTo_source_type()
+        {
+            var (message, at) = Reported("""
+                                         #nullable enable
+                                         namespace Lib;
+                                         public class Base { [global::DwarfMapper.MapProperty("A", AllowNull = true)] public string A { get; set; } = ""; }
+                                         """,
+                """
+                namespace App;
+                public class Dto { public string A { get; set; } = ""; }
+                [global::DwarfMapper.MapTo(typeof(Dto))]
+                public class Src : global::Lib.Base { }
+                """, "DWARF116");
+
+            Assert.StartsWith("[MapProperty(AllowNull = true)] on 'A' accepts a null that ", message, StringComparison.Ordinal);
+            Assert.Equal("Src", at);
         }
     }
 }

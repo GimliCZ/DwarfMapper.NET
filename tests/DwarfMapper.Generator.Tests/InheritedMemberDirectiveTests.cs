@@ -118,6 +118,29 @@ namespace DwarfMapper.Generator.Tests
                 "new In().ToOut().Text + \" \" + new In().ToOut().Full"));
         }
 
+        /// <summary>Of a value that something has to convert too: the method stays the one member's, and the other goes by the rule for its types.</summary>
+        [Fact]
+        public void A_method_beside_the_member_converts_no_other_value_of_its_type()
+        {
+            Assert.Equal("#7 8", Run("public class Row { public int Number { get; set; } = 7; public int Rest { get; set; } = 8; } " +
+                                     "public class Kin { [MapProperty(\"Number\", Use = nameof(Show))] public string Label { get; set; } = \"x\"; public string Rest { get; set; } = \"x\"; internal static string Show(int n) => \"#\" + n; } " +
+                                     "[GenerateMap<Row, Out>] public class Out : Kin { }",
+                "new Row().ToOut().Label + \" \" + new Row().ToOut().Rest"));
+        }
+
+        /// <summary>A name that is a method's of none of these classes is reported as one on the host's own member is.</summary>
+        [Theory]
+        [InlineData("Use = \"Nowhere\"", "DWARF014")]
+        [InlineData("When = \"Nowhere\"", "DWARF050")]
+        public void A_method_that_no_class_has_is_reported(string names, string id)
+        {
+            var directive = "[MapProperty(\"Full\", " + names + ")] public string Text { get; set; } = \"x\"; ";
+            var inherited = Assert.Single(Report("public class Kin { " + directive + "} [GenerateMap<In, Out>] public class Out : Kin { }"));
+
+            Assert.StartsWith(id, inherited, StringComparison.Ordinal);
+            Assert.Equal(Assert.Single(Report("[GenerateMap<In, Out>] public class Out { " + directive + "}")), inherited);
+        }
+
         /// <summary>The mapper of the host is another class than the one the method is declared in, and cannot call every method of it.</summary>
         [Fact]
         public void A_method_beside_the_member_that_cannot_be_called_is_refused()
@@ -163,6 +186,16 @@ namespace DwarfMapper.Generator.Tests
                                        "[GenerateMap<In, Out>] " + ofTheHost + " public class Out : Kin { }", "new In().ToOut().Text"));
         }
 
+        [Theory]
+        [InlineData("[GenerateMap<In, Out>] [GenerateMap<Other, Out>] public class Out { § }")]
+        [InlineData("public class Kin { § } [GenerateMap<In, Out>] [GenerateMap<Other, Out>] public class Out : Kin { }")]
+        public void One_directive_holds_for_every_map_of_the_host(string types)
+        {
+            ArgumentNullException.ThrowIfNull(types);
+            Assert.Equal("f g", Run(types.Replace("§", "[MapProperty(\"Full\")] public string Text { get; set; } = \"x\";", StringComparison.Ordinal),
+                "new In().ToOut().Text + \" \" + new Other().ToOut().Text"));
+        }
+
         [Fact]
         public void Stacked_directives_on_an_inherited_member_go_by_the_pairs_of_the_host()
         {
@@ -199,6 +232,43 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(expected, Run("public class Closer : In { } " +
                                        "[GenerateMap<In, Kin>] [GenerateMap<Other, Kin>] public class Kin { [MapProperty(\"Full\")] [MapIgnore] public string Text { get; set; } = \"x\"; } " +
                                        "[GenerateMap<" + source + ", Out>] public class Out : Kin { }", "new " + source + "().ToOut().Text"));
+        }
+
+        /// <summary>A source that has a map of its own there is meant by that one, whichever stands first, and not by the one for its base type.</summary>
+        [Theory]
+        [InlineData("[GenerateMap<Closer, Kin>] [GenerateMap<In, Kin>]", "f")]
+        [InlineData("[GenerateMap<In, Kin>] [GenerateMap<Closer, Kin>]", "x")]
+        public void The_map_from_the_very_source_is_nearer_than_one_from_its_base_type(string maps, string expected)
+        {
+            Assert.Equal(expected, Run("public class Closer : In { } " + maps + " public class Kin { [MapProperty(\"Full\")] [MapIgnore] public string Text { get; set; } = \"x\"; } " +
+                                       "[GenerateMap<Closer, Out>] public class Out : Kin { }", "new Closer().ToOut().Text"));
+        }
+
+        /// <summary>Two maps from base types of the source fit alike.</summary>
+        [Fact]
+        public void Of_two_maps_from_base_types_of_the_source_neither_is_meant()
+        {
+            Assert.Equal([Untold("The directives on 'Kin.Text' are stacked for the maps into 'Kin', and which of them is meant for one from 'Closest' cannot be told", "Closest")],
+                Report("public class Closer : In { } public class Closest : Closer { } [GenerateMap<In, Kin>] [GenerateMap<Closer, Kin>] public class Kin { [MapProperty(\"Full\")] [MapIgnore] public string Text { get; set; } = \"x\"; } " +
+                       "[GenerateMap<Closest, Out>] public class Out : Kin { }"));
+        }
+
+        /// <summary>Directives that are not one for each map of their own class go with none of them there, and so with none that is derived from it.</summary>
+        [Fact]
+        public void Stacked_directives_that_their_own_class_cannot_place_are_not_placed_for_a_derived_host()
+        {
+            const string types = "[GenerateMap<In, Kin>] [GenerateMap<Other, Kin>] [GenerateMap<Short, Kin>] public class Kin { § public string Text { get; set; } = \"x\"; } [GenerateMap<In, Out>] public class Out : Kin { }";
+            const string ofKin = "DWARF089 at MapProperty(\"Full\"): 'Text' carries 2 member-placement directives, but 'Kin' is the destination of 3 [GenerateMap<,>] pairs declared on it";
+
+            var reports = Report(types.Replace("§", "[MapProperty(\"Full\")] [MapIgnore]", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(2, reports.Length);
+            Assert.StartsWith(ofKin, reports[0], StringComparison.Ordinal);
+            Assert.Equal(Untold("The directives on 'Kin.Text' are stacked for the maps into 'Kin', and which of them is meant for one from 'In' cannot be told", "In"), reports[1]);
+
+            // None leaves the member out, so it goes by its own name and nothing is lost there.
+            var names = types.Replace("§", "[MapProperty(\"Full\")] [MapProperty(\"Text\")]", StringComparison.Ordinal);
+            Assert.StartsWith(ofKin, Assert.Single(Report(names)), StringComparison.Ordinal);
+            Assert.Equal("t", GeneratorTestHarness.RunProbe(Source(names, "new In().ToOut().Text")));
         }
 
         [Fact]
@@ -281,6 +351,9 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal([Untold(reason, "In"), Untold(reason, "Other"), Untold(reason, "Short")], Report(types.Replace("§", "", StringComparison.Ordinal)));
             Assert.Equal([Untold(reason, "Other"), Untold(reason, "Short")], Report(types.Replace("§", "[MapProperty<In, Out>(\"Full\", \"Text\")]", StringComparison.Ordinal)));
             Assert.Empty(Report(types.Replace("§", "[MapIgnore<Out>(\"Text\")]", StringComparison.Ordinal)));
+
+            Assert.Equal([Untold("2 directives are stacked on 'Kin.Text', and 'Out' declares 1 map into itself", "In")],
+                Report("public class Kin { [MapProperty(\"Full\")] [MapIgnore] public string Text { get; set; } = \"x\"; } [GenerateMap<In, Out>] public class Out : Kin { }"));
         }
 
         [Theory]

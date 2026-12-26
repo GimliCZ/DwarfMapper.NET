@@ -1671,17 +1671,18 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (others.Count == 1)
             {
-                // Read as that map reads it, whose members the type can hide or implement out of sight, and given as the type asked for.
+                // Read as that map reads it, whose members the type can hide or implement out of sight, and given as the type asked for: a
+                // constructor that takes the narrower type is another one.
                 var (source, target) = others[0];
                 var made = ResolveProjectionNestedObjectExpr(
-                    (INamedTypeSymbol)source.WithNullableAnnotation(srcType.IsValueType ? NullableAnnotation.NotAnnotated : srcType.NullableAnnotation),
+                    (INamedTypeSymbol)source.WithNullableAnnotation(srcType.NullableAnnotation),
                     target,
-                    place with { Source = $"(({TypeNames.Identity(source)}){place.Source}{(srcType.IsValueType ? "" : "!")})" },
+                    place with { Source = $"(({TypeNames.Identity(source)}){place.Source}!)" },
                     req,
                     diagnostics);
-                return made is null || SymbolEqualityComparer.Default.Equals(target, tgtType)
-                    ? made
-                    : $"({TypeNames.Identity(tgtType)}{(ProjectionSourceMayBeNull(srcType) ? "?" : "")})({made})";
+                return made is { } narrower && !SymbolEqualityComparer.Default.Equals(target, tgtType)
+                    ? $"({TypeNames.Identity(tgtType)}{(ProjectionSourceMayBeNull(srcType) ? "?" : "")})({narrower})"
+                    : made;
             }
 
             // A query has no calls: every object in it is written out, inside the one that holds it. One that leads back to its own

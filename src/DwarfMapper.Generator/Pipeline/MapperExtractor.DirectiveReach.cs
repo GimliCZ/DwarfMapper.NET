@@ -201,7 +201,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else
             {
-                foreach (var (_, source, target) in built.Decls.MapperMethods.Where(map => map.Name == name && (takes is null || TypeNames.Identity(map.ParamType) == takes)))
+                foreach (var (_, source, target) in built.Decls.MapperMethods.Where(map => map.Name == name && TypeNames.Identity(map.ParamType) == takes))
                     yield return new ReachedMap(name, source, target, DeclaredMaps(built.Decls.ClassSymbol, name, source).FirstOrDefault(), MapCalled(built.Acc.Methods, name, TypeNames.Identity(source)))
                     {
                         IsOfTheClass = true
@@ -463,8 +463,9 @@ namespace DwarfMapper.Generator.Pipeline
                 map.Target,
                 policy.AllowNonPublic);
             var memberNamed = MemberNamedIn(map.Target, compilation, policy.AllowNonPublic);
-            var mapped = map.Given?.Select(given => new MemberMap(given.Member, given.Source ?? "")).ToList() ??
-                         map.Model?.Members.Concat(map.Model.ConstructorArguments).ToList();
+            var mapped = map.Model is { } model
+                ? model.Members.Concat(model.ConstructorArguments).ToList()
+                : map.Given?.Select(given => new MemberMap(given.Member, given.Source ?? "")).ToList();
             return new JudgedMap(map,
                 followed,
                 memberNamed,
@@ -513,7 +514,7 @@ namespace DwarfMapper.Generator.Pipeline
             if (!map.IsLeft(directive.Member) ||
                 map.IsGathered(member) ||
                 (map.IsCopied(member) && !directive.IsPlain) ||
-                mapped?.TargetName.IndexOf('.') >= 0 ||
+                mapped?.TargetName.Split('.').Length > 1 ||
                 HoldsAnyway(directive, member, mapped, map, policy, compilation))
             {
                 return new Fate();
@@ -532,7 +533,7 @@ namespace DwarfMapper.Generator.Pipeline
                 KnownNames.MapIgnore => mapped is null && (map.Map.Given is not null || (map.Mapped is not null && IsLeftOutAnyway(member, map, policy, compilation))),
                 KnownNames.MapProperty => directive.IsPlain && mapped?.SourceName == directive.Source,
                 KnownNames.MapShare => mapped is { ConverterMethod: null },
-                KnownNames.Reinterpret => mapped is not null && (mapped.ConverterMethod is null || GeneratedNames.CopiesABlock(mapped.ConverterMethod)),
+                KnownNames.Reinterpret => mapped is { ConverterMethod: var converter } && (converter is null || GeneratedNames.CopiesABlock(converter)),
                 _ => false
             };
         }
@@ -543,10 +544,19 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool IsLeftOutAnyway(string member, JudgedMap map, MapperPolicy policy, Compilation compilation)
         {
-            return (policy.IgnoreObsolete && IsObsolete(map.Members[member])) ||
+            return IsLeftOutAsObsolete(member, map, policy) ||
                    (!HasAReadable(map, member, NamesComparedBy(policy), policy, compilation) &&
-                    (!MemberFacts.Writable(map.Map.Target, compilation, policy.AllowNonPublic).Any(m => m.Name == member) ||
-                     ConstructorParametersOf(map.Map.Target).Any(p => p.IsOptional && StringComparer.OrdinalIgnoreCase.Equals(p.Name, member))));
+                    (!IsWritable(member, map, policy, compilation) || ParametersThatSet(map.Map.Target, member).Any(p => p.IsOptional)));
+        }
+
+        private static bool IsLeftOutAsObsolete(string member, JudgedMap map, MapperPolicy policy)
+        {
+            return policy.IgnoreObsolete && IsObsolete(map.Members[member]);
+        }
+
+        private static bool IsWritable(string member, JudgedMap map, MapperPolicy policy, Compilation compilation)
+        {
+            return MemberFacts.Writable(map.Map.Target, compilation, policy.AllowNonPublic).Any(m => m.Name == member);
         }
 
         private static Fate? FateOfAFlatten(WrittenDirective directive, JudgedMap map, MapperPolicy policy, Compilation compilation)
@@ -557,17 +567,23 @@ namespace DwarfMapper.Generator.Pipeline
                          .SelectMany(root => root.Leaves)
                          .Select(leaf => leaf.Name)
                          .ToList();
-            var taken = map.Members.Keys.Where(member => leaves.Contains(member, comparer)).ToList();
-            if (taken.Count == 0)
+            var named = map.Members.Keys.Where(member => leaves.Contains(member, comparer)).ToList();
+            if (named.Count == 0)
             {
                 return null;
             }
 
-            return taken.Exists(member => map.IsLeft(member) &&
-                                          !HasAReadable(map, member, comparer, policy, compilation) &&
-                                          map.Mapped?.Any(m => map.MemberNamed(m.TargetName) == member) != true)
+            return named.Exists(member => map.IsLeft(member) && WouldTakeOne(member) && map.Mapped?.Any(m => map.MemberNamed(m.TargetName) == member) != true)
                 ? new Fate($"nothing is taken out of '{directive.Member}'")
                 : new Fate();
+
+            // One that the source has itself goes by that. What is left out as an obsolete one, and what nothing can set, takes none.
+            bool WouldTakeOne(string member)
+            {
+                return !HasAReadable(map, member, comparer, policy, compilation) &&
+                       !IsLeftOutAsObsolete(member, map, policy) &&
+                       (IsWritable(member, map, policy, compilation) || ParametersThatSet(map.Map.Target, member).Any());
+            }
         }
 
         private static Fate FateOfANullSkip(WrittenDirective directive, JudgedMap map, MapperPolicy policy, MapperDeclarations decls)
@@ -643,9 +659,9 @@ namespace DwarfMapper.Generator.Pipeline
                        (!isRead ? "instead." : fate.Meant is null ? "as well." : $"as well, or write {fate.Meant} on the mapper class to say that it is meant.");
             }
 
-            var arguments = directive.Written.IndexOf('(') is >= 0 and var start ? directive.Written.Substring(start, directive.Written.Length - start - 1) : "";
             var pair = directive.Attribute is KnownNames.MapIgnore or KnownNames.MapValue ? TypeNames.InAnAttribute(map.Map.Target) : PairOf(map);
-            return $"Write [{name}<{pair}>{arguments}] on the mapper class " +
+            var afterItsName = directive.Written.Substring(directive.Written.IndexOfAny(['(', ']']));
+            return $"Write [{name}<{pair}>{afterItsName} on the mapper class " +
                    (!isRead ? "instead." : fate.Meant is null ? "for it to hold there too." : $"for it to hold there too, or {fate.Meant} to say that it is meant.");
         }
 
@@ -661,8 +677,10 @@ namespace DwarfMapper.Generator.Pipeline
                 diagnostics.Add(new DiagnosticInfo(
                     DiagnosticDescriptors.DirectiveDoesNotReach,
                     place,
-                    $"{directive.Written} on '{method.Name}' does not reach anything: " +
-                    (behind.Others.Count == 0 ? "no object is mapped there by its members. Remove it." : "no object that is mapped there has what it names. Fix the name or remove it.")));
+                    $"{directive.Written} on '{method.Name}' does not reach anything: no object " +
+                    (behind.Others.Count == 0
+                        ? "is mapped there by its members. Remove it."
+                        : $"that is mapped there {(directive.Attribute == KnownNames.Flatten ? $"takes anything out of '{directive.Member}'" : "has what it names")}. Fix the name or remove it.")));
             }
             else if (directive.Attribute == KnownNames.MapIgnore)
             {

@@ -138,6 +138,22 @@ namespace DwarfMapper.Generator.Tests
             }
         }
 
+        /// <summary>Where the arm has nothing for the member, there is nothing that could be said to be meant.</summary>
+        [Fact]
+        public void An_arm_that_has_nothing_to_share_is_sent_to_a_declared_map_alone()
+        {
+            const string types = "public class Crate { public IReadOnlyList<Badge> Items { get; set; } = new List<Badge> { new(1) }; } public class Chest : Crate { } " +
+                                 "public class CrateDto { public IReadOnlyList<Badge> Badges { get; set; } = new List<Badge>(); } public class ChestDto : CrateDto { } ";
+            const string map = "[MapShare(\"Badges\")] [MapProperty(\"Items\", \"Badges\")] [MapDerivedType<Chest, ChestDto>] [MapDerivedType<Crate, CrateDto>] public partial CrateDto Map(Crate c); ";
+
+            Assert.Equal([
+                    Said("[MapProperty(\"Items\", \"Badges\")]", "Chest", "ChestDto", "nothing is said of 'Badges'", "Write [MapProperty<Chest, ChestDto>(\"Items\", \"Badges\")] on the mapper class for it to hold there too."),
+                    Said("[MapShare(\"Badges\")]", "Chest", "ChestDto", "nothing is said of 'Badges'", "[MapShare] cannot name a pair: put it on a declared map of the pair, 'partial ChestDto <Name>(Chest source)', as well.")
+                ],
+                Reported(map, "", types: types).Split('\n').Where(r => r.StartsWith("DWARF090", StringComparison.Ordinal)));
+            Assert.Equal("", Reported(map + "[MapShare(\"Badges\")] [MapProperty(\"Items\", \"Badges\")] public partial ChestDto Own(Chest c); ", "", types: types));
+        }
+
         /// <summary>The form for a pair has no format, so with one the directive goes to a declared map as well.</summary>
         [Fact]
         public void An_arm_that_does_not_get_the_format_is_reported()
@@ -169,6 +185,14 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Equal((mode, "", "0|0"), (mode, Reported(map + own, mode, onClass + "[MapIgnore<DogDto>(\"Number\")]"), OfBoth(map + own, mode, "Number", onClass + "[MapIgnore<DogDto>(\"Number\")]")));
                 Assert.Equal((mode, "", "0|7"), (mode, Reported(map + own, mode, onClass + meant), OfBoth(map + own, mode, "Number", onClass + meant)));
             }
+        }
+
+        /// <summary>Two maps can have one name. The arm goes to the one that takes its type, and the other has no part in it.</summary>
+        [Fact]
+        public void An_arm_is_reported_for_the_map_that_takes_it_and_for_no_namesake()
+        {
+            Assert.Equal(Said("[MapIgnore(\"Number\")]", "Circle", "CircleDto", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<CircleDto>(\"Number\")] on the mapper class instead.", ItsOwn("Own(Circle)")),
+                Reported("[MapIgnore(\"Number\")] [MapDerivedType<Circle, CircleDto>] public partial ShapeDto Map(Shape s); public partial CircleDto Own(Circle c); public partial SquareDto Own(Square s); ", ""));
         }
 
         /// <summary>What is said on the arm's own map is the answer, whatever it says of the member.</summary>
@@ -346,7 +370,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[MapProperty(\"Typo\", \"Number\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         [InlineData("[MapShare(\"Typo\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         [InlineData("[Reinterpret(\"Typo\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
-        [InlineData("[Flatten(\"Typo\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
+        [InlineData("[Flatten(\"Typo\")]", "no object that is mapped there takes anything out of 'Typo'. Fix the name or remove it.")]
         public void One_that_no_arm_can_follow_is_reported(string directive, string why)
         {
             Assert.Equal($"DWARF090 Warning: {directive} on 'Map' does not reach anything: {why}", Reported(directive + " [MapDerivedType<Circle, CircleDto>] public partial ShapeDto Map(Shape s); ", ""));
@@ -387,10 +411,35 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a parameter that has a value of its own, and that the source lacks", "[MapIgnore(\"Label\")] public partial List<Tagged> Map(List<Town> all); ")]
         [InlineData("a copy of what is no copy", "[MapShare(\"City\")] public partial List<TownDto> Map(List<Town> all); ")]
         [InlineData("structs without a null, copied as a block", "[MapNullSkip] public partial SpotDto[] Map(Spot[] all); ")]
+        [InlineData("a null for a member that every new object has to be given", "[MapNullSkip] public partial List<Must> Map(List<Noted> all); ")]
+        [InlineData("the parts of an object whose holder has them itself", "[Flatten(\"Place\")] public partial List<HomeDto> Map(List<Home> all); ")]
+        [InlineData("the memory of a value that is given as it is", "[Reinterpret(\"Number\")] " + OfAList)]
         public void One_that_changes_nothing_there_is_not_reported(string what, string map)
         {
-            const string types = "public class Total { public string City { get; set; } = \"\"; public int Sum => 1; } public record Tagged(string City, string Label = \"x\"); ";
+            const string types = "public class Total { public string City { get; set; } = \"\"; public int Sum => 1; } public record Tagged(string City, string Label = \"x\"); " +
+                                 "public class Noted { public string? Note { get; set; } } public class Must { public required string? Note { get; set; } } " +
+                                 "public class Home { public Town Place { get; set; } = new(); public string City { get; set; } = \"own\"; } public class HomeDto { public string City { get; set; } = \"\"; } ";
             foreach (var mode in Modes) Assert.Equal((what, mode, ""), (what, mode, Reported(map, mode, types: types)));
+        }
+
+        /// <summary>
+        ///     Structs that lie in memory as their targets do are copied as a block, which is what <c>[Reinterpret]</c> asks for. Under
+        ///     <c>Preserve</c> they are mapped one by one.
+        /// </summary>
+        [Theory]
+        [InlineData("Spot[] Data { get; set; } = { new() { Number = 7, Rest = 8 } };", "SpotDto[] Data { get; set; } = { };")]
+        [InlineData("List<Spot> Data { get; set; } = new() { new() { Number = 7, Rest = 8 } };", "List<SpotDto> Data { get; set; } = new();")]
+        public void The_memory_of_what_is_copied_as_a_block_anyway_is_not_reported(string holds, string takes)
+        {
+            var types = $"public class Roll {{ public {holds} }} public class RollDto {{ public {takes} }} ";
+            const string map = "[Reinterpret(\"Data\")] public partial List<RollDto> Map(List<Roll> all); ";
+            foreach (var mode in Modes)
+            {
+                var expected = mode.Contains("Preserve", StringComparison.Ordinal)
+                    ? OnAWhole("[Reinterpret(\"Data\")]", "'Data' is mapped from 'Data' as if nothing were said of it", "[Reinterpret] cannot name a pair: put it on a declared map of the pair, 'partial RollDto <Name>(Roll source)', instead.", "Roll", "RollDto")
+                    : "";
+                Assert.Equal((mode, expected, "7 8"), (mode, Reported(map, mode, types: types), Result(map, mode, "var d = new M().Map(new List<Roll> { new() })[0].Data[0]; return d.Number + \" \" + d.Rest;", types: types)));
+            }
         }
 
         /// <summary>A retired member is left out as it is, and one that is only read cannot take what its source has.</summary>
@@ -405,6 +454,12 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Equal(["DWARF007", "DWARF090"], Reported("[MapIgnore(\"City\")] public partial List<Shown> Map(List<Old> all); ", "", types: types).Split('\n').Select(r => r.Split(' ')[0]));
             Assert.Equal("", Reported("[MapIgnore(\"City\")] public partial List<Shown> Map(List<Old> all); ", "", "[MapIgnore<Shown>(\"City\")]", types));
+
+            // It takes both: a member that is not retired is not left out by the option, nor a retired one without it.
+            const string lacking = "public class Plain { public string City { get; set; } = \"\"; public string Extra { get; set; } = \"\"; } public class Dated { public string City { get; set; } = \"\"; [Obsolete(\"no\")] public string Extra { get; set; } = \"\"; } ";
+            foreach (var (to, option) in new[] { ("Plain", "(IgnoreObsoleteMembers = true)"), ("Dated", "") })
+                Assert.Equal((to, OnAWhole("[MapIgnore(\"Extra\")]", "nothing is said of 'Extra'", $"Write [MapIgnore<{to}>(\"Extra\")] on the mapper class instead.", "Town", to)),
+                    (to, Assert.Single(Reported($"[MapIgnore(\"Extra\")] public partial List<{to}> Map(List<Town> all); ", option, types: lacking).Split('\n'), r => r.StartsWith("DWARF090", StringComparison.Ordinal))));
         }
 
         // ── A map of a whole collection ────────────────────────────────────────────────────────────────────────────
@@ -568,6 +623,9 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a name that the source lacks", "public class Out { public string Label { get; set; } = \"\"; } ", "[MapProperty(\"City\", \"Label\")]", "[MapProperty<Town, Out>(\"City\", \"Label\")]", "DWARF001")]
         [InlineData("a member that has no source", "public class Out { public string City { get; set; } = \"\"; public string Extra { get; set; } = \"\"; } ", "[MapIgnore(\"Extra\")]", "[MapIgnore<Out>(\"Extra\")]", "DWARF001")]
         [InlineData("a parameter that has no source", "public record Out(string Label); ", "[MapProperty(\"City\", \"Label\")]", "[MapProperty<Town, Out>(\"City\", \"Label\")]", "DWARF024")]
+        [InlineData("a parameter by a name that no member has", "public class Out { public Out(string amount) { Total = amount; } public string Total { get; } } ", "[MapProperty(\"City\", \"amount\")]", "[MapProperty<Town, Out>(\"City\", \"amount\")]", "DWARF024")]
+        [InlineData("a member beside a parameter with a value of its own", "public class Out { public Out(string label = \"x\") { Label = label; } public string Label { get; } public string City { get; set; } = \"\"; public string Extra { get; set; } = \"\"; } ", "[MapIgnore(\"Extra\")]", "[MapIgnore<Out>(\"Extra\")]", "DWARF001")]
+        [InlineData("a member that a constructor not called would set", "public class Out { public Out() { } public Out(string label) { Label = label; } public string Label { get; set; } = \"\"; public string City { get; set; } = \"\"; } ", "[MapIgnore(\"Label\")]", "[MapIgnore<Out>(\"Label\")]", "DWARF001")]
         [InlineData("a value for one that has no source", "public class Out { public string City { get; set; } = \"\"; public string Label { get; set; } = \"\"; } ", "[MapValue(\"Label\", \"x\")]", "[MapValue<Out>(\"Label\", \"x\")]", "DWARF001")]
         public void One_that_a_refused_pair_was_in_need_of_is_reported_beside_the_refusal(string what, string type, string directive, string remedy, string refusal)
         {
@@ -582,6 +640,21 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Contains(reported, r => r.StartsWith(refusal, StringComparison.Ordinal));
                 Assert.Equal((what, map, ""), (what, map, Reported(map, "", remedy, type)));
             }
+        }
+
+        /// <summary>A parameter that has to be given cannot be ignored. Said of the pair that is refused (DWARF079), with what can be done instead.</summary>
+        [Theory]
+        [InlineData("Town", "nothing is said of 'Label'", "DWARF024,DWARF090")]
+        [InlineData("Named", "'Label' is mapped from 'Label' as if nothing were said of it", "DWARF090")]
+        public void An_ignore_of_what_a_constructor_has_to_be_given_is_reported_as_any_other(string from, string there, string ids)
+        {
+            const string types = "public class Named { public string Label { get; set; } = \"l\"; } public class Out { public Out(string label) { Label = label; } public string Label { get; set; } } ";
+            var map = $"public partial List<Out> Map(List<{from}> all); ";
+            var reported = Reported("[MapIgnore(\"Label\")] " + map, "", types: types).Split('\n');
+
+            Assert.Equal(ids, string.Join(",", reported.Select(r => r.Split(' ')[0])));
+            Assert.Equal(OnAWhole("[MapIgnore(\"Label\")]", there, "Write [MapIgnore<Out>(\"Label\")] on the mapper class instead.", from, "Out"), reported[^1]);
+            Assert.StartsWith("DWARF079 Error: Destination member 'Label' cannot be ignored: the constructor of 'Demo.Out' has to be given its parameter 'label'.", Reported(map, "", "[MapIgnore<Out>(\"Label\")]", types), StringComparison.Ordinal);
         }
 
         /// <summary>What a flattened object gives is asked for member by member.</summary>
@@ -604,6 +677,42 @@ namespace DwarfMapper.Generator.Tests
                     (map, Reported("[MapIgnore(\"City\")] " + map + one, "", types: types)));
                 Assert.Equal((map, ""), (map, Reported("[MapIgnore(\"City\")] " + map + one, "", "[MapIgnore<HomeDto>(\"City\")]", types)));
             }
+        }
+
+        /// <summary>The parts of an object are found as the class compares names, and where none is found nothing is taken out.</summary>
+        [Fact]
+        public void The_parts_of_a_flattened_object_are_found_as_the_class_compares_names()
+        {
+            const string types = "public class Low { public string city { get; set; } = \"low\"; } public class Nest { public Low Place { get; set; } = new(); } public class NestDto { public string City { get; set; } = \"\"; } ";
+
+            Assert.Equal("DWARF090 Warning: [Flatten(\"Place\")] on 'Map' does not reach anything: no object that is mapped there takes anything out of 'Place'. Fix the name or remove it.", Only(""));
+            Assert.Equal(OnAWhole("[Flatten(\"Place\")]", "nothing is taken out of 'Place'", "Write [MapProperty<Nest, NestDto>(\"Place.<leaf>\", \"<leaf>\")] on the mapper class, one for each leaf.", "Nest", "NestDto"),
+                Only("(CaseInsensitive = true)"));
+
+            string Only(string option) =>
+                Assert.Single(Reported("[Flatten(\"Place\")] public partial List<NestDto> Map(List<Nest> all); ", option, types: types).Split('\n'), r => r.StartsWith("DWARF090", StringComparison.Ordinal));
+        }
+
+        /// <summary>A part goes to a member that can be set, that the holder does not have itself, and that is not left out as an obsolete one.</summary>
+        [Theory]
+        [InlineData("Nest", "NestDto", "", "", "DWARF001,DWARF090")]
+        [InlineData("Nest", "NestDto", "", "[MapIgnore<NestDto>(\"City\")]", "")]
+        [InlineData("Nest", "NestDto", "", "[MapProperty<Nest, NestDto>(\"Place.City\", \"City\")]", "")]
+        [InlineData("Nest", "Made", "", "", "DWARF024,DWARF090")]
+        [InlineData("Nest", "Dated", "", "", "DWARF001,DWARF090")]
+        [InlineData("Nest", "Dated", "(IgnoreObsoleteMembers = true)", "", "")]
+        [InlineData("Nest", "Shown", "", "", "")]
+        [InlineData("Odd", "NestDto", "", "", "DWARF005")]
+        public void The_parts_of_a_flattened_object_are_missed_where_a_member_would_take_one(string from, string to, string option, string onClass, string ids)
+        {
+            const string types = "public class Nest { public Town Place { get; set; } = new(); } public class NestDto { public string City { get; set; } = \"\"; } " +
+                                 "public class Odd { public Town Place { get; set; } = new(); public Uri[] City { get; set; } = { }; } public class Dated { [Obsolete(\"no\")] public string City { get; set; } = \"\"; } " +
+                                 "public class Shown { public string City => \"own\"; } public class Made { public Made(string city) { City = city; } public string City { get; } } ";
+            var reports = Reported($"[Flatten(\"Place\")] public partial List<{to}> Map(List<{from}> all); ", option, onClass, types).Split('\n');
+
+            Assert.Equal(ids, string.Join(",", reports.Select(r => r.Split(' ')[0])));
+            foreach (var report in reports.Where(r => r.StartsWith("DWARF090", StringComparison.Ordinal)))
+                Assert.Equal(OnAWhole("[Flatten(\"Place\")]", "nothing is taken out of 'Place'", $"Write [MapProperty<{from}, {to}>(\"Place.<leaf>\", \"<leaf>\")] on the mapper class, one for each leaf.", from, to), report);
         }
 
         /// <summary>
@@ -704,10 +813,17 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a member of a struct inside the elements", "[MapIgnore(\"Number\")] public partial List<CaseDto> Map(List<Case> all); ", "[MapIgnore(\"Number\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         [InlineData("a path, by which an ignore names nothing", "[MapIgnore(\"Name.Length\")] " + OfAList, "[MapIgnore(\"Name.Length\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         [InlineData("a value for what nothing has", "[MapValue(\"Typo\", 1)] " + OfAStream, "[MapValue(\"Typo\", 1)]", "no object that is mapped there has what it names. Fix the name or remove it.")]
+        [InlineData("values that another map of the class converts", "[MapIgnore(\"Number\")] public partial List<Tint> Map(List<Hue> all); public partial Tint One(Hue h); ", "[MapIgnore(\"Number\")]", "no object is mapped there by its members. Remove it.")]
+        [InlineData("a member of an object inside the elements", "[MapIgnore(\"City\")] public partial List<HallDto> Map(List<Hall> all); ", "[MapIgnore(\"City\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
+        [InlineData("a parameter, which is nothing that an ignore can name", "[MapIgnore(\"amount\")] public partial List<Sum> Map(List<Animal> all); ", "[MapIgnore(\"amount\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
+        [InlineData("an object that none of the members is a part of", "[Flatten(\"In\")] public partial List<HallDto> Map(List<Hall> all); ", "[Flatten(\"In\")]", "no object that is mapped there takes anything out of 'In'. Fix the name or remove it.")]
         [InlineData("a source that nothing has", "[MapProperty(\"Typo\", \"Name\")] " + OfASpan, "[MapProperty(\"Typo\", \"Name\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         public void One_on_a_map_of_a_collection_that_reaches_nothing_is_reported(string what, string map, string written, string why)
         {
-            Assert.Equal((what, $"DWARF090 Warning: {written} on 'Map' does not reach anything: {why}"), (what, Reported(map, "", types: "public enum Hue { Red, Green } public enum Tint { Red, Green } public struct Case { public Spot In { get; set; } } public struct CaseDto { public SpotDto In { get; set; } } ")));
+            const string types = "public enum Hue { Red, Green } public enum Tint { Red, Green } public struct Case { public Spot In { get; set; } } public struct CaseDto { public SpotDto In { get; set; } } " +
+                                 "public class Hall { public Town In { get; set; } = new(); } public class HallDto { public TownDto In { get; set; } = new(); } " +
+                                 "public class Sum { public Sum(int amount = 5) { Total = amount; } public int Total { get; } public int Number { get; set; } } ";
+            Assert.Equal((what, $"DWARF090 Warning: {written} on 'Map' does not reach anything: {why}"), (what, Reported(map, "", types: types)));
         }
 
         /// <summary>These are about the map of one object, and such a method is none.</summary>
@@ -757,11 +873,19 @@ namespace DwarfMapper.Generator.Tests
             }
         }
 
-        /// <summary>However the way back to its pair goes: through a map that a member names, or through the nodes of a collapsed graph.</summary>
-        /// <remarks>Under <c>Preserve</c> neither is one: a named map is refused there, and a node leaves such a member out (DWARF075).</remarks>
+        /// <summary>
+        ///     However the way back to its pair goes: through a map that a member names, through the nodes of a collapsed graph, or through what a
+        ///     constructor takes. What shares only one of the two types is another pair.
+        /// </summary>
+        /// <remarks>
+        ///     Under <c>Preserve</c> a named map is refused (DWARF032), a node leaves such a member out (DWARF075), and what a constructor takes cannot lead
+        ///     back (DWARF030).
+        /// </remarks>
         [Theory]
         [InlineData("a map that a member names", "public class Cell { public Row? Of { get; set; } } public class CellDto { public RowDto? Of { get; set; } } ", "[MapProperty(\"Cell\", \"Cell\", Use = nameof(Own))]", "public partial CellDto Own(Cell c); ", "DWARF090,DWARF090", "DWARF032")]
         [InlineData("a node of a graph", "public class Cell { public Part? Root { get; set; } } public class CellDto { public List<PartDto> Flat { get; set; } = new(); } public class Part { public Row? Of { get; set; } public List<Part> Parts { get; set; } = new(); } public class PartDto { public RowDto? Of { get; set; } } ", "", "[FlattenGraph(\"Root\", \"Flat\")] public partial CellDto Own(Cell c); ", "DWARF090,DWARF118", "")]
+        [InlineData("a parameter of a constructor", "public class Cell { public Row? Of { get; set; } } public record CellDto(RowDto? Of); ", "", "", "DWARF090", "DWARF030,DWARF090")]
+        [InlineData("a member beside two of other pairs", "public class Cell { public Row? Of { get; set; } public Row? Shown { get; set; } public Old? Former { get; set; } } public class CellDto { public RowDto? Of { get; set; } public RowView? Shown { get; set; } public RowDto? Former { get; set; } } public class RowView { public int Number { get; set; } } public class Old { public int Number { get; set; } public Cell? Cell { get; set; } } ", "", "", "DWARF090", "DWARF090")]
         public void An_object_of_its_pair_is_reported_whatever_leads_to_it(string what, string types, string onIt, string own, string ids, string underPreserve)
         {
             const string rows = "public class Row { public int Number { get; set; } = 7; public Cell? Cell { get; set; } } public class RowDto { public int Number { get; set; } public CellDto? Cell { get; set; } } ";

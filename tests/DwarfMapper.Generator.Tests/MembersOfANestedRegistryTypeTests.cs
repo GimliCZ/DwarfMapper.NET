@@ -172,8 +172,8 @@ namespace DwarfMapper.Generator.Tests
             var refusal = Assert.Single(diagnostics);
             Assert.Equal("DWARFR04", refusal.Id);
             Assert.Empty(generated);
-            Assert.StartsWith("[MapProperty] on 'Dropped' of nested type 'Item' uses the [DwarfMapper] class model's two-argument method form; ",
-                refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Equal("[MapProperty] on 'Dropped' of nested type 'Item' uses the [DwarfMapper] class model's two-argument method form; the registry's member form takes only the single " +
+                         "destination name this member supplies — drop the first argument.", refusal.GetMessage(CultureInfo.InvariantCulture));
             Assert.Equal("MapProperty(\"Dropped\", \"Number\")", At(source, refusal));
         }
 
@@ -206,20 +206,25 @@ namespace DwarfMapper.Generator.Tests
 
         /// <summary>
         ///     Two directives for three targets go with none of them. It is said at the type itself, and once for the map that
-        ///     meets the type, however many of the targets that map needs.
+        ///     meets the type, however many of the targets that map needs. One goes with all of them, and so do three.
         /// </summary>
         [Fact]
         public void As_many_directives_as_targets_or_one()
         {
-            var source = Head + "[MapTo(typeof(ItemDto), typeof(Other), typeof(Third))] public class Item { [MapProperty(\"Name\")] [MapProperty(\"Name\")] public int Dropped { get; set; } }\n" +
+            const string one = "[MapProperty(\"Name\")] ";
+            var source = Head + "[MapTo(typeof(ItemDto), typeof(Other), typeof(Third))] public class Item { § public int Dropped { get; set; } }\n" +
                          "public class ItemDto { public int Name { get; set; } } public class Other { public int Name { get; set; } } public class Third { public int Name { get; set; } }\n" +
                          "[MapTo(typeof(BoxDto))] public class Box { public Item One { get; set; } = new(); public Item Two { get; set; } = new(); }\n" +
                          "public class BoxDto { public ItemDto One { get; set; } = new(); public Other Two { get; set; } = new(); }\n";
 
             Assert.Equal(["[MapProperty] on 'Dropped' must have either one value (all targets) or exactly one value per [MapTo] target, in order.",
                     "[MapProperty] on 'Dropped' of nested type 'Item' must have either one value (all targets) or exactly one value per [MapTo] target, in order."],
-                GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable).Where(d => d.Id == "DWARFR04").Select(d => d.GetMessage(CultureInfo.InvariantCulture))
-                    .OrderBy(text => text.Length));
+                Told(one + one).Where(d => d.Id == "DWARFR04").Select(d => d.GetMessage(CultureInfo.InvariantCulture)).OrderBy(text => text.Length));
+            Assert.Empty(Told(one));
+            Assert.Empty(Told(one + one + one));
+
+            IReadOnlyList<Diagnostic> Told(string directives) =>
+                GeneratorTestHarness.RunMapTo(source.Replace("§", directives, StringComparison.Ordinal), NullableContextOptions.Enable);
         }
 
         /// <summary>One mistake does not hide the next.</summary>
@@ -263,8 +268,11 @@ namespace DwarfMapper.Generator.Tests
                          "public class BoxDto { public ItemDto One { get; set; } = new(); public Other Two { get; set; } = new(); }\n";
 
             var report = Assert.Single(GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable));
-            Assert.Equal(id, report.Id);
-            Assert.StartsWith(text, report.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var advice = id == "DWARFR12"
+                ? ": the registry's member form ignores the ANNOTATED source member itself, so the argument names nothing here (the member is still ignored). Write the bare [MapIgnore], or map the " +
+                  "pair with the [DwarfMapper] class model, where [MapIgnore(\"Member\")] names a destination member to exclude."
+                : ": the member is mapped as if it were not written. Map the pair with the [DwarfMapper] class model, where [MapProperty] honours it, or remove it.";
+            Assert.Equal((id, text + advice), (report.Id, report.GetMessage(CultureInfo.InvariantCulture)));
             Assert.Equal(directive, "[" + At(source, report) + "]");
         }
 

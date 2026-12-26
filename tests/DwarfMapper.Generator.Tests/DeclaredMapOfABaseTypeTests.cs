@@ -123,6 +123,19 @@ namespace DwarfMapper.Generator.Tests
                 "return new M().Project(new[] { new Club() }.AsQueryable()).Single().Held.GetType().Name;"));
         }
 
+        /// <summary>It is given as what the member holds, as <c>.Map</c> gives it: a constructor that takes the narrower type is another one.</summary>
+        [Theory]
+        [InlineData("Team", "TeamDto", "SpecialDto")]
+        [InlineData("Team?", "TeamDto?", "SpecialDto?")]
+        public void What_a_query_makes_goes_to_the_constructor_that_was_chosen(string held, string takes, string narrower)
+        {
+            Assert.Equal("held held", Run("a type derived from the target", "",
+                "public class Club { public " + held + " Held { get; set; } = new(); } " +
+                "public class ClubDto { private readonly string _by; [DwarfMapperConstructor] public ClubDto(" + takes + " held) { _by = \"held\"; } public ClubDto(" + narrower + " other) { _by = \"other\"; } public string By() => _by; }",
+                "public partial ClubDto Map(Club c); public partial IQueryable<ClubDto> Project(IQueryable<Club> q);",
+                "return new M().Map(new Club()).By() + \" \" + new M().Project(new[] { new Club() }.AsQueryable()).Single().By();"));
+        }
+
         /// <summary>The map for exactly the types is the pair's, whatever else takes them.</summary>
         [Fact]
         public void A_query_goes_by_the_map_for_exactly_the_types_first()
@@ -215,6 +228,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[GenerateMap<Team, SpecialDto>] [MapIgnore<SpecialDto>(\"Extra\")] ", "", "n x")]
         [InlineData("[MapIgnore<TeamDto>(\"Name\")] ", "[MapIgnore(\"Extra\")] public partial SpecialDto Map(Team t);", "x x")]
         [InlineData("[GenerateMap<Team, SpecialDto>] [MapIgnore<SpecialDto>(\"Extra\")] ", "public partial TeamDto Exactly(Team t);", "n e")]
+        // A query writes its objects out itself, and speaks for no other map.
+        [InlineData("[MapIgnore<SpecialDto>(\"Extra\")] ", "public partial IQueryable<SpecialDto> Asked(IQueryable<Team> q);", "n e")]
         public void A_node_goes_by_what_the_class_says_of_the_pair_that_takes_it(string classLevel, string maps, string expected)
         {
             Assert.Equal(expected, RunSource("public interface ITeam { } " + Nodes + "public class SpecialDto : TeamDto { } [DwarfMapper] " + classLevel + "public partial class M { [FlattenGraph(\"Roots\", \"All\")] public partial ClubDto Map(Club c); " + maps + " }",
@@ -224,11 +239,11 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void A_node_that_two_maps_would_take_and_make_otherwise_is_refused()
         {
-            Assert.Equal(["DWARF034: [FlattenGraph] makes a 'TeamDto' of each 'Team', for which the mapper has two maps that differ: 'Map(ITeam)' leaves out 'Name' and 'Map(TeamBase)' does not; " +
+            Assert.Equal(["DWARF034: [FlattenGraph] makes a 'TeamDto' of each 'Team', for which the mapper has two maps that differ: 'Shown(ITeam)' leaves out 'Name' and 'Map(TeamBase)' does not; " +
                           "let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<TeamDto>(\"Name\")] if its nodes are to leave it out"],
                 Errors("public interface ITeam { string Name { get; } } " + Nodes +
                        "[DwarfMapper] public partial class M { [FlattenGraph(\"Roots\", \"All\")] public partial ClubDto Map(Club c); [MapIgnore(\"Extra\")] public partial TeamDto Map(TeamBase t); " +
-                       "[MapIgnore(\"Extra\")] [MapIgnore(\"Name\")] public partial TeamDto Map(ITeam t); }"));
+                       "[MapIgnore(\"Extra\")] [MapIgnore(\"Name\")] public partial TeamDto Shown(ITeam t); }"));
         }
 
         // ── one object, and one that leads back to itself ──────────────────────────────────────────────────────

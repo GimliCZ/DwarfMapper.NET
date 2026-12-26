@@ -519,6 +519,12 @@ namespace DwarfMapper.Generator.Pipeline
             return ConstructorParametersOf(target).Any(p => p.Name == name);
         }
 
+        /// <summary>The parameters of <paramref name="target" />'s constructors that set <paramref name="member" />, which goes by the name.</summary>
+        private static IEnumerable<IParameterSymbol> ParametersThatSet(ITypeSymbol target, string member)
+        {
+            return ConstructorParametersOf(target).Where(p => StringComparer.OrdinalIgnoreCase.Equals(p.Name, member));
+        }
+
         private static IEnumerable<IParameterSymbol> ConstructorParametersOf(ITypeSymbol target)
         {
             return target is INamedTypeSymbol named ? named.InstanceConstructors.SelectMany(ctor => ctor.Parameters) : [];

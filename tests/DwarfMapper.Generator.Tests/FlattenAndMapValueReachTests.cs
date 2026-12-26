@@ -326,7 +326,7 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(Reports(Source("\"\"")).Select(m => m.Replace("(\"\")", "(null)", StringComparison.Ordinal)), withNull);
             Assert.Equal(
             [
-                "DWARF090: [Flatten(null)] on 'MapSpan' does not reach anything: no object that is mapped there has what it names. Fix the name or remove it.",
+                "DWARF090: [Flatten(null)] on 'MapSpan' does not reach anything: no object that is mapped there takes anything out of ''. Fix the name or remove it.",
                 "DWARF090: [MapValue(null)] on 'MapSpan' does not reach anything: no object that is mapped there has what it names. Fix the name or remove it."
             ], withNull);
             GeneratorAssert.CompilesClean(Source("null"));

@@ -172,13 +172,13 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
         }
 
         [Theory]
-        [InlineData("[MapIgnore(\"Typo\")]")]
-        [InlineData("[MapValue(\"Typo\", 1)]")]
-        [InlineData("[Flatten(\"Typo\")]")]
-        public void One_that_no_case_can_follow_is_reported(string directive)
+        [InlineData("[MapIgnore(\"Typo\")]", "has what it names")]
+        [InlineData("[MapValue(\"Typo\", 1)]", "has what it names")]
+        [InlineData("[Flatten(\"Typo\")]", "takes anything out of 'Typo'")]
+        public void One_that_no_case_can_follow_is_reported(string directive, string there)
         {
             foreach (var map in new[] { Arms + One, OfAList })
-                Assert.Equal((map, $"DWARF090 Warning: {directive} on 'Map' does not reach anything: no object that is mapped there has what it names. Fix the name or remove it."),
+                Assert.Equal((map, $"DWARF090 Warning: {directive} on 'Map' does not reach anything: no object that is mapped there {there}. Fix the name or remove it."),
                     (map, Reported(directive + " " + map)));
         }
 
