@@ -8,6 +8,7 @@ using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -1117,6 +1118,15 @@ namespace DwarfMapper.Generator.Pipeline
             // ── 1. Direct-assignable (implicit — covers widening numeric, same-type, etc.) ──
             if (HasImplicitConversion(req.Compilation, srcType, tgtType))
             {
+                if (IsConvertedElementByElement(req.Compilation, srcType, tgtType))
+                {
+                    EmitDwarf028(diagnostics,
+                        req.Location,
+                        place.Member,
+                        "a tuple is converted element by element, which an expression tree cannot express; give both sides the same element types, or map at runtime");
+                    return null;
+                }
+
                 // ...but "C# will assign it" is not "the product has no opinion about it". Cross-category numeric
                 // (long → double, int → float) is implicit in C# and LOSSY, and it is the one lossy kind that
                 // reaches this line: narrowing and parse/format have no implicit conversion, so they fall through
@@ -1594,6 +1604,15 @@ namespace DwarfMapper.Generator.Pipeline
         internal static bool IntegralFitsEnum(ITypeSymbol integral, ITypeSymbol enumType)
         {
             return enumType is INamedTypeSymbol { EnumUnderlyingType: { } underlying } && IsWideningOrSameWidth(integral, underlying);
+        }
+
+        /// <summary>
+        ///     Whether C# hands a tuple over by converting its elements, each into its own type. No expression tree can hold that: the
+        ///     compiler refuses it (CS8144), or lets it pass where both tuples are optional, and the tree throws when it is built (round 37 P-16).
+        /// </summary>
+        private static bool IsConvertedElementByElement(Compilation compilation, ITypeSymbol source, ITypeSymbol target)
+        {
+            return ((CSharpCompilation)compilation).ClassifyConversion(Unwrapped(source), Unwrapped(target)).IsTupleConversion;
         }
 
         /// <summary>

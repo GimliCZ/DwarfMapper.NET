@@ -793,6 +793,9 @@ section must stay under 125,000 characters.
 - **The report about a null among the elements of a list in a query names the list.** `DWARF070` called the element a source
   member by the name of a lambda's parameter, `'__i0'`, and when an object had two such lists it spoke of the first alone. It
   says `The source element mapped into 'Lines'` now, once for each list.
+- **A tuple that C# converts element by element is refused in a query.** For `(int, string)` into `(long, string)` the generated
+  file did not compile (`CS8144`), and with both tuples optional it did, and the query threw at its first use. It is `DWARF028`
+  now. A map converts such a tuple as before, and a query hands over one whose elements have the same types.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

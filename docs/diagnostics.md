@@ -355,7 +355,8 @@ interfaces, and the immutable family), write a method on the mapper that takes t
 An `IQueryable` projection becomes an expression tree your database/ORM provider translates into a query. A
 member that needs a runtime conversion, a custom converter, a `[MapValue(Use = ...)]` value provider, a
 non-translatable collection/dictionary target
-(`HashSet`/`ISet`/immutable/`Dictionary` — `List<T>`/`T[]` targets *do* translate), or reference handling has no
+(`HashSet`/`ISet`/immutable/`Dictionary` — `List<T>`/`T[]` targets *do* translate), a tuple that C# converts element by
+element (`(int, string)` into `(long, string)`), or reference handling has no
 query equivalent. The build error names the specific reason (narrowing, parse, by-name, converter, value
 provider, collection kind, hook, reference handling, …). **Fix:** map those members with a runtime mapper (an
 ordinary `Map` method) rather than `Project`. A `[MapValue]` **constant** does translate — it becomes a literal
