@@ -209,13 +209,13 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>True when a pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>.</summary>
         private static bool IsPairPropMatch(PairProp p, ITypeSymbol src, ITypeSymbol tgt)
         {
-            return SymbolEqualityComparer.Default.Equals(p.Source, src) && SymbolEqualityComparer.Default.Equals(p.Target, tgt);
+            return TypeFacts.IsNamedBy(src, p.Source) && TypeFacts.IsNamedBy(tgt, p.Target);
         }
 
         /// <summary>True when a pair-scoped <c>[MapIgnore&lt;T&gt;]</c>/<c>[MapValue&lt;T&gt;]</c> targets exactly <c>tgt</c>.</summary>
         private static bool IsPairTargetMatch(ITypeSymbol candidateTarget, ITypeSymbol tgt)
         {
-            return SymbolEqualityComparer.Default.Equals(candidateTarget, tgt);
+            return TypeFacts.IsNamedBy(tgt, candidateTarget);
         }
 
         /// <summary>
@@ -406,7 +406,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static bool IsAboutPair(PairNullSkip skip, ITypeSymbol source, ITypeSymbol target)
         {
-            return SymbolEqualityComparer.Default.Equals(skip.Source, source) && SymbolEqualityComparer.Default.Equals(skip.Target, target);
+            return TypeFacts.IsNamedBy(source, skip.Source) && TypeFacts.IsNamedBy(target, skip.Target);
         }
 
         /// <summary>Marks the <c>[MapIgnore&lt;TTarget&gt;]</c>s about <paramref name="target" /> as followed.</summary>

@@ -740,6 +740,10 @@ section must stay under 125,000 characters.
   (`Address?`, `List<Line>?`) wrote a null test that warned inside the generated file (`CS8600`), and one over a list of
   optional elements (`List<Line?>`, `List<string?>`) three more (`CS8620`, `CS8603`, `CS8619`). Nobody can silence a warning
   there, so with warnings as errors such a query did not build. The rows a query returns are the same.
+- **A directive that names a pair is about it whatever the elements of a tuple in its types are called.** An attribute cannot
+  write those names (CS8970), and `[MapIgnore<CrateDto<ValueTuple<int, int>>>("Number")]` was said to match no mapped pair
+  (`DWARF056`) where the class maps a `Crate<(int A, int B)>`: there was no way to write a directive for such a pair. The same
+  holds for the pair forms of `[MapProperty]`, `[MapValue]` and `[MapNullSkip]`.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
