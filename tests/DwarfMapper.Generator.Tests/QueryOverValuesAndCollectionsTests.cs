@@ -3,6 +3,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -37,6 +38,13 @@ namespace DwarfMapper.Generator.Tests
                                      public record Pack<T>(T Value);
                                      public class Bag : Sack<string?> { }
                                      public class Crate : Box<string?> { }
+                                     public class Wraps : Sack<Box<string?>> { }
+                                     public class Toll { public int? Number { get; set; } public int Rest { get; set; } = 3; }
+                                     public class TollDto { public int? Number { get; set; } }
+                                     public struct Cell<T> { public T Value { get; set; } }
+                                     public struct Mark { public string? Text { get; set; } }
+                                     public struct MarkDto { public string? Text { get; set; } }
+                                     public class OddDto { public string Number { get; set; } = ""; public string? Note { get; set; } }
                                      public class Outer<T> { public enum Kind { A = 1, B = 2 } }
                                      public class OuterDto<T> { public enum Kind { A = 1, B = 2 } }
                                      public enum Hue { Red = 1, Blue = 2 }
@@ -173,6 +181,8 @@ namespace DwarfMapper.Generator.Tests
             var report = Reported(source);
             Assert.StartsWith("DWARF070 Warning: The source element mapped into 'One' is a nullable reference but its destination is non-nullable", report, StringComparison.Ordinal);
             Assert.DoesNotContain('\n', report);
+            // A code fix is told of a member, and a row is none.
+            Assert.False(Assert.Single(GeneratorTestHarness.Run(source, NullableContextOptions.Enable).Diagnostics, d => d.Id == "DWARF070").Properties.ContainsKey(DiagnosticInfo.MemberPropertyKey), what);
             Assert.Equal((what, "null|null"), (what, GeneratorTestHarness.RunProbe(source)));
             Assert.True(GeneratorTestHarness.GeneratedCodeWarnings(source).IsEmpty, what);
         }
@@ -213,6 +223,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("Spot?", "SpotDto?", "global::Demo.Spot?, global::Demo.SpotDto?")]
         [InlineData("string?", "string?", "string?, string?")]
         [InlineData("List<string?>", "List<string?>", "global::System.Collections.Generic.List<string?>, global::System.Collections.Generic.List<string?>")]
+        [InlineData("string", "string?", "string, string")]
+        [InlineData("List<Town>", "List<TownDto>?", "global::System.Collections.Generic.List<global::Demo.Town>, global::System.Collections.Generic.List<global::Demo.TownDto>")]
         [InlineData("Town", "TownDto?", "global::Demo.Town, global::Demo.TownDto")]
         [InlineData("Town", "TownDto", "global::Demo.Town, global::Demo.TownDto")]
         public void The_expression_has_the_types_of_the_query(string from, string to, string expected)
@@ -223,14 +235,24 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(GeneratorTestHarness.GeneratedCodeWarnings(source).IsEmpty, from);
         }
 
+        /// <summary>The elements of elements are read by a name of their own.</summary>
+        [Fact]
+        public void Each_level_of_a_list_has_a_parameter_of_its_own()
+        {
+            Assert.Contains("(__s, __i0 => global::System.Linq.Enumerable.ToList<long>(global::System.Linq.Enumerable.Select<int, long>(__i0, __i1 => __i1)))",
+                GeneratorTestHarness.Run(Mapper(Query("List<List<{0}>>", "int", "long")), NullableContextOptions.Enable).GeneratedSource, StringComparison.Ordinal);
+        }
+
         /// <summary>What a type argument says of nulls is part of the types that are read and made: without it, the compiler warned inside the generated file.</summary>
         [Theory]
         [InlineData("made by its members", "Sack<string?>", "Box<string?>", "new Sack<string?>()", ".Value", "null")]
         [InlineData("made by a constructor", "Sack<string?>", "Pack<string?>", "new Sack<string?>()", ".Value", "null")]
         [InlineData("not there", "Sack<string?>?", "Box<string?>?", "null", "", "null")]
+        [InlineData("a struct made of what need not be there", "Sack<string?>?", "Cell<string?>?", "new Sack<string?>()", ".Value.Value", "null")]
         [InlineData("in a list", "List<Sack<string?>>", "List<Box<string?>>", "new List<Sack<string?>> { new() }", ".Single().Value", "null")]
         [InlineData("by the map of a base type", "List<Bag>", "List<Box<string?>>", "new List<Bag> { new() }", ".Single().Value", "null", "private partial Box<string?> Map(Sack<string?> sack);")]
         [InlineData("by the map of a base type into a derived one", "List<Bag>", "List<Box<string?>>", "new List<Bag> { new() }", ".Single().Value", "null", "private partial Crate Map(Sack<string?> sack);")]
+        [InlineData("by that map, with a box inside", "List<Wraps>", "List<Box<Box<string?>>>", "new List<Wraps> { new() { Value = new Box<string?>() } }", ".Single().Value.Value", "null", "private partial Box<Box<string?>> Map(Sack<Box<string?>> sack);")]
         [InlineData("by that map, not there", "List<Bag?>", "List<Box<string?>?>", "new List<Bag?> { null }", ".Single()", "null", "private partial Crate Map(Sack<string?> sack);")]
         [InlineData("a member of an enum", "Outer<string?>.Kind", "OuterDto<string?>.Kind", "Outer<string?>.Kind.B", "", "B")]
         [InlineData("a member of an enum that need not be there", "Outer<string?>.Kind?", "OuterDto<string?>.Kind?", "Outer<string?>.Kind.B", "", "B")]
@@ -298,6 +320,29 @@ namespace DwarfMapper.Generator.Tests
                     (what, rows, Reported(Types + $"[DwarfMapper] public partial class M {{ {members} public partial IQueryable<{made}> One(IQueryable<{rows}> rows); }}")));
         }
 
+        /// <summary>That a member keeps its value where its source is null is what no query can do, whether the class says it of all or of their pair.</summary>
+        [Theory]
+        [InlineData("Mark", "MarkDto")]
+        [InlineData("Mark?", "MarkDto?")]
+        [InlineData("Mark", "MarkDto?")]
+        public void A_null_skip_is_refused_as_for_rows_that_are_there(string from, string to)
+        {
+            var query = $"public partial IQueryable<{to}> One(IQueryable<{from}> rows); ";
+
+            Assert.Equal(NoSkip("Text"), Reported(Mapper(query, "[MapNullSkip<Mark, MarkDto>]")));
+            Assert.Equal(NoSkip("Text"), Reported(Mapper(query, options: Skips)));
+            Assert.Equal("", Reported(Mapper(query, "[MapNullSkip<Mark, MarkDto>(false)]", Skips)));
+            Assert.Equal("", Reported(Mapper("[MapNullSkip(false)] " + query, "[MapNullSkip<Mark, MarkDto>]")));
+        }
+
+        private const string Skips = "(SkipNullSourceMembers = true)";
+
+        private static string NoSkip(string member)
+        {
+            return $"DWARF028 Error: Projection member '{member}' cannot be translated to SQL: SkipNullSourceMembers is not translatable in projection (an object initializer always assigns, so a null source would overwrite the target's default " +
+                   "instead of keeping it); map this member at runtime, or drop the option for this mapper, or write [MapNullSkip(false)] on a query for its pair, which goes before what a map or the class says.";
+        }
+
         private static readonly string[] Lists = ["List<{0}>", "{0}[]", "IEnumerable<{0}>", "List<List<{0}>>"];
 
         private static string Query(string list, string from = "Town", string to = "TownDto")
@@ -307,7 +352,7 @@ namespace DwarfMapper.Generator.Tests
 
         private static string NotReached(string written, string there, string remedy, string to = "TownDto")
         {
-            return $"DWARF090 Warning: {written} on 'One' does not reach a 'Town': it becomes a '{to}' inside the query, where an object goes by the query or the map of its pair and by directives that name the pair. There {there}. {remedy}";
+            return $"DWARF090 Warning: {written} on 'One' does not reach a 'Town': it becomes {ReportText.One(to)} inside the query, where an object goes by the query or the map of its pair and by directives that name the pair. There {there}. {remedy}";
         }
 
         /// <summary>
@@ -382,6 +427,50 @@ namespace DwarfMapper.Generator.Tests
             }
         }
 
+        /// <summary>A member without a source is answered by an ignore, so what the others are given is told as it is where there is none.</summary>
+        [Fact]
+        public void Beside_a_member_without_a_source_the_others_are_judged_by_theirs()
+        {
+            foreach (var list in Lists)
+                Assert.Equal((list, "DWARF001 Error: Destination member 'Extra' of 'WideDto' has no matching source member; map it or write [MapIgnore<WideDto>(\"Extra\")] on the mapper class, where it holds for every map into 'WideDto'\n" +
+                                    NotReached("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<WideDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'WideDto'.", "WideDto")),
+                    (list, Reported(Mapper("[MapIgnore(\"Number\")] " + Query(list, to: "WideDto")))));
+        }
+
+        /// <summary>
+        ///     A mapper that skips nulls has its queries refused, and one that says otherwise on a query over lists has not said it of the objects in them. The skip
+        ///     itself is no way out for any.
+        /// </summary>
+        [Fact]
+        public void A_null_skip_on_it_is_said_not_to_reach_them_where_the_query_is_refused()
+        {
+            const string remedy = "[MapNullSkip<Town, TownDto>(false)]";
+            foreach (var list in Lists)
+            {
+                Assert.Equal((list, NoSkip("Note") + "\n" + NotReached("[MapNullSkip(false)]", "a member whose source is null keeps its value as if nothing were said of it", $"Write {remedy} on the mapper class instead.")),
+                    (list, Reported(Mapper("[MapNullSkip(false)] " + Query(list), options: Skips))));
+                Assert.Equal((list, ""), (list, Reported(Mapper(Query(list), remedy, Skips))));
+                Assert.Equal((list, ""), (list, Reported(Mapper("[MapNullSkip(false)] " + Query(list), remedy, Skips))));
+
+                // Whatever it is refused for.
+                Assert.Equal((list, "DWARF028 Error: Projection member 'Number' cannot be translated to SQL: string parse/format is not translatable in projection (IParsable/IFormattable); map at runtime.\n" +
+                                    NotReached("[MapNullSkip]", "a member whose source is null is assigned as if nothing were said of it", "A query cannot do that for any pair (DWARF028): remove it, or map at runtime.", "OddDto")),
+                    (list, Reported(Mapper("[MapNullSkip] " + Query(list, to: "OddDto")))));
+            }
+        }
+
+        /// <summary>Whether they have a null to skip is asked of what their members are given.</summary>
+        [Fact]
+        public void A_null_skip_on_it_says_nothing_where_no_member_is_given_a_null()
+        {
+            foreach (var list in Lists)
+            {
+                var query = "[MapNullSkip] " + Query(list, "Toll", "TollDto");
+                Assert.StartsWith("DWARF090 Warning: [MapNullSkip] on 'One' does not reach a 'Toll'", Reported(Mapper(query)), StringComparison.Ordinal);
+                Assert.Equal((list, ""), (list, Reported(Mapper(query, "[MapProperty<Toll, TollDto>(\"Rest\", \"Number\")]"))));
+            }
+        }
+
         /// <summary>Nothing is said of the objects in rows that the query is refused for: it never came to one.</summary>
         [Fact]
         public void What_a_refusal_kept_from_being_met_is_not_judged()
@@ -436,6 +525,29 @@ namespace DwarfMapper.Generator.Tests
             // It says nothing of the member: what stands on the other query is not said there either.
             Assert.Equal((what, NotReached("[MapIgnore(\"Number\")]", "'Number' is mapped from 'Number' as if nothing were said of it", "Write [MapIgnore<TownDto>(\"Number\")] on the mapper class instead, where it holds for every map into 'TownDto'.")),
                 (what, Reported(Mapper("[MapIgnore(\"Number\")] " + Query("List<{0}>") + ofThePair))));
+        }
+
+        /// <summary>What the query of their pair says of the same is the answer, whatever that is.</summary>
+        [Theory]
+        [InlineData("[MapValue(\"Number\", 42)]", "[MapValue(\"Number\", 41)]", "41")]
+        [InlineData("[MapProperty(\"Rest\", \"Number\")]", "[MapProperty(\"Number\", \"Number\")]", "7")]
+        [InlineData("[MapNullSkip]", "[MapNullSkip(false)]", "7")]
+        public void What_the_query_of_their_pair_says_of_the_same_is_the_answer(string directive, string ofThePair, string expected)
+        {
+            foreach (var list in Lists)
+            {
+                var queries = directive + " " + Query(list) + ofThePair + " public partial IQueryable<TownDto> Towns(IQueryable<Town> towns); ";
+                Assert.Equal((list, "", expected), (list, Reported(Mapper(queries)), First(queries, list)));
+            }
+        }
+
+        /// <summary>A null that is accepted for their pair is not asked for on the query, where the same is said of none of its own.</summary>
+        [Fact]
+        public void A_null_that_is_accepted_for_their_pair_is_not_looked_for_on_the_query()
+        {
+            const string accepted = "[MapProperty<Town, TownDto>(\"Rest\", \"Number\", AllowNull = true)]";
+            foreach (var list in Lists)
+                Assert.Equal((list, ""), (list, Reported(Mapper("[MapProperty(\"Rest\", \"Number\", AllowNull = true)] " + Query(list), accepted))));
         }
 
         /// <summary>An ignore on the class holds for the pairs that it declares, and that of the elements is none of them.</summary>

@@ -388,7 +388,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>A map that objects are handed to, and what a directive is judged by there.</summary>
         /// <param name="Map">The map.</param>
-        /// <param name="Followed">The declared map, or the query, whose directives it goes by; <see langword="null" /> when only the class speaks of its pair.</param>
+        /// <param name="Followed">The declared map whose directives it goes by, if there is one. What a query writes out goes by a query for its pair before that.</param>
         /// <param name="MemberNamed">Gives the member that a directive's name is for.</param>
         /// <param name="IsLeft">Tells whether nothing is said there of what a member is mapped from.</param>
         /// <param name="IsCopied">Tells whether it is said there how a member is copied. A plain rename can be said beside that, and nothing else.</param>
@@ -509,11 +509,12 @@ namespace DwarfMapper.Generator.Pipeline
                 ? DirectivesInAQuery(decls, query, declared, map.Source, map.Target, policy.AllowNonPublic)
                 : WithThoseOfTheClass(decls, ofTheMap, map.Source, map.Target, policy.AllowNonPublic);
             var memberNamed = MemberNamedIn(map.Target, compilation, policy.AllowNonPublic);
+            // An argument without a source is the parameter's own default, written where another constructor would take the call without it.
             var mapped = map.Model is { } model
-                ? model.Members.Concat(model.ConstructorArguments).ToList()
+                ? model.Members.Concat(model.ConstructorArguments.Where(argument => argument.SourceName.Length > 0)).ToList()
                 : map.Given?.Select(given => new MemberMap(given.Member, given.Source ?? "")).ToList();
             return new JudgedMap(map,
-                query ?? declared,
+                declared,
                 memberNamed,
                 LeftBy(said, memberNamed),
                 IsOneOf(ofTheMap is null ? [] : ofTheMap.Shared.Concat(ofTheMap.Reinterpreted).Concat(ofTheMap.Dense.Select(dense => dense.Member))),
@@ -621,7 +622,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // A query says of each member without a source that it has none, where a map leaves it out.
-            return named.Exists(member => map.IsLeft(member) && WouldTakeOne(member) && map.Mapped?.Any(m => map.MemberNamed(m.TargetName) == member && !(map.Map.IsInAQuery && m.SourceName.Length == 0)) != true)
+            return named.Exists(member => map.IsLeft(member) && WouldTakeOne(member) && map.Mapped?.Any(m => map.MemberNamed(m.TargetName) == member && m.SourceName.Length > 0) != true)
                 ? new Fate($"nothing is taken out of '{directive.Member}'")
                 : new Fate();
 
@@ -642,8 +643,9 @@ namespace DwarfMapper.Generator.Pipeline
                 return new Fate();
             }
 
-            // A struct whose memory is copied begins with the null that it would keep: it has no constructor of its own.
-            IEnumerable<MemberMap>? members = map.Map.IsInAQuery ? map.Mapped : map.Map.Model?.Members;
+            // A struct whose memory is copied begins with the null that it would keep: it has no constructor of its own. Of an object in a query that is
+            // refused no more is known than the names of its members.
+            var members = map.Map.IsInAQuery ? map.Mapped ?? map.Members.Keys.Select(member => new MemberMap(member, member)) : map.Map.Model?.Members;
             var sourceWhoseNullIsSkipped = SourceWhoseNullIsSkipped((map.Map.Source, map.Map.Target), compilation, policy.AllowNonPublic, NamesComparedBy(policy), false);
             return members?.Any(member => !map.IsGathered(member.TargetName) && sourceWhoseNullIsSkipped(member) is { } type && (!type.IsReferenceType || SourceMayBeNullRef(type))) == true
                 ? new Fate($"a member whose source is null {(directive.Skips ? "is assigned" : "keeps its value")} as if nothing were said of it", $"[MapNullSkip<{PairOf(map)}>({BoolLiteral(!directive.Skips)})]")

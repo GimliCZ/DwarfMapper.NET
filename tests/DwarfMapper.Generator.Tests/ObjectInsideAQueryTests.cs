@@ -168,6 +168,8 @@ namespace DwarfMapper.Generator.Tests
             ["a node inside another object"] = ("public class Node { public Node? Next { get; set; } } public class NodeDto { public NodeDto? Next { get; set; } } " +
                                                 "public class Tree { public Node Root { get; set; } = new(); } public class TreeDto { public NodeDto Root { get; set; } = null!; }",
                 "IQueryable<TreeDto> Project(IQueryable<Tree> q)", "Root.Next", "NodeDto"),
+            ["a node that need not be there"] = ("public struct Node { public List<Node> Kids { get; set; } } public struct NodeDto { public List<NodeDto> Kids { get; set; } }",
+                "IQueryable<NodeDto?> Project(IQueryable<Node?> q)", "Kids", "NodeDto"),
         };
 
         public static TheoryData<string> Shapes()

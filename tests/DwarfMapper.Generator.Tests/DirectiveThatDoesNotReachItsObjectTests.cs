@@ -433,6 +433,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a source member that is said to be unread", "[MapIgnoreSource(\"Number\")] " + Arms)]
         [InlineData("a member that is only read, and that the source lacks", "[MapIgnore(\"Sum\")] public partial List<Total> Map(List<Town> all); ")]
         [InlineData("a parameter that has a value of its own, and that the source lacks", "[MapIgnore(\"Label\")] public partial List<Tagged> Map(List<Town> all); ")]
+        [InlineData("a parameter that is given its own value, as another constructor would do without it", "[MapIgnore(\"Label\")] public partial List<Twofold> Map(List<Town> all); ")]
         [InlineData("a copy of what is no copy", "[MapShare(\"City\")] public partial List<TownDto> Map(List<Town> all); ")]
         [InlineData("structs without a null, copied as a block", "[MapNullSkip] public partial SpotDto[] Map(Spot[] all); ")]
         [InlineData("a null for a member that every new object has to be given", "[MapNullSkip] public partial List<Must> Map(List<Noted> all); ")]
@@ -441,9 +442,21 @@ namespace DwarfMapper.Generator.Tests
         public void One_that_changes_nothing_there_is_not_reported(string what, string map)
         {
             const string types = "public class Total { public string City { get; set; } = \"\"; public int Sum => 1; } public record Tagged(string City, string Label = \"x\"); " +
+                                 "public class Twofold { [DwarfMapperConstructor] public Twofold(string city, string label = \"x\") { City = city; Label = label; } public Twofold(string city) : this(city, \"y\") { } public string City { get; } public string Label { get; } } " +
                                  "public class Noted { public string? Note { get; set; } } public class Must { public required string? Note { get; set; } } " +
                                  "public class Home { public Town Place { get; set; } = new(); public string City { get; set; } = \"own\"; } public class HomeDto { public string City { get; set; } = \"\"; } ";
             foreach (var mode in Modes) Assert.Equal((what, mode, ""), (what, mode, Reported(map, mode, types: types)));
+        }
+
+        /// <summary>That a null is skipped, or is not, is nothing else where the mapper has it so.</summary>
+        [Fact]
+        public void A_null_skip_that_is_that_of_the_mapper_is_not_reported()
+        {
+            foreach (var map in new[] { OfAList, OfASpan, OfAStream })
+            {
+                Assert.Equal((map, ""), (map, Reported("[MapNullSkip(false)] " + map, "")));
+                Assert.Equal((map, ""), (map, Reported("[MapNullSkip] " + map, "(SkipNullSourceMembers = true)")));
+            }
         }
 
         /// <summary>
@@ -642,6 +655,18 @@ namespace DwarfMapper.Generator.Tests
             }
         }
 
+        /// <summary>A query of the pair speaks for what queries write out. The map of the elements does not know it.</summary>
+        [Theory]
+        [InlineData("[MapValue(\"Number\", 42)]", "[MapValue(\"Number\", 41)]", "'Number' is mapped from 'Number'", "[MapValue<AnimalDto>(\"Number\", 42)]")]
+        [InlineData("[MapNullSkip]", "[MapNullSkip(false)]", "a member whose source is null is assigned", "[MapNullSkip<Animal, AnimalDto>]")]
+        public void What_a_query_of_the_pair_says_is_not_said_of_a_map(string directive, string ofTheQuery, string there, string remedy)
+        {
+            ArgumentNullException.ThrowIfNull(remedy);
+            foreach (var map in new[] { OfAList, OfASpan, OfAStream })
+                Assert.Equal((map, OnAWhole(directive, there + " as if nothing were said of it", $"Write {remedy} on the mapper class instead{Everywhere(remedy)}.")),
+                    (map, Reported(directive + " " + map + ofTheQuery + " public partial IQueryable<AnimalDto> All(IQueryable<Animal> all); ", "")));
+        }
+
         /// <summary>A member that the pair cannot map without it is refused there, and this says why what was written is no help.</summary>
         [Theory]
         [InlineData("a name that the source lacks", "public class Out { public string Label { get; set; } = \"\"; } ", "[MapProperty(\"City\", \"Label\")]", "[MapProperty<Town, Out>(\"City\", \"Label\")]", "DWARF001")]
@@ -723,6 +748,9 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("Nest", "NestDto", "", "[MapIgnore<NestDto>(\"City\")]", "")]
         [InlineData("Nest", "NestDto", "", "[MapProperty<Nest, NestDto>(\"Place.City\", \"City\")]", "")]
         [InlineData("Nest", "Made", "", "", "DWARF024,DWARF090")]
+        [InlineData("Nest", "Eased", "", "", "DWARF090")]
+        [InlineData("Nest", "Twofold", "", "", "DWARF090")]
+        [InlineData("Nest", "Twofold", "", "[MapProperty<Nest, Twofold>(\"Place.City\", \"City\")]", "")]
         [InlineData("Nest", "Dated", "", "", "DWARF001,DWARF090")]
         [InlineData("Nest", "Dated", "(IgnoreObsoleteMembers = true)", "", "")]
         [InlineData("Nest", "Shown", "", "", "")]
@@ -731,7 +759,9 @@ namespace DwarfMapper.Generator.Tests
         {
             const string types = "public class Nest { public Town Place { get; set; } = new(); } public class NestDto { public string City { get; set; } = \"\"; } " +
                                  "public class Odd { public Town Place { get; set; } = new(); public Uri[] City { get; set; } = { }; } public class Dated { [Obsolete(\"no\")] public string City { get; set; } = \"\"; } " +
-                                 "public class Shown { public string City => \"own\"; } public class Made { public Made(string city) { City = city; } public string City { get; } } ";
+                                 "public class Shown { public string City => \"own\"; } public class Made { public Made(string city) { City = city; } public string City { get; } } " +
+                                 "public class Eased { public Eased(string city = \"x\") { City = city; } public string City { get; } } " +
+                                 "public class Twofold { [DwarfMapperConstructor] public Twofold(string city = \"x\") { City = city; } public Twofold() : this(\"y\") { } public string City { get; } } ";
             var reports = Reported($"[Flatten(\"Place\")] public partial List<{to}> Map(List<{from}> all); ", option, onClass, types).Split('\n');
 
             Assert.Equal(ids, string.Join(",", reports.Select(r => r.Split(' ')[0])));

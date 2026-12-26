@@ -195,6 +195,17 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(Unread(Mapper(options, "", Arms + "public partial ItemDto Map(Item s);", both: false)));
         }
 
+        /// <summary>It answers for them itself, and not again for a map that hands its elements to it.</summary>
+        [Theory]
+        [InlineData(Default)]
+        [InlineData(SetNull)]
+        [InlineData(Preserve)]
+        public void A_dispatch_that_takes_the_elements_of_a_list_answers_for_its_arms(string options)
+        {
+            Assert.Equal(["Extra Demo.Big at Map", "Extra Demo.Item at Map", "More Demo.Big at Map"],
+                Unread(Mapper(options, "", Arms + "public partial ItemDto Map(Item s); public partial List<ItemDto> All(List<Item> s);")));
+        }
+
         /// <summary>What such a map accepts unread is accepted, and what it does not is said once, there.</summary>
         [Theory]
         [InlineData("public partial List<ItemDto> All(List<Item> s);", Default)]

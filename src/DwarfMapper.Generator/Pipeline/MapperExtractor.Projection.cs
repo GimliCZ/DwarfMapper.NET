@@ -111,8 +111,9 @@ namespace DwarfMapper.Generator.Pipeline
             var compilation = decls.Own.Compilation;
             var location = LocationInfo.FromFirst(method.Locations);
             var made = MadeByItsMembers(target);
-            // An object made of one that is always there is laid out member by member where the query is written. Any other row is one expression.
-            var isOneExpression = TryGetNullableCapableTarget(source, out var read) || IsNullableValue(target, out _) || made is null;
+            // An object made of one that is always there is laid out member by member where the query is written. One that need not be there, on either
+            // side, is one expression, with the null beside it.
+            var needNotBeThere = TryGetNullableCapableTarget(source, out var read) || IsNullableValue(target, out _);
 
             // Everything this projection method reports lands at or after this index, and that is what
             // makes a refusal ATTRIBUTABLE to one method rather than to the class (TASKS.md I14 — see
@@ -249,7 +250,7 @@ namespace DwarfMapper.Generator.Pipeline
                     DirectivesOf(decls, method, [], read, made, policy.AllowNonPublic),
                     projRequest,
                     acc.Diagnostics);
-                if (isOneExpression)
+                if (needNotBeThere)
                 {
                     projMembers = Alone(Guarded(AroundItsNull(source, target, row, projRequest, acc.Diagnostics), projMembers is null ? null : ObjectOf(made, projMembers)));
                 }
@@ -271,8 +272,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     acc.HandOvers.Add(new HandOver(method, null, [], location)
                     {
-                        WrittenOut = projRequest.Inside.Take(1)
-                                                .Select(inside => new ReachedMap("", inside.Source, inside.Target, null, null) { Given = isRefused ? null : inside.Given, IsInAQuery = true })
+                        WrittenOut = projRequest.Inside.Select(inside => new ReachedMap("", inside.Source, inside.Target, null, null) { Given = isRefused ? null : inside.Given, IsInAQuery = true })
                                                 .FirstOrDefault()
                     });
                 }
@@ -314,7 +314,7 @@ namespace DwarfMapper.Generator.Pipeline
                 EquatableArray.From(Array.Empty<HookCall>()),
                 EquatableArray.From(Array.Empty<HookCall>()),
                 true,
-                isOneExpression ? TypeNames.Declared(target) : TypeNames.Emitted(target),
+                needNotBeThere ? TypeNames.Declared(target) : TypeNames.Emitted(target),
                 ProjectionMembers: EquatableArray.From(projMembers ?? []),
                 ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
@@ -1482,7 +1482,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
             if (srcType.TypeKind == TypeKind.Enum && tgtType.TypeKind == TypeKind.Enum && req.EnumPolicy.Strategy == EnumStrategy.ByValue)
             {
-                return $"({TypeNames.Emitted(tgtType)}){place.Source}";
+                return Cast(tgtType, place);
             }
 
             // ── C6: enum↔integral inline cast (SQL-translatable as a direct cast) ──
@@ -1495,7 +1495,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Width-safety check on the enum's underlying integral type.
                 if (EnumFitsIntegral(srcType, tgtType))
                 {
-                    return $"({TypeNames.Emitted(tgtType)}){place.Source}";
+                    return Cast(tgtType, place);
                 }
 
                 // Narrowing / lossy (e.g. enum:long→int, or unsigned-underlying enum:uint→int) — the source
@@ -1512,7 +1512,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // integral→enum: safe when source integral width ≤ enum underlying width.
                 if (IntegralFitsEnum(srcType, tgtType))
                 {
-                    return $"({TypeNames.Emitted(tgtType)}){place.Source}";
+                    return Cast(tgtType, place);
                 }
 
                 // Narrowing / lossy (e.g. long→enum:int, or int→enum:uint sign change) — the source does not
@@ -1587,9 +1587,8 @@ namespace DwarfMapper.Generator.Pipeline
             // The null is asked about first: where it is refused, nothing is said of the value.
             if (IsNullableValue(srcType, out var srcUnderlying))
             {
-                TryGetNullableCapableTarget(tgtType, out var tgtUnderlying);
                 return AroundItsNull(srcType, tgtType, place, req, diagnostics) is { } guard
-                    ? Guarded(guard, ResolveProjectionExpr(srcUnderlying, tgtUnderlying, place with { Source = place.Source + ".Value" }, req, diagnostics))
+                    ? Guarded(guard, ResolveProjectionExpr(srcUnderlying, tgtType, place with { Source = place.Source + ".Value" }, req, diagnostics))
                     : null;
             }
 
@@ -1599,6 +1598,12 @@ namespace DwarfMapper.Generator.Pipeline
                 place.Member,
                 "no translatable conversion found; map at runtime instead");
             return null;
+        }
+
+        /// <summary>The value at <paramref name="place" /> as the <paramref name="type" /> that has its number.</summary>
+        private static string Cast(ITypeSymbol type, ProjectionPlace place)
+        {
+            return $"({TypeNames.Emitted(type)}){place.Source}";
         }
 
         /// <summary>
@@ -2233,11 +2238,10 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 req.Given.Add((param.Name, srcMember.Name));
-                // One level down for the projected object as well, unlike its members: the names of the lambdas' parameters go by it.
                 var paramInlineExpr = ResolveProjectionExpr(
                     srcMember.Type,
                     param.Type,
-                    req.Place.OfMember(param.Name, srcMember.Name) with { Depth = req.Place.Depth + 1 },
+                    req.Place.OfMember(param.Name, srcMember.Name),
                     req,
                     diagnostics);
 
