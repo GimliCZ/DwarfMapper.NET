@@ -623,6 +623,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     on-stack state and looping forever on cycles. User-provided converter HELPERS (<c>AllMethods</c>,
         ///     not <c>AutoCandidates</c>) are always respected.
         ///     <para>
+        ///         Only the map of exactly the pair does, whose synthesized form follows what it says. One that takes a base
+        ///         type of the source, or makes a type derived from the target, is another pair's: a form synthesized for
+        ///         this one knew nothing of it, so what it leaves out was mapped in these two modes (round 37 M-41). It is
+        ///         called, with the shared context, through its depth companion.
+        ///     </para>
+        ///     <para>
         ///         A declared method is told from a helper by the list it was found in. By name, a
         ///         hand-written <c>InnerDto Map(Inner i)</c> beside the declared <c>partial BarDto Map(Bar b)</c> was
         ///         taken for the declared map and yielded too: its edge was mapped member by member and the user's
@@ -647,6 +653,7 @@ namespace DwarfMapper.Generator.Pipeline
             return (req.IsPreserve || req.IsSetNull) &&
                    req.AutoNest &&
                    found.IsMap &&
+                   IsForExactly(req, found.ParamType, found.ReturnType) &&
                    req.TgtType is INamedTypeSymbol namedTgt &&
                    IsMappableObjectPair(req.Compilation, req.SrcType, namedTgt) &&
                    !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, namedTgt) &&

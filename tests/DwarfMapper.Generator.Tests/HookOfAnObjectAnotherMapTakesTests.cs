@@ -30,6 +30,8 @@ namespace DwarfMapper.Generator.Tests
 
                                      """;
 
+        private static readonly string[] Modes = ["", "(ReferenceHandling = ReferenceHandlingStrategy.Preserve)", "(OnCycle = OnCycleStrategy.SetNull)"];
+
         private const string Wide = "public partial TeamDto Map(TeamBase t); ";
         private const string InClub = "public partial ClubDto Map(Club c); ";
         private const string Mark = "[AfterMap] private void Mark(Team t, TeamDto d) => d.Name += \"!\"; ";
@@ -53,9 +55,12 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("several maps", InClub + "public partial UnionDto Map(Union u); public partial void Map(Club c, ClubDto d); public partial List<TeamDto> Map(List<Team> all); ")]
         public void It_is_reported_wherever_the_object_is_met(string where, string maps)
         {
-            Assert.Equal([(where, Said("[AfterMap]", "Mark(Team, TeamDto)", "Map(TeamBase)")), (where, Said("[BeforeMap]", "Check(Team)", "Map(TeamBase)"))],
-                Reported(maps + Wide + Check + Mark).Select(r => (where, r)));
-            Assert.Equal([(where, Said("[AfterMap]", "Mark(Team, TeamDto)", "Map(TeamBase)"))], Reported(maps + Mark, "[GenerateMap<TeamBase, TeamDto>] ").Select(r => (where, r)));
+            foreach (var mode in Modes)
+            {
+                Assert.Equal([(where, mode, Said("[AfterMap]", "Mark(Team, TeamDto)", "Map(TeamBase)")), (where, mode, Said("[BeforeMap]", "Check(Team)", "Map(TeamBase)"))],
+                    Reported(maps + Wide + Check + Mark, mode).Select(r => (where, mode, r)));
+                Assert.Equal([(where, mode, Said("[AfterMap]", "Mark(Team, TeamDto)", "Map(TeamBase)"))], Reported(maps + Mark, mode, "[GenerateMap<TeamBase, TeamDto>] ").Select(r => (where, mode, r)));
+            }
         }
 
         /// <summary>Whatever another map is for, a type it does not take is the hook's own.</summary>
@@ -67,7 +72,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData(InClub + "[MapDerivedType<TeamBase, TeamDto>] public partial TeamDto Any(TeamBase t); " + Mark, "[AfterMap]", "Mark(Team, TeamDto)", "Any(TeamBase)", "TeamBase")]
         public void It_names_the_map_that_does_it(string members, string kind, string hook, string map, string runs)
         {
-            Assert.Equal([Said(kind, hook, map, runs)], Reported(members));
+            foreach (var mode in Modes) Assert.Equal([(mode, Said(kind, hook, map, runs))], Reported(members, mode).Select(r => (mode, r)));
         }
 
         /// <summary>A hook that runs is not reported, and it runs for each object once.</summary>
@@ -79,14 +84,24 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a hook that takes the target alone", InClub + Wide + "[AfterMap] private void Mark(TeamDto d) => d.Name += \"!\"; ", "n!")]
         [InlineData("a hook for another target", InClub + Wide + "[AfterMap] private void Mark(Team t, SpecialDto d) => d.Name += \"!\"; ", "n")]
         [InlineData("a dispatch with an arm for the types", InClub + "[MapDerivedType<Team, TeamDto>] [MapDerivedType<TeamBase, SpecialDto>] public partial TeamDto Any(TeamBase t); " + Check + Mark, "n?!")]
-        // The member says itself which map makes it.
-        [InlineData("a map that the member names", "[MapProperty(\"Held\", \"Held\", Use = nameof(Named))] public partial ClubDto Map(Club c); public partial TeamDto Named(TeamBase t); " + Check + Mark, "n")]
         // What a method written by hand makes of the object is its author's.
         [InlineData("a method written by hand", InClub + "private static TeamDto Make(TeamBase t) => new() { Name = \"made\" }; " + Check + Mark, "made")]
         public void One_that_runs_or_has_nothing_to_run_for_is_not_reported(string what, string members, string expected)
         {
-            Assert.Equal((what, 0), (what, Reported(members).Length));
-            Assert.Equal((what, expected), (what, GeneratorTestHarness.RunProbe(Types + "[DwarfMapper] public partial class M { " + members + " } public static class Probe { public static string Run() => new M().Map(new Club()).Held.Name; }")));
+            foreach (var mode in Modes)
+            {
+                Assert.Equal((what, mode, ""), (what, mode, string.Join("|", Reported(members, mode))));
+                Assert.Equal((what, mode, expected), (what, mode, GeneratorTestHarness.RunProbe(Types + "[DwarfMapper" + mode + "] public partial class M { " + members + " } public static class Probe { public static string Run() => new M().Map(new Club()).Held.Name; }")));
+            }
+        }
+
+        /// <summary>The member says itself which map makes it. (Under <c>Preserve</c> none can be named for an object, DWARF032.)</summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("(OnCycle = OnCycleStrategy.SetNull)")]
+        public void One_that_a_map_named_with_Use_passes_over_is_not_reported(string mode)
+        {
+            Assert.Empty(Reported("[MapProperty(\"Held\", \"Held\", Use = nameof(Named))] public partial ClubDto Map(Club c); public partial TeamDto Named(TeamBase t); " + Check + Mark, mode));
         }
 
         /// <summary>The report stands at the hook, which is what does not run.</summary>
@@ -98,9 +113,9 @@ namespace DwarfMapper.Generator.Tests
             Assert.StartsWith("Mark(Team t", source[Assert.Single(GeneratorAssert.Reports(source, "DWARF123")).Location.SourceSpan.Start..], StringComparison.Ordinal);
         }
 
-        private static string[] Reported(string members, string onClass = "")
+        private static string[] Reported(string members, string mode, string onClass = "")
         {
-            return GeneratorTestHarness.Run(Types + "[DwarfMapper] " + onClass + "public partial class M { " + members + " }").Diagnostics
+            return GeneratorTestHarness.Run(Types + "[DwarfMapper" + mode + "] " + onClass + "public partial class M { " + members + " }").Diagnostics
                                        .Where(d => d.Id == "DWARF123" || d.Severity == DiagnosticSeverity.Error)
                                        .Select(d => d.Id + " " + d.Severity + ": " + d.GetMessage(CultureInfo.InvariantCulture))
                                        .Order(StringComparer.Ordinal)

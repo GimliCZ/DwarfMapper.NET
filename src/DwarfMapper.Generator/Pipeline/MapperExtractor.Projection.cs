@@ -1662,6 +1662,34 @@ namespace DwarfMapper.Generator.Pipeline
             ProjectionRequest req,
             List<DiagnosticInfo> diagnostics)
         {
+            // A .Map gives the object to the map that takes it, be that one for a base type of it, so that one says what is written here.
+            var others = OtherPairsTaking(req.Decls, srcType, tgtType, true);
+            if (others.Count > 1)
+            {
+                EmitDwarf028(diagnostics,
+                    req.Location,
+                    place.Member,
+                    $"'{TypeNames.InAMessage(srcType)}' to '{TypeNames.InAMessage(tgtType)}' has no map of its own, and more than one takes it: " +
+                    string.Join(" and ", others.Select(other => $"'{TypeNames.InAMessage(other.Source)}' to '{TypeNames.InAMessage(other.Target)}'")) +
+                    "; declare a query or a map for exactly these types");
+                return null;
+            }
+
+            if (others.Count == 1)
+            {
+                // Read as that map reads it, whose members the type can hide or implement out of sight, and given as the type asked for.
+                var (source, target) = others[0];
+                var made = ResolveProjectionNestedObjectExpr(
+                    (INamedTypeSymbol)source.WithNullableAnnotation(srcType.IsValueType ? NullableAnnotation.NotAnnotated : srcType.NullableAnnotation),
+                    target,
+                    place with { Source = $"(({TypeNames.Identity(source)}){place.Source}{(srcType.IsValueType ? "" : "!")})" },
+                    req,
+                    diagnostics);
+                return made is null || SymbolEqualityComparer.Default.Equals(target, tgtType)
+                    ? made
+                    : $"({TypeNames.Identity(tgtType)}{(ProjectionSourceMayBeNull(srcType) ? "?" : "")})({made})";
+            }
+
             // A query has no calls: every object in it is written out, inside the one that holds it. One that leads back to its own
             // pair has no end, and one that does so in two members took twice the work at every level down.
             var pair = PairOf(srcType, tgtType);

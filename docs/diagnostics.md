@@ -363,6 +363,11 @@ member by member: what a query for that pair says goes first, then what its map 
 `NullSubstitute`, a value provider or a null skip that the map has is therefore refused in a query over the object that holds
 it. **Fix:** say on a query for the pair how that one member is filled there. For the others the map still holds.
 
+Where the mapper has no query and no map for exactly the two types, one that takes a base type or an interface of the object,
+or makes a type derived from the one asked for, holds in its place, because that is what `Map` calls for such a member. One
+that a member names with `Use` does not, nor does a `[MapDerivedType]` dispatch. If more than one takes the object, the query
+is refused. **Fix:** declare a query or a map for exactly these types.
+
 <!-- snippet: projection-inside -->
 ```csharp
 [DwarfMapper]
@@ -461,7 +466,8 @@ A node leaves out what is ignored for its pair, by the pair's map or on the clas
 and only one of them leaves out a member that the walk would fill, a node cannot follow both, and the walk is refused. **Fix:**
 let the two agree, or flatten the graph in a mapper of its own, where a `[MapIgnore<TTarget>("Member")]` says what the nodes
 leave out. A walk on a method that maps the nodes' own pair goes by that method. And for a member that leads to other nodes one
-ignore is enough, since no map gives it to a node.
+ignore is enough, since no map gives it to a node. A pair without a map goes by those that take such a node by a base type or an
+interface of it, or make a type derived from the one asked for.
 
 ## dwarf035
 **Invalid [MapDerivedType] configuration** · Error

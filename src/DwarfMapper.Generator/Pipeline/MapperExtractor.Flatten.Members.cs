@@ -143,7 +143,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <para>
         ///         A walk that stands on a map of the pair goes by that map. For any other the pair can have two, and where one gives a value
         ///         that the other leaves out, a node cannot follow both (DWARF034). What leads to other nodes neither of them gives to a
-        ///         node, so there one ignore is enough.
+        ///         node, so there one ignore is enough. A pair without a map goes by those that take such an object
+        ///         (<see cref="OtherPairsTaking" />).
         ///     </para>
         /// </remarks>
         private static HashSet<string> LeftOutOfTheNode(FlattenGraphRequest req, List<DiagnosticInfo> diagnostics, FlatNode node, List<(string Name, ITypeSymbol Type)> members)
@@ -153,11 +154,18 @@ namespace DwarfMapper.Generator.Pipeline
                         DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target) is { } itself
                     ? [itself]
                     : DeclaredMapsFor(req.Decls, node.Source, node.Target))
-                .Select(map => (map.Name, LeavesOut: LeftOutBy(req, map, node)))
+                .Select(map => (map.Name, LeavesOut: LeftOutBy(req, map, node.Source, node.Target)))
                 .ToList();
             if (maps.Count == 0)
             {
-                return LeftOutBy(req, null, node);
+                foreach (var (source, target) in OtherPairsTaking(req.Decls, node.Source, node.Target, false))
+                foreach (var map in DeclaredMapsFor(req.Decls, source, target).DefaultIfEmpty())
+                    maps.Add(($"{map?.Name ?? GeneratedNames.PairMap}({TypeNames.InAMessage(source)})", LeftOutBy(req, map, source, target)));
+            }
+
+            if (maps.Count == 0)
+            {
+                return LeftOutBy(req, null, node.Source, node.Target);
             }
 
             var start = diagnostics.Count;
@@ -172,18 +180,21 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             DiagnosticInfo.DropRepeats(diagnostics, start);
-            return new HashSet<string>(maps.SelectMany(map => map.LeavesOut), IgnoreNameComparer);
+            return new HashSet<string>(maps.SelectMany(map => map.LeavesOut).Concat(MatchPairIgnores(req.Decls.PairIgnores, node.Target)), IgnoreNameComparer);
         }
 
-        /// <summary>The members that <paramref name="map" /> leaves out, or the class for a pair that has no map (<see langword="null" />).</summary>
-        private static HashSet<string> LeftOutBy(FlattenGraphRequest req, IMethodSymbol? map, FlatNode node)
+        /// <summary>
+        ///     The members of <paramref name="target" /> that <paramref name="map" /> leaves out, or the class for a pair that has no map
+        ///     (<see langword="null" />).
+        /// </summary>
+        private static HashSet<string> LeftOutBy(FlattenGraphRequest req, IMethodSymbol? map, ITypeSymbol source, ITypeSymbol target)
         {
             var said = WithThoseOfTheClass(req.Decls,
-                map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, node.Source, node.Target)),
-                node.Source,
-                node.Target,
+                map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, source, target)),
+                source,
+                target,
                 req.Policy.AllowNonPublic);
-            said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
+            said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
             return said.Ignored;
         }
 

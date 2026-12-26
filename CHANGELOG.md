@@ -397,6 +397,17 @@ section must stay under 125,000 characters.
   host, unless the host says something of the member itself. A map that cannot follow one is `DWARF089` at the host. The
   `[MapTo]` registry read inherited members already; it now asks the member that an override overrides as well. Fix: if a
   host relied on the old result, say on its class what holds, `[MapProperty<S, T>("Member", "Member")]` for instance.
+- **A declared map of a base type is used for what derives from it in every mode, in a query and in a flattened graph.**
+  With `partial TeamDto Map(TeamBase t)`, a member of type `Team`, which derives from `TeamBase`, went to that map by
+  default. Under `ReferenceHandling = Preserve` and `OnCycle = SetNull` it was filled by the names of its members
+  instead, and so were the elements of a list or a dictionary and the arm of a dispatch. An object inside a query and a
+  node of a `[FlattenGraph]` were in every mode. What the declared map says, a `[MapIgnore]` for one, had no effect
+  there, and nothing reported it. The same happened to a map that takes an interface of the source, to one that makes a
+  type derived from the destination's, and to a `[GenerateMap]` pair. All of them now go by that map. In a query, an
+  object that more than one such map takes, with none for exactly its types, is `DWARF028`; a node on which they differ
+  is `DWARF034`. What is declared for exactly the object's types has no part in the other map: a hook is reported
+  (`DWARF123`), and so is a `[MapProperty<S, T>]` or a `[MapNullSkip<S, T>]` (`DWARF056`). Fix: where such an object is to
+  be mapped otherwise, declare a map for exactly its types, or a query.
 
 ### New diagnostics
 

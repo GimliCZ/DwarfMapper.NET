@@ -3279,10 +3279,61 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>The mapper's queries over the pair, in the order of the declarations.</summary>
         private static IEnumerable<IMethodSymbol> QueriesFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
         {
-            return decls.ClassSymbol.GetMembers()
-                        .OfType<IMethodSymbol>()
-                        .Where(m => decls.Own.IsMap(m) && IsQuery(m, out var read, out var made) &&
-                                    SymbolEqualityComparer.Default.Equals(read, src) && SymbolEqualityComparer.Default.Equals(made, tgt));
+            return Queries(decls)
+                   .Where(query => SymbolEqualityComparer.Default.Equals(query.Read, src) && SymbolEqualityComparer.Default.Equals(query.Made, tgt))
+                   .Select(query => query.Method);
+        }
+
+        /// <summary>The mapper's queries, each with the type it reads and the one it makes, in the order of the declarations.</summary>
+        private static IEnumerable<(IMethodSymbol Method, ITypeSymbol Read, ITypeSymbol Made)> Queries(MapperDeclarations decls)
+        {
+            foreach (var m in decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>())
+                if (decls.Own.IsMap(m) && IsQuery(m, out var read, out var made))
+                {
+                    yield return (m, read, made);
+                }
+        }
+
+        /// <summary>
+        ///     The pairs of the mapper's other maps that take an object of <paramref name="src" /> and make what can stand where a
+        ///     <paramref name="tgt" /> is asked for. None when one is declared for exactly these types.
+        /// </summary>
+        /// <param name="decls">What the class declares.</param>
+        /// <param name="src">The type of the object.</param>
+        /// <param name="tgt">The type that is asked for.</param>
+        /// <param name="inAQuery">Whether the mapper's queries are asked as well.</param>
+        /// <remarks>
+        ///     Such a map is what a member of the pair goes to (<see cref="FindUserDeclaredConversion" />). A query and a flattened
+        ///     graph write the object out instead, by its names, and lost what the map says without a word (round 37 M-41). Not a
+        ///     <c>[MapDerivedType]</c> dispatch, unless it is for exactly these types: its arms say what it makes of the object.
+        /// </remarks>
+        private static List<(INamedTypeSymbol Source, INamedTypeSymbol Target)> OtherPairsTaking(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt, bool inAQuery)
+        {
+            var maps = decls.MapperMethods
+                            .Where(m => !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(m.ParamType))))
+                            .Select(m => (Source: m.ParamType, Target: m.ReturnType, Dispatches: DispatchArms(decls.ClassSymbol, m.Name, m.ParamType).Count > 0));
+            if (inAQuery)
+            {
+                maps = maps.Concat(Queries(decls).Select(query => (Source: query.Read, Target: query.Made, Dispatches: false)));
+            }
+
+            var taking = new List<(INamedTypeSymbol Source, INamedTypeSymbol Target)>();
+            foreach (var map in maps)
+            {
+                if (SymbolEqualityComparer.Default.Equals(map.Source, src) && SymbolEqualityComparer.Default.Equals(map.Target, tgt))
+                {
+                    return [];
+                }
+
+                if (!map.Dispatches && map.Source is INamedTypeSymbol source && map.Target is INamedTypeSymbol target &&
+                    HasImplicitConversion(decls.Own.Compilation, src, source) && HasImplicitConversion(decls.Own.Compilation, target, tgt) &&
+                    !taking.Exists(pair => SymbolEqualityComparer.Default.Equals(pair.Source, source) && SymbolEqualityComparer.Default.Equals(pair.Target, target)))
+                {
+                    taking.Add((source, target));
+                }
+            }
+
+            return taking;
         }
 
         /// <summary>

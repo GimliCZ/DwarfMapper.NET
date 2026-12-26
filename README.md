@@ -761,7 +761,8 @@ those of the class. An object inside it goes, member by member, by a query for i
 (`partial IQueryable<TInnerDto> Inner(IQueryable<TInner> q)`), then by the pair's map, then by the class. So where a map
 uses something that a query cannot, such as `Use =`, a query for the pair can name another source for that one member, and
 the rest of what the map says still holds. Two maps of one pair that say different things about it, or two queries, are
-`DWARF028`.
+`DWARF028`. A pair with neither of its own goes by the one that takes such an object, by a base type or an interface of it,
+as it does in `Map`; where more than one does, that is `DWARF028` too.
 
 The tree is built once per process, and every projection also exposes it as a static `{Method}Expression`
 (`OrderMapper.ProjectExpression`), so you can compose it into your own query:
