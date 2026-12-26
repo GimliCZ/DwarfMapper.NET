@@ -1989,7 +1989,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.SkipNullSrc,
                     methodLocation,
                     projDiagStart,
-                    new ProjectionPlace("__s", "", 0),
+                    new ProjectionPlace("__s", null, "", 0),
                     method);
                 projRequest.Pairs[PairOf(projSource, projTargetNamed)] = true;
                 var projDiagnosticsStart = acc.Diagnostics.Count;

@@ -790,6 +790,9 @@ section must stay under 125,000 characters.
   inside another one (`DWARF007`) comes with the ignore for its type, no longer with one for the method, which had no effect
   there. And where one directive on a member of a nested `[MapTo]` type is an error for a second destination (`DWARFR17`), the
   report says how each destination gets its own.
+- **The report about a null among the elements of a list in a query names the list.** `DWARF070` called the element a source
+  member by the name of a lambda's parameter, `'__i0'`, and when an object had two such lists it spoke of the first alone. It
+  says `The source element mapped into 'Lines'` now, once for each list.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

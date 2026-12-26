@@ -232,11 +232,15 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
-        /// <summary>Where in a projection an object is built.</summary>
+        /// <summary>Where in a projection an object, or any other value, is built.</summary>
         /// <param name="Source">
         ///     The C# expression that reads its source: the lambda's parameter for the projected object itself, and for one inside
         ///     it <c>__s.Order</c> or the parameter of a <c>.Select</c>, such as <c>__i0</c>. Every deeper access is appended to it,
         ///     so the whole projection is one expression rooted here.
+        /// </param>
+        /// <param name="Read">
+        ///     The name of the member of the source that this is, the last one of a path. An element of a collection has none, and
+        ///     neither has the projected object itself.
         /// </param>
         /// <param name="Member">
         ///     The member it fills, with the way to that (<c>Order.Buyer</c>); empty for the projected object itself.
@@ -245,7 +249,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     How many nesting levels down it stands. It bounds the recursion (<c>ProjectionMaxDepth</c>) and names the element
         ///     lambda parameter, so nested <c>.Select</c>s do not shadow one another.
         /// </param>
-        private readonly record struct ProjectionPlace(string Source, string Member, int Depth)
+        private readonly record struct ProjectionPlace(string Source, string? Read, string Member, int Depth)
         {
             /// <summary>Whether it is part of another object.</summary>
             public bool IsInside => Member.Length > 0;
@@ -254,7 +258,22 @@ namespace DwarfMapper.Generator.Pipeline
             public string Path => IsInside ? Member + "." : "";
 
             /// <summary>The level its members are read at. The projected object itself is none.</summary>
-            public int OfMembers => IsInside ? Depth + 1 : 0;
+            private int OfMembers => IsInside ? Depth + 1 : 0;
+
+            /// <summary>
+            ///     That of its member <paramref name="member" />, which is given what <paramref name="source" /> says: a member of its
+            ///     source, or a path from it.
+            /// </summary>
+            public ProjectionPlace OfMember(string member, string source)
+            {
+                return new ProjectionPlace(Source + "." + Identifiers.EscapePath(source), source.Substring(source.LastIndexOf('.') + 1), Path + member, OfMembers);
+            }
+
+            /// <summary>That of an element of the collection it is, inside a <c>.Select</c> whose lambda's parameter reads that.</summary>
+            public ProjectionPlace OfElement()
+            {
+                return this with { Source = $"__i{Depth}", Read = null, Depth = Depth + 1 };
+            }
 
             /// <summary>
             ///     A report about one of its members, by the way to that. What a code fix writes, it writes on the method, so it is
@@ -632,10 +651,9 @@ namespace DwarfMapper.Generator.Pipeline
                     req.AllowedNulls[place.Path + tgtName] = false;
                 }
 
-                var srcExprForExplicit = place.Source + "." + Identifiers.EscapePath(srcName);
                 string? Read(ITypeSymbol type)
                 {
-                    return ResolveProjectionExpr(sm, type, srcExprForExplicit, place.OfMembers, req, diagnostics, place.Path + tgtName);
+                    return ResolveProjectionExpr(sm, type, place.OfMember(tgtName, srcName), req, diagnostics);
                 }
 
                 // A parameter's expression goes into the constructor CALL, never into an initializer beside it:
@@ -851,14 +869,7 @@ namespace DwarfMapper.Generator.Pipeline
                         // member is the root's data arriving under another name, so source-coverage must not
                         // then report the root as consumed by nothing.
                         req.Given.Add((target.Name, fm.Root + "." + fm.Leaf));
-                        var flatExpr = ResolveProjectionExpr(
-                            fm.LeafType,
-                            target.Type,
-                            place.Source + "." + Identifiers.EscapePath(fm.Root + "." + fm.Leaf),
-                            place.OfMembers,
-                            req,
-                            diagnostics,
-                            place.Path + target.Name);
+                        var flatExpr = ResolveProjectionExpr(fm.LeafType, target.Type, place.OfMember(target.Name, fm.Root + "." + fm.Leaf), req, diagnostics);
                         if (flatExpr is not null)
                         {
                             result.Add(new ProjectionMemberMap(target.Name, flatExpr));
@@ -906,15 +917,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 req.Given.Add((target.Name, src.Name));
-                var srcAccessExpr = place.Source + "." + Identifiers.Escape(src.Name);
-                var inlineExpr = ResolveProjectionExpr(
-                    src.Type,
-                    target.Type,
-                    srcAccessExpr,
-                    place.OfMembers,
-                    req,
-                    diagnostics,
-                    place.Path + target.Name);
+                var inlineExpr = ResolveProjectionExpr(src.Type, target.Type, place.OfMember(target.Name, src.Name), req, diagnostics);
                 if (inlineExpr is not null)
                 {
                     result.Add(new ProjectionMemberMap(target.Name, inlineExpr));
@@ -971,14 +974,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="srcType">The source type of this leg of the projection.</param>
         /// <param name="tgtType">The destination type this expression must produce.</param>
-        /// <param name="srcExpr">
-        ///     The C# expression that reads the source at this point — <c>__s.Order</c> at the top level, or a
-        ///     <c>.Select</c> lambda parameter such as <c>__i0</c> one level in. Every deeper access is appended
-        ///     to it, so the whole projection is one expression rooted here.
-        /// </param>
-        /// <param name="depth">
-        ///     How many nesting levels down this call is. It bounds the recursion (<c>ProjectionMaxDepth</c>) and
-        ///     names the element lambda parameter, so nested <c>.Select</c>s do not shadow one another.
+        /// <param name="place">
+        ///     Where the value stands: what reads its source, and the member that it fills. That is quoted by every <c>DWARF028</c>
+        ///     raised beneath it, so a refusal deep inside a collection still names the member the reader actually wrote.
         /// </param>
         /// <param name="req">
         ///     The projection method's read-only facts, as <see cref="ProjectionRequest" /> documents them. This is the method that passes it
@@ -989,32 +987,25 @@ namespace DwarfMapper.Generator.Pipeline
         ///     specific reason and returns <see langword="null" />; the caller then drops the whole method rather
         ///     than emit a projection missing a member.
         /// </param>
-        /// <param name="targetMemberName">
-        ///     Name of the TOP-LEVEL destination member this whole expression fills. Quoted by every
-        ///     <c>DWARF028</c> raised beneath it, so a refusal deep inside a nested object still names the member
-        ///     the reader actually wrote.
-        /// </param>
         private static string? ResolveProjectionExpr(
             ITypeSymbol srcType,
             ITypeSymbol tgtType,
-            string srcExpr,
-            int depth,
+            ProjectionPlace place,
             ProjectionRequest req,
-            List<DiagnosticInfo> diagnostics,
-            string targetMemberName)
+            List<DiagnosticInfo> diagnostics)
         {
             // ── Depth guard ───────────────────────────────────────────────────────
-            if (depth > ProjectionMaxDepth)
+            if (place.Depth > ProjectionMaxDepth)
             {
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     $"projection nesting depth exceeded {ProjectionMaxDepth}; split into a runtime mapper");
                 return null;
             }
 
             // ── DWARF113: a union on either side of a differing pair, before any path treats it as a struct ──
-            if (UnionRefusal(srcType, tgtType, targetMemberName, req.Compilation, true) is { } unionMessage)
+            if (UnionRefusal(srcType, tgtType, place.Member, req.Compilation, true) is { } unionMessage)
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnionTypeNotMapped, req.Location, unionMessage));
                 return null;
@@ -1039,22 +1030,15 @@ namespace DwarfMapper.Generator.Pipeline
                     var tgtTypeName = tgtType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                     EmitDwarf028(diagnostics,
                         req.Location,
-                        targetMemberName,
+                        place.Member,
                         $"collection type '{tgtTypeName}' is not translatable in projection (HashSet/ISet/immutable/Dictionary targets are not supported by EF Core)");
                     return null;
                 }
 
                 // Translatable collection: emit .Select(...).ToList()/.ToArray()/lazy
-                var elemParam = $"__i{depth}";
+                var element = place.OfElement();
                 // C4: propagate comparer into element expression resolver.
-                var elemExpr = ResolveProjectionExpr(
-                    srcElem,
-                    tgtElem,
-                    elemParam,
-                    depth + 1,
-                    req,
-                    diagnostics,
-                    targetMemberName);
+                var elemExpr = ResolveProjectionExpr(srcElem, tgtElem, element, req, diagnostics);
                 if (elemExpr is null)
                 {
                     return null; // DWARF028 already emitted
@@ -1063,9 +1047,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // Use fully-qualified Enumerable.Select to avoid needing 'using System.Linq' in generated code.
                 var srcElemFqn = TypeNames.Declared(srcElem);
                 var tgtElemFqn = TypeNames.Declared(tgtElem);
-                var srcItems = IsNullableValue(srcType, out _) ? srcExpr + ".Value" : srcExpr;
+                var srcItems = IsNullableValue(srcType, out _) ? place.Source + ".Value" : place.Source;
                 var selectCall =
-                    $"global::System.Linq.Enumerable.Select<{srcElemFqn}, {tgtElemFqn}>({srcItems}, {elemParam} => {elemExpr})";
+                    $"global::System.Linq.Enumerable.Select<{srcElemFqn}, {tgtElemFqn}>({srcItems}, {element.Source} => {elemExpr})";
                 var collectionExpr = shape.Target switch
                 {
                     CollectionConverter.TargetKind.Array =>
@@ -1092,7 +1076,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // agreeing in an oblivious (`#nullable disable`) context, where BOTH degrade.
                 if (req.Options.NullAsNull && IsNullableReferenceType(tgtType))
                 {
-                    return $"{NullGuardOperand(srcExpr, srcType)} == null ? null : {collectionExpr}";
+                    return $"{NullGuardOperand(place.Source, srcType)} == null ? null : {collectionExpr}";
                 }
 
                 // AsEmpty — the documented default (docs/options.md, `NullCollections`: "Null source collection
@@ -1109,7 +1093,7 @@ namespace DwarfMapper.Generator.Pipeline
                     _ =>
                         $"new global::System.Collections.Generic.List<{tgtElemFqn}>()"
                 };
-                return $"{NullGuardOperand(srcExpr, srcType)} == null ? {emptyExpr} : {collectionExpr}";
+                return $"{NullGuardOperand(place.Source, srcType)} == null ? {emptyExpr} : {collectionExpr}";
             }
 
             // ── Pre-check: Dictionary targets (always non-translatable in projection) ──
@@ -1125,7 +1109,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "Dictionary targets are not translatable in projection; map at runtime");
                 return null;
             }
@@ -1156,7 +1140,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     EmitImplicitConversionDiag(diagnostics,
                         req.Location,
-                        targetMemberName,
+                        place.Member,
                         srcType,
                         tgtType,
                         "cross-category numeric",
@@ -1174,29 +1158,29 @@ namespace DwarfMapper.Generator.Pipeline
                     // A [MapProperty(AllowNull = true)] accepts it for the member it names - for the member's OWN value, because an
                     // element or nested-object access reuses the member's name on its way down, and a statement about the member must
                     // never accept a null inside it.
-                    if (depth == req.Place.OfMembers && req.AllowedNulls.ContainsKey(targetMemberName))
+                    if (place.Read is not null && req.AllowedNulls.ContainsKey(place.Member))
                     {
-                        req.AllowedNulls[targetMemberName] = true;
+                        req.AllowedNulls[place.Member] = true;
                     }
                     else
                     {
                         diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
                             req.Location,
-                            NullSourceLabel(srcExpr.Substring(srcExpr.LastIndexOf('.') + 1).TrimStart('@')),
-                            MemberName: depth == 0 ? targetMemberName : null));
+                            place.Read is { } read ? NullSourceLabel(read) : NullSourceLabel(place.Member, NullSourceKind.CollectionElement),
+                            MemberName: place.Depth == 0 ? place.Member : null));
                     }
 
-                    return srcExpr + "!";
+                    return place.Source + "!";
                 }
 
-                return srcExpr;
+                return place.Source;
             }
 
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
             if (srcType.TypeKind == TypeKind.Enum && tgtType.TypeKind == TypeKind.Enum && req.EnumPolicy.Strategy == EnumStrategy.ByValue)
             {
                 var tgtFqn = TypeNames.Identity(tgtType);
-                return $"({tgtFqn}){srcExpr}";
+                return $"({tgtFqn}){place.Source}";
             }
 
             // ── C6: enum↔integral inline cast (SQL-translatable as a direct cast) ──
@@ -1210,14 +1194,14 @@ namespace DwarfMapper.Generator.Pipeline
                 if (EnumFitsIntegral(srcType, tgtType))
                 {
                     var tgtFqn = TypeNames.Identity(tgtType);
-                    return $"({tgtFqn}){srcExpr}";
+                    return $"({tgtFqn}){place.Source}";
                 }
 
                 // Narrowing / lossy (e.g. enum:long→int, or unsigned-underlying enum:uint→int) — the source
                 // underlying does not fit the target range and a projection can't do a checked cast.
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "enum→integral conversion is narrowing (the enum's underlying type does not fit the target integral type) and cannot be range-checked in a projection; map it at runtime");
                 return null;
             }
@@ -1228,14 +1212,14 @@ namespace DwarfMapper.Generator.Pipeline
                 if (IntegralFitsEnum(srcType, tgtType))
                 {
                     var tgtFqn = TypeNames.Identity(tgtType);
-                    return $"({tgtFqn}){srcExpr}";
+                    return $"({tgtFqn}){place.Source}";
                 }
 
                 // Narrowing / lossy (e.g. long→enum:int, or int→enum:uint sign change) — the source does not
                 // fit the enum's underlying range and a projection can't do a checked cast.
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "integral→enum conversion is narrowing (the source does not fit the enum's underlying type) and cannot be range-checked in a projection; map it at runtime");
                 return null;
             }
@@ -1245,7 +1229,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "enum by-name mapping is not translatable in projection; use EnumStrategy.ByValue or map at runtime");
                 return null;
             }
@@ -1255,7 +1239,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "narrowing numeric conversion is not SQL-translatable (would need CreateChecked); map at runtime or use a widening target type");
                 return null;
             }
@@ -1266,7 +1250,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "string parse/format is not translatable in projection (IParsable/IFormattable); map at runtime");
                 return null;
             }
@@ -1283,19 +1267,19 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.NoImplicitConversion,
                         req.Location,
-                        targetMemberName));
+                        place.Member));
                     return null;
                 }
 
                 // DWARF121, as the runtime resolver's auto-nest arm: an [InlineArray] struct built member by member keeps
                 // element 0 at most (round 37 P-03). One inline array type on both sides was assigned at step 1.
-                if (InlineArrayRefusal(namedSrc, namedTgt, targetMemberName, InlineArrayProjectionRemedy) is { } inlineArrayMessage)
+                if (InlineArrayRefusal(namedSrc, namedTgt, place.Member, InlineArrayProjectionRemedy) is { } inlineArrayMessage)
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, req.Location, inlineArrayMessage));
                     return null;
                 }
 
-                return ResolveProjectionNestedObjectExpr(namedSrc, namedTgt, new ProjectionPlace(srcExpr, targetMemberName, depth), req, diagnostics);
+                return ResolveProjectionNestedObjectExpr(namedSrc, namedTgt, place, req, diagnostics);
             }
 
             // ── Nullable-value source T? → a target that CAN hold null, or one that cannot ───────────────────────
@@ -1312,14 +1296,7 @@ namespace DwarfMapper.Generator.Pipeline
                 if (TryGetNullableCapableTarget(tgtType, out var tgtUnderlying))
                 {
                     // int?→long?: null-preserving ternary: __s.X.HasValue ? (long?)__s.X.Value : null
-                    var innerExpr = ResolveProjectionExpr(
-                        srcUnderlying,
-                        tgtUnderlying,
-                        srcExpr + ".Value",
-                        depth,
-                        req,
-                        diagnostics,
-                        targetMemberName);
+                    var innerExpr = ResolveProjectionExpr(srcUnderlying, tgtUnderlying, place with { Source = place.Source + ".Value" }, req, diagnostics);
                     if (innerExpr is null)
                     {
                         return null;
@@ -1333,10 +1310,10 @@ namespace DwarfMapper.Generator.Pipeline
                     if (IsNullableValue(tgtType, out _))
                     {
                         var tgtNullableFqn = TypeNames.Identity(tgtType);
-                        return $"{srcExpr}.HasValue ? ({tgtNullableFqn}){innerExpr} : null";
+                        return $"{place.Source}.HasValue ? ({tgtNullableFqn}){innerExpr} : null";
                     }
 
-                    return $"{srcExpr}.HasValue ? {innerExpr} : null";
+                    return $"{place.Source}.HasValue ? {innerExpr} : null";
                 }
 
                 // int?→long (non-nullable target): REFUSED. This link needs a null decision, and NullStrategy —
@@ -1351,7 +1328,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // one thing this endpoint cannot express.
                 EmitDwarf028(diagnostics,
                     req.Location,
-                    targetMemberName,
+                    place.Member,
                     "a nullable source mapped to a target that cannot hold null needs a null decision, and " + "NullStrategy is not translatable in projection; make the target nullable, or map this " + "member at runtime");
                 return null;
             }
@@ -1372,11 +1349,9 @@ namespace DwarfMapper.Generator.Pipeline
                 var refInnerExpr = ResolveProjectionExpr(
                     srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
                     refTgtUnderlying,
-                    srcExpr,
-                    depth,
+                    place,
                     req,
-                    diagnostics,
-                    targetMemberName);
+                    diagnostics);
                 if (refInnerExpr is null)
                 {
                     return null;
@@ -1392,13 +1367,13 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // The cast is required here: null and U have no best common type (CS0173).
                 var refTgtNullableFqn = TypeNames.Identity(tgtType);
-                return $"{NullGuardOperand(srcExpr, srcType)} == null ? null : ({refTgtNullableFqn})({refInnerExpr})";
+                return $"{NullGuardOperand(place.Source, srcType)} == null ? null : ({refTgtNullableFqn})({refInnerExpr})";
             }
 
             // ── Fallback: no translatable conversion found ────────────────────────
             EmitDwarf028(diagnostics,
                 req.Location,
-                targetMemberName,
+                place.Member,
                 "no translatable conversion found; map at runtime instead");
             return null;
         }
@@ -1926,15 +1901,13 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 req.Given.Add((param.Name, srcMember.Name));
-                var paramSrcExpr = req.Place.Source + "." + Identifiers.Escape(srcMember.Name);
+                // One level down for the projected object as well, unlike its members: the names of the lambdas' parameters go by it.
                 var paramInlineExpr = ResolveProjectionExpr(
                     srcMember.Type,
                     param.Type,
-                    paramSrcExpr,
-                    req.Place.Depth + 1,
+                    req.Place.OfMember(param.Name, srcMember.Name) with { Depth = req.Place.Depth + 1 },
                     req,
-                    diagnostics,
-                    req.Place.Path + param.Name);
+                    diagnostics);
 
                 if (paramInlineExpr is null)
                 {

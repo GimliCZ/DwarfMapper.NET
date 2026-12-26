@@ -80,7 +80,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Phases.cs::TryHandleAsyncStreamMap"] = 7,
             ["MapperExtractor.Phases.cs::TryHandleSpanMap"] = 7,
             ["MapperExtractor.Phases.cs::TryHandleUpdateIntoMap"] = 7,
-            ["MapperExtractor.Projection.cs::ResolveProjectionExpr"] = 7,
             ["MapperExtractor.Share.cs::TryPlanShare"] = 8,
             ["MapperExtractor.cs::EmitSourceCoverage"] = 9,
             ["MapperExtractor.cs::EmitSourceCoverageFromConsumed"] = 8,
