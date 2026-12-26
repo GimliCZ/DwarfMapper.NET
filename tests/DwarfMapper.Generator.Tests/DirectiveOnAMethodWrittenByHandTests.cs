@@ -108,6 +108,22 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal((where, Said("[MapIgnore(\"Number\")]")), (where, string.Join("|", Reported(member, "[GenerateMap<Town, TownDto>] "))));
         }
 
+        /// <summary>A method without a body is none that the generator writes either: a class that derives from the mapper does.</summary>
+        [Fact]
+        public void It_is_reported_on_an_abstract_method()
+        {
+            Assert.Equal([Said("[MapIgnore(\"Number\")]")],
+                ReportedIn("[DwarfMapper] public abstract partial class M { " + Map + "[MapIgnore(\"Number\")] public abstract TownDto Hand(Town t); }"));
+        }
+
+        /// <summary>It is quoted on one line, without what its author remarked beside it.</summary>
+        [Fact]
+        public void A_remark_inside_the_attribute_is_not_quoted()
+        {
+            Assert.Equal([Said("[MapProperty(\"Name\", \"Name\", AllowNull = true)]")],
+                Reported(Map + "[MapProperty( /* from */ \"Name\", // to\n    \"Name\",\n  AllowNull=true )] private static TownDto Hand(Town t) => new();"));
+        }
+
         /// <summary>A type that hosts its maps has no method that is one.</summary>
         [Fact]
         public void It_is_reported_on_a_method_of_a_type_that_hosts_its_map()

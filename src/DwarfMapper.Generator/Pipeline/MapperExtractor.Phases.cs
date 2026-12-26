@@ -1364,7 +1364,7 @@ namespace DwarfMapper.Generator.Pipeline
                     armParameters[srcFqn] = armParameter;
                 }
 
-                OweSourceCoverage(resolvedArms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
+                NoteHandOver(acc, method, resolvedArms.Select(a => ((string?)a.ConverterMethod, armParameters[TypeNames.Identity(a.Src)])), methodLocation);
 
                 // Sort arms most-derived-first.
                 var sortedArms = SortArmsMostDerivedFirst(resolvedArms, ctx.SemanticModel.Compilation);
@@ -1485,6 +1485,8 @@ namespace DwarfMapper.Generator.Pipeline
                     return;
                 }
 
+                ReportDirectivesOfASingleObject(method, acc.Diagnostics);
+
                 var tlCandidates = CandidatesForAWholePair(decls, ctx.SemanticModel.Compilation, sourceType, targetType);
                 var tlResolved = TryResolveConversion(
                     PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest) with { Place = PairPlace.Whole },
@@ -1519,7 +1521,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return;
                 }
 
-                OweSourceCoverage([tlConverter], ReadIgnoreSources(method), methodLocation, policy, acc);
+                NoteHandOver(acc, method, [(tlConverter, tlParameter)], methodLocation);
 
                 var tlMember = new MemberMap(
                     "",
@@ -1823,17 +1825,12 @@ namespace DwarfMapper.Generator.Pipeline
                     MapEndpointKind.AsyncStream,
                     methodLocation,
                     acc.Diagnostics);
-                if (ReportElementWiseDirectiveGaps(method,
-                        decls,
-                        asSrcElem,
-                        asDstElem,
-                        policy,
-                        asComp,
-                        methodLocation,
-                        acc.Diagnostics))
+                if (RefusesElementsMatchedByName(method, policy, methodLocation, acc.Diagnostics))
                 {
                     return true;
                 }
+
+                ReportClassIgnoresThatDoNotReachElements(method, decls, (asSrcElem, asDstElem), policy, methodLocation, acc.Diagnostics);
 
                 if (!TryResolveConversion(PolicySettings(policy, decls, asComp, asAutoNest).ForElementEndpoint(),
                         asSrcElem,
@@ -1854,7 +1851,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return true; // element pair not mappable → diagnostic already added
                 }
 
-                OweSourceCoverage([asConv], ReadIgnoreSources(method), methodLocation, policy, acc);
+                NoteHandOver(acc, method, [(asConv, asParameter)], methodLocation);
 
                 // Round 29 T2.8, mirroring the span map's own computation (T0.2b) one endpoint over: a
                 // nullable-annotated REFERENCE element (IAsyncEnumerable<C?>) reaching a synthesized object
@@ -2070,7 +2067,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
                 // reports in this window, and this is the one place they all pass through.
-                SettleProjectionNullReports(ReadExplicitMaps(method), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
+                SettleProjectionNullReports(ReadExplicitMaps(method.GetAttributes()), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
 
                 // Source-side completeness for projection. The resolver already knows which source members it
                 // read, so this needed tracking rather than new analysis — it was simply never asked.
@@ -2080,7 +2077,7 @@ namespace DwarfMapper.Generator.Pipeline
                         projSource,
                         projConsumedSources,
                         decls.ClassIgnoreSources,
-                        ReadIgnoreSources(method),
+                        ReadIgnoreSources(method.GetAttributes()),
                         policy,
                         ctx.SemanticModel.Compilation,
                         methodLocation,
@@ -2218,7 +2215,7 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
-                var ofTheMethod = new HashSet<string>(ReadExplicitMaps(method).Select(map => map.Target), StringComparer.Ordinal);
+                var ofTheMethod = new HashSet<string>(ReadExplicitMaps(method.GetAttributes()).Select(map => map.Target), StringComparer.Ordinal);
                 var said = ForAnUpdate(DirectivesOf(decls, method, [], updSrc, updTgt, policy.AllowNonPublic),
                     ofTheMethod,
                     MemberNamedIn(updTgt, comp, policy.AllowNonPublic));
@@ -2326,7 +2323,7 @@ namespace DwarfMapper.Generator.Pipeline
                         updMembers,
                         null,
                         decls.ClassIgnoreSources,
-                        ReadIgnoreSources(method),
+                        ReadIgnoreSources(method.GetAttributes()),
                         policy,
                         comp,
                         methodLocation,
@@ -2384,6 +2381,8 @@ namespace DwarfMapper.Generator.Pipeline
                             methodLocation,
                             mm.TargetName));
                     }
+
+                NoteHandOver(acc, method, updMembers.Select(m => (m.ConverterMethod, m.ConverterParameter)), methodLocation, (updSrc, updTgt));
 
                 var (updBefore, updAfter) = HooksFor(comp, decls, updSrc, updTgt, methodLocation, acc.Diagnostics);
 
@@ -2616,17 +2615,12 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
-                if (ReportElementWiseDirectiveGaps(method,
-                        decls,
-                        spanSrcElem,
-                        spanDstElem,
-                        policy,
-                        spanComp,
-                        methodLocation,
-                        acc.Diagnostics))
+                if (RefusesElementsMatchedByName(method, policy, methodLocation, acc.Diagnostics))
                 {
                     return true;
                 }
+
+                ReportClassIgnoresThatDoNotReachElements(method, decls, (spanSrcElem, spanDstElem), policy, methodLocation, acc.Diagnostics);
 
                 // Round 37 P-03: the resolver refuses an element pair with an [InlineArray] struct (DWARF121), whose object
                 // map reaches element 0 at most. Two inline arrays that the block copy moves whole - they line up, and
@@ -2662,7 +2656,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                OweSourceCoverage([spanConv], ReadIgnoreSources(method), methodLocation, policy, acc);
+                NoteHandOver(acc, method, [(spanConv, spanParameter)], methodLocation);
 
                 // Zero-alloc span map, blit fast path (round 29, T0.2): the proof is the decision, independent
                 // of what the resolver above picked for spanConv (typically a synthesized __DwarfMap_Obj_*
@@ -2853,7 +2847,7 @@ namespace DwarfMapper.Generator.Pipeline
                     members.ByMap,
                     members.ByConstructor,
                     decls.ClassIgnoreSources,
-                    ReadIgnoreSources(method),
+                    ReadIgnoreSources(method.GetAttributes()),
                     policy,
                     ctx.SemanticModel.Compilation,
                     methodLocation,
@@ -3010,7 +3004,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue; // element/shape diagnostic already reported by the recursive call
                     }
 
-                    OweSourceCoverage([gConv], [], genLoc, policy, acc);
+                    NoteHandOver(acc, null, [(gConv, gParameter)], genLoc);
 
                     var gMember = new MemberMap(
                         "",
@@ -3506,13 +3500,13 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // The pairs built so far, without the annotations of their type arguments.
             var built = new HashSet<(string Src, string Tgt)>();
-            var pairs = new Dictionary<string, (ITypeSymbol Src, INamedTypeSymbol Tgt)>(StringComparer.Ordinal);
+            var pairs = new Dictionary<string, (ITypeSymbol Source, INamedTypeSymbol Target, IMethodSymbol? Inside)>(StringComparer.Ordinal);
             while (acc.NestedRegistry.HasPending)
             {
                 ct.ThrowIfCancellationRequested();
 
                 var pending = acc.NestedRegistry.Dequeue();
-                pairs.Add(pending.Name, (pending.Src, pending.Tgt));
+                pairs.Add(pending.Name, (pending.Src, pending.Tgt, acc.NestedRegistry.Inside));
                 var reported = acc.Diagnostics.Count;
 
                 // Round 35 T23: two different C# 15 unions are a case dispatch, which only the Roslyn 5.12 build builds
@@ -3530,98 +3524,12 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            ReportSourceCoverageOwed(ctx.SemanticModel.Compilation, decls, policy, acc, pendingNestedModels, pairs);
-        }
-
-        /// <summary>
-        ///     <c>RequiredMapping = Both</c>: notes that the map being worked out answers for what the maps behind
-        ///     <paramref name="converters" /> leave unread of their source, but for <paramref name="ignoreSources" />, at
-        ///     <paramref name="location" /> (<see cref="ReportSourceCoverageOwed" />).
-        /// </summary>
-        /// <param name="converters">What its elements or arms are converted by; a null for those that need nothing.</param>
-        /// <param name="ignoreSources">The members its own <c>[MapIgnoreSource]</c>s name.</param>
-        /// <param name="location">Where to report.</param>
-        /// <param name="policy">The mapper's options.</param>
-        /// <param name="acc">What the mapper has gathered so far.</param>
-        private static void OweSourceCoverage(
-            IEnumerable<string?> converters,
-            IEnumerable<string> ignoreSources,
-            LocationInfo? location,
-            MapperPolicy policy,
-            MapperAccumulators acc)
-        {
-            if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
-            {
-                acc.SourceCoverageOwed.Add((converters.OfType<string>().ToList(), location, ignoreSources.ToList()));
-            }
-        }
-
-        /// <summary>
-        ///     <c>RequiredMapping = Both</c>: a map that hands its elements or arms to other maps answers for what those leave
-        ///     unread of their source (DWARF039), at any depth of collections and unions.
-        /// </summary>
-        /// <remarks>
-        ///     <para>
-        ///         Not where the pair has a map of its own, declared or generated: the helper maps as that one does, so what it
-        ///         leaves unread was reported there, or accepted. A dispatch is no such map for the arm of its own pair: it
-        ///         reads no member itself.
-        ///     </para>
-        ///     <para>
-        ///         Nor for an object that a member holds: it is asked about where a map is declared for it. Each map that owes
-        ///         an answer gives its own: another one accepting a member unread says nothing about this one.
-        ///     </para>
-        /// </remarks>
-        private static void ReportSourceCoverageOwed(
-            Compilation compilation,
-            MapperDeclarations decls,
-            MapperPolicy policy,
-            MapperAccumulators acc,
-            List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> helpers,
-            Dictionary<string, (ITypeSymbol Src, INamedTypeSymbol Tgt)> pairs)
-        {
-            foreach (var owed in acc.SourceCoverageOwed)
-            {
-                var met = new HashSet<string>(StringComparer.Ordinal);
-                var open = new Queue<string>(owed.Converters);
-                while (open.Count > 0)
-                {
-                    var name = open.Dequeue();
-                    if (!met.Add(name))
-                    {
-                        continue;
-                    }
-
-                    foreach (var edge in acc.NestedRegistry.HelperElementEdges.Where(e => string.Equals(e.HelperName, name, StringComparison.Ordinal)))
-                        open.Enqueue(edge.ElemMethod);
-
-                    foreach (var (helper, _, _) in helpers.Where(h => string.Equals(h.MethodName, name, StringComparison.Ordinal)))
-                    {
-                        var (src, tgt) = pairs[name];
-                        if (IsGeneratedPair(decls, src, tgt) ||
-                            (DeclaredPartialFor(decls, src, tgt) is { } map && DispatchArms(decls.ClassSymbol, map.Name, src).Count == 0))
-                        {
-                            continue;
-                        }
-
-                        if (helper.DerivedTypeArms.Count > 0)
-                        {
-                            foreach (var arm in helper.DerivedTypeArms)
-                                open.Enqueue(arm.ConverterMethod);
-                            continue;
-                        }
-
-                        EmitSourceCoverage(src,
-                            helper.Members,
-                            helper.ConstructorArguments,
-                            decls.ClassIgnoreSources,
-                            owed.IgnoreSources,
-                            policy,
-                            compilation,
-                            owed.Loc,
-                            acc.Diagnostics);
-                    }
-                }
-            }
+            JudgeHandOvers(policy,
+                new BuiltMaps(decls,
+                    acc,
+                    pairs,
+                    pendingNestedModels.ToDictionary(helper => helper.MethodName, helper => helper.Model, StringComparer.Ordinal),
+                    acc.NestedRegistry.HelperElementEdges.ToLookup(edge => edge.HelperName, edge => (edge.ElemMethod, edge.ElemParamTypeFqn), StringComparer.Ordinal)));
         }
 
         /// <summary>

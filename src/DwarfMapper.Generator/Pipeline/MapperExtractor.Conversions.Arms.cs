@@ -1139,6 +1139,7 @@ namespace DwarfMapper.Generator.Pipeline
                     BlockCopyStandsIn(req, srcElem, tgtElem))
                 {
                     converterMethod = CollectionConverter.SynthesizeBlit(synthesized, req.SrcType, srcElem, tgtElem);
+                    req.NestedRegistry.RecordBlockCopy(converterMethod, srcElem, tgtElem);
                     resolved = true;
                     return true;
                 }
@@ -1179,9 +1180,9 @@ namespace DwarfMapper.Generator.Pipeline
                     var tgtIsImmutableArray = collShape.Target == CollectionConverter.TargetKind.ImmutableArray;
                     var srcIsList = CollectionConverter.IsConcreteList(req.SrcType);
                     var srcIsImmutableArray = CollectionConverter.IsImmutableArray(req.SrcType);
-                    var elementBlits = !elemPairKeepsTheLoop &&
-                                       (BlockCopyStandsIn(req, srcElem, tgtElem) ||
-                                        BlittableProof.CanReinterpretEnums(srcElem, tgtElem, req.EnumPolicy.Strategy));
+                    var objectBlits = !elemPairKeepsTheLoop && BlockCopyStandsIn(req, srcElem, tgtElem);
+                    var elementBlits = objectBlits ||
+                                       (!elemPairKeepsTheLoop && BlittableProof.CanReinterpretEnums(srcElem, tgtElem, req.EnumPolicy.Strategy));
 
                     var srcStorage = collShape.SourceIsArray ? CollectionConverter.BlitStorage.Array
                         : srcIsList ? CollectionConverter.BlitStorage.List
@@ -1204,6 +1205,11 @@ namespace DwarfMapper.Generator.Pipeline
                             tgtElem,
                             ss,
                             ts);
+                        if (objectBlits)
+                        {
+                            req.NestedRegistry.RecordBlockCopy(converterMethod, srcElem, tgtElem);
+                        }
+
                         resolved = true;
                         return true;
                     }

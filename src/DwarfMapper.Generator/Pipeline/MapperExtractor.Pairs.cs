@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -499,9 +500,20 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var members = new Lazy<Dictionary<string, ISymbol>>(() =>
                 IgnorableMembers(target, compilation, allowNonPublic, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)));
-            return name => members.Value.ContainsKey(name) || target is not INamedTypeSymbol { InstanceConstructors: var constructors } || !constructors.Any(ctor => ctor.Parameters.Any(p => p.Name == name))
+            return name => members.Value.ContainsKey(name) || !HasAParameterNamed(target, name)
                 ? name
                 : members.Value.Keys.FirstOrDefault(member => StringComparer.OrdinalIgnoreCase.Equals(member, name)) ?? name;
+        }
+
+        /// <summary>Whether a constructor of <paramref name="target" /> has a parameter that is spelled so.</summary>
+        private static bool HasAParameterNamed(ITypeSymbol target, string name)
+        {
+            return ConstructorParametersOf(target).Any(p => p.Name == name);
+        }
+
+        private static IEnumerable<IParameterSymbol> ConstructorParametersOf(ITypeSymbol target)
+        {
+            return target is INamedTypeSymbol named ? named.InstanceConstructors.SelectMany(ctor => ctor.Parameters) : [];
         }
 
         /// <summary>
@@ -531,16 +543,22 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>What stands on a method, and the renames it has <paramref name="inherited" />.</summary>
         private static PairDirectives DirectivesOn(IMethodSymbol method, List<(string Source, string Target, string? Use, bool AllowNull)> inherited)
         {
-            return new PairDirectives(ReadExplicitMaps(method),
-                ReadMapPropertyExtras(method),
-                ReadStringFormats(method),
-                new HashSet<string>(ReadIgnores(method), IgnoreNameComparer),
-                ReadMapValues(method),
-                ReadFlattenRoots(method),
-                ReadReinterpretMembers(method),
-                ReadShareMembers(method),
-                ReadDenseEnumKeys(method),
-                new HashSet<string>(ReadIgnoreSources(method), StringComparer.Ordinal),
+            return DirectivesIn(method.GetAttributes(), inherited);
+        }
+
+        /// <summary>What <paramref name="attributes" /> say of a pair, together with the renames it has <paramref name="inherited" />.</summary>
+        private static PairDirectives DirectivesIn(ImmutableArray<AttributeData> attributes, List<(string Source, string Target, string? Use, bool AllowNull)> inherited)
+        {
+            return new PairDirectives(ReadExplicitMaps(attributes),
+                ReadMapPropertyExtras(attributes),
+                ReadStringFormats(attributes),
+                new HashSet<string>(ReadIgnores(attributes), IgnoreNameComparer),
+                ReadMapValues(attributes),
+                ReadFlattenRoots(attributes),
+                ReadReinterpretMembers(attributes),
+                ReadShareMembers(attributes),
+                ReadDenseEnumKeys(attributes),
+                new HashSet<string>(ReadIgnoreSources(attributes), StringComparer.Ordinal),
                 inherited);
         }
 

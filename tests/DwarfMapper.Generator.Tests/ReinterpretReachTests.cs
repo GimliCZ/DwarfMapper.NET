@@ -64,8 +64,8 @@ namespace DwarfMapper.Generator.Tests
                                                     """,
                 "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("[Reinterpret(\"Data\")] on this mapping method", message, StringComparison.Ordinal);
-            Assert.Contains($"does not reach '{methodName}'", message, StringComparison.Ordinal);
+            Assert.StartsWith($"[Reinterpret(\"Data\")] on '{methodName}' does not reach a 'Src'", message, StringComparison.Ordinal);
+            Assert.Contains("There 'Data' is mapped from 'Data' as if nothing were said of it.", message, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -90,20 +90,16 @@ namespace DwarfMapper.Generator.Tests
                                                   """,
                 "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("has no pair-scoped form", message, StringComparison.Ordinal);
-            Assert.Contains("`partial Dst <Name>(Src s)`", message, StringComparison.Ordinal);
-            Assert.DoesNotContain("Write it PAIR-SCOPED", message, StringComparison.Ordinal);
+            Assert.Contains("[Reinterpret] cannot name a pair: put it on a declared map of the pair, 'partial Dst <Name>(Src source)', instead.", message, StringComparison.Ordinal);
             Assert.DoesNotContain("[Reinterpret<", message, StringComparison.Ordinal);
         }
 
         /// <summary>
-        ///     The tail states where the directive DOES act, and stops at the two endpoints that were measured.
-        ///     Projection is deliberately absent: only the create-map and update-into branches read
-        ///     <c>[Reinterpret]</c>, so a projection honours nothing here either, and <c>D12</c>'s claim that it
-        ///     acted there was false.
+        ///     Where the pair has a declared map already, it is named: that is the one the elements go through, and the one to put the
+        ///     directive on.
         /// </summary>
         [Fact]
-        public void The_tail_claims_the_create_map_and_the_update_into_and_not_projection()
+        public void The_message_names_the_declared_map_where_there_is_one()
         {
             var message = GeneratorAssert.Reports(Types +
                                                   """
@@ -111,16 +107,14 @@ namespace DwarfMapper.Generator.Tests
                                                   [DwarfMapper]
                                                   public partial class M
                                                   {
+                                                      public partial Dst One(Src s);
                                                       [Reinterpret("Data")]
                                                       public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);
                                                   }
                                                   """,
                 "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("honoured at the create-map and update-into endpoints",
-                message,
-                StringComparison.Ordinal);
-            Assert.DoesNotContain("projection", message, StringComparison.Ordinal);
+            Assert.EndsWith("[Reinterpret] cannot name a pair: put it on 'One(Src)' instead.", message, StringComparison.Ordinal);
         }
 
         // ── The remedy, measured rather than asserted ────────────────────────────

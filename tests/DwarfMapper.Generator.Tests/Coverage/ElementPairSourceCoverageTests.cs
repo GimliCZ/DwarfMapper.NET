@@ -6,7 +6,7 @@ using System.Globalization;
 using Xunit;
 
 // A span or async-stream map does not resolve members itself: its ELEMENT pair is resolved by the nested-pair drain, and
-// RequiredMapping = Both's source-coverage check runs for exactly the helpers those endpoints go to (SourceCoverageOwed) -
+// RequiredMapping = Both's source-coverage check runs for exactly the helpers those endpoints go to (HandOver) -
 // never for a genuinely nested member pair, where source coverage has never applied. The match of a drained pair against
 // the owed list had only ever seen a drained pair whose SOURCE matched an owed one; a nested pair over a different source
 // type had not drained beside an owed element pair.

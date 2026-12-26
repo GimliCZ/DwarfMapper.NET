@@ -14,8 +14,8 @@ namespace DwarfMapper.Generator.Tests
     ///     The interesting half is the negative. A class-level <c>[MapIgnore]</c> is class-WIDE and legitimately
     ///     matches nothing on some of the pairs the class declares, so reporting it against every element pair
     ///     would name a pair the caller never wrote about — the objection
-    ///     <c>ReportElementWiseDirectiveGaps</c> already makes in its own comment about class-site
-    ///     <c>[MapProperty]</c>, and which was not applied to <c>[MapIgnore]</c> until these tests existed.
+    ///     <c>ReportClassIgnoresThatDoNotReachElements</c> makes in its own comment, and which was not applied to
+    ///     <c>[MapIgnore]</c> until these tests existed.
     /// </remarks>
     public class ElementWiseDirectiveTests
     {
@@ -205,7 +205,7 @@ namespace DwarfMapper.Generator.Tests
                                  public partial void MapSpan(ReadOnlySpan<Src> src, Span<Dst> dst);
                              }
                              """;
-            Assert.StartsWith("[MapIgnore(\"Id\")] on this mapping method does not reach 'MapSpan'",
+            Assert.StartsWith("[MapIgnore(\"Id\")] on 'MapSpan' does not reach a 'Src': it becomes a 'Dst' through 'One(Src)', which takes its configuration from what stands on it",
                 Assert.Single(GeneratorAssert.Reports(s, "DWARF090")).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
@@ -230,7 +230,7 @@ namespace DwarfMapper.Generator.Tests
                              }
                              """;
             var message = Assert.Single(GeneratorAssert.Reports(s, "DWARF090")).GetMessage(CultureInfo.InvariantCulture);
-            Assert.StartsWith("[MapValue(\"Name\", null)] on this mapping method", message, StringComparison.Ordinal);
+            Assert.StartsWith("[MapValue(\"Name\", null)] on 'MapSpan'", message, StringComparison.Ordinal);
             Assert.Contains("[MapValue<Dst>(\"Name\", null)]", message, StringComparison.Ordinal);
         }
     }

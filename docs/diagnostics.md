@@ -1670,96 +1670,78 @@ member of a `[MapTo]` source it is a destination's, and on a member of another h
 ---
 
 ## dwarf090
-**Member directive is not applied element-wise** · Warning
+**Directive does not reach an object that is mapped here** · Warning
 
-The generalization of [`DWARF077`](#dwarf077), and the same root cause. A **span map** and an **async-stream
-map** resolve no members of their own: they map the *element* pair through a mapper the generator synthesizes
-per `(source, target)`, and that mapper is shared by every route which reaches that pair. So it takes its
-configuration only from directives that **name the pair**. A directive written without a pair scope belongs to
-the declaration it sits on, and never arrives:
+What stands on a mapping method is about the object that the method maps. A directive that names no pair of types holds
+for this one object, and for none that the method hands to another map:
+
+- The map of a **collection**, a **span map** and an **async-stream map** hand on each element.
+- A method with `[MapDerivedType]` hands each object to the map of its own type, and the map of a C# **union** each case.
+- An **update** maps the object it is given itself. An object of the same types that it finds inside that one is made anew,
+  by the map of their pair.
+
+That other map is shared by every route to its pair. It goes by the directives that **name the pair**, and by what stands
+on a method that is declared for the pair. A directive on the first method never arrives there:
 
 <!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
 ```csharp
 [DwarfMapper]
-[MapIgnore("Id")]                                  // DWARF090 — nothing here declares a map of Src to Dst
 public partial class M
 {
-    [MapProperty("Id", "Name")]                    // DWARF090 — dropped element-wise
-    public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);
+    [MapIgnore("Note")]                            // DWARF090 — each Town of the list is mapped with its Note
+    public partial List<TownDto> MapAll(List<Town> towns);
+
+    [MapIgnore("Note")]                            // DWARF090 — holds for an Animal; a Dog is mapped with its Note
+    [MapDerivedType<Dog, DogDto>]
+    [MapDerivedType<Animal, AnimalDto>]
+    public partial AnimalDto Map(Animal animal);
+
+    [MapIgnore("Note")]                            // DWARF090 — holds for `into`; into.Next is made with its Note
+    public partial void Put(Node from, NodeDto into);
 }
 ```
-
-A `[MapIgnore]` on the mapper class does reach the elements where the class declares a map of their pair, by a mapping
-method, a query or a `[GenerateMap]`: it holds for such a pair wherever the pair is met, and nothing is reported.
 
 Left unreported, the same line would leave a member out of one map and let the next one copy it, saying nothing.
 
-The same rule reaches a third directive, `[MapNullSkip]`, for the same reason and with the same remedy. The
-null-skip policy of an element pair comes from the synthesized mapper, so a `[MapNullSkip]` on the span or
-stream method decides nothing at all:
+The message names the pair, says what becomes of the member there, and what to write. A directive is reported once for
+each pair whose objects have what it names and are mapped as if nothing were said of it. Nothing is reported
 
-<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
-```csharp
-[DwarfMapper]
-public partial class M
-{
-    [MapNullSkip]                                  // DWARF090 — the element pair never sees it
-    public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);
-}
-```
+- where the pair has an answer of its own about the member: a directive that names the pair, or one on its declared map.
+  `[MapShare]`, `[Reinterpret]` and `[MapDenseEnumKeys]` say there how a member is copied and not what from, so a plain
+  rename is reported beside them;
+- where the member comes out the same: a `[MapProperty("Id", "Id")]`, or a `[MapNullSkip]` where no source can be null.
 
-Two more directives join it for the same reason — `[MapValue]`, whose constant would reach two overloads of a
-mapper and not the other three, and `[Flatten]`, whose pulled-up members would be left at their defaults
-element-wise:
+A directive that nothing mapped there could go by is reported as well: on the map of a `List<int>`, or with a name that no
+element has.
 
-<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
-```csharp
-[DwarfMapper]
-public partial class M
-{
-    [MapValue("Name", "api-v2")]                   // DWARF090 — the constant never reaches the element pair
-    [Flatten("Child")]                             // DWARF090 — the leaves are never pulled up
-    public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);
-}
-```
+A `[MapIgnore]` on the mapper **class** does reach the elements where the class declares a map of their pair, by a mapping
+method, a query or a `[GenerateMap]`: it holds for such a pair wherever the pair is met, and nothing is reported. For the
+elements of a span map or an async stream whose pair the class does not declare, it is reported.
 
-`[Reinterpret]` joins them, and it is the one with **no pair-scoped twin**. A forced blit is exactly the thing
-a caller reaches for when they are moving elements in bulk, so the two endpoints that drop it are the two
-where it is most expected to apply:
+**Fix:** write the directive in the form that **names the pair**, on the mapper class. It holds wherever the pair is met:
 
-<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
-```csharp
-[DwarfMapper]
-public partial class M
-{
-    [Reinterpret("Data")]                          // DWARF090 — the element pair copies Data element by element
-    public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);
-}
-```
-
-**Fix:** write the directive in its **pair-scoped** form on the mapper class. Those forms *are* matched against
-every synthesized pair, this element pair included, and apply at both endpoints:
-
-| You wrote | Write instead | Result |
+| You wrote on the method | Write instead | Result |
 |---|---|---|
-| `[MapIgnore("Id")]` on the method, or on a class that declares no map of the pair | `[MapIgnore<Dst>("Id")]` on the class | applied |
-| `[MapProperty("Id", "Name")]` on the method | `[MapProperty<Src, Dst>("Id", "Name")]` on the class | applied; also reports `DWARF038`, about the `int → string` conversion the rename produces |
-| `[MapNullSkip(false)]` on the method | `[MapNullSkip<Src, Dst>(false)]` on the class | applied. The value is repeated in the message rather than the bare form quoted back, because copying out a remedy without it would invert the semantics you asked for. `[DwarfMapper(SkipNullSourceMembers = …)]` reaches the element pair too, if the policy is meant to be the whole mapper's |
-| `[MapValue("Name", "api-v2")]` on the method | `[MapValue<Dst>("Name", "api-v2")]` on the class | applied — the constant is assigned in the element map. The written form is echoed rather than normalized, so a `Use =` you wrote comes back as a `Use =` |
-| `[Flatten("Child")]` on the method | `[MapProperty<Src, Dst>("Child.<leaf>", "<leaf>")]` on the class, one per pulled-up leaf | applied. There is **no** `[Flatten<Src, Dst>]`; the dotted source path on the pair-scoped `[MapProperty]` is the form that reaches an element pair, and it names each leaf explicitly rather than pulling up whatever the root happens to carry |
-| `[Reinterpret("Data")]` on the method | the same attribute on a **declared** `partial Dst Map(Src s)` beside it | the emitted loop becomes `d[__i] = Map(s[__i]);` and `Data` is assigned through `__DwarfBlit_…` (`MemoryMarshal.Cast`) instead of a per-element numeric conversion helper. There is no `[Reinterpret<Src, Dst>]` at all: an element-wise map resolves its pair through a **declared** mapping method where the class has one rather than synthesizing a fresh one, so declaring the create map *is* the pair scope here |
+| `[MapIgnore("Id")]`, there or on a class that declares no map of the pair | `[MapIgnore<Dst>("Id")]` on the class | left out of every map that makes a `Dst` |
+| `[MapProperty("Id", "Name")]`, with `Use`, `When`, `NullSubstitute`, `AllowNull` or `KeepDefault` or without | `[MapProperty<Src, Dst>("Id", "Name")]` on the class, with the same arguments | applied; an `int` into a `string` still reports `DWARF038` |
+| `[MapValue("Name", "api-v2")]` | `[MapValue<Dst>("Name", "api-v2")]` on the class | the constant is assigned in the map of the pair |
+| `[MapNullSkip(false)]` | `[MapNullSkip<Src, Dst>(false)]` on the class | applied. `[DwarfMapper(SkipNullSourceMembers = …)]` reaches the pair too, if the policy is meant for the whole mapper |
+| `[Flatten("Child")]` | `[MapProperty<Src, Dst>("Child.<leaf>", "<leaf>")]` on the class, one for each leaf | applied. There is no `[Flatten<Src, Dst>]`: the path names each leaf |
+| `[Reinterpret("Data")]`, `[MapShare("Data")]`, a `StringFormat` | the same on a **declared** map of the pair, `partial Dst Map(Src s)` beside it | no form of these names a pair. Where the class declares a map of the pair, the elements, arms and cases go through that one, and what stands on it holds |
 
-> **Why refused rather than propagated.** For the reason [`DWARF077`](#dwarf077) already states: the
-> synthesized element mapper is keyed by `(source, target)` and shared. Pushing one method's unscoped directive
-> into it would silently re-configure a nested mapping some **other** method owns — a worse defect than the
-> silence, and invisible from the declaration that caused it. The pair-scoped forms exist precisely so the
-> caller can say which pair they mean — and where there is no pair-scoped form, as for `[Reinterpret]`, a
-> declared mapping method for the pair says the same thing.
+If the directive is meant for the method's own object alone, say of the other pair what is true there, and the warning is
+gone: `[MapProperty<Dog, DogDto>("Note", "Note")]` on the class states that a `Dog` is mapped with its `Note`.
+
+> **Why refused rather than propagated.** For the reason [`DWARF077`](#dwarf077) already states: the map of the other
+> pair is one map, shared by every route to the pair. Pushing one method's directive into it would silently re-configure
+> what some **other** method maps — a worse defect than the silence, and invisible from the declaration that caused it.
+> The forms that name the pair exist precisely so the caller can say which pair they mean, and where there is none, a
+> method declared for the pair says the same thing.
 
 > **Why a Warning.** A blocking error suppresses the whole class's emission, so every partial mapping method on
 > it loses its implementing part and this refusal arrives buried under a wall of `CS8795` (see
-> [`DWARF078`](#dwarf078)) — the same reasoning as [`DWARF089`](#dwarf089). The directive is dropped for this
-> endpoint and the rest of the mapper is emitted. Escalate with
+> [`DWARF078`](#dwarf078)) — the same reasoning as [`DWARF089`](#dwarf089). The directive is dropped where it does not
+> reach and the rest of the mapper is emitted. Escalate with
 > `dotnet_diagnostic.DWARF090.severity = error` in a `.globalconfig` where the stricter reading is wanted.
 
 ---
@@ -1814,8 +1796,9 @@ nothing on the next four — so they are reported.
 Several families share this id. Three directives are about the destination the mapper **constructs and
 returns**, so only the create map reads them; one is about a destination that **already exists**, so only the
 update-into reads it; one is read at **both** of the endpoints that resolve destination members one at a
-time, and at neither of the three that do not; and two are about a **copy**, which a query does not make. On a
-method that is **written by hand** no directive is read at all. First the create-map three:
+time, and at neither of the three that do not; and two are about a **copy**, which a query does not make. A method that
+maps no object itself reads none that is about the map of one, and on a method that is **written by hand** no directive
+is read at all. First the create-map three:
 
 <!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
 ```csharp
@@ -1923,6 +1906,19 @@ asymmetry `[MapCollectionKey]` carries above.
 memory of its source. A query is an expression that its provider runs, and it makes each collection anew from what the
 provider reads: there it reads neither. (At a span map and an async stream they are [`DWARF090`](#dwarf090).)
 
+`[FlattenGraph]`, `[MapDenseEnumKeys]` and `[ReverseMap]` are about the map of **one object**. The map of a collection or
+of a C# union maps none itself: it hands on each element or case, so none of the three is read there:
+
+<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
+```csharp
+[DwarfMapper]
+public partial class M
+{
+    [FlattenGraph("Root", "Flat")]                 // DWARF092 — put it on a `partial TreeDto Map(Tree t)`
+    public partial List<TreeDto> MapAll(List<Tree> trees);
+}
+```
+
 A directive is about a map that is **generated**. On a method that is written by hand — a converter, a hook, or a
 partial method whose body you supply — nothing is generated that could go by it:
 
@@ -1943,7 +1939,9 @@ it is reported at the directive itself.
 
 **Fix:** declare the directive at its **home** endpoint over the same pair — a create map for the first three and for
 the two about a copy, an update-into for `[MapCollectionKey]`, and either a create map or an update-into for
-`[MapDenseEnumKeys]`. On a method written by hand, move it to the map it is meant for, or do in the body what it says.
+`[MapDenseEnumKeys]`. On the map of a collection or a union, that is the map of the element or the case it is meant for:
+the collection's map calls the one you declare. On a method written by hand, move it to the map it is meant for, or do in
+the body what it says.
 For the create-map three, at the two **element-wise** endpoints that
 is more than advice: a span or async-stream map resolves its element pair through a **declared** mapping
 method for that pair where one exists, so the create map carrying the directive is what the emitted loop
@@ -2086,10 +2084,12 @@ Directive names match **exactly, including case** — under `[DwarfMapper(CaseIn
 **auto-matching** between source and destination names is case-insensitive, never the binding of a name you
 wrote, so `[MapIgnore("id")]` against a property `Id` excludes nothing and reports this id.
 
-A **method-site** name is judged against that method's own destination type. A **class-site** name is
+A **method-site** name is judged against that method's own destination type, and on a `[MapDerivedType]` dispatch
+against those of its arms as well. On a method that maps no object itself, such as the map of a collection, a name that
+no element has is [`DWARF090`](#dwarf090)'s report, as every other directive there is. A **class-site** name is
 class-wide and judged against **every** pair the class maps — a class-wide ignore that is about one of the
 class's pairs legitimately matches nothing on the others and is not reported. A name matching only a span or
-async-stream **element** pair is [`DWARF090`](#dwarf090)'s report (the directive is dropped element-wise),
+async-stream **element** pair is [`DWARF090`](#dwarf090)'s report (the directive does not reach the elements),
 not this one.
 
 A **pair-scoped** `[MapIgnore<TTarget>("Name")]` whose type argument matches a mapped pair but whose name

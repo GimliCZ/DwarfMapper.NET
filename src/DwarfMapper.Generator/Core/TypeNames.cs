@@ -22,6 +22,13 @@ namespace DwarfMapper.Generator.Core
             SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(
                 SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
+        private static readonly SymbolDisplayFormat TypeArgumentOfAnAttribute = new(
+            typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypes,
+            genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+            miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes |
+                                  SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers |
+                                  SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
+
         /// <summary>
         ///     The type itself, with no annotation at all: the operand of <c>typeof</c>, the key a pair is registered and
         ///     looked up by, and text in a message. <c>Box&lt;string?&gt;</c> and <c>Box&lt;string&gt;</c> are one type to
@@ -82,6 +89,15 @@ namespace DwarfMapper.Generator.Core
         internal static string InAMessage(ITypeSymbol type)
         {
             return type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        }
+
+        /// <summary>
+        ///     The type as a message tells its reader to write it into an attribute: <c>[MapIgnore&lt;Box&lt;string&gt;&gt;("Note")]</c>.
+        ///     A type argument there may contain no <c>string?</c> and no named tuple (CS8970), and a pair is matched without them.
+        /// </summary>
+        internal static string InAnAttribute(ITypeSymbol type)
+        {
+            return type.ToDisplayString(TypeArgumentOfAnAttribute);
         }
     }
 }

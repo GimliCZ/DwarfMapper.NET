@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
@@ -349,10 +350,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     (Source, Target, Use) tuple — also consumed by constructor-argument resolution — is unchanged.
         /// </summary>
         private static List<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>
-            ReadMapPropertyExtras(ISymbol method)
+            ReadMapPropertyExtras(ImmutableArray<AttributeData> attributes)
         {
             var result = new List<(string, bool, TypedConstant, string?, string?, bool)>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
             {
                 if (!KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapPropertyFqn) || attr.ConstructorArguments.Length < 2 || attr.ConstructorArguments[1].Value is not string target)
                 {
@@ -493,10 +494,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     target-name → format-string map. Kept separate from <see cref="ReadMapPropertyExtras" /> because a
         ///     StringFormat can appear with no NullSubstitute/When, which that reader would drop.
         /// </summary>
-        private static Dictionary<string, string> ReadStringFormats(ISymbol method)
+        private static Dictionary<string, string> ReadStringFormats(ImmutableArray<AttributeData> attributes)
         {
             var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
             {
                 if (!KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapPropertyFqn) || attr.ConstructorArguments.Length < 2 || attr.ConstructorArguments[1].Value is not string target)
                 {
@@ -556,8 +557,8 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var fwdExtraTargets =
-                new HashSet<string>(ReadMapPropertyExtras(forward).Select(e => e.Target), StringComparer.Ordinal);
-            foreach (var (a, b, use, _) in ReadExplicitMaps(forward))
+                new HashSet<string>(ReadMapPropertyExtras(forward.GetAttributes()).Select(e => e.Target), StringComparer.Ordinal);
+            foreach (var (a, b, use, _) in ReadExplicitMaps(forward.GetAttributes()))
             {
                 var invertible = use is null && a.IndexOf('.') < 0 && b.IndexOf('.') < 0 && !fwdExtraTargets.Contains(b);
                 if (!invertible)
@@ -576,10 +577,10 @@ namespace DwarfMapper.Generator.Pipeline
             return added;
         }
 
-        private static List<string> ReadFlattenRoots(ISymbol method)
+        private static List<string> ReadFlattenRoots(ImmutableArray<AttributeData> attributes)
         {
             var roots = new List<string>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
                 if (KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.FlattenFqn) && attr.ConstructorArguments.Length == 1)
                 {
                     // A null root names no member, exactly as a name matching none does. It is kept, so the method

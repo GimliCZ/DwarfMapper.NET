@@ -157,7 +157,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Members.cs::ValidateMapValueTarget = 8",
             "MapperExtractor.cs::EmitSourceCoverageFromConsumed = 8",
             "MapperExtractor.cs::JudgeUnscopedIgnores = 9",
-            "MapperExtractor.cs::ReportElementWiseDirectiveGaps = 8",
             "AggregateEmitter.cs::ExtCandidate = 8",
             "ConstructorSelector.cs::Select = 8",
             "DictionaryConverter.cs::TryResolve = 8",

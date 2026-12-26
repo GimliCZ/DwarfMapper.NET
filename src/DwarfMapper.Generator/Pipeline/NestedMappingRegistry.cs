@@ -98,6 +98,9 @@ namespace DwarfMapper.Generator.Pipeline
 
         private readonly List<(string NodeHelper, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
 
+        // The pair of each helper that copies a collection of structs as one block of memory: no map of the pair stands behind it.
+        private readonly Dictionary<string, (ITypeSymbol Source, ITypeSymbol Target)> _blockCopies = new(StringComparer.Ordinal);
+
         // The flat-node helpers of each [FlattenGraph] walk.
         private readonly Dictionary<string, IReadOnlyList<string>> _nodeHelpersOfWalk = new(StringComparer.Ordinal);
 
@@ -551,6 +554,21 @@ namespace DwarfMapper.Generator.Pipeline
         public void RecordHelperElementEdge(string helperName, string elemMethod, string? elemParamTypeFqn)
         {
             _helperElementEdges.Add((helperName, elemMethod, elemParamTypeFqn));
+        }
+
+        /// <summary>
+        ///     Records that the elements which <paramref name="helperName" /> hands over are objects, a <paramref name="target" /> for each
+        ///     <paramref name="source" />, though it calls nothing for them: it copies the block of memory they lie in.
+        /// </summary>
+        public void RecordBlockCopy(string helperName, ITypeSymbol source, ITypeSymbol target)
+        {
+            _blockCopies[helperName] = (source, target);
+        }
+
+        /// <summary>The pair of the elements that <paramref name="helperName" /> copies as a block (<see cref="RecordBlockCopy" />), if it does.</summary>
+        public (ITypeSymbol Source, ITypeSymbol Target)? BlockCopyOf(string helperName)
+        {
+            return _blockCopies.TryGetValue(helperName, out var pair) ? pair : null;
         }
 
         // ── Name synthesis ────────────────────────────────────────────────────────

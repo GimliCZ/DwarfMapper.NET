@@ -458,8 +458,8 @@ namespace DwarfMapper.Generator.Pipeline
             var ofTheQuery = new HashSet<string>(StringComparer.Ordinal);
             if (req.Query is { } query)
             {
-                ofTheQuery.UnionWith(ReadExplicitMaps(query).Select(map => map.Target));
-                ofTheQuery.UnionWith(ReadMapValues(query).Select(value => value.Target));
+                ofTheQuery.UnionWith(ReadExplicitMaps(query.GetAttributes()).Select(map => map.Target));
+                ofTheQuery.UnionWith(ReadMapValues(query.GetAttributes()).Select(value => value.Target));
             }
 
             void RefuseWhatIsAsked(string member, string reason, string directive)
@@ -895,7 +895,7 @@ namespace DwarfMapper.Generator.Pipeline
                         location,
                         place.Path + target.Name,
                         "SkipNullSourceMembers is not translatable in projection (an object initializer always " + "assigns, so a null source would overwrite the target's default instead of keeping it); " +
-                        "map this member at runtime, or drop the option for this mapper" + OrOnAQuery(req.Query is { } speaker && ReadMapNullSkip(speaker) is not null, "[MapNullSkip(false)]"));
+                        "map this member at runtime, or drop the option for this mapper" + OrOnAQuery(req.Query is { } speaker && ReadMapNullSkip(speaker.GetAttributes()) is not null, "[MapNullSkip(false)]"));
                     continue;
                 }
 
@@ -1723,7 +1723,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var query = queries.FirstOrDefault();
             var map = maps.FirstOrDefault();
-            var skipsNulls = (query is null ? null : ReadMapNullSkip(query)) ?? ResolveNullSkip(req.Decls.PairNullSkips, map, srcType, tgtType, req.SkipsNulls);
+            var skipsNulls = (query is null ? null : ReadMapNullSkip(query.GetAttributes())) ?? ResolveNullSkip(req.Decls.PairNullSkips, map, srcType, tgtType, req.SkipsNulls);
 
             req.Pairs[pair] = true;
             var start = diagnostics.Count;

@@ -296,6 +296,8 @@ namespace DwarfMapper.Generator.Tests.Contracts
             // UnhonouredButLoudCellCeiling's population (re-measured 14, unchanged), and a diagnostic prescribed
             // for a cell nobody measured as a divergence is how a message comes to claim an endpoint it has not
             // been run against. The message therefore names the create map and the update-into and stops there.
+            // Closed 2026-12-26 (round 37), after it was measured: a query makes no copy that [Reinterpret] or [MapShare] could be
+            // about, so both are DWARF092 there and the two cells read Refused.
 
             // D13 closed 2026-08-17 (task A9a), the third directive on the same DWARF092 gate. All four cells
             // read Refused. Its evidence held on the substance — the four silences are real, measured — and was

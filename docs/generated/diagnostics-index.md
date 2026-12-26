@@ -94,7 +94,7 @@ severity a project sees.
 | `DWARF087` | Error | Duplicate [FlattenGraph] destination collection |
 | `DWARF088` | Error | Member-placement directive written on a mapper |
 | `DWARF089` | Warning | Directive on a co-located host member cannot be applied |
-| `DWARF090` | Warning | Member directive is not applied element-wise |
+| `DWARF090` | Warning | Directive does not reach an object that is mapped here |
 | `DWARF091` | Warning | Mapping hook on a partial method with no body |
 | `DWARF092` | Warning | Directive is not read where it stands |
 | `DWARF093` | Warning | [GenerateWrapperMap] has no declared pair to expand |

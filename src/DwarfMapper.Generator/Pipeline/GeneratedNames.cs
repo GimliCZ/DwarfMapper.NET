@@ -176,8 +176,13 @@ namespace DwarfMapper.Generator.Pipeline
         public static bool CopiesACollection(string? name)
         {
             return name is not null &&
-                   (name.StartsWith(Blit, StringComparison.Ordinal) || name.StartsWith(BlitList, StringComparison.Ordinal) ||
-                    name.StartsWith(Widen, StringComparison.Ordinal) || name.StartsWith(WidenList, StringComparison.Ordinal));
+                   (CopiesABlock(name) || name.StartsWith(Widen, StringComparison.Ordinal) || name.StartsWith(WidenList, StringComparison.Ordinal));
+        }
+
+        /// <summary>Whether <paramref name="name" /> is a helper that copies the memory of a collection's elements as one block.</summary>
+        public static bool CopiesABlock(string name)
+        {
+            return name.StartsWith(Blit, StringComparison.Ordinal) || name.StartsWith(BlitList, StringComparison.Ordinal);
         }
 
         /// <summary>

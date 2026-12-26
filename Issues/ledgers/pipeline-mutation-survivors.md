@@ -95,6 +95,11 @@ writing. Three lemmas are shared and stated once:
 
 ### `ApplySkipNullSourceMembers`
 
+*Retired 2026-12-26:* round 37 removed the conditions that the proofs below are about, for the reason the proofs give: none of them
+decided anything. The third operator of the chain was no longer the one adjudicated here (a `NullSubstitute` came between on
+2026-12-14), and was killable. The text stands as it was, since the entries further down rest on lemma L1. See
+`equivalent-mutants.md`, "Rows retired on 2026-12-26".
+
 **`acc.Result.Count > 0` → `>= 0`** (line 37, Equality) — *proven*. With `>= 0` the block also runs on an
 empty member list: it builds `srcTypeByName` and `deferrableTargets` and iterates zero members. Nothing is
 added, changed or reported; the two forms differ only in an allocation.
@@ -134,7 +139,7 @@ still adds a `MemberMap` (`TryFormatConstant` leaves `literal = ""`; the Use= ar
 `Escape(mv.Use) + "()"`). Both diagnostics are Errors, and an Error withholds the mapper's entire emission —
 the mechanism has its own diagnostic, DWARF078 ("No code was generated for mapper 'M' because it has
 unresolved DwarfMapper errors"), so the member is never emitted. Every pass that reads `acc.Result`
-afterwards produces nothing from it: `ApplySkipNullSourceMembers` skips it (`ValueExpression` non-null), the
+afterwards produces nothing from it: `ApplySkipNullSourceMembers` finds no source member named `""` (L1), the
 DWARF070 report needs `NullRefIntoNonNullable`, source coverage's `AddConsumed` ignores `""`, and the dense
 post-pass reads only members a validated directive names — and `ValidateDenseEnumDirectives` refuses a
 directive beside a `[MapValue]`. Weaker because it rests on the error-suppresses-emission invariant rather
@@ -144,7 +149,7 @@ dense post-pass and `ValidateDenseEnumDirectives` are gone. `ReportCopiesOfNothi
 
 **`""` → `"Stryker was here!"` as the constant member's `SourceName`** (line 156, String) and **the same on
 the Use= member** (line 174, String) — *proven.* Consumers of `SourceName` for a member whose
-`ValueExpression` is set: `ApplySkipNullSourceMembers` — `c` holds, `continue`; the DWARF070 report (line
+`ValueExpression` is set: `ApplySkipNullSourceMembers` — finds no source member of that name (L1); the DWARF070 report (line
 430 of `Members.cs`) — gated on `NullRefIntoNonNullable`, false here; `AddConsumed` (line 1820 of
 `MapperExtractor.cs`) — adds the string to the consumed set, and `ReportUnconsumed` iterates SOURCE members,
 which "Stryker was here!" is not an identifier of; `AddPlanLine` (`MapEmitter.cs` line 126) and
@@ -203,8 +208,7 @@ no longer exists. See `equivalent-mutants.md`, "Rows retired on 2026-09-13".
 **`""` → `"Stryker was here!"` as the extra-parameter member's `SourceName`** (line 731, String) — *proven.*
 The member carries `SourceAccessExpression`, and every consumer prefers it: the DWARF070 report (`Members.cs`
 line 430, `SourceAccessExpression ?? SourceName`), `AddPlanLine`, `AppendValueExpression` (line 1459), and
-the ThrowIfNull message (line 1536). `ApplySkipNullSourceMembers` no longer `continue`s on `a`, but falls
-through to a lookup that fails by L1. `AddConsumed`/`ReportUnconsumed`: as for the MapValue rows. Equal.
+the ThrowIfNull message (line 1536). `ApplySkipNullSourceMembers` looks the name up, which fails by L1. `AddConsumed`/`ReportUnconsumed`: as for the MapValue rows. Equal.
 
 ## Left open, on purpose
 

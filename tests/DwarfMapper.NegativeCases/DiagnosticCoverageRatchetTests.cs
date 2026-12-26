@@ -37,12 +37,13 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-26 (55 entries: the 78 ids
-        ///     of 2026-08-12 minus the twenty-three retired by gained cases and deletions since — the latest being
-        ///     DWARF003, DWARF039 and DWARF056, which round 37 made silent routes report). Shrink-only: lower it in the same
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-26 (54 entries: the 78 ids
+        ///     of 2026-08-12 minus the twenty-four retired by gained cases and deletions since — the latest being
+        ///     DWARF003, DWARF039 and DWARF056, which round 37 made silent routes report, and DWARF065, which an update that
+        ///     DWARF090 is about reports as well). Shrink-only: lower it in the same
         ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 55;
+        private const int PredatesThisProjectPin = 54;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -96,7 +97,7 @@ namespace DwarfMapper.NegativeCases
             // DWARF064 removed: it now has a case AND a _Remedy sibling proving the remedy its message
             // names actually silences it. That pairing is why the exemption could be lifted — the remedy
             // was inert until the ignore-source set was threaded into the shadow check.
-            "DWARF065", "DWARF066", "DWARF067",
+            "DWARF066", "DWARF067",
             // DWARF070 removed: round 29 task 2.7 fix round 1 gave it a case, because it stopped being a
             // statement about a source MEMBER only. It now fires for a Phase 5 mapping PARAMETER too, and the
             // case pins the wording that shape needs — the two remedies the member spelling offers cannot

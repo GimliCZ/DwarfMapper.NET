@@ -819,10 +819,8 @@ namespace DwarfMapper.Generator.Tests
 
             var message = Assert.Single(diagnostic).GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("[MapShare(\"Items\")]", message, StringComparison.Ordinal);
-            Assert.Contains("MapSpan", message, StringComparison.Ordinal);
-            Assert.Contains("does not reach", message, StringComparison.Ordinal);
-            Assert.Contains("DECLARED create map", message, StringComparison.Ordinal);
+            Assert.StartsWith("[MapShare(nameof(Dst.Items))] on 'MapSpan' does not reach a 'Src': it becomes a 'Dst' through 'Map(Src)'", message, StringComparison.Ordinal);
+            Assert.EndsWith("[MapShare] cannot name a pair: put it on 'Map(Src)' instead.", message, StringComparison.Ordinal);
         }
 
         /// <summary>

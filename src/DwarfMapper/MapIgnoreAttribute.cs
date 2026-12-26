@@ -11,6 +11,9 @@ namespace DwarfMapper
     ///             On a <b>mapping method or class</b> (class model): <c>[MapIgnore(destination)]</c> excludes
     ///             that destination from completeness checking (silences <c>DWARF001</c>). A member that a constructor
     ///             parameter sets is left to the parameter's default; without a default it is <c>DWARF079</c>.
+    ///             On a method it holds for the object that the method maps. One that the method hands to another map (an
+    ///             element of a collection, a <c>[MapDerivedType]</c> arm of another pair) goes by
+    ///             <see cref="MapIgnoreAttribute{TTarget}" />; <c>DWARF090</c> reports it.
     ///         </item>
     ///         <item>
     ///             On a <b>source member</b> (the <c>[MapTo]</c> registry): <c>[MapIgnore]</c> never reads the

@@ -91,37 +91,13 @@ namespace DwarfMapper.Generator.Pipeline
             MemberRequest req,
             MemberLookups lookups,
             MemberAccumulators acc){
-            if (req.Options.SkipNullSourceMembers && acc.Result.Count > 0)
+            if (req.Options.SkipNullSourceMembers)
             {
-                var srcTypeByName = new Dictionary<string, ITypeSymbol>(lookups.Comparer);
-                foreach (var (sName, sType) in ReadableMembers(req.SourceType, req.Compilation, req.Options.AllowNonPublic))
-                    srcTypeByName[sName] = sType;
-
-                var deferrableTargets = new HashSet<string>(MemberFacts.Writable(req.TargetType, req.Compilation, req.Options.AllowNonPublic)
-                    .Where(m => m.Symbol is not IPropertySymbol { SetMethod.IsInitOnly: true } &&
-                                (req.RequiredMembersAlreadySatisfied || m.Symbol is not (IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })))
-                    .Select(m => m.Name), StringComparer.Ordinal);
-
+                var sourceWhoseNullIsSkipped = SourceWhoseNullIsSkipped((req.SourceType, req.TargetType), req.Compilation, req.Options.AllowNonPublic, lookups.Comparer, req.RequiredMembersAlreadySatisfied);
                 for (var i = 0; i < acc.Result.Count; i++)
                 {
                     var m = acc.Result[i];
-                    // [MapProperty(NullSubstitute = …)] names this one member and says what a null becomes there: the
-                    // more specific statement, so it decides, as a When= or [MapValue] member does (owner ruling
-                    // 2026-12-06). Guarded, `if (a.X is not null) t.X = a.X ?? "n/a";` could never apply the substitute
-                    // and kept the destination's value without a word (NullSubstituteUnderNullSkipTests).
-                    if (string.IsNullOrEmpty(m.SourceName) ||
-                        m.SourceName.IndexOf('.') >= 0 ||
-                        m.ValueExpression is not null ||
-                        m.NullSubstituteLiteral is not null ||
-                        m.UnflattenIntermediateFqn is not null ||
-                        m.WhenPredicate is not null ||
-                        m.SkipIfSourceNull ||
-                        !deferrableTargets.Contains(m.TargetName))
-                    {
-                        continue;
-                    }
-
-                    if (IsNullCapableSourceMember(srcTypeByName, m.SourceName))
+                    if (sourceWhoseNullIsSkipped(m) is { } type)
                         // The emitter now guards this with `if (src.X is not null) dst.X = …;`, so inside that
                         // guard flow analysis already proves non-null: no CS8601, hence no '!' and no DWARF070.
                         // SkipNullSourceMembers IS the fix DWARF070 would have told them to apply.
@@ -129,12 +105,51 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Result[i] = m with
                         {
                             SkipIfSourceNull = true,
-                            SourceGuardsOnDefault = ImmutabilityProof.GuardsOnDefault(Unwrapped(srcTypeByName[m.SourceName])),
+                            SourceGuardsOnDefault = ImmutabilityProof.GuardsOnDefault(Unwrapped(type)),
                             NullRefIntoNonNullable = false
                         };
                     }
                 }
             }
+        }
+
+        /// <summary>
+        ///     Answers for a member of a map which type it reads where SkipNullSourceMembers would skip a null of it, and
+        ///     <see langword="null" /> where the option leaves the member as it is.
+        /// </summary>
+        /// <param name="pair">The types of the map.</param>
+        /// <param name="compilation">The compilation the members are looked up in.</param>
+        /// <param name="allowNonPublic">The mapper's option of that name.</param>
+        /// <param name="comparer">What the names of the source's members are compared by.</param>
+        /// <param name="requiredMembersAreSet">Whether the required members of the target have their value already, so that one can keep it.</param>
+        private static Func<MemberMap, ITypeSymbol?> SourceWhoseNullIsSkipped(
+            (ITypeSymbol Source, ITypeSymbol Target) pair,
+            Compilation compilation,
+            bool allowNonPublic,
+            StringComparer comparer,
+            bool requiredMembersAreSet)
+        {
+            var srcTypeByName = new Dictionary<string, ITypeSymbol>(comparer);
+            foreach (var (sName, sType) in ReadableMembers(pair.Source, compilation, allowNonPublic))
+                srcTypeByName[sName] = sType;
+
+            var deferrableTargets = new HashSet<string>(MemberFacts.Writable(pair.Target, compilation, allowNonPublic)
+                .Where(m => m.Symbol is not IPropertySymbol { SetMethod.IsInitOnly: true } &&
+                            (requiredMembersAreSet || m.Symbol is not (IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })))
+                .Select(m => m.Name), StringComparer.Ordinal);
+
+            // [MapProperty(NullSubstitute = …)] names this one member and says what a null becomes there: the
+            // more specific statement, so it decides, as a When= or [MapValue] member does (owner ruling
+            // 2026-12-06). Guarded, `if (a.X is not null) t.X = a.X ?? "n/a";` could never apply the substitute
+            // and kept the destination's value without a word (NullSubstituteUnderNullSkipTests).
+            // A value and a path of the source are looked up like any name, and no member of the source has theirs. Nor is a
+            // path into the target the name of one of its members.
+            return m => m.NullSubstituteLiteral is null &&
+                        m.WhenPredicate is null &&
+                        deferrableTargets.Contains(m.TargetName) &&
+                        IsNullCapableSourceMember(srcTypeByName, m.SourceName)
+                ? srcTypeByName[m.SourceName]
+                : null;
         }
 
         /// <summary>

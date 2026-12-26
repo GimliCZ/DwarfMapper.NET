@@ -212,7 +212,7 @@ namespace DwarfMapper.Generator.Tests
                                                      """,
                 "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("[Flatten(\"Child\")] on this mapping method", diagnostic, StringComparison.Ordinal);
+            Assert.Contains("[Flatten(\"Child\")] on 'MapSpan'", diagnostic, StringComparison.Ordinal);
             Assert.Contains("[MapProperty<Src, Dst>(\"Child.<leaf>\", \"<leaf>\")]",
                 diagnostic,
                 StringComparison.Ordinal);
@@ -246,7 +246,7 @@ namespace DwarfMapper.Generator.Tests
                                                      """,
                 "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("[MapValue(\"Name\", \"probe\")] on this mapping method",
+            Assert.Contains("[MapValue(\"Name\", \"probe\")] on 'MapSpan'",
                 diagnostic,
                 StringComparison.Ordinal);
             Assert.Contains("[MapValue<Dst>(\"Name\", \"probe\")]", diagnostic, StringComparison.Ordinal);
@@ -286,29 +286,23 @@ namespace DwarfMapper.Generator.Tests
                                                            """,
                     "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-                Assert.Contains(written + " on this mapping method", diagnostic, StringComparison.Ordinal);
+                Assert.Contains(written + " on 'MapSpan'", diagnostic, StringComparison.Ordinal);
                 Assert.Contains(expected, diagnostic, StringComparison.Ordinal);
 
-                // Projection now REACHES this directive (D9 closed): a constant becomes a literal in the SELECT,
-                // and only the Use= form is refused there. The one thing this tail must never do is misstate an
-                // endpoint, which it has done in both directions on this branch — so the pin runs both ways, and
-                // the stale "silent at projection" sentence is asserted absent rather than merely not asserted.
-                Assert.Contains("create-map, update-into and projection endpoints",
-                    diagnostic,
-                    StringComparison.Ordinal);
-                Assert.DoesNotContain("silent at projection", diagnostic, StringComparison.Ordinal);
+                // It says nothing about any other endpoint. It used to, and had been wrong about the query in both
+                // directions; what holds elsewhere is no help here.
+                Assert.DoesNotContain("projection", diagnostic, StringComparison.Ordinal);
             }
         }
 
         // ── Malformed input reaches neither the model nor a message ──────────────
 
         [Fact]
-        public void A_null_directive_argument_is_reported_as_the_empty_name_and_never_rendered_as_null()
+        public void A_null_directive_argument_is_reported_as_the_empty_name_and_quoted_as_it_is_written()
         {
             // ReadFlattenRoots and ReadMapValues read a null name as the empty name (round 34 B, as d474e9f and
-            // fc58fb0 did for the pair-scoped readers), and the gate calls those readers rather than re-parsing. So
-            // the element-wise gate sees exactly what it sees for "", and no message renders the argument as null,
-            // which is what the old skip was protecting.
+            // fc58fb0 did for the pair-scoped readers), and the report asks those readers rather than re-parsing. So
+            // it says of null exactly what it says of "": that nothing has it. The quotation is what stands there.
             static string Source(string name) => Flat + $$"""
 
                                                           [DwarfMapper]
@@ -329,22 +323,24 @@ namespace DwarfMapper.Generator.Tests
 
             var withNull = Reports(Source("null"));
 
-            Assert.Equal(Reports(Source("\"\"")), withNull);
-            Assert.NotEmpty(withNull);
-            Assert.DoesNotContain(withNull, m => m.Contains("(null", StringComparison.Ordinal));
+            Assert.Equal(Reports(Source("\"\"")).Select(m => m.Replace("(\"\")", "(null)", StringComparison.Ordinal)), withNull);
+            Assert.Equal(
+            [
+                "DWARF090: [Flatten(null)] on 'MapSpan' does not reach anything: no object that is mapped there has what it names. Fix the name or remove it.",
+                "DWARF090: [MapValue(null)] on 'MapSpan' does not reach anything: no object that is mapped there has what it names. Fix the name or remove it."
+            ], withNull);
             GeneratorAssert.CompilesClean(Source("null"));
         }
 
         [Theory]
         [InlineData("new[] { 1 }")]
         [InlineData("typeof(Src)")]
-        public void A_constant_this_library_cannot_render_falls_back_to_the_bare_form_and_never_to_null(string arg)
+        public void A_constant_this_library_cannot_render_is_quoted_as_it_is_written_and_never_as_null(string arg)
         {
-            // TypedConstant.Value THROWS for an array kind and answers an ITypeSymbol for a typeof — so the
-            // element-wise arm's own rule ("echo what was written") had two ways to break it: crash the
-            // generator, or silently print `null` beside a target the caller never wrote null for. Neither is a
-            // rendering; both are the arm quoting something other than the source. The bare form is honest —
-            // the target is still named, and the constant is left out rather than invented.
+            // TypedConstant.Value THROWS for an array kind and answers an ITypeSymbol for a typeof — so a report that
+            // quotes the constant's VALUE had two ways to go wrong: crash the generator, or silently print `null`
+            // beside a target the caller never wrote null for. What is quoted is the text of the attribute, so there is
+            // nothing to render, and the remedy repeats it.
             var diagnostic = GeneratorAssert.Reports(Flat +
                                                      $$"""
 
@@ -357,8 +353,8 @@ namespace DwarfMapper.Generator.Tests
                                                        """,
                 "DWARF090")[0].GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("[MapValue(\"Name\")] on this mapping method", diagnostic, StringComparison.Ordinal);
-            Assert.Contains("[MapValue<Dst>(\"Name\")]", diagnostic, StringComparison.Ordinal);
+            Assert.Contains($"[MapValue(\"Name\", {arg})] on 'MapSpan'", diagnostic, StringComparison.Ordinal);
+            Assert.Contains($"[MapValue<Dst>(\"Name\", {arg})]", diagnostic, StringComparison.Ordinal);
             Assert.DoesNotContain("null", diagnostic, StringComparison.Ordinal);
         }
 

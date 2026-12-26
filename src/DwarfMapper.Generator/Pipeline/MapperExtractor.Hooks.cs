@@ -279,8 +279,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, DerivedTypeArm arm)
         {
-            return maps.FirstOrDefault(map => string.Equals(map.MethodName, arm.ConverterMethod, StringComparison.Ordinal) &&
-                                              (arm.ConverterParameter is null || string.Equals(map.ParameterTypeFullName, arm.ConverterParameter.TypeFqn, StringComparison.Ordinal)) &&
+            return MapCalled(maps, arm.ConverterMethod, arm.ConverterParameter?.TypeFqn);
+        }
+
+        /// <summary>The map that a call of <paramref name="name" /> leads to, by the type it <paramref name="takes" /> where that is known.</summary>
+        private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, string name, string? takes)
+        {
+            return maps.FirstOrDefault(map => string.Equals(map.MethodName, name, StringComparison.Ordinal) &&
+                                              (takes is null || string.Equals(map.ParameterTypeFullName, takes, StringComparison.Ordinal)) &&
                                               TakesItsSourceAlone(map));
         }
 

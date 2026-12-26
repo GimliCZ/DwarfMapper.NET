@@ -51,8 +51,10 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // retired on 2026-09-26".
         // Round 37 (2026-12-23): 61 -> 57 rows and 64 -> 60 mutants. Four pipeline rows of ResolveExplicitMaps are retired with
         // the expressions they adjudicated. Section "Rows retired on 2026-12-23" in the ledger.
-        private const int PinnedEntryRows = 57;
-        private const int PinnedTotalOccurrences = 60;
+        // Round 37 (2026-12-26): 57 -> 52 rows and 60 -> 55 mutants. The five pipeline rows of ApplySkipNullSourceMembers are
+        // retired with the conditions they adjudicated, which decided nothing; the ledger's retirement section has the case.
+        private const int PinnedEntryRows = 52;
+        private const int PinnedTotalOccurrences = 55;
 
         // ── R3: adjudications are counted categories with proofs ──────────────────
 
@@ -130,7 +132,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // 2026-12-23: four ResolveExplicitMaps rows are retired, 15 -> 11. Round 37 gave a constructor's argument and a
             // member one function for what a [MapProperty] says about its value, and the adjudicated expressions (two
             // lookup-and-test guards, the helper snapshot, the predicate loop's break) went with the inline copies.
-            ["pipeline|proven-equivalent"] = 11
+            // 2026-12-26: the five ApplySkipNullSourceMembers rows are retired, 11 -> 6. The proofs said that the conditions
+            // decide nothing, so round 37 removed them. One of the five had been killable since 2026-12-14.
+            ["pipeline|proven-equivalent"] = 6
         };
 
         // ── shared ────────────────────────────────────────────────────────────────

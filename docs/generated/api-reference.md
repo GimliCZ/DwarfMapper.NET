@@ -284,7 +284,7 @@ _No public settable surface._
 
 ### attribute `MapIgnoreAttribute`
 
-Excludes a member from mapping. Three placements: On a mapping method or class (class model): [MapIgnore(destination)] excludes that destination from completeness checking (silences DWARF001). A member that a constructor parameter sets is left to the parameter's default; without a default it is DWARF079. On a source member (the [MapTo] registry): [MapIgnore] never reads the annotated member. Stack with MapPropertyAttribute for per-target map/ignore (positional). On a member of a type that hosts its own map ([GenerateMap] on the destination type): [MapIgnore] never assigns the annotated member. It holds for a host that inherits the member as well.
+Excludes a member from mapping. Three placements: On a mapping method or class (class model): [MapIgnore(destination)] excludes that destination from completeness checking (silences DWARF001). A member that a constructor parameter sets is left to the parameter's default; without a default it is DWARF079. On a method it holds for the object that the method maps. One that the method hands to another map (an element of a collection, a [MapDerivedType] arm of another pair) goes by MapIgnoreAttribute; DWARF090 reports it. On a source member (the [MapTo] registry): [MapIgnore] never reads the annotated member. Stack with MapPropertyAttribute for per-target map/ignore (positional). On a member of a type that hosts its own map ([GenerateMap] on the destination type): [MapIgnore] never assigns the annotated member. It holds for a host that inherits the member as well.
 
 | Member | Type | Default | Summary |
 |---|---|---|---|

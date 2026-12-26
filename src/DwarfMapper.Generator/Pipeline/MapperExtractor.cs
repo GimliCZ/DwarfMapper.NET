@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -194,8 +195,8 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            var classIgnores = ReadIgnores(classSymbol).ToList();
-            var classIgnoreSources = ReadIgnoreSources(classSymbol).ToList();
+            var classIgnores = ReadIgnores(classSymbol.GetAttributes()).ToList();
+            var classIgnoreSources = ReadIgnoreSources(classSymbol.GetAttributes()).ToList();
             // DWARF095 (B20) bookkeeping: which CLASS-level unscoped ignore names matched a destination member of
             // at least one pair this class maps (see JudgeUnscopedIgnores), and whether the class carries an
             // endpoint whose consumption this walk cannot see — in which case the class-site verdict stands down
@@ -374,12 +375,6 @@ namespace DwarfMapper.Generator.Pipeline
             // NestedMappingRegistry: local to this Extract call (contains ISymbol — never stored in model).
             var nestedRegistry = new NestedMappingRegistry { Place = separateEmit ? CodePlace.Beside(ctx.SemanticModel) : CodePlace.In(ctx.SemanticModel, classSyntax) };
 
-            // A map of a collection, and one that dispatches, resolves no member itself: its elements and arms go to
-            // helpers, and a helper does not answer for its source. So RequiredMapping = Both said nothing at these. They are
-            // noted here and judged once the helpers are built, by the real resolution instead of a copy of its rules.
-            var sourceCoverageOwed =
-                new List<(List<string> Converters, LocationInfo? Loc, List<string> IgnoreSources)>();
-
             // The three bundles the per-method loop threads. Built ONCE, here, so every value is decided at
             // a single site — the property that made required parameters the right answer to ISSUE-044, kept
             // while the parameter list that answer cost us goes away.
@@ -415,7 +410,7 @@ namespace DwarfMapper.Generator.Pipeline
                                                          !AfterHookFills(decls, genComp, s, t));
 
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
-                publicMethodLocs, liveClassIgnores, sourceCoverageOwed, ignorableMembersMemo);
+                publicMethodLocs, liveClassIgnores, new List<HandOver>(), ignorableMembersMemo);
 
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
@@ -551,7 +546,7 @@ namespace DwarfMapper.Generator.Pipeline
             // DWARF095 (B20): the class-site verdict for unscoped [MapIgnore] names, delivered only after every
             // endpoint has had its chance to mark a name live — a class-wide ignore is judged against every pair
             // the class maps, exactly as its tolerance-where-it-matches-nothing contract says (see
-            // ReportElementWiseDirectiveGaps). Reported once per distinct dead name; stands down entirely when an
+            // ReportClassIgnoresThatDoNotReachElements). Reported once per distinct dead name; stands down entirely when an
             // endpoint this walk cannot see is present (see classIgnoreLivenessBlinded).
             if (!classIgnoreLivenessBlinded)
             {
@@ -994,7 +989,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
-            foreach (var n in ReadIgnores(method))
+            foreach (var n in ReadIgnores(method.GetAttributes()))
                 if (!members.ContainsKey(n))
                 {
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
@@ -1003,9 +998,9 @@ namespace DwarfMapper.Generator.Pipeline
                 }
         }
 
-        private static IEnumerable<string> ReadIgnores(ISymbol symbol)
+        private static IEnumerable<string> ReadIgnores(ImmutableArray<AttributeData> attributes)
         {
-            return symbol.GetAttributes()
+            return attributes
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreFqn))
                 .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
                 .OfType<string>();
@@ -1015,77 +1010,20 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Reads <c>[MapIgnoreSource("Member")]</c> names — the source-side mirror of <see cref="ReadIgnores" />.
         ///     Used to suppress the DWARF039 source-coverage suggestion for specific source members.
         /// </summary>
-        private static IEnumerable<string> ReadIgnoreSources(ISymbol symbol)
+        private static IEnumerable<string> ReadIgnoreSources(ImmutableArray<AttributeData> attributes)
         {
-            return symbol.GetAttributes()
+            return attributes
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreSourceFqn))
                 .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
                 .OfType<string>();
         }
 
         /// <summary>
-        ///     The one gate both ELEMENT-WISE endpoints pass through: everything declared on a span or
-        ///     async-stream method — or on its class — that cannot reach the auto-synthesized ELEMENT mapper.
-        ///     <para>
-        ///         Hoisted rather than duplicated. The <c>DWARF077</c> explicit-only check was written twice, once
-        ///         in each branch, and the surface matrix then found ten more directives with the same silence at
-        ///         the same two endpoints: a second copy of the reasoning is how the next one gets added to one
-        ///         branch and forgotten in the other. Whatever else turns out to be dropped element-wise belongs
-        ///         here, next to the two cases measured so far, not in a third place.
-        ///     </para>
-        ///     <para>
-        ///         The readers are the SAME ones resolution uses — <see cref="ReadIgnores" /> and
-        ///         <see cref="ReadExplicitMaps" /> — so this reports exactly the applications that would have been
-        ///         honoured at a create map and nothing else. Re-parsing the attributes here would drift from what
-        ///         is actually dropped, and would re-open the malformed-argument hole those two readers close (a
-        ///         <c>[MapIgnore(null)]</c> yields no name and must reach neither the model nor a message).
-        ///         The overloads they skip are already <c>DWARF088</c>'s, so nothing is reported twice.
-        ///     </para>
-        ///     <para>
-        ///         A CLASS-scoped directive is additionally required to NAME A MEMBER of the element pair's target.
-        ///         Class-wide directives are meant to be tolerated where they match nothing — a mapper declaring a
-        ///         create map over one pair and a span map over an unrelated one carries an ignore that is about the
-        ///         first pair only — so without that filter the gate reported a pair the caller never wrote about
-        ///         and prescribed a remedy naming a member the type does not have. The method site is deliberately
-        ///         NOT filtered: a directive written on the span method is about that method and nothing else, so a
-        ///         name matching no member there is a mistake worth stating rather than another pair's business.
-        ///     </para>
+        ///     Refuses a map of single elements under <c>AutoMatchMembers = false</c> (DWARF077). A bound of trust that cannot be kept
+        ///     must not be kept by half, so such a map is not generated at all.
         /// </summary>
-        /// <param name="method">The span or async-stream mapping method.</param>
-        /// <param name="decls">What its mapper class declares, and says of a pair that it declares no map of.</param>
-        /// <param name="srcElement">The element pair's source type, named in the remedy.</param>
-        /// <param name="tgtElement">
-        ///     The element pair's target type. Named in the remedy, and — for the CLASS site — the type whose
-        ///     writable members decide whether there is anything here to report at all.
-        /// </param>
-        /// <param name="policy">
-        ///     The mapper's policy: <c>ExplicitOnly</c> (<c>[DwarfMapper(AutoMatchMembers = false)]</c> is in force)
-        ///     and <c>AllowNonPublic</c> (<c>[DwarfMapper(AllowNonPublic = true)]</c>, widening the enumeration below —
-        ///     so a class-scoped <c>[MapIgnore]</c> naming a non-public destination member is still recognised as one
-        ///     this gate has something to say about). One argument rather than two adjacent bools a transposed call
-        ///     would compile clean with (round 31 T08).
-        /// </param>
-        /// <param name="compilation">
-        ///     The compilation the element target's writable members are enumerated against, for the class-site
-        ///     filter described above.
-        /// </param>
-        /// <param name="location">The declaration site every report made here is anchored to.</param>
-        /// <param name="diagnostics">Diagnostic sink; one entry per directive that cannot reach the element pair.</param>
-        /// <returns>
-        ///     <c>true</c> when the method must not be emitted at all. Only the explicit-only refusal returns it:
-        ///     a trust boundary that cannot be enforced must not be half-applied, whereas a dropped
-        ///     <c>[MapIgnore]</c> leaves a mapper that still works — and a blocking error there would strand every
-        ///     partial method on the class behind <c>CS8795</c>, hiding the very refusal it was raised to deliver.
-        /// </returns>
-        private static bool ReportElementWiseDirectiveGaps(
-            IMethodSymbol method,
-            MapperDeclarations decls,
-            ITypeSymbol srcElement,
-            ITypeSymbol tgtElement,
-            MapperPolicy policy,
-            Compilation compilation,
-            LocationInfo? location,
-            List<DiagnosticInfo> diagnostics)
+        /// <returns>Whether it is refused.</returns>
+        private static bool RefusesElementsMatchedByName(IMethodSymbol method, MapperPolicy policy, LocationInfo? location, List<DiagnosticInfo> diagnostics)
         {
             if (policy.ExplicitOnly)
             {
@@ -1093,220 +1031,50 @@ namespace DwarfMapper.Generator.Pipeline
                     DiagnosticDescriptors.ExplicitOnlyNotElementWise,
                     location,
                     method.Name));
-                return true;
             }
 
-            var src = srcElement.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            var tgt = tgtElement.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            return policy.ExplicitOnly;
+        }
 
-            // The destination members the element pair actually has. [MapIgnore] names a DESTINATION member, so
-            // this is the same set resolution consults when deciding what an ignore excludes. Built lazily
-            // because the overwhelmingly common case is a class with no unscoped [MapIgnore] at all.
-            HashSet<string>? elementTargetMembers = null;
-
-            foreach (var (symbol, site) in new[]
-                     {
-                         ((ISymbol)method, "mapping method"), (decls.ClassSymbol, "mapper class")
-                     })
+        /// <summary>
+        ///     Reports each class-wide <c>[MapIgnore]</c> that names a member of the elements which <paramref name="method" /> maps and
+        ///     does not hold there: it speaks of the pairs that the class declares, and this one it does not declare.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         Such an ignore may name nothing here: a mapper that declares a map of one pair and a map over a span of another
+        ///         carries an ignore that is about the first pair only. Said without asking, it named a pair the caller never wrote
+        ///         about, and a member the type does not have.
+        ///     </para>
+        ///     <para>
+        ///         Asked with <c>IgnoreNameComparer</c>, the comparer of the ignores themselves: a name that differs in case excludes
+        ///         nothing at a declared map either.
+        ///     </para>
+        /// </remarks>
+        private static void ReportClassIgnoresThatDoNotReachElements(
+            IMethodSymbol method,
+            MapperDeclarations decls,
+            (ITypeSymbol Source, ITypeSymbol Target) pair,
+            MapperPolicy policy,
+            LocationInfo? location,
+            List<DiagnosticInfo> diagnostics)
+        {
+            if (ClassIgnoresSpeakOf(decls, pair.Source, pair.Target))
             {
-                var isClassSite = !ReferenceEquals(symbol, method);
-
-                // What the class leaves out of a pair that it declares is left out of the elements as well.
-                if (isClassSite && ClassIgnoresSpeakOf(decls, srcElement, tgtElement))
-                {
-                    continue;
-                }
-
-                foreach (var ignored in ReadIgnores(symbol))
-                {
-                    // A class-level [MapIgnore] is class-WIDE, and being tolerated where it matches nothing is how
-                    // it is meant to work: a mapper declaring a create map over (Src, Dst) and a span map over an
-                    // unrelated (Foo, Bar) legitimately carries an ignore that is about Dst alone. Reported
-                    // unfiltered, this named a pair the caller never wrote about and prescribed
-                    // [MapIgnore<Bar>("Id")] for a type with no Id — as a warning this repository escalates to an
-                    // error. That is the objection the [MapProperty] exclusion below already makes; it belongs to
-                    // both attributes, and applying it to one was the defect.
-                    //
-                    // Matched with IgnoreNameComparer — the comparer the ignore set resolution consults is built
-                    // with — rather than a comparer chosen here. This asks "would real resolution have honoured
-                    // this name?", and only the set's own comparer can answer it. Written case-INSENSITIVE first,
-                    // on the reasoning that a member differing only in case is one the caller plausibly meant:
-                    // backwards, because the set is ordinal, so [MapIgnore("id")] against a property Id excludes
-                    // nothing at the create map either. There is no element-wise gap to report, and reporting one
-                    // prescribed a pair-scoped form that would not work at all.
-                    if (isClassSite)
-                    {
-                        elementTargetMembers ??= new HashSet<string>(
-                            MemberFacts.Writable(tgtElement, compilation, policy.AllowNonPublic).Select(m => m.Name),
-                            IgnoreNameComparer);
-                        if (!elementTargetMembers.Contains(ignored))
-                        {
-                            continue;
-                        }
-                    }
-
-                    Report($"[MapIgnore(\"{ignored}\")] on this {site}",
-                        $"[MapIgnore<{tgt}>(\"{ignored}\")]",
-                        MemberDirectiveElsewhere);
-                }
-
-                // Only the method site: the pair-scoped [MapProperty<S,T>] IS the class form, and the class's
-                // unscoped applications belong to whatever [GenerateMap] pair the class declares rather than to a
-                // method — reporting them here would name a pair the caller never wrote about.
-                if (isClassSite)
-                {
-                    continue;
-                }
-
-                foreach (var (source, target, _, _) in ReadExplicitMaps(symbol))
-                    Report($"[MapProperty(\"{source}\", \"{target}\")] on this {site}",
-                        $"[MapProperty<{src}, {tgt}>(\"{source}\", \"{target}\")]",
-                        MemberDirectiveElsewhere);
+                return;
             }
 
-            // The METHOD-scoped [MapNullSkip], for the same reason and with the same remedy — the element pair takes
-            // its null-skip policy from ResolveNullSkip, which has no method to consult for a pair reached
-            // element-wise. Read through the same reader resolution uses, so the malformed-argument fallback is one
-            // rule rather than two, and reported whatever the value is: a discarded [MapNullSkip(false)] on a class
-            // that enables skipping is exactly as silent as a discarded `true`.
-            //
-            // The VALUE is rendered explicitly on both halves even when the caller wrote the bare form. A remedy of
-            // [MapNullSkip<Src, Dst>] copied out in answer to a written [MapNullSkip(false)] would invert the
-            // semantics the caller asked for, which is a worse outcome than quoting them a form they did not type.
-            //
-            // Only the method site: the arity-0 form is AttributeTargets.Method by AttributeUsage, and the class's
-            // own [DwarfMapper(SkipNullSourceMembers = …)] does reach the element pair (as classDefault), so there
-            // is nothing dropped at the class site to report.
-            if (ReadMapNullSkip(method) is { } nullSkip)
-            {
-                var arg = nullSkip ? "true" : "false";
-                // The tail states only what was MEASURED, and it has been wrong in both directions once already.
-                // An early draft claimed the method form was "refused at projection" while the projection resolver
-                // was deliberately not fed the scoped forms, so it was SILENT there; that was corrected to
-                // "silent", and the correction went stale the moment the scoped forms were threaded. It is now
-                // refused there — the resolver reports DWARF028 per affected member, because an object initializer
-                // constructs the destination and "keep its current value" has no current value to keep. Pinned in
-                // both directions in MapNullSkipScopeTests; do not edit this sentence without re-measuring.
-                Report($"[MapNullSkip({arg})] on this mapping method",
-                    $"[MapNullSkip<{src}, {tgt}>({arg})]",
-                    "The method form is honoured at the create-map and update-into endpoints, and refused at " +
-                    "projection (DWARF028 — an object initializer constructs the destination, so \"keep its " +
-                    "current value\" has nothing to keep). " +
-                    "[DwarfMapper(SkipNullSourceMembers = " +
-                    arg +
-                    ")] reaches the element pair too, if the " +
-                    "policy is meant to be the whole mapper's.");
-            }
-
-            // The METHOD-scoped [MapValue]. Read through ReadMapValues — the reader resolution itself uses — so an
-            // application whose target is absent or not a string is dropped by one rule rather than two, and never
-            // reaches a message with the word "null" in it. Reported for EVERY application, malformed included: a
-            // [MapValue] naming no writable member is refused as DWARF042 at the create map and refused as nothing
-            // at all here, so "it does not reach the element pair" is the true statement in both cases.
-            //
-            // The written form is echoed faithfully — constant, Use=, or neither — for the reason the [MapNullSkip]
-            // arm above records: a remedy that quietly changes what the caller asked for is worse advice than none.
-            // The pair-scoped remedy was MEASURED before it was prescribed: [MapValue<Dst>("Name", "x")] on the
-            // mapper class reads Honoured at SpanMap and at AsyncStream, output differing by the assigned constant.
-            foreach (var mv in ReadMapValues(method))
-            {
-                // A constant this library does not render (an array, a typeof, an error constant) falls back to
-                // the BARE form rather than to a quoted "null": the target is still named and the value is simply
-                // left out, which is honest, where printing a constant the caller did not write is not.
-                var constant = mv.IsConstant ? FormatWrittenConstant(mv.Value) : null;
-                var written = mv.Use is not null
-                    ? $"[MapValue(\"{mv.Target}\", Use = \"{mv.Use}\")]"
-                    : constant is not null
-                        ? $"[MapValue(\"{mv.Target}\", {constant})]"
-                        : $"[MapValue(\"{mv.Target}\")]";
-                var remedy = "[MapValue<" + tgt + ">" + written.Substring("[MapValue".Length);
-                // The tail says "reaches", not "is honoured": a well-formed [MapValue] is assigned at those
-                // endpoints, a malformed one is refused there, and both are cases of the directive ARRIVING.
-                // Projection is now one of them (D9 closed) — a constant becomes a literal in the SELECT, and the
-                // Use= form alone is refused there as DWARF028. The sentence is pinned in both directions,
-                // because it has been wrong in both: it claimed projection while the resolver never saw the
-                // directive, and then claimed silence after the threading landed.
-                Report(written + " on this mapping method",
-                    remedy,
-                    "The unscoped form reaches the create-map, update-into and projection endpoints — the " + "constant is assigned there, and a malformed one is refused there (at projection a " + "Use= value provider is refused too, as DWARF028: a query provider cannot call a method).");
-            }
-
-            // The METHOD-scoped [Flatten]. No pair-scoped twin exists, so the remedy is the dotted source path on
-            // [MapProperty<Src, Dst>], one per pulled-up leaf — measured Honoured at SpanMap and AsyncStream
-            // before being prescribed, because a remedy nobody ran is how a diagnostic sends a caller in a circle.
-            // Read through ReadFlattenRoots, which already drops an absent or non-string argument.
-            foreach (var root in ReadFlattenRoots(method))
-                Report($"[Flatten(\"{root}\")] on this mapping method",
-                    $"[MapProperty<{src}, {tgt}>(\"{root}.<leaf>\", \"<leaf>\")], one per pulled-up leaf",
-                    "The directive is honoured at the create-map, update-into and projection endpoints, which is " + "why its silence here is worth saying out loud.");
-
-            // The METHOD-scoped [Reinterpret], through ReadReinterpretMembers — the reader both the create-map and
-            // the update-into branches resolve with, so an application whose single argument is not a string yields
-            // no directive and reaches neither the model nor a message.
-            //
-            // This one takes ReportWithFix rather than Report, and the reason is worth stating rather than
-            // inferring: [Reinterpret] has NO pair-scoped twin, so "write it pair-scoped on the mapper class" —
-            // the sentence every other arm here ends with — would name a form that does not exist. The remedy is a
-            // DECLARED create map, MEASURED before it was prescribed: with [Reinterpret("Data")] on a
-            // `partial Dst Map(Src s)` beside the span method, the emitted loop is `d[__i] = Map(s[__i]);` and the
-            // member is assigned through __DwarfBlit_… (MemoryMarshal.Cast), where without it the same member goes
-            // through a per-element numeric conversion helper. Same reading at the async stream
-            // (`yield return Map(…)`). A remedy nobody ran is how a diagnostic sends a caller in a circle.
-            //
-            // The tail names the create map and the update-into and stops there. PROJECTION is deliberately absent:
-            // it is not read there either — a blit reinterprets one array's memory as another, and only two
-            // branches call this reader — and a message that claims an endpoint honours a directive it discards is
-            // the exact defect this gate exists to remove.
-            foreach (var member in ReadReinterpretMembers(method))
-                ReportWithFix($"[Reinterpret(\"{member}\")] on this mapping method",
-                    "[Reinterpret] has no pair-scoped form, so the remedy is a DECLARED create map rather than a " +
-                    $"re-scoped attribute: put [Reinterpret(\"{member}\")] on a `partial {tgt} <Name>({src} s)` " +
-                    "on this mapper class. An element-wise map resolves its element pair through a declared " +
-                    "mapping method where one exists rather than synthesizing one, so that create map is what " +
-                    "this method's loop calls and the forced blit runs per element through it.",
-                    "The directive is honoured at the create-map and update-into endpoints, which is why its " + "silence here is worth saying out loud — and the create map also VALIDATES it (DWARF022 for " + "a member that is not an unmanaged array on both sides, or names no writable destination " + "member at all); nothing validated it here either.");
-
-            // The METHOD-scoped [MapShare], through ReadShareMembers -- the reader the create-map and
-            // update-into branches resolve with, so an application whose single argument is not a string yields
-            // no directive and reaches neither the model nor a message.
-            //
-            // ADDED 2026-09-10, and the gap it closes is exactly its sibling's. Round 29 shipped [MapShare] and
-            // [Reinterpret] together and gave this gate an arm for ONE of them; a [MapShare] on a span or
-            // async-stream map was discarded IN SILENCE -- verified by probe before this was written, the
-            // generator reported nothing at all. The member was COPIED instead of shared, which is correct code
-            // and not the aliasing the caller asked for: nothing fails, and their assumption about reference
-            // identity is simply false. That is the worst shape of silence this gate exists to remove.
-            //
-            // ReportWithFix rather than Report, for [Reinterpret]'s reason: [MapShare] has no pair-scoped twin,
-            // so "write it pair-scoped on the mapper class" would name a form that does not exist.
-            foreach (var member in ReadShareMembers(method))
-                ReportWithFix($"[MapShare(\"{member}\")] on this mapping method",
-                    "[MapShare] has no pair-scoped form, so the remedy is a DECLARED create map rather than a " +
-                    $"re-scoped attribute: put [MapShare(\"{member}\")] on a `partial {tgt} <Name>({src} s)` " +
-                    "on this mapper class. An element-wise map resolves its element pair through a declared " +
-                    "mapping method where one exists rather than synthesizing one, so that create map is what " +
-                    "this method's loop calls and the share happens per element through it.",
-                    "The directive is honoured at the create-map and update-into endpoints, which is why its " +
-                    "silence here is worth saying out loud -- and those endpoints also PROVE it (DWARF104 for a " +
-                    "member whose reachable graph is provably mutable, which no assertion may override); " +
-                    "nothing proved it here either.");
-
-            return false;
-
-            void Report(string written, string remedy, string elsewhere)
-            {
-                ReportWithFix(written,
-                    $"Write it PAIR-SCOPED on the mapper class — {remedy} — which does apply here.",
-                    elsewhere);
-            }
-
-            void ReportWithFix(string written, string fix, string elsewhere)
-            {
+            var src = pair.Source.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var tgt = pair.Target.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var members = new Lazy<HashSet<string>>(() => new HashSet<string>(MemberFacts.Writable(pair.Target, decls.Own.Compilation, policy.AllowNonPublic).Select(m => m.Name), IgnoreNameComparer));
+            foreach (var ignored in decls.ClassIgnores.Where(name => members.Value.Contains(name)))
                 diagnostics.Add(new DiagnosticInfo(
-                    DiagnosticDescriptors.DirectiveNotAppliedElementWise,
+                    DiagnosticDescriptors.DirectiveDoesNotReach,
                     location,
-                    $"{written} does not reach '{method.Name}'. An element-wise map resolves no members itself: it " + $"maps each '{src}' to a '{tgt}' through an auto-synthesized mapper, which is shared by every " + "route to that pair and therefore takes its configuration only from directives that name the " + $"pair. {fix} " + elsewhere));
-            }
+                    $"[MapIgnore(\"{ignored}\")] on this mapper class does not reach '{method.Name}'. An element-wise map resolves no members itself: it " +
+                    $"maps each '{src}' to a '{tgt}' through an auto-synthesized mapper, which is shared by every route to that pair and therefore takes its " +
+                    $"configuration only from directives that name the pair. Write it PAIR-SCOPED on the mapper class — [MapIgnore<{tgt}>(\"{ignored}\")] — which " +
+                    "does apply here. " + MemberDirectiveElsewhere));
         }
 
         /// <summary>
@@ -1315,7 +1083,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <para>
         ///         Hoisted from the start rather than written per endpoint, which is the shape this branch has
         ///         had to unpick seven times. The silence is not element-wise — it also covers update-into,
-        ///         projection and the create map, so <see cref="ReportElementWiseDirectiveGaps" /> is the wrong
+        ///         projection and the create map, so <see cref="ReportDirectivesThatDoNotReach" /> is the wrong
         ///         home for it — and it is not one directive: the surface matrix recorded the identical finding
         ///         for <c>[FlattenGraph]</c>, <c>[MapDerivedType]</c> and <c>[ReverseMap]</c> (D11, D8, D13),
         ///         whose home is the CREATE MAP, and then again for <c>[MapCollectionKey]</c> (D14), whose home
@@ -1483,7 +1251,7 @@ namespace DwarfMapper.Generator.Pipeline
             // would prescribe a remedy that changes nothing.
             if (endpoint is not (MapEndpointKind.CreateMap or MapEndpointKind.UpdateInto))
             {
-                foreach (var (denseMember, denseOffset) in ReadDenseEnumKeys(method))
+                foreach (var (denseMember, denseOffset) in ReadDenseEnumKeys(method.GetAttributes()))
                     Report(
                         denseOffset == 0
                             ? $"[MapDenseEnumKeys(\"{denseMember}\")]"
@@ -1508,12 +1276,12 @@ namespace DwarfMapper.Generator.Pipeline
             // them with the other member directives (DWARF090).
             if (endpoint == MapEndpointKind.Projection)
             {
-                foreach (var shared in ReadShareMembers(method))
+                foreach (var shared in ReadShareMembers(method.GetAttributes()))
                     Report($"[MapShare(\"{shared}\")]",
                         $"A query is an expression that its provider runs, and it makes each collection anew from what the provider reads, so '{shared}' is not shared with the source here.",
                         MapEndpointKind.CreateMap);
 
-                foreach (var reinterpreted in ReadReinterpretMembers(method))
+                foreach (var reinterpreted in ReadReinterpretMembers(method.GetAttributes()))
                     Report($"[Reinterpret(\"{reinterpreted}\")]",
                         $"A query is an expression that its provider runs, and a copy of memory cannot be part of one, so '{reinterpreted}' is mapped as it is without the directive.",
                         MapEndpointKind.CreateMap);
@@ -1560,28 +1328,6 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool IsRenderableConstant(TypedConstant tc)
         {
             return tc.Kind is not (TypedConstantKind.Array or TypedConstantKind.Type or TypedConstantKind.Error);
-        }
-
-        /// <summary>
-        ///     A <c>[MapValue]</c> constant as it should appear back in a diagnostic's quoted source — quoted for a
-        ///     string, bare for a number, <c>null</c> for a written <c>null</c> — or <c>null</c> when the value is
-        ///     not one this library renders, so the caller sees the bare <c>[MapValue("Target")]</c> form instead
-        ///     of an invented constant.
-        ///     <para>
-        ///         Separate from <c>RenderConstantLiteral</c> on purpose: that one renders a literal to be COMPILED
-        ///         into the generated mapper and therefore needs the destination type to cast against. This one
-        ///         renders text a human reads and copies back into their own source, where no destination type is
-        ///         in hand and a cast would be noise. They share <see cref="IsRenderableConstant" />, which is the
-        ///         part that must not differ.
-        ///     </para>
-        /// </summary>
-        private static string? FormatWrittenConstant(TypedConstant value)
-        {
-            return !IsRenderableConstant(value)
-                ? null
-                : value.Value is null
-                    ? "null"
-                    : SymbolDisplay.FormatPrimitive(value.Value, true, false);
         }
 
         /// <summary>
@@ -1723,10 +1469,10 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
-        private static List<(string Source, string Target, string? Use, bool AllowNull)> ReadExplicitMaps(ISymbol method)
+        private static List<(string Source, string Target, string? Use, bool AllowNull)> ReadExplicitMaps(ImmutableArray<AttributeData> attributes)
         {
             var maps = new List<(string Source, string Target, string? Use, bool AllowNull)>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
             {
                 if (!KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapPropertyFqn))
                 {
@@ -1760,10 +1506,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <c>Use</c> named argument is also honoured on the two-argument form (Use wins).
         /// </summary>
         private static List<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)>
-            ReadMapValues(ISymbol method)
+            ReadMapValues(ImmutableArray<AttributeData> attributes)
         {
             var result = new List<(string, bool, TypedConstant, string?, string?)>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
             {
                 if (!KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapValueFqn))
                 {

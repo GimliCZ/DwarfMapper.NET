@@ -371,7 +371,7 @@ namespace DwarfMapper.Generator.Tests
             var reported = GeneratorAssert.Reports(Types + spanMethod, "DWARF090");
             Assert.Contains(reported,
                 d => d.GetMessage(CultureInfo.InvariantCulture)
-                    .Contains("[MapNullSkip<Dto, Entity>(true)]", StringComparison.Ordinal));
+                    .Contains("Write [MapNullSkip<Dto, Entity>] on the mapper class", StringComparison.Ordinal));
 
             // And the remedy the message prescribes must actually work here, or DWARF090 would be sending the
             // caller to a form that does nothing either.
@@ -402,9 +402,9 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void The_element_wise_remedy_carries_the_value_that_was_written_not_the_default()
         {
-            // The assertion above uses a BARE [MapNullSkip], whose remedy renders (true) — indistinguishable from
-            // the constructor default, so it cannot tell a message that echoes the caller's value from one that
-            // always prints `true`. This is the case that can: a written `false` must come back as `false`.
+            // The assertion above uses a BARE [MapNullSkip], whose remedy is as bare, so it cannot tell a message that
+            // echoes the caller's value from one that never prints any. This is the case that can: a written `false`
+            // must come back as `false`.
             //
             // It is the hazard the arm was built around. [MapNullSkip(false)] on a class that enables skipping means
             // "replace, do not patch"; a remedy of [MapNullSkip<Dto, Entity>] or [MapNullSkip<Dto, Entity>(true)]
@@ -426,17 +426,12 @@ namespace DwarfMapper.Generator.Tests
                 reported.Select(d => d.GetMessage(CultureInfo.InvariantCulture)),
                 m => m.Contains("MapNullSkip", StringComparison.Ordinal));
 
-            Assert.Contains("[MapNullSkip(false)] on this mapping method", message, StringComparison.Ordinal);
-            Assert.Contains("[MapNullSkip<Dto, Entity>(false)]", message, StringComparison.Ordinal);
+            Assert.Contains("[MapNullSkip(false)] on 'MapSpan'", message, StringComparison.Ordinal);
+            Assert.EndsWith("Write [MapNullSkip<Dto, Entity>(false)] on the mapper class instead.", message, StringComparison.Ordinal);
             Assert.DoesNotContain("(true)", message, StringComparison.Ordinal);
 
-            // And the tail must state the endpoint the method form actually reaches. This sentence has been wrong
-            // in BOTH directions already: it shipped as "refused at projection" while the projection resolver was
-            // not fed the scoped forms and the endpoint was silent, was corrected to "silent at projection", and
-            // that correction went stale the moment the threading landed (D6/D7 closed). Projection now refuses,
-            // as DWARF028, and the pin runs both ways so neither drift can come back unnoticed.
-            Assert.Contains("refused at projection (DWARF028", message, StringComparison.Ordinal);
-            Assert.DoesNotContain("silent at projection", message, StringComparison.Ordinal);
+            // And it says nothing of any other endpoint. It used to, and had been wrong about the query in both directions.
+            Assert.DoesNotContain("projection", message, StringComparison.Ordinal);
         }
 
         [Fact]

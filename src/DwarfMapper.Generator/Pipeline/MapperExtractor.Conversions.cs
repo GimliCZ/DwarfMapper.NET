@@ -1147,7 +1147,7 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<int, HostPairDirectives> hostDirectives)
         {
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.Parameters.Length > 0))
-            foreach (var map in ReadExplicitMaps(method))
+            foreach (var map in ReadExplicitMaps(method.GetAttributes()))
                 if (map.Use is not null)
                 {
                     yield return (map.Use, method.Parameters[0].Type, map.Source);

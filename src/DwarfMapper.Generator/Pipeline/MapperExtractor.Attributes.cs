@@ -13,10 +13,10 @@ namespace DwarfMapper.Generator.Pipeline
 {
     internal static partial class MapperExtractor
     {
-        private static List<string> ReadReinterpretMembers(ISymbol method)
+        private static List<string> ReadReinterpretMembers(ImmutableArray<AttributeData> attributes)
         {
             var members = new List<string>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
                 if (KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.ReinterpretFqn) && attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string m)
                 {
                     members.Add(m);
@@ -36,10 +36,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     emits the DESTINATION member's own escaped name via <c>MemberMap.EmitTargetName</c>, never this
         ///     string.
         /// </remarks>
-        private static List<string> ReadShareMembers(ISymbol method)
+        private static List<string> ReadShareMembers(ImmutableArray<AttributeData> attributes)
         {
             var members = new List<string>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
                 if (KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapShareFqn) &&
                     attr.ConstructorArguments.Length == 1 &&
                     attr.ConstructorArguments[0].Value is string m)
@@ -68,10 +68,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///         it reads <c>__kv.Key</c> and <c>__kv.Value</c> off a KeyValuePair.
         ///     </para>
         /// </remarks>
-        private static List<(string Member, int Offset)> ReadDenseEnumKeys(ISymbol method)
+        private static List<(string Member, int Offset)> ReadDenseEnumKeys(ImmutableArray<AttributeData> attributes)
         {
             var members = new List<(string, int)>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
             {
                 if (!KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapDenseEnumKeysFqn) ||
                     attr.ConstructorArguments.Length != 1 ||
@@ -453,9 +453,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     cannot be <c>bool?</c> — which is exactly why this is a separate attribute rather than a named
         ///     property on <c>[GenerateMap]</c>.
         /// </remarks>
-        private static bool? ReadMapNullSkip(ISymbol symbol)
+        private static bool? ReadMapNullSkip(ImmutableArray<AttributeData> attributes)
         {
-            foreach (var attr in symbol.GetAttributes())
+            foreach (var attr in attributes)
             {
                 var ac = attr.AttributeClass;
                 if (ac is null || ac.Name != KnownNames.MapNullSkip || ac.TypeArguments.Length != 0 || !KnownNames.IsNamespace(ac.ContainingNamespace, KnownNames.Ns))
@@ -598,7 +598,7 @@ namespace DwarfMapper.Generator.Pipeline
             ITypeSymbol target,
             bool classDefault)
         {
-            if (method is not null && ReadMapNullSkip(method) is { } methodScoped)
+            if (method is not null && ReadMapNullSkip(method.GetAttributes()) is { } methodScoped)
             {
                 return methodScoped;
             }

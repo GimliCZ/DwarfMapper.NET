@@ -461,6 +461,14 @@ section must stay under 125,000 characters.
   with `[MapIgnore]` above it was mapped as before, without a word. The same for `[MapShare]` and `[Reinterpret]` on a
   query, which makes no copy they could be about. To move on, put the directive on the map it is meant for, or do in the
   body what it says.
+- **A directive on a method that hands objects to another map is reported where it does not reach them (`DWARF090`).** The
+  map of a collection, a `[MapDerivedType]` dispatch, the map of a union, and an update for an object of its own types inside
+  the one it is given leave objects to the map of their pair, which does not know what stands on the method: a `[MapIgnore]`,
+  a rename or a `[MapNullSkip]` there had no effect on them, and nothing said so. Span and async-stream maps had this
+  report. It names the pair now, what becomes of the member there, and what to write instead. In the same way,
+  `[FlattenGraph]`, `[MapDenseEnumKeys]` and `[ReverseMap]` on the map of a collection or a union are `DWARF092`, and a
+  `[MapIgnore]` on a dispatch whose name no object there has is `DWARF095`. All three are warnings; what is mapped does not
+  change.
 
 ### Fixed
 

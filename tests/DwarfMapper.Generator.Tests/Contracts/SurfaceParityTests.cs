@@ -194,14 +194,17 @@ namespace DwarfMapper.Generator.Tests.Contracts
         /// </summary>
         private const int EmittedInvalidCodeCellCeiling = 0;
 
-        /// <summary>The ceiling on cells that pass BOTH claim branches. Shrink-only, like the others.</summary>
+        /// <summary>The number of cells that pass BOTH claim branches. Shrink-only, like the others, and pinned exactly.</summary>
         // Re-measured 2026-09-07, in the commit that WITHDREW the View endpoint: 16 -> 12, and this one
         // does NOT return to its pre-view value of 14. 14 carried two of slack — the population under it
         // measured 12, which task 1.x recorded as one of the round's "a number quoted against a different
         // population" findings — and Phase 1's own note stated the rule that resolves it: set the ceiling to
         // the measurement rather than keeping the slack. Measured at 12 in this commit by the same method as
         // the ceiling above. It stays above AssertRatchet's ten-wide floor, so the ratchet still bites.
-        private const int UnhonouredButLoudCellCeiling = 12;
+        // Re-measured 2026-12-26: 12 -> 10. The two [Reinterpret] cells at Projection are Refused since round 37: a query makes no
+        // copy that the directive could be about, and says so as DWARF092. Ten is where AssertRatchet cannot see churn any more,
+        // so the population is pinned exactly from here on.
+        private const int UnhonouredButLoudCellCeiling = 10;
 
         /// <summary>
         ///     The ceiling on cells excused as structural for one option of a bag. Shrink-only.
@@ -298,8 +301,8 @@ namespace DwarfMapper.Generator.Tests.Contracts
         ///         with NO pair-scoped twin — so its remedy is a DECLARED create map, measured before it was
         ///         prescribed. The entry was also wrong about one endpoint, which is the fourth time on this
         ///         branch: it claimed the directive acts at <c>Projection</c>, and only the create-map and
-        ///         update-into branches read it. That cell is <c>UnhonouredButLoud</c> and stays there —
-        ///         <see cref="UnhonouredButLoudCellCeiling" /> re-measured at 14, unchanged.
+        ///         update-into branches read it. That cell was <c>UnhonouredButLoud</c> and stayed there, with
+        ///         <see cref="UnhonouredButLoudCellCeiling" /> re-measured at 14, unchanged, until round 37 made it <c>DWARF092</c>.
         ///     </para>
         ///     <para>
         ///         7 → <b>6</b> when <c>D15</c> closed, as the new <c>DWARF093</c>. Its stated mechanism was wrong
@@ -924,7 +927,7 @@ namespace DwarfMapper.Generator.Tests.Contracts
                 .OrderBy(s => s, StringComparer.Ordinal)
                 .ToList();
 
-            AssertRatchet(undecided,
+            AssertExactPin(undecided,
                 UnhonouredButLoudCellCeiling,
                 "cells pass both the claimed and the unclaimed branch, so they decide nothing",
                 "Close one by making the fixture's BASELINE compile, so the element under test is the only " + "difference between the two compilations and its verdict is legible again.");
