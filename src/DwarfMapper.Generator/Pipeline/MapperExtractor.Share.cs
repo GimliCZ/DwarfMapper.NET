@@ -86,7 +86,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // [Reinterpret] names THIS member while an adopted converter is ambient, so it is honoured, and the bypass is
                 // reported, naming what is not being called and how to get it called.
                 ReportReinterpretBypass(copies, name, fromArray.ElementType, toArray.ElementType);
-                copied = member with { ConverterMethod = CollectionConverter.SynthesizeBlit(copies.Synthesized, from, fromArray.ElementType, toArray.ElementType) };
+                var copy = CollectionConverter.SynthesizeBlit(copies.Synthesized, from, fromArray.ElementType, toArray.ElementType);
+                copies.NestedRegistry.RecordBlockCopy(copy, fromArray.ElementType, toArray.ElementType);
+                copied = member with { ConverterMethod = copy };
                 return true;
             }
 

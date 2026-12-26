@@ -1135,11 +1135,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///         iteration: the first is dead after it, and the next phase reassigns the second before reading
         ///         it. Both are locals here now, which is what they always were in effect.
         ///     </para>
-        ///     <para>
-        ///         <paramref name="classIgnoreLivenessBlinded" /> is <c>ref</c> because it genuinely escapes:
-        ///         the class-site DWARF095 verdict, hundreds of lines later, stands down when any endpoint this
-        ///         walk cannot see is present.
-        ///     </para>
         /// </remarks>
         private static void ProcessDeclaredMethod(
             IMethodSymbol method,
@@ -1147,7 +1142,6 @@ namespace DwarfMapper.Generator.Pipeline
             MapperDeclarations decls,
             MapperPolicy policy,
             MapperAccumulators acc,
-            ref bool classIgnoreLivenessBlinded,
             CancellationToken ct)
         {
             int methodDiagStart;
@@ -1231,8 +1225,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ctx,
                     decls,
                     policy,
-                    acc,
-                    ref classIgnoreLivenessBlinded))
+                    acc))
             {
                 return;
             }
@@ -1433,9 +1426,6 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
-                // A dispatch method's arm resolution is not an unscoped-ignore consumer this walk can see,
-                // so the class-site DWARF095 verdict stands down for this class (see the flag's declaration).
-                classIgnoreLivenessBlinded = true;
                 return;
             }
             // ── End Plan 21 ──────────────────────────────────────────────────
@@ -1452,30 +1442,14 @@ namespace DwarfMapper.Generator.Pipeline
             // multi-dimensional array): an array is never constructed member by member, so the conversion owns
             // both the success and the refusal, exactly as it does for an array MEMBER. Below this block the
             // return is therefore a named type.
-            var isCollReturn = targetType is IArrayTypeSymbol || CollectionConverter.TryResolve(targetType,
-                targetType,
-                out _,
-                out _,
-                out _);
-            var isDictReturn = !isCollReturn &&
-                               DictionaryConverter.TryResolve(targetType,
-                                   targetType,
-                                   out _,
-                                   out _,
-                                   out _,
-                                   out _,
-                                   out _);
-
             // Round 35 T16: an enum or a built-in scalar is a VALUE to convert too. [GenerateMap] was given this
             // route for it in an earlier round ("An ENUM target needs the same treatment", below); the declared
             // method was not, and `partial StatusDto Map(Status s)` went on being built as an object with no members:
             // `return new StatusDto { };`, the default for every input, in a clean build.
             // Round 37 C-27: so is a struct nothing of which can be set, unless an [AfterMap] of this pair fills it.
-            var isValueLikeReturn = IsValueLikeDestination(targetType) ||
-                                    (OnlyDefaultCanBeBuilt(ctx.SemanticModel.Compilation, policy.AllowNonPublic, sourceType, Unwrapped(targetType)) &&
-                                     !AfterHookFills(decls, ctx.SemanticModel.Compilation, sourceType, targetType));
+            var isValueLikeReturn = IsMadeAsAValue(decls, policy, sourceType, targetType, false);
 
-            if (isCollReturn || isDictReturn || isValueLikeReturn)
+            if (IsACollection(targetType) || isValueLikeReturn)
             {
                 // The route emits `return helper(param);` — there is nowhere for an extra parameter to go, so a
                 // second parameter is refused here rather than dropped from the implementing half (which emitted
@@ -1566,10 +1540,6 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
-                // A top-level collection map's element pair is acc.Synthesized (pair-scoped config only), so
-                // this method consumes no unscoped ignore this walk can see — class-site DWARF095 stands
-                // down for the class rather than guess (see the flag's declaration).
-                classIgnoreLivenessBlinded = true;
                 return;
             }
             // ── End Fix 1 ────────────────────────────────────────────────────────────────
@@ -1582,7 +1552,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
-            // Every array return was claimed by Fix 1 (see isCollReturn), so construction sees a named type.
+            // Every array return was claimed by Fix 1 (see IsACollection), so construction sees a named type.
             var namedTargetType = (INamedTypeSymbol)targetType;
 
             // Selection must see the FULL explicit-rename set — method-level [MapProperty] PLUS the
@@ -1601,17 +1571,9 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Diagnostics,
                 methodLocation);
 
-            // Before constructor selection, so the liveness marking (and a dead method-site name's report)
-            // happens even when selection refuses the target.
-            JudgeUnscopedIgnores(decls.ClassIgnores,
-                acc.LiveClassIgnores,
-                method,
-                targetType,
-                ctx.SemanticModel.Compilation,
-                policy.AllowNonPublic,
-                methodLocation,
-                acc.Diagnostics,
-                acc.IgnorableMembersMemo);
+            // Before constructor selection, so that an ignore which names nothing is reported even when selection refuses the
+            // target.
+            ReportIgnoresOfNothing(method, targetType, decls, policy, methodLocation, acc);
 
             // Everything that is said of the pair, for the same reason: a parameter whose member is ignored has no source, and a
             // value names a retired member as a [MapProperty] does, which keeps it in the map.
@@ -1809,16 +1771,6 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 var asComp = ctx.SemanticModel.Compilation;
                 var asAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
-                // Class-site liveness only, exactly as at the span map (DWARF090 owns the method site).
-                JudgeUnscopedIgnores(decls.ClassIgnores,
-                    acc.LiveClassIgnores,
-                    null,
-                    asDstElem,
-                    asComp,
-                    policy.AllowNonPublic,
-                    methodLocation,
-                    acc.Diagnostics,
-                    acc.IgnorableMembersMemo);
                 ReportDirectivesNotReadHere(method,
                     asSrcElem,
                     asDstElem,
@@ -1829,8 +1781,6 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     return true;
                 }
-
-                ReportClassIgnoresThatDoNotReachElements(method, decls, (asSrcElem, asDstElem), policy, methodLocation, acc.Diagnostics);
 
                 if (!TryResolveConversion(PolicySettings(policy, decls, asComp, asAutoNest).ForElementEndpoint(),
                         asSrcElem,
@@ -1955,15 +1905,7 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics);
 
-                JudgeUnscopedIgnores(decls.ClassIgnores,
-                    acc.LiveClassIgnores,
-                    method,
-                    projTargetNamed,
-                    ctx.SemanticModel.Compilation,
-                    policy.AllowNonPublic,
-                    methodLocation,
-                    acc.Diagnostics,
-                    acc.IgnorableMembersMemo);
+                ReportIgnoresOfNothing(method, projTargetNamed, decls, policy, methodLocation, acc);
 
                 // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
                 // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
@@ -2007,7 +1949,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // Per-method [AutoNest] override, matching every other endpoint (C1). Projection ignored
                 // the option entirely before this.
                 var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
-                var projConsumedSources = new HashSet<string>(StringComparer.Ordinal);
                 // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
                 // item D). What a provider cannot take of it is refused member by member, never dropped.
                 var said = DirectivesOf(decls, method, [], projSource, projTargetNamed, policy.AllowNonPublic);
@@ -2062,20 +2003,21 @@ namespace DwarfMapper.Generator.Pipeline
                     projTargetNamed,
                     said,
                     projRequest,
-                    projConsumedSources,
                     acc.Diagnostics);
+                foreach (var (inner, made, given) in projRequest.Inside)
+                    acc.NestedRegistry.RecordMadeInPlace(inner, made, given);
 
                 // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
                 // reports in this window, and this is the one place they all pass through.
                 SettleProjectionNullReports(ReadExplicitMaps(method.GetAttributes()), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
 
                 // Source-side completeness for projection. The resolver already knows which source members it
-                // read, so this needed tracking rather than new analysis — it was simply never asked.
+                // read, so this needed tracking rather than new analysis — it was simply never asked. Of a path the root is read.
                 if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
                 {
                     EmitSourceCoverageFromConsumed(
                         projSource,
-                        projConsumedSources,
+                        new HashSet<string>(projRequest.Given.Select(given => given.Source).OfType<string>().Select(source => source.Split('.')[0]), StringComparer.Ordinal),
                         decls.ClassIgnoreSources,
                         ReadIgnoreSources(method.GetAttributes()),
                         policy,
@@ -2206,15 +2148,7 @@ namespace DwarfMapper.Generator.Pipeline
                     MapEndpointKind.UpdateInto,
                     methodLocation,
                     acc.Diagnostics);
-                JudgeUnscopedIgnores(decls.ClassIgnores,
-                    acc.LiveClassIgnores,
-                    method,
-                    updTgt,
-                    comp,
-                    policy.AllowNonPublic,
-                    methodLocation,
-                    acc.Diagnostics,
-                    acc.IgnorableMembersMemo);
+                ReportIgnoresOfNothing(method, updTgt, decls, policy, methodLocation, acc);
                 var ofTheMethod = new HashSet<string>(ReadExplicitMaps(method.GetAttributes()).Select(map => map.Target), StringComparer.Ordinal);
                 var said = ForAnUpdate(DirectivesOf(decls, method, [], updSrc, updTgt, policy.AllowNonPublic),
                     ofTheMethod,
@@ -2604,23 +2538,10 @@ namespace DwarfMapper.Generator.Pipeline
                     MapEndpointKind.SpanMap,
                     methodLocation,
                     acc.Diagnostics);
-                // Class-site liveness only (method: null): a class-wide ignore naming a member of the ELEMENT
-                // pair is DWARF090's to report, so it must not also read as dead at the class site.
-                JudgeUnscopedIgnores(decls.ClassIgnores,
-                    acc.LiveClassIgnores,
-                    null,
-                    spanDstElem,
-                    spanComp,
-                    policy.AllowNonPublic,
-                    methodLocation,
-                    acc.Diagnostics,
-                    acc.IgnorableMembersMemo);
                 if (RefusesElementsMatchedByName(method, policy, methodLocation, acc.Diagnostics))
                 {
                     return true;
                 }
-
-                ReportClassIgnoresThatDoNotReachElements(method, decls, (spanSrcElem, spanDstElem), policy, methodLocation, acc.Diagnostics);
 
                 // Round 37 P-03: the resolver refuses an element pair with an [InlineArray] struct (DWARF121), whose object
                 // map reaches element 0 at most. Two inline arrays that the block copy moves whole - they line up, and
@@ -2631,6 +2552,11 @@ namespace DwarfMapper.Generator.Pipeline
                                              BlittableProof.InlineArrayLength(spanSrcElem) > 0 &&
                                              BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) &&
                                              FieldTypesAgree(decls, policy, spanComp, acc.NestedRegistry, spanSrcElem, spanDstElem);
+                if (spanCopiesInlineArrays)
+                {
+                    acc.NestedRegistry.RecordBlockCopy(null, spanSrcElem, spanDstElem);
+                }
+
                 string? spanConv = null;
                 var spanNull = NullHandling.None;
                 var spanNeedsCtx = false;
@@ -2929,26 +2855,12 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 var (genSrc, genTgt) = genPairs[genIndex];
 
-                // Class-site liveness against this pair's target ([GenerateMap] pairs have no method site).
-                JudgeUnscopedIgnores(decls.ClassIgnores,
-                    acc.LiveClassIgnores,
-                    null,
-                    genTgt,
-                    ctx.SemanticModel.Compilation,
-                    policy.AllowNonPublic,
-                    genLoc,
-                    acc.Diagnostics,
-                    acc.IgnorableMembersMemo);
-
                 // Top-level collection/dictionary [GenerateMap<Coll, Coll>]: route through the collection/dict
                 // converter (as a declared partial method does, see "Fix 1" above) instead of object-mapping the
                 // target's members — which would e.g. flag List<T>.Capacity via DWARF001. The source may be ANY
                 // IEnumerable<T> (custom user collections like a ConcurrentList<T> included), matching the
                 // member-level collection handling.
-                // An array target always takes this route, for the reason the declared path's isCollReturn gives.
-                var genIsColl = genTgt is IArrayTypeSymbol || CollectionConverter.TryResolve(genTgt, genTgt, out _, out _, out _);
-                var genIsDict = !genIsColl && DictionaryConverter.TryResolve(genTgt, genTgt, out _, out _, out _, out _, out _);
-
+                //
                 // An ENUM target needs the same treatment, and for the same reason: it is a VALUE to convert,
                 // not an object to construct. Without this, `[GenerateMap<SrcKind, DstKind>]` emitted
                 // `return new DstKind { };` — an empty object initializer over an enum, which compiles, has no
@@ -2965,12 +2877,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // TypeKind.Enum covers the rest of the family.
                 // The one predicate the declared method asks as well, since round 35 (it looks through Nullable<T>). A struct
                 // nothing of which can be set too (round 37 C-27), unless the pair's factory or [AfterMap] gives it its value.
-                var genIsValueLike = IsValueLikeDestination(genTgt) ||
-                                     (OnlyDefaultCanBeBuilt(genComp, policy.AllowNonPublic, genSrc, Unwrapped(genTgt)) &&
-                                      !HasDeclaredFactory(decls, genSrc, genTgt) &&
-                                      !AfterHookFills(decls, genComp, genSrc, genTgt));
+                var genIsValueLike = IsMadeAsAValue(decls, policy, genSrc, genTgt, HasDeclaredFactory(decls, genSrc, genTgt));
 
-                if (genIsColl || genIsDict || genIsValueLike)
+                if (IsACollection(genTgt) || genIsValueLike)
                 {
                     var gCandidates = CandidatesForAWholePair(decls, genComp, genSrc, genTgt);
                     var gResolved = TryResolveConversion(
@@ -3459,14 +3368,51 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool Declares(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
         {
-            return IsGeneratedPair(decls, source, target) ||
-                   decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Any(method =>
-                       decls.Own.IsMap(method) &&
-                       method.Parameters.Length > 0 &&
-                       Same(method.Parameters[0].Type, source) &&
-                       Same(UpdatedTarget(method) ?? method.ReturnType, target));
+            return DeclaredPairs(decls).Any(pair => Same(pair.Source, source) && Same(pair.Target, target));
 
             static bool Same(ITypeSymbol a, ITypeSymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
+        }
+
+        /// <summary>The pairs that the class declares: by its mapping methods, each as it is written, and by <c>[GenerateMap]</c>.</summary>
+        private static IEnumerable<(ITypeSymbol Source, ITypeSymbol Target)> DeclaredPairs(MapperDeclarations decls)
+        {
+            return decls.GenPairs.Concat(decls.ClassSymbol.GetMembers()
+                                              .OfType<IMethodSymbol>()
+                                              .Where(method => decls.Own.IsMap(method) && method.Parameters.Length > 0)
+                                              .Select(method => (method.Parameters[0].Type, UpdatedTarget(method) ?? method.ReturnType)));
+        }
+
+        /// <summary>
+        ///     Whether a <paramref name="type" /> is made of its elements and not member by member. An array always is, of any rank: where
+        ///     no conversion makes one, it is refused there.
+        /// </summary>
+        private static bool IsACollection(ITypeSymbol type)
+        {
+            return type is IArrayTypeSymbol ||
+                   CollectionConverter.TryResolve(type, type, out _, out _, out _) ||
+                   DictionaryConverter.TryResolve(type, type, out _, out _, out _, out _, out _);
+        }
+
+        /// <summary>
+        ///     Whether a declared map of the pair converts a value, for it has no object to construct: an enum, a built-in scalar (round 35,
+        ///     T16), and a struct nothing of which can be set, unless a factory or an <c>[AfterMap]</c> of the pair gives it its value
+        ///     (round 37, C-27).
+        /// </summary>
+        private static bool IsMadeAsAValue(MapperDeclarations decls, MapperPolicy policy, ITypeSymbol source, ITypeSymbol target, bool hasFactory)
+        {
+            return IsValueLikeDestination(target) ||
+                   (OnlyDefaultCanBeBuilt(decls.Own.Compilation, policy.AllowNonPublic, source, Unwrapped(target)) &&
+                    !hasFactory &&
+                    !AfterHookFills(decls, decls.Own.Compilation, source, target));
+        }
+
+        /// <summary>Whether a declared map of the pair gives nothing to the members of <paramref name="target" />, but makes or fills it whole.</summary>
+        private static bool IsConvertedWhole(MapperDeclarations decls, MapperPolicy policy, ITypeSymbol source, ITypeSymbol target)
+        {
+            return IsACollection(target) ||
+                   IsUnionType(target) ||
+                   IsQueryable(target, out _) ||
+                   IsMadeAsAValue(decls, policy, source, target, HasDeclaredFactory(decls, source, target));
         }
 
         /// <summary>
@@ -3524,12 +3470,14 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            JudgeHandOvers(policy,
-                new BuiltMaps(decls,
-                    acc,
-                    pairs,
-                    pendingNestedModels.ToDictionary(helper => helper.MethodName, helper => helper.Model, StringComparer.Ordinal),
-                    acc.NestedRegistry.HelperElementEdges.ToLookup(edge => edge.HelperName, edge => (edge.ElemMethod, edge.ElemParamTypeFqn), StringComparer.Ordinal)));
+            var maps = new BuiltMaps(decls,
+                acc,
+                pairs,
+                pendingNestedModels.ToDictionary(helper => helper.MethodName, helper => helper.Model, StringComparer.Ordinal),
+                acc.NestedRegistry.HelperElementEdges.ToLookup(edge => edge.HelperName, edge => (edge.ElemMethod, edge.ElemParamTypeFqn), StringComparer.Ordinal));
+            JudgeHandOvers(policy, maps);
+            JudgeIgnoresOfTheClass(policy, maps);
+            FollowWhatIsDoneInPlace(decls, acc.NestedRegistry);
         }
 
         /// <summary>

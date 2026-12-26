@@ -53,6 +53,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             var dto = TypeNames.Identity(node.Target);
+            var given = new List<(string Member, string? Source)>();
             var sb = new StringBuilder();
             sb.Append("    private ").Append(dto).Append(' ').Append(node.Helper).Append('(').Append(TypeNames.Identity(node.Source))
                 .AppendLine(node.TakesNull ? "? n)" : " n)");
@@ -118,17 +119,20 @@ namespace DwarfMapper.Generator.Pipeline
                     LiftTarget(dtoMemberType),
                     needsBang);
                 sb.AppendLine(",");
+                given.Add((leaf.Name, leaf.Name));
             }
 
             foreach (var edge in node.Edges)
                 if (writable.ContainsKey(edge))
                 {
                     sb.Append("            ").Append(Identifiers.Escape(edge)).AppendLine(" = null,");
+                    given.Add((edge, null));
                 }
 
             sb.AppendLine("        };");
             sb.AppendLine("    }");
             acc.Synthesized[node.Helper] = new SynthesizedMethod(node.Helper, sb.ToString());
+            req.NestedRegistry.RecordMadeInPlace(node.Source, node.Target, given);
         }
 
         /// <summary>

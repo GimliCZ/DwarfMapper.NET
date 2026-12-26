@@ -60,9 +60,9 @@ namespace DwarfMapper.Generator.Tests
             return $"'{map}', which takes its configuration from what stands on it and from directives that name the pair";
         }
 
-        private static string Said(string written, string from, string to, string there, string remedy, string through = Shared)
+        private static string Said(string written, string from, string to, string there, string remedy, string through = Shared, string severity = "Warning")
         {
-            return $"DWARF090 Warning: {written} on 'Map' does not reach a '{from}': it becomes a '{to}' through {through}. There {there}. {remedy}";
+            return $"DWARF090 {severity}: {written} on 'Map' does not reach a '{from}': it becomes a '{to}' through {through}. There {there}. {remedy}";
         }
 
         private static string ForItToo(string remedy, string meant)
@@ -224,6 +224,58 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("", Reported(map + "[MapShare(\"Badges\")] public partial BoxDto Own(Box b); ", ""));
         }
 
+        /// <summary>
+        ///     Where the object of the method's own pair has nothing to give, the directive is there to say what becomes of the member, which is what
+        ///     DWARF119 advises. Another arm that has something is no loss then, and the report no warning.
+        /// </summary>
+        [Theory]
+        [InlineData("[MapIgnore(\"Ribbon\")]", "GiftDto", "", "Ribbon", "[MapIgnore<GiftDto>(\"Ribbon\")]", "init|r")]
+        [InlineData("[MapValue(\"Ribbon\", \"none\")]", "GiftDto", "", "Ribbon", "[MapValue<GiftDto>(\"Ribbon\", \"none\")]", "none|r")]
+        [InlineData("[MapProperty(\"Name\", \"Ribbon\")]", "GiftDto", "", "Ribbon", "[MapProperty<Gift, GiftDto>(\"Name\", \"Ribbon\")]", "n|r")]
+        [InlineData("[MapProperty(\"Name\", \"Ribbon\")]", "GiftRecord", "", "Ribbon", "[MapProperty<Gift, GiftRecord>(\"Name\", \"Ribbon\")]", "n|r")]
+        [InlineData("[MapIgnore(\"Ribbon\")]", "GiftDto", "[Flatten(\"In\")]", "In.Ribbon", "[MapIgnore<GiftDto>(\"Ribbon\")]", "init|r")]
+        public void What_only_another_arm_can_give_is_said_as_an_information(string directive, string to, string onIts, string from, string remedy, string read)
+        {
+            ArgumentNullException.ThrowIfNull(onIts);
+            var types = "public class Order { public string Name { get; set; } = \"n\"; } " +
+                        (from == "Ribbon" ? "public class Gift : Order { public string Ribbon { get; set; } = \"r\"; } " : "public class Wrap { public string Ribbon { get; set; } = \"r\"; } public class Gift : Order { public Wrap In { get; set; } = new(); } ") +
+                        "public class GiftDto { public string Name { get; set; } = \"init\"; public string Ribbon { get; set; } = \"init\"; } public record GiftRecord(string Name, string Ribbon); ";
+            foreach (var mode in Modes)
+            {
+                Assert.Equal((mode, SaidOfAGift(directive, to, onIts, from, remedy, "Info"), read), (mode, Reported(OfAGift(directive, to, onIts), mode, types: types), RibbonsOf(OfAGift(directive, to, onIts), mode, types)));
+            }
+        }
+
+        /// <summary>But what the object of the method's own pair has is held back by the directive, by whatever name and on whatever way the other arm takes it.</summary>
+        [Theory]
+        [InlineData("by its name", "", "", "Ribbon", "public class Order { public string Ribbon { get; set; } = \"r\"; } ")]
+        [InlineData("in another case", "(CaseInsensitive = true)", "", "ribbon", "public class Order { public string ribbon { get; set; } = \"r\"; } ")]
+        [InlineData("out of an object", "", "[Flatten(\"In\")]", "In.Ribbon", "public class Wrap { public string Ribbon { get; set; } = \"r\"; } public class Order { public Wrap In { get; set; } = new(); } ")]
+        public void What_the_object_of_its_own_pair_has_too_is_a_warning(string what, string option, string onIts, string from, string types)
+        {
+            ArgumentNullException.ThrowIfNull(onIts);
+            const string directive = "[MapIgnore(\"Ribbon\")]";
+            types += "public class Gift : Order { } public class GiftDto { public string Ribbon { get; set; } = \"init\"; } ";
+
+            Assert.Equal((what, SaidOfAGift(directive, "GiftDto", onIts, from, "[MapIgnore<GiftDto>(\"Ribbon\")]", "Warning"), "init|r"),
+                (what, Reported(OfAGift(directive, "GiftDto", onIts), option, types: types), RibbonsOf(OfAGift(directive, "GiftDto", onIts), option, types)));
+        }
+
+        private static string OfAGift(string directive, string to, string onIts)
+        {
+            return $"{directive} [MapDerivedType<Gift, {to}>] [MapDerivedType<Order, {to}>] public partial {to} Map(Order o); " + (onIts.Length > 0 ? $"{onIts} public partial {to} Own(Gift g); " : "");
+        }
+
+        private static string SaidOfAGift(string directive, string to, string onIts, string from, string remedy, string severity)
+        {
+            return Said(directive, "Gift", to, $"'Ribbon' is mapped from '{from}' as if nothing were said of it", ForItToo(remedy, $"[MapProperty<Gift, {to}>(\"{from}\", \"Ribbon\")]"), onIts.Length > 0 ? ItsOwn("Own(Gift)") : Shared, severity);
+        }
+
+        private static string RibbonsOf(string map, string mode, string types)
+        {
+            return Result(map, mode, "var m = new M(); return m.Map(new Order()).Ribbon + \"|\" + m.Map(new Gift()).Ribbon;", types: types);
+        }
+
         /// <summary>An arm is asked about what it has, and one that has nothing of the kind is left alone.</summary>
         [Theory]
         [InlineData("a member that only the arm has", "[MapIgnore(\"Breed\")] " + Arms, "[MapIgnore(\"Breed\")]", "Dog", "'Breed' is mapped from 'Breed' as if nothing were said of it", "Write [MapIgnore<DogDto>(\"Breed\")] on the mapper class instead.")]
@@ -263,13 +315,15 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("", Reported(value, "", "[MapValue<ChickDto>(\"Label\", \"x\")]", labelled));
         }
 
-        /// <summary>A name that nothing has excludes nothing, on a dispatch as on every other map.</summary>
-        [Fact]
-        public void An_ignore_on_a_dispatch_that_names_nothing_is_reported()
+        /// <summary>A name that nothing has excludes nothing, on a dispatch as on every other map. A path is one, for an ignore.</summary>
+        [Theory]
+        [InlineData("Typo")]
+        [InlineData("Name.Length")]
+        public void An_ignore_on_a_dispatch_that_names_nothing_is_reported(string name)
         {
             foreach (var mode in Modes)
-                Assert.Equal((mode, "DWARF095 Warning: [MapIgnore(\"Typo\")] on 'Map' names no destination member of any object that is mapped there — it excludes nothing (directive names match exactly, including case); fix the name or remove the attribute"),
-                    (mode, Reported("[MapIgnore(\"Typo\")] " + Arms, mode)));
+                Assert.Equal((mode, $"DWARF095 Warning: [MapIgnore(\"{name}\")] on 'Map' names no destination member of any object that is mapped there — it excludes nothing (directive names match exactly, including case); fix the name or remove the attribute"),
+                    (mode, Reported($"[MapIgnore(\"{name}\")] " + Arms, mode)));
         }
 
         /// <summary>The arm of the method's own pair resolves what stands on the method, and says itself what is wrong with it.</summary>
@@ -647,11 +701,13 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("objects that are handed on as they are", "[MapIgnore(\"Number\")] public partial List<Animal> Map(List<Animal> all); ", "[MapIgnore(\"Number\")]", "no object is mapped there by its members. Remove it.")]
         [InlineData("elements that a method written by hand maps", "[MapIgnore(\"Number\")] " + OfAList + "private static AnimalDto Hand(Animal a) => new(); ", "[MapIgnore(\"Number\")]", "no object is mapped there by its members. Remove it.")]
         [InlineData("a name that nothing has", "[MapIgnore(\"Typo\")] " + OfAList, "[MapIgnore(\"Typo\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
+        [InlineData("a member of a struct inside the elements", "[MapIgnore(\"Number\")] public partial List<CaseDto> Map(List<Case> all); ", "[MapIgnore(\"Number\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
+        [InlineData("a path, by which an ignore names nothing", "[MapIgnore(\"Name.Length\")] " + OfAList, "[MapIgnore(\"Name.Length\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         [InlineData("a value for what nothing has", "[MapValue(\"Typo\", 1)] " + OfAStream, "[MapValue(\"Typo\", 1)]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         [InlineData("a source that nothing has", "[MapProperty(\"Typo\", \"Name\")] " + OfASpan, "[MapProperty(\"Typo\", \"Name\")]", "no object that is mapped there has what it names. Fix the name or remove it.")]
         public void One_on_a_map_of_a_collection_that_reaches_nothing_is_reported(string what, string map, string written, string why)
         {
-            Assert.Equal((what, $"DWARF090 Warning: {written} on 'Map' does not reach anything: {why}"), (what, Reported(map, "", types: "public enum Hue { Red, Green } public enum Tint { Red, Green } ")));
+            Assert.Equal((what, $"DWARF090 Warning: {written} on 'Map' does not reach anything: {why}"), (what, Reported(map, "", types: "public enum Hue { Red, Green } public enum Tint { Red, Green } public struct Case { public Spot In { get; set; } } public struct CaseDto { public SpotDto In { get; set; } } ")));
         }
 
         /// <summary>These are about the map of one object, and such a method is none.</summary>
@@ -757,11 +813,13 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>The update reads what stands on it, and says itself that a name is wrong.</summary>
-        [Fact]
-        public void An_ignore_on_an_update_that_names_nothing_is_reported_once()
+        [Theory]
+        [InlineData("Typo")]
+        [InlineData("Next.Number")]
+        public void An_ignore_on_an_update_that_names_nothing_is_reported_once(string name)
         {
-            Assert.Equal("DWARF095 Warning: [MapIgnore(\"Typo\")] on 'Map' names no destination member of 'Node' — it excludes nothing (directive names match exactly, including case); fix the name or remove the attribute",
-                Reported("[MapIgnore(\"Typo\")] " + Update, ""));
+            Assert.Equal($"DWARF095 Warning: [MapIgnore(\"{name}\")] on 'Map' names no destination member of 'Node' — it excludes nothing (directive names match exactly, including case); fix the name or remove the attribute",
+                Reported($"[MapIgnore(\"{name}\")] " + Update, ""));
         }
 
         /// <summary>The pair is met in another map alone, or nothing of it is mapped inside.</summary>

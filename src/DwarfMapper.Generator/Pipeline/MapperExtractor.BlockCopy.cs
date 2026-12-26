@@ -147,15 +147,45 @@ namespace DwarfMapper.Generator.Pipeline
 
             // A member the element map writes that holds no field - a property whose setter has a body - is code the
             // copy never runs. One the map skips is no concern.
-            if (!writable.All(m => written.Contains(m) || ignored.Contains(m.Name)))
+            return writable.All(m => written.Contains(m) || ignored.Contains(m.Name));
+        }
+
+        /// <summary>
+        ///     The structs of which a <paramref name="target" /> holds a copy once the memory of a <paramref name="source" /> has been copied
+        ///     into it: the pair itself, and each pair that stands inside, an optional one too.
+        /// </summary>
+        /// <remarks>
+        ///     Asked only of a pair that the layout proof accepts, which walks the same fields: so there is an end, and the two have as many.
+        ///     An inline array is no object of its own, and its one field stands for its elements.
+        /// </remarks>
+        /// <returns>
+        ///     Each pair with the members of the target, by the places of their fields, and what of the source each of them is given. After
+        ///     them comes every property that has a setter, with <see langword="null" />: which field it goes by is not told where none
+        ///     stands for it.
+        /// </returns>
+        private static IEnumerable<(ITypeSymbol Source, ITypeSymbol Target, IReadOnlyList<(string Member, string? Source)> Given)> CopiedStructs(ITypeSymbol source, ITypeSymbol target)
+        {
+            // One type is copied as it is wherever it stands, and a number has no members.
+            if (SymbolEqualityComparer.Default.Equals(source, target) || UnwrapNullable(source) is not INamedTypeSymbol { TypeKind: TypeKind.Struct, SpecialType: SpecialType.None } from)
             {
-                return false;
+                yield break;
             }
 
-            // Copied or mapped one by one, the pair is mapped. A null that a new element does not take leaves it at the null it
-            // has, so what is said of one keeps no copy from being taken, and this alone sees that it is about a pair there is.
-            MarkNullSkipsFollowed(decls, s, t);
-            return true;
+            var to = (INamedTypeSymbol)UnwrapNullable(target);
+            var read = BlittableProof.InstanceFields(from);
+            var written = BlittableProof.InstanceFields(to);
+            if (BlittableProof.InlineArrayLength(to) == 0)
+            {
+                // A list and no dictionary: while a type is being written it can have two members of one name.
+                var setters = to.GetMembers().OfType<IPropertySymbol>().Where(property => property.SetMethod is not null);
+                yield return (from, to, written.Select((field, place) => (NameOf(field), (string?)NameOf(read[place]))).Concat(setters.Select(property => (property.Name, (string?)null))).ToList());
+            }
+
+            for (var place = 0; place < written.Count; place++)
+                foreach (var inside in CopiedStructs(read[place].Type, written[place].Type))
+                    yield return inside;
+
+            static string NameOf(IFieldSymbol field) => (field.AssociatedSymbol ?? field).Name;
         }
 
         /// <summary>

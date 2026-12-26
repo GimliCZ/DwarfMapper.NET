@@ -121,14 +121,17 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="Source">The type it takes.</param>
         /// <param name="Target">The type it makes.</param>
         /// <param name="Inside">The declared map that it is or was made inside of, if any.</param>
-        /// <param name="Model">What it came to; <see langword="null" /> when it was refused, and for a copy of memory.</param>
+        /// <param name="Model">What it came to; <see langword="null" /> when it was refused, and where there is no map (<see cref="Given" />).</param>
         private sealed record ReachedMap(string Name, ITypeSymbol Source, ITypeSymbol Target, IMethodSymbol? Inside, MapMethodModel? Model)
         {
             /// <summary>Whether it is a map of the class, by a method or by a pair that the class names, and not a helper.</summary>
             public bool IsOfTheClass { get; init; }
 
-            /// <summary>Whether it copies the memory that the objects lie in.</summary>
-            public bool IsBlockCopy { get; init; }
+            /// <summary>
+            ///     What each member is given where the objects are made in place or their memory is copied, and no map of the pair is there to
+            ///     be asked, else <see langword="null" />.
+            /// </summary>
+            public IReadOnlyList<(string Member, string? Source)>? Given { get; init; }
 
             /// <summary>
             ///     Whether what it maps cannot be told: a map of the class that was refused, which has said why, and a query, which maps
@@ -193,7 +196,8 @@ namespace DwarfMapper.Generator.Pipeline
             }
             else if (built.Acc.NestedRegistry.BlockCopyOf(name) is { } copied)
             {
-                yield return new ReachedMap(name, copied.Source, copied.Target, null, null) { IsBlockCopy = true };
+                foreach (var (source, target, given) in CopiedStructs(copied.Source, copied.Target).Take(1))
+                    yield return new ReachedMap(name, source, target, null, null) { Given = given };
             }
             else
             {
@@ -281,11 +285,11 @@ namespace DwarfMapper.Generator.Pipeline
 
         // ── The directives on them ────────────────────────────────────────────────────────────────────────────────
 
-        /// <summary>A directive about members, as it stands on a map.</summary>
+        /// <summary>A directive about members, as it stands on a map or on the class.</summary>
         /// <param name="Attribute">The name of its class (<see cref="KnownNames" />).</param>
         /// <param name="Member">The member it names: one of the source for <c>[Flatten]</c>, none for <c>[MapNullSkip]</c>, else one of the target or a path into it.</param>
         /// <param name="Place">Where it is written.</param>
-        private sealed record MethodDirective(string Attribute, string Member, SyntaxReference Place)
+        private sealed record WrittenDirective(string Attribute, string Member, SyntaxReference Place)
         {
             /// <summary>What a <c>[MapProperty]</c> maps the member from.</summary>
             public string? Source { get; init; }
@@ -307,7 +311,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The directives on <paramref name="method" /> that are about members, each read alone by the readers that the maps are made
         ///     with: what they do not take for a directive is none here either.
         /// </summary>
-        private static IEnumerable<MethodDirective> DirectivesWrittenOn(IMethodSymbol method)
+        private static IEnumerable<WrittenDirective> DirectivesWrittenOn(IMethodSymbol method)
         {
             foreach (var (attribute, place) in WrittenOn(method))
             {
@@ -315,7 +319,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var said = DirectivesIn(alone, []);
                 var formats = ReadStringFormats(alone);
                 foreach (var (source, target, use, allowNull) in said.Named)
-                    yield return new MethodDirective(KnownNames.MapProperty, target, place)
+                    yield return new WrittenDirective(KnownNames.MapProperty, target, place)
                     {
                         Source = source,
                         HasFormat = formats.Count > 0,
@@ -323,23 +327,23 @@ namespace DwarfMapper.Generator.Pipeline
                     };
 
                 foreach (var ignored in said.Ignored)
-                    yield return new MethodDirective(KnownNames.MapIgnore, ignored, place);
+                    yield return new WrittenDirective(KnownNames.MapIgnore, ignored, place);
 
                 foreach (var value in said.Values)
-                    yield return new MethodDirective(KnownNames.MapValue, value.Target, place);
+                    yield return new WrittenDirective(KnownNames.MapValue, value.Target, place);
 
                 foreach (var root in said.FlattenRoots)
-                    yield return new MethodDirective(KnownNames.Flatten, root, place);
+                    yield return new WrittenDirective(KnownNames.Flatten, root, place);
 
                 foreach (var shared in said.Shared)
-                    yield return new MethodDirective(KnownNames.MapShare, shared, place);
+                    yield return new WrittenDirective(KnownNames.MapShare, shared, place);
 
                 foreach (var copied in said.Reinterpreted)
-                    yield return new MethodDirective(KnownNames.Reinterpret, copied, place);
+                    yield return new WrittenDirective(KnownNames.Reinterpret, copied, place);
 
                 if (ReadMapNullSkip(alone) is { } skips)
                 {
-                    yield return new MethodDirective(KnownNames.MapNullSkip, "", place) { Skips = skips };
+                    yield return new WrittenDirective(KnownNames.MapNullSkip, "", place) { Skips = skips };
                 }
             }
         }
@@ -372,7 +376,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>What becomes of a directive in a map that it could be meant for.</summary>
         /// <param name="Instead">What holds there instead; <see langword="null" /> when the directive holds as well, or something is said of the pair itself.</param>
         /// <param name="Meant">What to write to say that this is meant, when there is such a thing.</param>
-        private sealed record Fate(string? Instead = null, string? Meant = null);
+        /// <param name="From">What the member is mapped from there, when it is.</param>
+        private sealed record Fate(string? Instead = null, string? Meant = null, string? From = null);
 
         /// <summary>
         ///     Reports each directive on <paramref name="method" /> for each pair of types that objects are mapped by behind it and that the
@@ -388,7 +393,8 @@ namespace DwarfMapper.Generator.Pipeline
             var behind = new Lazy<JudgedMaps>(() => MapsJudgedBehind(method, handOver, policy, built));
             foreach (var directive in DirectivesWrittenOn(method))
             {
-                var isRead = handOver.Updated is not null || behind.Value.Followers.Exists(map => FateOf(directive, map, policy, built) is not null);
+                var followers = behind.Value.Followers.Where(map => FateOf(directive, map, policy, built) is not null).ToList();
+                var isRead = handOver.Updated is not null || followers.Count > 0;
                 var isNowhere = !isRead && behind.Value.AreAll;
                 foreach (var map in behind.Value.Others)
                     if (FateOf(directive, map, policy, built) is { } fate)
@@ -396,7 +402,7 @@ namespace DwarfMapper.Generator.Pipeline
                         isNowhere = false;
                         if (fate.Instead is not null)
                         {
-                            diagnostics.Add(NotReached(directive, method, map, fate, isRead));
+                            diagnostics.Add(NotReached(directive, method, map, fate, isRead) with { SeverityOverride = IsOnlyToBeHadThere(fate, followers, policy, built) ? DiagnosticSeverity.Info : null });
                         }
                     }
 
@@ -405,6 +411,17 @@ namespace DwarfMapper.Generator.Pipeline
                     ReportADirectiveForNothing(directive, method, behind.Value, diagnostics);
                 }
             }
+        }
+
+        /// <summary>
+        ///     Whether an arm maps a member from what the object of the method's own pair does not have. Then the directive holds nothing back: it says what
+        ///     becomes of a member that this object has nothing for, as DWARF119 advises, and that the other arm has something is no loss.
+        /// </summary>
+        private static bool IsOnlyToBeHadThere(Fate fate, List<JudgedMap> followers, MapperPolicy policy, BuiltMaps built)
+        {
+            return fate.From is { } from &&
+                   followers.Count > 0 &&
+                   !followers.Exists(own => HasAReadable(own, from.Split('.')[0], StringComparer.Ordinal, policy, built.Decls.Own.Compilation));
         }
 
         private static JudgedMaps MapsJudgedBehind(IMethodSymbol method, HandOver handOver, MapperPolicy policy, BuiltMaps built)
@@ -446,9 +463,8 @@ namespace DwarfMapper.Generator.Pipeline
                 map.Target,
                 policy.AllowNonPublic);
             var memberNamed = MemberNamedIn(map.Target, compilation, policy.AllowNonPublic);
-            var mapped = map.IsBlockCopy
-                ? MemberFacts.Writable(map.Target, compilation, policy.AllowNonPublic).Select(member => new MemberMap(member.Name, member.Name)).ToList()
-                : map.Model?.Members.Concat(map.Model.ConstructorArguments).ToList();
+            var mapped = map.Given?.Select(given => new MemberMap(given.Member, given.Source ?? "")).ToList() ??
+                         map.Model?.Members.Concat(map.Model.ConstructorArguments).ToList();
             return new JudgedMap(map,
                 followed,
                 memberNamed,
@@ -468,7 +484,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     What becomes of <paramref name="directive" /> in <paramref name="map" />, or <see langword="null" /> when the objects there have
         ///     nothing that it names.
         /// </summary>
-        private static Fate? FateOf(MethodDirective directive, JudgedMap map, MapperPolicy policy, BuiltMaps built)
+        private static Fate? FateOf(WrittenDirective directive, JudgedMap map, MapperPolicy policy, BuiltMaps built)
         {
             return directive.Attribute switch
             {
@@ -478,10 +494,10 @@ namespace DwarfMapper.Generator.Pipeline
             };
         }
 
-        private static Fate? FateOfAMember(MethodDirective directive, JudgedMap map, MapperPolicy policy, Compilation compilation)
+        private static Fate? FateOfAMember(WrittenDirective directive, JudgedMap map, MapperPolicy policy, Compilation compilation)
         {
-            // An ignore is matched with the members alone. Everything else can name a parameter of the constructor too.
-            var named = directive.Member.Split('.')[0];
+            // An ignore names a member, and no path into one. Everything else can name a parameter of the constructor too.
+            var named = directive.Attribute == KnownNames.MapIgnore ? directive.Member : directive.Member.Split('.')[0];
             if (!map.Members.ContainsKey(named) && (directive.Attribute == KnownNames.MapIgnore || !HasAParameterNamed(map.Map.Target, named)))
             {
                 return null;
@@ -504,16 +520,16 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return mapped is { SourceName: { Length: > 0 } from }
-                ? new Fate($"'{member}' is mapped from '{from}' as if nothing were said of it", $"[MapProperty<{PairOf(map)}>(\"{from}\", \"{member}\")]")
+                ? new Fate($"'{member}' is mapped from '{from}' as if nothing were said of it", $"[MapProperty<{PairOf(map)}>(\"{from}\", \"{member}\")]", from)
                 : new Fate($"nothing is said of '{member}'");
         }
 
         /// <summary>Whether a map does with <paramref name="member" /> what <paramref name="directive" /> says, though it does not know of it.</summary>
-        private static bool HoldsAnyway(MethodDirective directive, string member, MemberMap? mapped, JudgedMap map, MapperPolicy policy, Compilation compilation)
+        private static bool HoldsAnyway(WrittenDirective directive, string member, MemberMap? mapped, JudgedMap map, MapperPolicy policy, Compilation compilation)
         {
             return directive.Attribute switch
             {
-                KnownNames.MapIgnore => mapped is null && map.Mapped is not null && IsLeftOutAnyway(member, map, policy, compilation),
+                KnownNames.MapIgnore => mapped is null && (map.Map.Given is not null || (map.Mapped is not null && IsLeftOutAnyway(member, map, policy, compilation))),
                 KnownNames.MapProperty => directive.IsPlain && mapped?.SourceName == directive.Source,
                 KnownNames.MapShare => mapped is { ConverterMethod: null },
                 KnownNames.Reinterpret => mapped is not null && (mapped.ConverterMethod is null || GeneratedNames.CopiesABlock(mapped.ConverterMethod)),
@@ -533,7 +549,7 @@ namespace DwarfMapper.Generator.Pipeline
                      ConstructorParametersOf(map.Map.Target).Any(p => p.IsOptional && StringComparer.OrdinalIgnoreCase.Equals(p.Name, member))));
         }
 
-        private static Fate? FateOfAFlatten(MethodDirective directive, JudgedMap map, MapperPolicy policy, Compilation compilation)
+        private static Fate? FateOfAFlatten(WrittenDirective directive, JudgedMap map, MapperPolicy policy, Compilation compilation)
         {
             // What it has to say of its root is said on the map that goes by it.
             var comparer = NamesComparedBy(policy);
@@ -554,7 +570,7 @@ namespace DwarfMapper.Generator.Pipeline
                 : new Fate();
         }
 
-        private static Fate FateOfANullSkip(MethodDirective directive, JudgedMap map, MapperPolicy policy, MapperDeclarations decls)
+        private static Fate FateOfANullSkip(WrittenDirective directive, JudgedMap map, MapperPolicy policy, MapperDeclarations decls)
         {
             // Asked with both answers of the mapper, one that is said of the pair itself is the same. And a struct whose memory is copied
             // begins with the null that it would keep: it has no constructor of its own.
@@ -596,7 +612,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="map">The one it does not reach.</param>
         /// <param name="fate">What becomes of it there.</param>
         /// <param name="isRead">Whether another map, or the update itself, goes by it.</param>
-        private static DiagnosticInfo NotReached(MethodDirective directive, IMethodSymbol method, JudgedMap map, Fate fate, bool isRead)
+        private static DiagnosticInfo NotReached(WrittenDirective directive, IMethodSymbol method, JudgedMap map, Fate fate, bool isRead)
         {
             var from = TypeNames.InAMessage(map.Map.Source);
             var to = TypeNames.InAMessage(map.Map.Target);
@@ -611,7 +627,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>What to write for <paramref name="directive" /> to hold in <paramref name="map" /> too, or where it is meant for nothing else, instead.</summary>
-        private static string RemedyFor(MethodDirective directive, JudgedMap map, Fate fate, bool isRead)
+        private static string RemedyFor(WrittenDirective directive, JudgedMap map, Fate fate, bool isRead)
         {
             if (directive.Attribute == KnownNames.Flatten)
             {
@@ -637,7 +653,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Reports a directive that no map goes by, nor could go by. Where the arm of a dispatch's own pair goes by what stands on the
         ///     method, it has reported it already, but for a <c>[MapIgnore]</c> (DWARF095).
         /// </summary>
-        private static void ReportADirectiveForNothing(MethodDirective directive, IMethodSymbol method, JudgedMaps behind, List<DiagnosticInfo> diagnostics)
+        private static void ReportADirectiveForNothing(WrittenDirective directive, IMethodSymbol method, JudgedMaps behind, List<DiagnosticInfo> diagnostics)
         {
             var place = LocationInfo.FromReference(directive.Place);
             if (behind.Followers.Count == 0)
@@ -656,6 +672,113 @@ namespace DwarfMapper.Generator.Pipeline
                     $"{directive.Written} on '{method.Name}' names no destination member of any object that is mapped there — it excludes nothing " +
                     "(directive names match exactly, including case); fix the name or remove the attribute"));
             }
+        }
+
+        // ── What stands on the class ──────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        ///     Reports each <c>[MapIgnore]</c> on the class for each pair of types that the class does not declare and that a member, an element or
+        ///     an arm leads to, where the ignore could be meant for it and does not hold (DWARF090), and each one that names nothing (DWARF095)
+        ///     (round 37, M-42).
+        /// </summary>
+        /// <remarks>
+        ///     It holds for the pairs that the class declares, wherever an object of one is met. For any other it was dropped without a word where a
+        ///     declared pair has the member too, and called one that names nothing where none has.
+        /// </remarks>
+        private static void JudgeIgnoresOfTheClass(MapperPolicy policy, BuiltMaps built)
+        {
+            var diagnostics = built.Acc.Diagnostics;
+
+            // What a map that was refused would have led to is not known, and the name can be for that.
+            var isAllKnown = !diagnostics.Exists(report => report.IsError && !IsAnsweredByAnIgnore(report));
+            var maps = new Lazy<List<IGrouping<(string, string), JudgedMap>>>(() => MapsByPair(policy, built));
+            var judged = new HashSet<string>(IgnoreNameComparer);
+            foreach (var (attribute, place) in WrittenOn(built.Decls.ClassSymbol))
+                foreach (var name in ReadIgnores([attribute]).Where(judged.Add))
+                {
+                    var directive = new WrittenDirective(KnownNames.MapIgnore, name, place);
+                    var isRead = IsForADeclaredPair(name, policy, built);
+                    var missed = maps.Value
+                                     .Select(ofThePair => ofThePair.Select(map => NotReachedFromTheClass(directive, map, isRead, policy, built)).FirstOrDefault(report => report is not null))
+                                     .OfType<DiagnosticInfo>()
+                                     .ToList();
+                    diagnostics.AddRange(missed);
+                    if (!isRead && missed.Count == 0 && isAllKnown)
+                    {
+                        diagnostics.Add(new DiagnosticInfo(
+                            DiagnosticDescriptors.UnscopedIgnoreNoMatch,
+                            LocationInfo.FromReference(place),
+                            $"{directive.Written} on mapper '{built.Decls.ClassSymbol.Name}' names no destination member of any pair that this mapper declares — it excludes nothing " +
+                            "(directive names match exactly, including case); fix the name or remove the attribute"));
+                    }
+                }
+        }
+
+        /// <summary>Whether a pair that the class declares, or a query of it, makes or fills an object with a member of the <paramref name="name" />.</summary>
+        private static bool IsForADeclaredPair(string name, MapperPolicy policy, BuiltMaps built)
+        {
+            var decls = built.Decls;
+            return DeclaredPairs(decls).Where(pair => !IsConvertedWhole(decls, policy, pair.Source, pair.Target))
+                                       .Select(pair => pair.Target)
+                                       .Concat(Queries(decls).Select(query => query.Made))
+                                       .Any(target => IgnorableMembers(target, decls.Own.Compilation, policy.AllowNonPublic, built.Acc.IgnorableMembersMemo).ContainsKey(name));
+        }
+
+        /// <summary>
+        ///     Whether an ignore of the member is one way to answer <paramref name="report" />: then one with a wrong name can be why it comes, and
+        ///     the map was worked out all the same.
+        /// </summary>
+        private static bool IsAnsweredByAnIgnore(DiagnosticInfo report)
+        {
+            return ReferenceEquals(report.Descriptor, DiagnosticDescriptors.UnmappedMember) || ReferenceEquals(report.Descriptor, DiagnosticDescriptors.ReadOnlyDestinationMember);
+        }
+
+        /// <summary>
+        ///     The helpers that map an object member by member, and the objects that are made without one, by the pair. Those of a pair that the
+        ///     class declares go by its ignores, so there is nothing to report of them.
+        /// </summary>
+        private static List<IGrouping<(string, string), JudgedMap>> MapsByPair(MapperPolicy policy, BuiltMaps built)
+        {
+            var registry = built.Acc.NestedRegistry;
+            return built.Pairs.Keys.SelectMany(helper => MapsCalled(helper, null, built))
+                        .Concat(registry.MadeInPlace.Concat(StructsCopied(registry)).Select(made => new ReachedMap("", made.Source, made.Target, null, null) { Given = made.Given }))
+                        .Where(map => map.MapsMembers)
+                        .Select(map => Judged(map, policy, built))
+                        .GroupBy(map => (TypeNames.Identity(map.Map.Source), TypeNames.Identity(map.Map.Target)))
+                        .ToList();
+        }
+
+        private static IEnumerable<(ITypeSymbol Source, ITypeSymbol Target, IReadOnlyList<(string Member, string? Source)> Given)> StructsCopied(NestedMappingRegistry registry)
+        {
+            return registry.Copied.SelectMany(copied => CopiedStructs(copied.Source, copied.Target));
+        }
+
+        /// <summary>The report (DWARF090) that an ignore on the class does not hold in <paramref name="map" />, or <see langword="null" /> where there is none to make.</summary>
+        private static DiagnosticInfo? NotReachedFromTheClass(WrittenDirective directive, JudgedMap map, bool isRead, MapperPolicy policy, BuiltMaps built)
+        {
+            return FateOf(directive, map, policy, built) is { Instead: { } instead } fate
+                ? new DiagnosticInfo(
+                    DiagnosticDescriptors.DirectiveDoesNotReach,
+                    LocationInfo.FromReference(directive.Place),
+                    $"{directive.Written} on '{built.Decls.ClassSymbol.Name}' does not reach a '{TypeNames.InAMessage(map.Map.Source)}' that becomes a '{TypeNames.InAMessage(map.Map.Target)}': " +
+                    "it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
+                    $"There {instead}. {RemedyFor(directive, map, fate, isRead)}")
+                : null;
+        }
+
+        /// <summary>
+        ///     Marks as followed what the class says of a pair and what is done anyway where no map of the pair is there to follow it: that a member
+        ///     is given what it is given, and of a struct whose memory is copied that a null leaves a member as it is, since that begins
+        ///     with the null. Anything else that is said of such a pair is not done there, and stays reported (DWARF056).
+        /// </summary>
+        private static void FollowWhatIsDoneInPlace(MapperDeclarations decls, NestedMappingRegistry registry)
+        {
+            foreach (var (source, target, given) in registry.MadeInPlace.Concat(StructsCopied(registry)))
+                foreach (var directive in decls.PairProps.Where(p => IsPairPropMatch(p, source, target)))
+                    directive.Consumed |= IsDoneAnyway(directive, given);
+
+            foreach (var (source, target, _) in StructsCopied(registry))
+                MarkNullSkipsFollowed(decls, source, target);
         }
     }
 }

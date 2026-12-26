@@ -32,6 +32,8 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             public union Guest(Cat, Dog);
             public union GuestDto(CatDto, Dog);
             public union Host(Cat, Dog);
+            public class Home { public Pet In { get; set; } = new Cat(); }
+            public class HomeDto { public PetDto In { get; set; } }
 
             """;
 
@@ -67,13 +69,13 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
         }
 
         /// <summary>What a cat and a dog become, by a map of one of them or of a list.</summary>
-        private static string Numbers(string members, string mode, string onClass, bool list)
+        private static string Numbers(string members, string mode, string onClass, bool list, bool isReported = false)
         {
             var read = list ? "m.Map(new List<Pet> { p })[0]" : "m.Map(p)";
-            var run = Roslyn512Harness.CompilesClean(Source(members, mode, onClass) +
-                                                     "public static class Probe { public static string Run() { var m = new M(); return Of(new Cat()) + \"|\" + Of(new Dog()); " +
-                                                     "string Of(Pet p) => " + read + " switch { CatDto c => c.Number.ToString(), DogDto d => d.Number.ToString(), _ => \"?\" }; } }");
-            return (string)Roslyn512Harness.Invoke(run, "Demo.Probe", "Run")!;
+            var source = Source(members, mode, onClass) +
+                         "public static class Probe { public static string Run() { var m = new M(); return Of(new Cat()) + \"|\" + Of(new Dog()); " +
+                         "string Of(Pet p) => " + read + " switch { CatDto c => c.Number.ToString(), DogDto d => d.Number.ToString(), _ => \"?\" }; } }";
+            return (string)Roslyn512Harness.Invoke(isReported ? Roslyn512Harness.Run(source) : Roslyn512Harness.CompilesClean(source), "Demo.Probe", "Run")!;
         }
 
         [Theory]
@@ -90,6 +92,41 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             }
 
             static string SaidOf(string from) => Said("[MapIgnore(\"Number\")]", from, "'Number' is mapped from 'Number'", $"[MapIgnore<{from}Dto>(\"Number\")]");
+        }
+
+        /// <summary>What stands on the class is about the pairs that it declares, and the case of a union is none by itself.</summary>
+        [Theory]
+        [InlineData(Arms + One, false)]
+        [InlineData(OfAList, true)]
+        public void One_on_the_class_is_reported_for_each_case(string map, bool list)
+        {
+            const string ignored = "[MapIgnore(\"Number\")] ";
+            const string both = "[MapIgnore<CatDto>(\"Number\")] [MapIgnore<DogDto>(\"Number\")]";
+            foreach (var mode in Modes)
+            {
+                Assert.Equal((mode, SaidOf("Cat") + "\n" + SaidOf("Dog"), "7|7"), (mode, Reported(map, mode, ignored), Numbers(map, mode, ignored, list, true)));
+                Assert.Equal((mode, SaysNothing("Number"), "0|0"), (mode, Reported(map, mode, ignored + both), Numbers(map, mode, ignored + both, list, true)));
+                Assert.Equal((mode, "", "0|0"), (mode, Reported(map, mode, ignored + "[GenerateMap<Cat, CatDto>] [GenerateMap<Dog, DogDto>]"), Numbers(map, mode, ignored + "[GenerateMap<Cat, CatDto>] [GenerateMap<Dog, DogDto>]", list)));
+            }
+
+            static string SaidOf(string from) =>
+                $"DWARF090 Warning: [MapIgnore(\"Number\")] on 'M' does not reach a '{from}' that becomes a '{from}Dto': it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them. " +
+                $"There 'Number' is mapped from 'Number' as if nothing were said of it. Write [MapIgnore<{from}Dto>(\"Number\")] on the mapper class instead.";
+        }
+
+        /// <summary>A union is made of one of its cases and has no member of its own to leave out, also where a member holds it.</summary>
+        [Theory]
+        [InlineData("Value")]
+        [InlineData("Typo")]
+        public void One_on_the_class_that_no_case_has_is_reported(string name)
+        {
+            foreach (var map in new[] { Arms + One, OfAList, "public partial HomeDto Map(Home h); private partial CatDto OfCat(Cat c); private partial DogDto OfDog(Dog d); " })
+                Assert.Equal((map, SaysNothing(name)), (map, Reported(map, "", $"[MapIgnore(\"{name}\")]")));
+        }
+
+        private static string SaysNothing(string name)
+        {
+            return $"DWARF095 Warning: [MapIgnore(\"{name}\")] on mapper 'M' names no destination member of any pair that this mapper declares — it excludes nothing (directive names match exactly, including case); fix the name or remove the attribute";
         }
 
         /// <summary>A case is asked about what it has.</summary>

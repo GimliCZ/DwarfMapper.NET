@@ -13,7 +13,9 @@ namespace DwarfMapper
     ///             parameter sets is left to the parameter's default; without a default it is <c>DWARF079</c>.
     ///             On a method it holds for the object that the method maps. One that the method hands to another map (an
     ///             element of a collection, a <c>[MapDerivedType]</c> arm of another pair) goes by
-    ///             <see cref="MapIgnoreAttribute{TTarget}" />; <c>DWARF090</c> reports it.
+    ///             <see cref="MapIgnoreAttribute{TTarget}" />; <c>DWARF090</c> reports it. On a class it holds for every pair
+    ///             of types that the class declares, by a mapping method, a query or a <c>[GenerateMap]</c>, wherever an object
+    ///             of the pair is met. For an object of another pair it does not hold, which <c>DWARF090</c> reports as well.
     ///         </item>
     ///         <item>
     ///             On a <b>source member</b> (the <c>[MapTo]</c> registry): <c>[MapIgnore]</c> never reads the

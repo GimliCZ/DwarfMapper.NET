@@ -60,8 +60,7 @@ namespace DwarfMapper.Generator.Pipeline
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
-            MapperAccumulators acc,
-            ref bool classIgnoreLivenessBlinded)
+            MapperAccumulators acc)
         {
             var method = endpoint.Method;
             var sourceType = endpoint.Source;
@@ -123,8 +122,6 @@ namespace DwarfMapper.Generator.Pipeline
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method),
                 UnionEmpty: empty));
-            // The arms are resolved here, out of sight of the class-site DWARF095 walk, as a derived dispatch's are.
-            classIgnoreLivenessBlinded = true;
             return true;
         }
 

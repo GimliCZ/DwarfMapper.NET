@@ -12,10 +12,8 @@ namespace DwarfMapper.Generator.Tests
     /// </summary>
     /// <remarks>
     ///     The interesting half is the negative. A class-level <c>[MapIgnore]</c> is class-WIDE and legitimately
-    ///     matches nothing on some of the pairs the class declares, so reporting it against every element pair
-    ///     would name a pair the caller never wrote about — the objection
-    ///     <c>ReportClassIgnoresThatDoNotReachElements</c> makes in its own comment, and which was not applied to
-    ///     <c>[MapIgnore]</c> until these tests existed.
+    ///     matches nothing on some of the pairs the class maps, so reporting it against every element pair
+    ///     would name a pair the caller never wrote about. That was not asked until these tests existed.
     /// </remarks>
     public class ElementWiseDirectiveTests
     {

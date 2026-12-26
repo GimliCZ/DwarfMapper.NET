@@ -94,7 +94,6 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, SynthesizedMethod> Synthesized,
             NestedMappingRegistry NestedRegistry,
             Dictionary<int, LocationInfo?> PublicMethodLocs,
-            HashSet<string> LiveClassIgnores,
             List<HandOver> HandOvers,
             Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> IgnorableMembersMemo);
 

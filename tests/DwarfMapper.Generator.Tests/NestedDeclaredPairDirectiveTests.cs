@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -188,15 +189,15 @@ namespace DwarfMapper.Generator.Tests
         }
 
         // The ignore is about the pairs the class declares. A nested pair that shares its source with one of them and its
-        // target with another is neither, and takes [MapIgnore<OtherDto>] for the same.
+        // target with another is neither, which is reported, and takes [MapIgnore<OtherDto>] for the same.
         [Theory]
-        [InlineData("[DwarfMapper]", "", "1 2")]
-        [InlineData(SetNull, "", "1 2")]
-        [InlineData(Preserve, "", "1 2")]
-        [InlineData("[DwarfMapper]", "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0")]
-        [InlineData(SetNull, "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0")]
-        [InlineData(Preserve, "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0")]
-        public void A_class_level_ignore_is_not_for_a_nested_pair_that_nothing_declares(string mode, string pairScoped, string expected)
+        [InlineData("[DwarfMapper]", "", "1 2", "DWARF090")]
+        [InlineData(SetNull, "", "1 2", "DWARF090")]
+        [InlineData(Preserve, "", "1 2", "DWARF090")]
+        [InlineData("[DwarfMapper]", "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0", "")]
+        [InlineData(SetNull, "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0", "")]
+        [InlineData(Preserve, "[MapIgnore<OtherDto>(\"Dropped\")]", "1 0", "")]
+        public void A_class_level_ignore_is_not_for_a_nested_pair_that_nothing_declares(string mode, string pairScoped, string expected, string reported)
         {
             var source = $$"""
                 using DwarfMapper;
@@ -221,7 +222,7 @@ namespace DwarfMapper.Generator.Tests
                 """;
             var (diagnostics, _, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
             Assert.Empty(errors);
-            Assert.DoesNotContain(diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            Assert.Equal(reported, string.Join(" ", diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).Select(d => d.Id)));
 
             Assert.Equal(expected, assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
         }

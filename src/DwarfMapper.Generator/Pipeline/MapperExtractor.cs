@@ -49,19 +49,6 @@ namespace DwarfMapper.Generator.Pipeline
         private const int ProjectionMaxDepth = 32;
 
         /// <summary>
-        ///     The tail of <c>DWARF090</c>'s message for the two member directives: where the unscoped form DOES
-        ///     act, which is what makes its silence element-wise worth saying out loud.
-        ///     <para>
-        ///         Parametrized rather than baked into the message because it is a per-directive claim and this
-        ///         repository verifies claims in both directions. <c>[MapNullSkip]</c>'s method form is REFUSED at
-        ///         projection rather than honoured there, so the sentence below would have been false for it — and a
-        ///         diagnostic that misstates where a directive works sends the reader to the wrong endpoint.
-        ///     </para>
-        /// </summary>
-        private const string MemberDirectiveElsewhere =
-            "The unscoped form is honoured at the create-map, update-into and projection endpoints, which is why " + "its silence here is worth saying out loud.";
-
-        /// <summary>
         ///     The comparer every <c>[MapIgnore]</c> destination-name set uses, declared once.
         /// </summary>
         /// <remarks>
@@ -83,7 +70,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         ///     <para>
         ///         <c>B20</c> and <c>B21</c> are settled (round 22 W1). B20: a name matching nothing is no longer
-        ///         inert in silence — it reports <c>DWARF095</c> (see <see cref="JudgeUnscopedIgnores" />). B21:
+        ///         inert in silence — it reports <c>DWARF095</c> (see <see cref="ReportIgnoresOfNothing" />). B21:
         ///         the comparer stays ORDINAL even under <c>[DwarfMapper(CaseInsensitive = true)]</c>, because a
         ///         directive names a member exactly — the same rule every other directive name in the model
         ///         follows (<c>[MapProperty]</c> source and target names are ordinal at resolution:
@@ -197,13 +184,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var classIgnores = ReadIgnores(classSymbol.GetAttributes()).ToList();
             var classIgnoreSources = ReadIgnoreSources(classSymbol.GetAttributes()).ToList();
-            // DWARF095 (B20) bookkeeping: which CLASS-level unscoped ignore names matched a destination member of
-            // at least one pair this class maps (see JudgeUnscopedIgnores), and whether the class carries an
-            // endpoint whose consumption this walk cannot see — in which case the class-site verdict stands down
-            // rather than guess (a false "names nothing" would break a working suppression, B19's exact genre).
-            var liveClassIgnores = new HashSet<string>(IgnoreNameComparer);
             var ignorableMembersMemo = new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default);
-            var classIgnoreLivenessBlinded = false;
 
             // ReadIgnores above accepts the one-argument [MapIgnore("Member")] and drops everything else. What it
             // drops is the no-argument MEMBER form, which named nothing here and left the caller believing they
@@ -410,12 +391,12 @@ namespace DwarfMapper.Generator.Pipeline
                                                          !AfterHookFills(decls, genComp, s, t));
 
             var acc = new MapperAccumulators(methods, diagnostics, synthesized, nestedRegistry,
-                publicMethodLocs, liveClassIgnores, new List<HandOver>(), ignorableMembersMemo);
+                publicMethodLocs, new List<HandOver>(), ignorableMembersMemo);
 
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(own.IsMap))
             {
                 nestedRegistry.Inside = HasHelpersOfItsOwn(decls, method) ? method : null;
-                ProcessDeclaredMethod(method, ctx, decls, policy, acc, ref classIgnoreLivenessBlinded, ct);
+                ProcessDeclaredMethod(method, ctx, decls, policy, acc, ct);
             }
 
             nestedRegistry.Inside = null;
@@ -541,23 +522,6 @@ namespace DwarfMapper.Generator.Pipeline
                     $"mapper '{classSymbol.Name}' resolves {mappedMemberCount} mapped members across its methods " +
                     $"(> {LargeMapperMemberThreshold}); a mapper this large can add IDE/compile latency — " +
                     "consider splitting it into smaller mappers"));
-            }
-
-            // DWARF095 (B20): the class-site verdict for unscoped [MapIgnore] names, delivered only after every
-            // endpoint has had its chance to mark a name live — a class-wide ignore is judged against every pair
-            // the class maps, exactly as its tolerance-where-it-matches-nothing contract says (see
-            // ReportClassIgnoresThatDoNotReachElements). Reported once per distinct dead name; stands down entirely when an
-            // endpoint this walk cannot see is present (see classIgnoreLivenessBlinded).
-            if (!classIgnoreLivenessBlinded)
-            {
-                var deadClassIgnores = new HashSet<string>(IgnoreNameComparer);
-                foreach (var n in classIgnores)
-                    if (!liveClassIgnores.Contains(n) && deadClassIgnores.Add(n))
-                    {
-                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
-                            LocationInfo.From(classSyntax.Identifier.GetLocation()),
-                            $"[MapIgnore(\"{n}\")] on mapper '{classSymbol.Name}' names no destination member of " + "any pair this mapper maps — it excludes nothing (directive names match exactly, " + "including case); fix the name or remove the attribute"));
-                    }
             }
 
             // DWARF056: a pair-scoped attribute that matched no mapped pair (top-level or nested) silently does
@@ -958,43 +922,26 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The per-endpoint half of the <c>DWARF095</c> "names no destination member" check (B20). Marks
-        ///     which CLASS-level unscoped ignore names are live against <paramref name="targetType" /> (the
-        ///     class-wide verdict is delivered once, after every endpoint has been seen), and — when
-        ///     <paramref name="method" /> is given — reports each METHOD-level name that matches nothing on that
-        ///     method's own destination. Span and async-stream methods pass <c>null</c>: every method-site
-        ///     directive there is already <c>DWARF090</c>'s to report, matched or not, and two ids about one
-        ///     attribute would send the caller in two directions.
+        ///     Reports each <c>[MapIgnore]</c> on <paramref name="method" /> that names no member of the <paramref name="target" /> which
+        ///     the method maps itself (<c>DWARF095</c>). One on the class is judged once every map is built
+        ///     (<see cref="JudgeIgnoresOfTheClass" />).
         /// </summary>
-        private static void JudgeUnscopedIgnores(
-            List<string> classIgnores,
-            HashSet<string> liveClassIgnores,
-            IMethodSymbol? method,
-            ITypeSymbol targetType,
-            Compilation compilation,
-            bool allowNonPublic,
-            LocationInfo? methodLocation,
-            List<DiagnosticInfo> diagnostics,
-            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> memo)
+        private static void ReportIgnoresOfNothing(
+            IMethodSymbol method,
+            ITypeSymbol target,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            LocationInfo? location,
+            MapperAccumulators acc)
         {
-            var members = IgnorableMembers(targetType, compilation, allowNonPublic, memo);
-            foreach (var n in classIgnores)
-                if (members.ContainsKey(n))
+            var members = IgnorableMembers(target, decls.Own.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo);
+            foreach (var name in ReadIgnores(method.GetAttributes()))
+                if (!members.ContainsKey(name))
                 {
-                    liveClassIgnores.Add(n);
-                }
-
-            if (method is null)
-            {
-                return;
-            }
-
-            foreach (var n in ReadIgnores(method.GetAttributes()))
-                if (!members.ContainsKey(n))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
-                        methodLocation,
-                        $"[MapIgnore(\"{n}\")] on '{method.Name}' names no destination member of " + $"'{targetType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' — it " + "excludes nothing (directive names match exactly, including case); fix the name or " + "remove the attribute"));
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnscopedIgnoreNoMatch,
+                        location,
+                        $"[MapIgnore(\"{name}\")] on '{method.Name}' names no destination member of '{target.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' — it " +
+                        "excludes nothing (directive names match exactly, including case); fix the name or remove the attribute"));
                 }
         }
 
@@ -1034,47 +981,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return policy.ExplicitOnly;
-        }
-
-        /// <summary>
-        ///     Reports each class-wide <c>[MapIgnore]</c> that names a member of the elements which <paramref name="method" /> maps and
-        ///     does not hold there: it speaks of the pairs that the class declares, and this one it does not declare.
-        /// </summary>
-        /// <remarks>
-        ///     <para>
-        ///         Such an ignore may name nothing here: a mapper that declares a map of one pair and a map over a span of another
-        ///         carries an ignore that is about the first pair only. Said without asking, it named a pair the caller never wrote
-        ///         about, and a member the type does not have.
-        ///     </para>
-        ///     <para>
-        ///         Asked with <c>IgnoreNameComparer</c>, the comparer of the ignores themselves: a name that differs in case excludes
-        ///         nothing at a declared map either.
-        ///     </para>
-        /// </remarks>
-        private static void ReportClassIgnoresThatDoNotReachElements(
-            IMethodSymbol method,
-            MapperDeclarations decls,
-            (ITypeSymbol Source, ITypeSymbol Target) pair,
-            MapperPolicy policy,
-            LocationInfo? location,
-            List<DiagnosticInfo> diagnostics)
-        {
-            if (ClassIgnoresSpeakOf(decls, pair.Source, pair.Target))
-            {
-                return;
-            }
-
-            var src = pair.Source.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            var tgt = pair.Target.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            var members = new Lazy<HashSet<string>>(() => new HashSet<string>(MemberFacts.Writable(pair.Target, decls.Own.Compilation, policy.AllowNonPublic).Select(m => m.Name), IgnoreNameComparer));
-            foreach (var ignored in decls.ClassIgnores.Where(name => members.Value.Contains(name)))
-                diagnostics.Add(new DiagnosticInfo(
-                    DiagnosticDescriptors.DirectiveDoesNotReach,
-                    location,
-                    $"[MapIgnore(\"{ignored}\")] on this mapper class does not reach '{method.Name}'. An element-wise map resolves no members itself: it " +
-                    $"maps each '{src}' to a '{tgt}' through an auto-synthesized mapper, which is shared by every route to that pair and therefore takes its " +
-                    $"configuration only from directives that name the pair. Write it PAIR-SCOPED on the mapper class — [MapIgnore<{tgt}>(\"{ignored}\")] — which " +
-                    "does apply here. " + MemberDirectiveElsewhere));
         }
 
         /// <summary>

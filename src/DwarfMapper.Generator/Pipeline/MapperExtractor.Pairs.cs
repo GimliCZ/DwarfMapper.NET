@@ -248,19 +248,27 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     True when some pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>, by the rule of
-        ///     <see cref="MatchPairProps" />. For a caller deciding whether to REFUSE a fast path because a directive customizes
-        ///     the pair (round 29 T0.2 fix-round-2). It follows nothing, and must not say so: a directive that nothing else
-        ///     applies would vanish from the DWARF056 "matched no pair" sweep instead of being flagged.
+        ///     <see cref="MatchPairProps" />, and asks for more than a copy of the memory gives. For a caller deciding whether to
+        ///     REFUSE a fast path because a directive customizes the pair (round 29 T0.2 fix-round-2). It follows nothing, and must not say
+        ///     so: a directive that nothing else applies would vanish from the DWARF056 "matched no pair" sweep instead of being flagged.
         /// </summary>
+        /// <remarks>
+        ///     That a member is given what the copy gives it can be said to answer a report, and then nothing is to change by it. Said twice
+        ///     of one member it is refused (DWARF011), by the map that is made for the pair.
+        /// </remarks>
         private static bool AnyPairProp(List<PairProp> all, ITypeSymbol src, ITypeSymbol tgt)
         {
-            foreach (var p in all)
-                if (IsPairPropMatch(p, src, tgt))
-                {
-                    return true;
-                }
+            var named = new HashSet<string>(StringComparer.Ordinal);
+            return all.Exists(p => IsPairPropMatch(p, src, tgt) &&
+                                   (!named.Add(p.TgtMember) ||
+                                    !BlittableProof.SameBytesIgnoringNames(src, tgt) ||
+                                    !CopiedStructs(src, tgt).Take(1).Any(copied => IsDoneAnyway(p, copied.Given))));
+        }
 
-            return false;
+        /// <summary>Whether <paramref name="directive" /> says no more than that a member is given what it is <paramref name="given" /> without it.</summary>
+        private static bool IsDoneAnyway(PairProp directive, IReadOnlyList<(string Member, string? Source)> given)
+        {
+            return directive is { Use: null, When: null, HasNullSub: false, AllowNull: false, KeepDefault: false } && given.Contains((directive.TgtMember, directive.SrcMember));
         }
 
         private static HashSet<string> MatchPairIgnores(List<PairIgnore> all, ITypeSymbol tgt)

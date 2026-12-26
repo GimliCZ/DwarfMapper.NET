@@ -467,8 +467,18 @@ section must stay under 125,000 characters.
   a rename or a `[MapNullSkip]` there had no effect on them, and nothing said so. Span and async-stream maps had this
   report. It names the pair now, what becomes of the member there, and what to write instead. In the same way,
   `[FlattenGraph]`, `[MapDenseEnumKeys]` and `[ReverseMap]` on the map of a collection or a union are `DWARF092`, and a
-  `[MapIgnore]` on a dispatch whose name no object there has is `DWARF095`. All three are warnings; what is mapped does not
-  change.
+  `[MapIgnore]` on a dispatch whose name no object there has is `DWARF095`. All three are warnings. Only where an arm has
+  something for the member and the object of the method's own pair has nothing, the shape that `DWARF119` advises, `DWARF090`
+  is an information. What is mapped does not change.
+- **A `[MapIgnore]` on the mapper class is reported where it does not hold (`DWARF090`).** It speaks of the pairs of types
+  that the class declares, by a mapping method, a query or a `[GenerateMap]`. An object of any other pair, one that a member, a
+  collection, an arm, a query or a flattened graph leads to, is mapped without it, and nothing said so where a declared pair
+  has the member too; where none has, `DWARF095` said that no such member exists. The report names the pair and what to
+  write: `[MapIgnore<Dst>("Member")]`, or a `[MapProperty<Src, Dst>("Member", "Member")]` where the member is meant to be
+  mapped. An ignore whose name nothing has is `DWARF095` now in a class with a map of a collection or a dispatch as well. Both
+  are warnings; what is mapped does not change.
+- **`[MapProperty<S, D>("Member", "Member")]` costs an array of structs its fast copy no longer**, where that is what the copy
+  gives the member anyway.
 
 ### Fixed
 

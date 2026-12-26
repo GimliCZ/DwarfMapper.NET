@@ -101,6 +101,10 @@ namespace DwarfMapper.Generator.Pipeline
         // The pair of each helper that copies a collection of structs as one block of memory: no map of the pair stands behind it.
         private readonly Dictionary<string, (ITypeSymbol Source, ITypeSymbol Target)> _blockCopies = new(StringComparer.Ordinal);
 
+        private readonly List<(ITypeSymbol Source, ITypeSymbol Target)> _copied = new();
+
+        private readonly List<(ITypeSymbol Source, ITypeSymbol Target, IReadOnlyList<(string Member, string? Source)> Given)> _madeInPlace = new();
+
         // The flat-node helpers of each [FlattenGraph] walk.
         private readonly Dictionary<string, IReadOnlyList<string>> _nodeHelpersOfWalk = new(StringComparer.Ordinal);
 
@@ -558,12 +562,38 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Records that the elements which <paramref name="helperName" /> hands over are objects, a <paramref name="target" /> for each
-        ///     <paramref name="source" />, though it calls nothing for them: it copies the block of memory they lie in.
+        ///     <paramref name="source" />, though it calls nothing for them: it copies the block of memory they lie in. The body of a declared
+        ///     map can do so itself, and is no helper (<see langword="null" />).
         /// </summary>
-        public void RecordBlockCopy(string helperName, ITypeSymbol source, ITypeSymbol target)
+        public void RecordBlockCopy(string? helperName, ITypeSymbol source, ITypeSymbol target)
         {
-            _blockCopies[helperName] = (source, target);
+            _copied.Add((source, target));
+            if (helperName is not null)
+            {
+                _blockCopies[helperName] = (source, target);
+            }
         }
+
+        /// <summary>The pairs of the structs whose memory is copied (<see cref="RecordBlockCopy" />).</summary>
+        public IReadOnlyList<(ITypeSymbol Source, ITypeSymbol Target)> Copied => _copied;
+
+        /// <summary>
+        ///     Records that a <paramref name="target" /> is made of a <paramref name="source" /> where it is needed, and by no map of the pair:
+        ///     the node of a flattened graph, and an object inside a query.
+        /// </summary>
+        /// <param name="source">The type that is read.</param>
+        /// <param name="target">The type that is made.</param>
+        /// <param name="given">
+        ///     The members that something is written to, or was to be, each with what of the source it is given; <see langword="null" /> for
+        ///     one that it gives nothing to.
+        /// </param>
+        public void RecordMadeInPlace(ITypeSymbol source, ITypeSymbol target, IReadOnlyList<(string Member, string? Source)> given)
+        {
+            _madeInPlace.Add((source, target, given));
+        }
+
+        /// <summary>The objects that no map of their pair makes (<see cref="RecordMadeInPlace" />).</summary>
+        public IReadOnlyList<(ITypeSymbol Source, ITypeSymbol Target, IReadOnlyList<(string Member, string? Source)> Given)> MadeInPlace => _madeInPlace;
 
         /// <summary>The pair of the elements that <paramref name="helperName" /> copies as a block (<see cref="RecordBlockCopy" />), if it does.</summary>
         public (ITypeSymbol Source, ITypeSymbol Target)? BlockCopyOf(string helperName)

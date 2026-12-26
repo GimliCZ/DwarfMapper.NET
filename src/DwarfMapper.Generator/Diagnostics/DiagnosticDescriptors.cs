@@ -1288,7 +1288,7 @@ namespace DwarfMapper.Generator.Diagnostics
 
         /// <summary>
         ///     A member directive on a mapping method that does not hold for an object which the method hands to another
-        ///     map, or a <c>[MapIgnore]</c> of the class that does not hold for the elements of a span or async-stream map.
+        ///     map, or a <c>[MapIgnore]</c> of the class that does not hold for an object of a pair the class does not declare.
         /// </summary>
         /// <remarks>
         ///     <para>
@@ -1302,15 +1302,27 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         objects on (M-31, M-42b).
         ///     </para>
         ///     <para>
+        ///         A <c>[MapIgnore]</c> of the class is about the pairs that the class declares, wherever an object of one is met.
+        ///         For any other pair it was dropped as well, without a word where a declared pair has the member too, and where
+        ///         none has it was called an ignore that names nothing (M-42).
+        ///     </para>
+        ///     <para>
         ///         Refused rather than propagated, and the reason is the one <c>DWARF077</c> already states: the map of the
         ///         pair is shared by every route that reaches it. Pushing one method's directive into it would silently
         ///         re-configure what some other method maps — a worse defect than the silence, and invisible from the
         ///         declaration that caused it.
         ///     </para>
         ///     <para>
-        ///         Judged when every map is built, against the maps that the method's objects really go through: the pair may
+        ///         Judged when every map is built, against the maps that the objects really go through: the pair may
         ///         have an answer of its own about the member, the member may come out the same, or no object there may have
-        ///         it. A report that says "as if nothing were said of it" has to have looked.
+        ///         it. A report that says "as if nothing were said of it" has to have looked. Where no map stands behind the
+        ///         objects, since the memory of an array is copied, or a query or a flattened graph makes them itself, what is
+        ///         given to their members was noted there.
+        ///     </para>
+        ///     <para>
+        ///         An information instead of a warning where an arm maps the member from something that the object of the method's own
+        ///         pair does not have. <c>DWARF119</c> asks for an arm for the base, and sends its author to such a directive: it answers
+        ///         for a member that the base has nothing for and holds nothing back.
         ///     </para>
         ///     <para>
         ///         The remedy is a form that names the pair. <c>[Reinterpret]</c>, <c>[MapShare]</c> and a
@@ -1611,12 +1623,15 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         READ-ONLY one (suppressing the silent-loss warning) of a pair the set reaches. A METHOD-site
         ///         name is judged against that method's own destination, and on a dispatch against those of its arms; a
         ///         method that maps no object itself leaves a name nothing has to <c>DWARF090</c>. A CLASS-site name is
-        ///         class-WIDE and judged against every pair the class maps — including span/async ELEMENT pairs, where a
-        ///         matching name is <c>DWARF090</c>'s to report (dropped, with the pair-scoped remedy), so the
-        ///         two ids never fire together. Where a class carries an endpoint whose unscoped-ignore
-        ///         consumption this walk cannot see (a <c>[MapDerivedType]</c> dispatch, a top-level
-        ///         collection-returning method), the class-site check stands down entirely rather than guess —
-        ///         a false "names nothing" that breaks a working suppression is B19's exact genre.
+        ///         class-WIDE and judged against every pair the class declares. One that only an object of another pair has is
+        ///         <c>DWARF090</c>'s to report (it does not reach that object), so the two ids never fire together for a name.
+        ///     </para>
+        ///     <para>
+        ///         The class-site check stood down for a class with a <c>[MapDerivedType]</c> dispatch or a top-level
+        ///         collection-returning method, whose pairs the walk of the time did not follow. Since round 37 (M-42) it is made
+        ///         once every map is built, and stands down only where a map was refused with an error, for what that one would
+        ///         have led to is not known. A missing or a read-only member is no such refusal: the map was worked out, and the
+        ///         wrong name can be why the member is reported.
         ///     </para>
         ///     <para>
         ///         A <b>Warning</b>, like <c>DWARF056</c>: the configuration compiles and the mapper works; what

@@ -1699,6 +1699,13 @@ public partial class M
     [MapIgnore("Note")]                            // DWARF090 — holds for `into`; into.Next is made with its Note
     public partial void Put(Node from, NodeDto into);
 }
+
+[DwarfMapper]
+[MapIgnore("Note")]                                // DWARF090 — holds for a House; the Town in it is mapped with its Note
+public partial class Houses
+{
+    public partial HouseDto Map(House house);
+}
 ```
 
 Left unreported, the same line would leave a member out of one map and let the next one copy it, saying nothing.
@@ -1714,9 +1721,11 @@ each pair whose objects have what it names and are mapped as if nothing were sai
 A directive that nothing mapped there could go by is reported as well: on the map of a `List<int>`, or with a name that no
 element has.
 
-A `[MapIgnore]` on the mapper **class** does reach the elements where the class declares a map of their pair, by a mapping
-method, a query or a `[GenerateMap]`: it holds for such a pair wherever the pair is met, and nothing is reported. For the
-elements of a span map or an async stream whose pair the class does not declare, it is reported.
+A `[MapIgnore]` on the mapper **class** holds for every pair of types that the class **declares**, by a mapping method, a
+query or a `[GenerateMap]`, wherever an object of the pair is met. An object of any other pair is mapped without it, whatever
+leads there: a member, a collection, an arm, a query, or a `[FlattenGraph]` to its nodes. It is reported once for each such
+pair, at the attribute, by the same rule. For the ignore to hold there too, name the pair; or declare it, with a
+`[GenerateMap]` for example.
 
 **Fix:** write the directive in the form that **names the pair**, on the mapper class. It holds wherever the pair is met:
 
@@ -1731,6 +1740,10 @@ elements of a span map or an async stream whose pair the class does not declare,
 
 If the directive is meant for the method's own object alone, say of the other pair what is true there, and the warning is
 gone: `[MapProperty<Dog, DogDto>("Note", "Note")]` on the class states that a `Dog` is mapped with its `Note`.
+
+Where only the `Dog` has a `Note` and the `Animal` has none, the directive on the dispatch holds nothing back. It says what
+becomes of a member that a plain `Animal` has nothing for, as [`DWARF119`](#dwarf119) advises for the arm of the base, and
+the other arm fills it. That is reported as an **information** and not as a warning.
 
 > **Why refused rather than propagated.** For the reason [`DWARF077`](#dwarf077) already states: the map of the other
 > pair is one map, shared by every route to the pair. Pushing one method's directive into it would silently re-configure
@@ -2086,11 +2099,14 @@ wrote, so `[MapIgnore("id")]` against a property `Id` excludes nothing and repor
 
 A **method-site** name is judged against that method's own destination type, and on a `[MapDerivedType]` dispatch
 against those of its arms as well. On a method that maps no object itself, such as the map of a collection, a name that
-no element has is [`DWARF090`](#dwarf090)'s report, as every other directive there is. A **class-site** name is
-class-wide and judged against **every** pair the class maps — a class-wide ignore that is about one of the
-class's pairs legitimately matches nothing on the others and is not reported. A name matching only a span or
-async-stream **element** pair is [`DWARF090`](#dwarf090)'s report (the directive does not reach the elements),
-not this one.
+no element has is [`DWARF090`](#dwarf090)'s report, as every other directive there is.
+
+A **class-site** name is class-wide and judged against **every** pair the class declares — a class-wide ignore that is
+about one of the class's pairs legitimately matches nothing on the others and is not reported. A name that only an object
+of another pair has, a nested one or an element, is [`DWARF090`](#dwarf090)'s report (the ignore does not reach it), not
+this one. While a map of the class is refused with an error, a class-site name is not judged: what that map would have led
+to is not known. A member that is not mapped (`DWARF001`) or cannot be set (`DWARF007`) does not hold it back, since the
+wrong name can be the reason.
 
 A **pair-scoped** `[MapIgnore<TTarget>("Name")]` whose type argument matches a mapped pair but whose name
 matches no member of `TTarget` reports this id too — the message names the attribute as written and the type
@@ -3089,7 +3105,8 @@ public partial CommandDto ToDto(Command c);  // DWARF119: nothing maps a plain C
 - **The base is instantiated:** add an arm for it, `[MapDerivedType<Command, CommandDto>]`. Arms are tried most
   derived first whatever order they are written in, so the derived arms still win. When the base arm's pair is the
   method's own pair, the method's `[MapProperty]` and `[MapIgnore]` are read for it - which is how a destination
-  member only a derived type can fill is ignored for the base.
+  member only a derived type can fill is ignored for the base. The derived arms still fill it, which
+  [`DWARF090`](#dwarf090) states as an information.
 
 Note what an arm for the base matches: every instance that no more derived arm claims, **a subtype without an arm
 of its own included**, mapped as the base. If that would drop members you care about, give the subtype its arm.

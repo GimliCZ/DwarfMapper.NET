@@ -75,7 +75,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Members.cs::ResolveMembers"] = 16,
             ["MapperExtractor.Members.cs::ValidateMapValueTarget"] = 8,
             ["MapperExtractor.Phases.cs::ExtractGenerateMapPairs"] = 8,
-            ["MapperExtractor.Phases.cs::ProcessDeclaredMethod"] = 7,
             ["MapperExtractor.Phases.cs::ReportCyclicConstructorParameters"] = 7,
             ["MapperExtractor.Phases.cs::ReportSourceMemberCoverage"] = 11,
             ["MapperExtractor.Phases.cs::TryHandleAsyncStreamMap"] = 7,
@@ -85,7 +84,6 @@ namespace DwarfMapper.Generator.Tests.Round31
             ["MapperExtractor.Share.cs::TryPlanShare"] = 8,
             ["MapperExtractor.cs::EmitSourceCoverage"] = 9,
             ["MapperExtractor.cs::EmitSourceCoverageFromConsumed"] = 8,
-            ["MapperExtractor.cs::JudgeUnscopedIgnores"] = 9,
             ["MapperExtractor.cs::ReportUnconsumed"] = 7,
             ["TransferModelShape.cs::TryMeasureMember"] = 10,
         };

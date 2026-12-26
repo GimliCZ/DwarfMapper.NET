@@ -182,6 +182,15 @@ namespace DwarfMapper.Generator.Pipeline
             public Dictionary<string, bool> AllowedNulls { get; } = new(StringComparer.Ordinal);
 
             /// <summary>
+            ///     The members of the object that something is read for, each with the member or the path of the source that it is, or
+            ///     <see langword="null" /> where the source has none for it. It grows, anew for each object.
+            /// </summary>
+            public List<(string Member, string? Source)> Given { get; private init; } = [];
+
+            /// <summary>The objects inside the projected one, each with what its members are given. It grows, one for the whole projection.</summary>
+            public List<(ITypeSymbol Source, ITypeSymbol Target, List<(string Member, string? Source)> Given)> Inside { get; } = [];
+
+            /// <summary>
             ///     The compilation every type question is asked against — implicit conversions,
             ///     <c>IParsable</c>/<c>IFormattable</c>, member accessibility.
             /// </summary>
@@ -220,6 +229,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     Place = place,
                     Query = query,
+                    Given = [],
                     Settings = Settings with { Options = Options with { ExplicitOnly = false, SkipNullSourceMembers = skipsNulls } }
                 };
             }
@@ -352,11 +362,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///     shadow rule is told, which this endpoint shares with the create map.
         /// </param>
         /// <param name="req">The projection method's read-only facts, and where the object is built.</param>
-        /// <param name="consumedSources">
-        ///     The set the source names actually read are added to, so the caller can run source-side
-        ///     completeness over the projection under <c>RequiredMappingStrategy.Both</c>. A dotted path marks its
-        ///     ROOT consumed, matching the runtime resolver.
-        /// </param>
         /// <param name="diagnostics">
         ///     Diagnostic sink. An untranslatable member appends <c>DWARF028</c> naming the member and the reason;
         ///     the method is then dropped rather than emitted half-filled.
@@ -366,7 +371,6 @@ namespace DwarfMapper.Generator.Pipeline
             INamedTypeSymbol targetType,
             PairDirectives said,
             ProjectionRequest req,
-            HashSet<string> consumedSources,
             List<DiagnosticInfo> diagnostics)
         {
             var start = diagnostics.Count;
@@ -518,9 +522,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 handled.Add(tgtName);
-                // A dotted source path (a flattened leaf) marks its ROOT consumed, matching AddConsumed.
-                var dot = srcName.IndexOf('.');
-                consumedSources.Add(dot < 0 ? srcName : srcName.Substring(0, dot));
+                req.Given.Add((tgtName, srcName));
 
                 // A constructor parameter is a legitimate target, under its own name or the name of the member it sets: a
                 // positional record's parameter also surfaces as an init property, but a ctor-only type's parameter
@@ -761,16 +763,6 @@ namespace DwarfMapper.Generator.Pipeline
                 // member outside the parameter list was dropped without a word — assigned through .Map, absent
                 // through .Project, no diagnostic either way.
                 result.Insert(0, new ProjectionMemberMap("", ctorExpr));
-                foreach (var p in projectionCtor.Parameters)
-                {
-                    // What an argument reads is read. One that a [MapProperty] names was recorded with it.
-                    if (!ctorArgTargets.Contains(p.Name))
-                    {
-                        TryBindProjectionCtorParam(p.Name, sources, req, diagnostics, out var read);
-                        consumedSources.Add(read.Name);
-                    }
-                }
-
                 // What the constructor set, the member loop below must not assign a second time: a record's positional parameter
                 // also surfaces as an init PROPERTY. Only a member C# requires in the initializer as well is left to it.
                 handled.UnionWith(ctorDirectives.NamesOf(projectionCtor).Except(requiredMustInitialize, StringComparer.Ordinal));
@@ -837,10 +829,10 @@ namespace DwarfMapper.Generator.Pipeline
                     if (flatMatches.Count == 1)
                     {
                         var fm = flatMatches[0];
-                        // The root counts as READ, matching the dotted-[MapProperty] rule above: a flattened
+                        // The root counts as READ, as that of a dotted [MapProperty] does: a flattened
                         // member is the root's data arriving under another name, so source-coverage must not
                         // then report the root as consumed by nothing.
-                        consumedSources.Add(fm.Root);
+                        req.Given.Add((target.Name, fm.Root + "." + fm.Leaf));
                         var flatExpr = ResolveProjectionExpr(
                             fm.LeafType,
                             target.Type,
@@ -863,6 +855,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
+                    req.Given.Add((target.Name, null));
                     diagnostics.Add(place.Report(new DiagnosticInfo(DiagnosticDescriptors.UnmappedMember, location, target.Name, MemberName: target.Name)));
                     continue;
                 }
@@ -899,7 +892,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                consumedSources.Add(src.Name);
+                req.Given.Add((target.Name, src.Name));
                 var srcAccessExpr = place.Source + "." + Identifiers.Escape(src.Name);
                 var inlineExpr = ResolveProjectionExpr(
                     src.Type,
@@ -1727,11 +1720,12 @@ namespace DwarfMapper.Generator.Pipeline
 
             req.Pairs[pair] = true;
             var start = diagnostics.Count;
+            var inner = req.At(place, query, skipsNulls);
+            req.Inside.Add((srcType, tgtType, inner.Given));
             var members = ResolveProjectionMembers(srcType,
                 tgtType,
                 DirectivesInAQuery(req.Decls, query, map, srcType, tgtType, req.Options.AllowNonPublic),
-                req.At(place, query, skipsNulls),
-                new HashSet<string>(StringComparer.Ordinal),
+                inner,
                 diagnostics);
             req.Pairs[pair] = false;
 
@@ -1888,10 +1882,12 @@ namespace DwarfMapper.Generator.Pipeline
                         diagnostics,
                         out var srcMember))
                 {
+                    req.Given.Add((param.Name, null));
                     anyFailed = true;
                     continue;
                 }
 
+                req.Given.Add((param.Name, srcMember.Name));
                 var paramSrcExpr = req.Place.Source + "." + Identifiers.Escape(srcMember.Name);
                 var paramInlineExpr = ResolveProjectionExpr(
                     srcMember.Type,

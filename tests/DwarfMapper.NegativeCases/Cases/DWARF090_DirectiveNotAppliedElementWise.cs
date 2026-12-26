@@ -12,11 +12,11 @@
 //       pushing one method's unscoped directive into a shared pair would silently re-configure a nested
 //       mapping another method owns. The remedy is the PAIR-SCOPED twin, which does reach the element pair.
 // EXPECT: DWARF038, DWARF090
-// EXPECT-MESSAGE DWARF090: [MapIgnore("Id")] on this mapper class
+// EXPECT-MESSAGE DWARF090: [MapIgnore("Id")] on 'SpanElementDirectiveMapper' does not reach a 'SpanSrc' that becomes a 'SpanDst'
 // EXPECT-MESSAGE DWARF090: [MapProperty("Id", "Label")] on 'MapSpan' does not reach a 'SpanSrc': it becomes a 'SpanDst' through the map of that pair
 // EXPECT-MESSAGE DWARF090: [MapIgnore<SpanDst>("Id")]
 // EXPECT-MESSAGE DWARF090: [MapProperty<SpanSrc, SpanDst>("Id", "Label")]
-// EXPECT-MESSAGE DWARF090: resolves no members itself
+// EXPECT-MESSAGE DWARF090: it holds for the pairs of types that the class declares, by a mapping method, a query or a [GenerateMap], and this is none of them
 //
 //       [Reinterpret] has NO pair-scoped twin, so its message ends
 //       differently: the remedy is a DECLARED create map, which an element-wise map resolves its element pair
