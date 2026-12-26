@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
@@ -88,6 +89,230 @@ namespace DwarfMapper.Generator.Pipeline
                 // Reading it as class-level here and per-method everywhere else would make the SAME error
                 // proportional at four endpoints and not at the fifth.
                 DiagnosticDescriptors.UnmappedMember);
+        }
+
+        /// <summary>
+        ///     Works out a query (<see cref="IsQuery" />): what it makes of each row, as an expression that a provider can translate. A query that
+        ///     something was refused of is not written at all: <see cref="TryScopeProjectionRefusalToItsMethod" />.
+        /// </summary>
+        private static void ExtractQuery(
+            IMethodSymbol method,
+            ITypeSymbol source,
+            INamedTypeSymbol target,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            MapperAccumulators acc)
+        {
+            var compilation = decls.Own.Compilation;
+            var location = LocationInfo.FromFirst(method.Locations);
+
+            // Everything this projection method reports lands at or after this index, and that is what
+            // makes a refusal ATTRIBUTABLE to one method rather than to the class (TASKS.md I14 — see
+            // TryScopeProjectionRefusalToItsMethod).
+            var projDiagStart = acc.Diagnostics.Count;
+
+            // Before the DWARF028 early exit below, which used to add the method with empty projection
+            // members and continue: a directive dropped here is dropped whether or not reference
+            // handling also refuses the endpoint.
+            ReportDirectivesNotReadHere(method,
+                source,
+                target,
+                MapEndpointKind.Projection,
+                location,
+                acc.Diagnostics);
+
+            ReportIgnoresOfNothing(method, target, decls, policy, location, acc);
+
+            // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
+            // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
+            if (InlineArrayRefusal(source, target, method.Name, InlineArrayProjectionRemedy) is { } projInlineArrayMessage)
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, location, projInlineArrayMessage));
+                return;
+            }
+
+            // Plan 19D: DWARF028 — ReferenceHandling != None is incompatible with projection
+            // (a stateful identity map cannot live inside an expression tree).
+            if (policy.ReferenceHandling != 0)
+            {
+                EmitDwarf028(acc.Diagnostics,
+                    location,
+                    method.Name,
+                    "reference handling is not supported in projection (stateful identity map cannot live in an expression tree); use ReferenceHandling=None or map at runtime");
+                // The method used to be added with EMPTY projection members "so no further cascades" —
+                // which only ever worked because the DWARF028 above suppressed the whole class, so the
+                // empty model was never emitted. Now that a projection refusal is scoped to its own
+                // method, emitting it would produce `Select(q, __s => new D { })`: a projection that
+                // silently drops every member. Dropped, like every other refused projection.
+                TryScopeProjectionRefusalToItsMethod(acc.Diagnostics,
+                    projDiagStart,
+                    method.Name,
+                    location);
+                return;
+            }
+
+            // VF5: Hooks (before/after) cannot live inside an expression tree.
+            // Detect any applicable hook for this projection's source/target and emit DWARF028
+            // instead of silently dropping it. Per thesis: loud, never silent.
+            if (decls.BeforeHookDefs.Concat(decls.AfterHookDefs).Any(h => h.AppliesTo(compilation, source, target)))
+            {
+                EmitDwarf028(acc.Diagnostics,
+                    location,
+                    method.Name,
+                    "hooks (BeforeMap/AfterMap) are not supported in IQueryable projection (expression trees cannot contain hook calls); move hooks to a runtime mapper or remove them");
+            }
+
+            // Per-method [AutoNest] override, matching every other endpoint (C1). Projection ignored
+            // the option entirely before this.
+            var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
+            // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
+            // item D). What a provider cannot take of it is refused member by member, never dropped.
+            var said = DirectivesOf(decls, method, [], source, target, policy.AllowNonPublic);
+            var projRequest = new ProjectionRequest(new ResolutionSettings(compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
+                    CaseInsensitive: policy.CaseInsensitive,
+                    AutoNest: projAutoNest,
+                    // I19: the FIFTH reader of NullCollections, and the endpoint that never read it.
+                    // Same value, same shape as the four .Map call sites — a null source collection
+                    // materialises the documented AsEmpty default through .Project too.
+                    NullAsNull: policy.NullCollections == NullCollectionsBehavior.AsNull,
+                    // Projection has no reference-tracking context: it builds an expression tree, and
+                    // Preserve/SetNull are runtime graph behaviours with nothing to thread them onto.
+                    // False rather than omitted, because the bundle admits no defaults.
+                    IsPreserve: false,
+                    IsSetNull: false,
+                    // I20: the SIXTH reader of ImplicitConversions, and the endpoint that never read
+                    // it. Same value the five .Map call sites get — a lossy cross-category conversion
+                    // reports at .Project too, and breaks the build at both endpoints or at neither.
+                    ImplicitConversions: policy.ImplicitConversions,
+                    NameConvention: policy.NameConvention,
+                    // The FOURTH call site of the one reader, and the last: projection used to pass the
+                    // bare class value, which made it the third partial reader of an option written at
+                    // four scopes (D6/D7). It now sees the method form and the pair-scoped form like
+                    // every other endpoint.
+                    //
+                    // The refusal it feeds is not new: ResolveProjectionMembers already refuses an
+                    // untranslatable null-skip per affected member with DWARF028, which is what
+                    // [DwarfMapper(SkipNullSourceMembers = true)] and its assembly-level twin have
+                    // always got here. Threading the scoped forms simply lets them reach it.
+                    //
+                    // This one line was built and reverted once (A6): DWARF028 is an Error, a blocking
+                    // error suppresses the class's emission, the partial projection method is left
+                    // unimplemented, and SurfaceProbe read the resulting CS8795 as "the compiler
+                    // rejected the placement" — so landing it would have raised
+                    // NotCompilableCellCeiling rather than closing anything. That was the R4 ordering
+                    // defect in the instrument, not a fact about this option, and it is fixed: a
+                    // CS8795 behind a blocking DWARF error now reads Refused.
+                    SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, source, target, policy.SkipNullSrc),
+                    AllowNonPublic: policy.AllowNonPublic,
+                    ExplicitOnly: policy.ExplicitOnly,
+                    IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
+                decls,
+                policy.SkipNullSrc,
+                location,
+                projDiagStart,
+                new ProjectionPlace("__s", null, "", 0),
+                method);
+            projRequest.Pairs[PairOf(source, target)] = true;
+            var projDiagnosticsStart = acc.Diagnostics.Count;
+            var projMembers = ResolveProjectionMembers(
+                source,
+                target,
+                said,
+                projRequest,
+                acc.Diagnostics);
+            foreach (var (inner, made, given) in projRequest.Inside)
+                acc.NestedRegistry.RecordMadeInPlace(inner, made, given);
+
+            // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
+            // reports in this window, and this is the one place they all pass through.
+            SettleProjectionNullReports(ReadExplicitMaps(method.GetAttributes()), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, location);
+
+            // Source-side completeness for projection. The resolver already knows which source members it
+            // read, so this needed tracking rather than new analysis — it was simply never asked. Of a path the root is read.
+            if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
+            {
+                EmitSourceCoverageFromConsumed(
+                    source,
+                    new HashSet<string>(projRequest.Given.Select(given => given.Source).OfType<string>().Select(source => source.Split('.')[0]), StringComparer.Ordinal),
+                    decls.ClassIgnoreSources,
+                    ReadIgnoreSources(method.GetAttributes()),
+                    policy,
+                    compilation,
+                    location,
+                    acc.Diagnostics);
+            }
+
+            // A refused projection member means this method has no honest body — half a projection is
+            // silently wrong data, which is worse than none. Drop the METHOD; the mapper's Map acc.Methods
+            // are untouched by anything a query provider cannot translate and are still emitted.
+            if (TryScopeProjectionRefusalToItsMethod(acc.Diagnostics,
+                    projDiagStart,
+                    method.Name,
+                    location))
+            {
+                return;
+            }
+
+            acc.Methods.Add(new MapMethodModel(
+                method.Name,
+                AccessibilityText(method.DeclaredAccessibility),
+                TypeNames.Identity(method.ReturnType),
+                TypeNames.Identity(method.Parameters[0].Type),
+                method.Parameters[0].Name,
+                true,
+                EquatableArray.From(Array.Empty<MemberMap>()),
+                EquatableArray.From(Array.Empty<HookCall>()),
+                EquatableArray.From(Array.Empty<HookCall>()),
+                true,
+                TypeNames.Identity(target),
+                ProjectionMembers: EquatableArray.From(projMembers ?? []),
+                ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
+                ReturnTypeSignature: DeclaredReturnSignature(method),
+                ReturnIsNullableRef: DeclaresNullableRefReturn(method),
+                ProjectionSourceElementFullName: TypeNames.Identity(source),
+                ProjectionExpressionName: ProjectionExpressionNameFor(method, location, acc.Diagnostics)));
+            return;
+        }
+
+        /// <summary>
+        ///     The <c>{Method}Expression</c> property name for a projection, or <see langword="null" /> with DWARF112 when
+        ///     it cannot be emitted: two projections of one name would claim the same property (CS0102), and a member of
+        ///     that name on the mapper or a base would be duplicated or hidden (CS0102 / CS0108 in the .g.cs). The RAW
+        ///     method name, as for the tree field: the suffix makes an escaped name like <c>@class</c> a plain identifier.
+        /// </summary>
+        private static string? ProjectionExpressionNameFor(IMethodSymbol method, LocationInfo? location, List<DiagnosticInfo> diagnostics)
+        {
+            var name = method.Name + "Expression";
+            string? reason = null;
+            var projectionsOfThisName = 0;
+            foreach (var m in method.ContainingType.GetMembers(method.Name))
+                if (m is IMethodSymbol candidate && IsQuery(candidate, out _, out _))
+                {
+                    projectionsOfThisName++;
+                }
+
+            if (projectionsOfThisName > 1)
+            {
+                reason = $"{projectionsOfThisName.ToString(System.Globalization.CultureInfo.InvariantCulture)} projections are named '{method.Name}', and each would claim it";
+            }
+            else
+            {
+                for (ITypeSymbol? t = method.ContainingType; t is not null && reason is null; t = t.BaseType)
+                    if (!t.GetMembers(name).IsEmpty)
+                    {
+                        reason = $"'{t.Name}' already declares a member of that name";
+                    }
+            }
+
+            if (reason is null)
+            {
+                return name;
+            }
+
+            diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ProjectionExpressionNotExposed,
+                location,
+                $"The expression property '{name}' was not generated for projection '{method.Name}': {reason}. Rename the member or the method to get it"));
+            return null;
         }
 
         /// <summary>
