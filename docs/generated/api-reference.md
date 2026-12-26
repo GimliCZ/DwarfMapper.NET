@@ -13,7 +13,7 @@ when you do not set it, which is the question a reference page is usually opened
 
 ### attribute `AfterMapAttribute`
 
-Marks a method to run after mapping. Signature: void Hook(TTarget target) or void Hook(TSource source, TTarget target). Applies to every mapping method whose source/target types are assignable to the parameters, the maps of nested members and collection elements included, and runs once for each object mapped. An object that a map declared for its base type takes is mapped as that type: a hook for its own type does not run there (DWARF123).
+Marks a method to run after mapping. Signature: void Hook(TTarget target) or void Hook(TSource source, TTarget target). Applies to every mapping method whose source/target types are assignable to the parameters, the maps of nested members and collection elements included, and runs once for each object mapped. An object that a map declared for its base type takes is mapped as that type: a hook for its own type does not run there (DWARF123). A query can run none, so one over the types, or over objects that hold them, is refused (DWARF028).
 
 _No public settable surface._
 
@@ -27,7 +27,7 @@ Per-method override for the AutoNest class-level setting. Applying [AutoNest(fal
 
 ### attribute `BeforeMapAttribute`
 
-Marks a method to run before mapping. Signature: void Hook(TSource source). Applies to every mapping method whose source type is assignable to the parameter, the maps of nested members and collection elements included, and runs once for each object mapped. An object that a map declared for its base type takes is mapped as that type: a hook for its own type does not run there (DWARF123).
+Marks a method to run before mapping. Signature: void Hook(TSource source). Applies to every mapping method whose source type is assignable to the parameter, the maps of nested members and collection elements included, and runs once for each object mapped. An object that a map declared for its base type takes is mapped as that type: a hook for its own type does not run there (DWARF123). A query can run none, so one over the types, or over objects that hold them, is refused (DWARF028).
 
 _No public settable surface._
 
@@ -252,7 +252,7 @@ _No public settable surface._
 
 ### attribute `MapConstructorAttribute<TSource, TTarget>`
 
-Overrides how the (TSource → TTarget) destination is constructed from the class: instead of letting the generator pick a constructor, it calls the named factory function on the mapper, then populates the remaining writable members from the source — the compile-time equivalent of AutoMapper's ConstructUsing. Apply it next to a [GenerateMap<TSource, TTarget>]. The factory is any method on the mapper taking a value assignable from TSource and returning a value assignable to TTarget; it may invoke any constructor or logic. After it runs, the generator assigns every settable (non-init, non-read-only) destination member from the source, exactly as a normal map would; init-only, required and get-only members are the factory's responsibility and are not reassigned. An invalid factory name/signature is DWARF059; an attribute that matches no mapped pair is DWARF056.
+Overrides how the (TSource → TTarget) destination is constructed from the class: instead of letting the generator pick a constructor, it calls the named factory function on the mapper, then populates the remaining writable members from the source — the compile-time equivalent of AutoMapper's ConstructUsing. Apply it next to a [GenerateMap<TSource, TTarget>]. The factory is any method on the mapper taking a value assignable from TSource and returning a value assignable to TTarget; it may invoke any constructor or logic. After it runs, the generator assigns every settable (non-init, non-read-only) destination member from the source, exactly as a normal map would; init-only, required and get-only members are the factory's responsibility and are not reassigned. An invalid factory name/signature is DWARF059; an attribute that matches no mapped pair is DWARF056. A query can call no factory, so one over the pair, or over objects that hold it, is refused (DWARF028).
 
 | Member | Type | Default | Summary |
 |---|---|---|---|

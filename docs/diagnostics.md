@@ -357,10 +357,10 @@ member that needs a runtime conversion, a custom converter, a `[MapValue(Use = .
 non-translatable collection/dictionary target
 (`HashSet`/`ISet`/immutable/`Dictionary` — `List<T>`/`T[]` targets *do* translate), a tuple that C# converts element by
 element (`(int, string)` into `(long, string)`), or reference handling has no
-query equivalent. The build error names the specific reason (narrowing, parse, by-name, converter, value
-provider, collection kind, hook, reference handling, …). **Fix:** map those members with a runtime mapper (an
-ordinary `Map` method) rather than `Project`. A `[MapValue]` **constant** does translate — it becomes a literal
-in the query — so only the `Use =` form is refused.
+query equivalent, and neither has code of yours that `Map` would run. The build error names the specific reason (narrowing,
+parse, by-name, converter, value provider, collection kind, hook, factory, method, reference handling, …). **Fix:** map
+those members with a runtime mapper (an ordinary `Map` method) rather than `Project`. A `[MapValue]` **constant** does
+translate — it becomes a literal in the query — so only the `Use =` form is refused.
 
 A destination struct with no writable member and no usable constructor is refused as well, as a member and as the
 projected type itself: every row would be the struct's default.
@@ -382,8 +382,8 @@ it. **Fix:** say on a query for the pair how that one member is filled there. Fo
 
 Where the mapper has no query and no map for exactly the two types, one that takes a base type or an interface of the object,
 or makes a type derived from the one asked for, holds in its place, because that is what `Map` calls for such a member. One
-that a member names with `Use` does not, nor does a `[MapDerivedType]` dispatch. If more than one takes the object, the query
-is refused. **Fix:** declare a query or a map for exactly these types.
+that a member names with `Use` does not. If more than one takes the object, the query is refused. **Fix:** declare a query or
+a map for exactly these types.
 
 <!-- snippet: projection-inside -->
 ```csharp
@@ -406,6 +406,19 @@ public partial class CustomerMapper
 }
 ```
 <!-- endsnippet -->
+
+**Where `Map` would run code of yours, the query is refused**, because it cannot, and what it wrote instead would be something
+else than `Map` gives:
+
+- **A method that takes the value**: one written by hand (`TownDto Convert(Town town)`, or `Tint Convert(Hue hue)` where a
+  query would cast), or a `[MapDerivedType]` dispatch, which goes by the type that the object has at run time. **Fix:**
+  declare a query for the two types, `private partial IQueryable<TownDto> Towns(IQueryable<Town> source);`. It says that a
+  query makes them member by member, and is followed wherever such a value stands. A map that the mapper declares for the two
+  types is followed as well: beside it, `Map` has a choice of two (`DWARF013`), and a query has only the one.
+- **A hook or a factory** (`[BeforeMap]`, `[AfterMap]`, `[MapConstructor]`) that fits the two types. Every map of the pair runs
+  it, so this is refused for the rows of a query as for an object inside one, whatever else is declared. **Fix:** keep it and
+  the query in two mappers, or map at runtime. A hook for a narrower type than the map that is followed takes runs in no map
+  there either, which is [`DWARF123`](#dwarf123).
 
 Two maps of one pair that say different things about its members are refused inside a query, and so are two queries: to follow
 one of them would be to drop what the other says. **Fix:** give them the same directives, or move one to another mapper.
@@ -2166,8 +2179,9 @@ has an error, nothing is generated after all — this warning's claim would be f
 `DWARF078` reports the wider scope. The `DWARF028` itself is reported either way.
 
 **Fix:** fix the error(s) above it. For a `DWARF028` that usually means making the destination member
-nullable, widening a narrowing numeric target, or choosing a translatable collection target — or dropping the
-`Project` method and mapping those members with a runtime `Map` method, which has none of these restrictions.
+nullable, widening a narrowing numeric target, choosing a translatable collection target, or declaring a query for two types
+that `Map` hands to a method of yours — or dropping the `Project` method and mapping those members with a runtime `Map`
+method, which has none of these restrictions.
 For a `DWARF001` it means mapping the destination member named, or annotating the method with
 `[MapIgnore("Name")]`.
 
@@ -3266,6 +3280,10 @@ it runs every hook that fits, the ones for the base type included. Or let the ho
 
 Nothing is reported for an object that a method written by hand makes, or a map that a member names with `Use`: there you
 said yourself what makes it.
+
+An object inside a query goes by the same maps, and by the queries of the mapper. A hook for its own type is reported there as
+well, with the name of the query. A query runs no hook at all: one that fits what is followed is refused
+([`DWARF028`](#dwarf028)). **Fix:** map at runtime where the hook has to run.
 
 ## Runtime exceptions
 

@@ -174,17 +174,6 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
-            // VF5: Hooks (before/after) cannot live inside an expression tree.
-            // Detect any applicable hook for this projection's source/target and emit DWARF028
-            // instead of silently dropping it. Per thesis: loud, never silent.
-            if (decls.BeforeHookDefs.Concat(decls.AfterHookDefs).Any(h => h.AppliesTo(compilation, read, WithoutItsNull(target))))
-            {
-                EmitDwarf028(acc.Diagnostics,
-                    location,
-                    method.Name,
-                    "hooks (BeforeMap/AfterMap) are not supported in IQueryable projection (expression trees cannot contain hook calls); move hooks to a runtime mapper or remove them");
-            }
-
             // Per-method [AutoNest] override, matching every other endpoint (C1). Projection ignored
             // the option entirely before this.
             var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
@@ -227,11 +216,19 @@ namespace DwarfMapper.Generator.Pipeline
                     ExplicitOnly: policy.ExplicitOnly,
                     IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 decls,
+                acc.NestedRegistry,
+                method.Name,
                 policy.SkipNullSrc,
                 location,
                 projDiagStart,
                 new ProjectionPlace(IsNullableValue(source, out _) ? "__s.Value" : "__s", null, "", 0),
                 method);
+            if (made is not null && !RefuseWhatEveryMapRuns(read, made, method.Name, projRequest, acc.Diagnostics))
+            {
+                TryScopeProjectionRefusalToItsMethod(acc.Diagnostics, projDiagStart, method.Name, location);
+                return;
+            }
+
             var row = new ProjectionPlace("__s", null, method.Name, 0) { IsOfARow = true };
             var projDiagnosticsStart = acc.Diagnostics.Count;
             List<ProjectionMemberMap>? projMembers;
@@ -439,6 +436,8 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="Settings">The mapper's policy, as every other kind of map is given it.</param>
         /// <param name="Decls">What the mapper declares, where each pair that the projection meets is looked up.</param>
+        /// <param name="Registry">What a map asks of a method that could take one (<see cref="IsForAMethod" />).</param>
+        /// <param name="Name">The projection method's name, for what is reported elsewhere than there.</param>
         /// <param name="SkipsNulls">The mapper's <c>SkipNullSourceMembers</c>, for a pair of which nothing else is said.</param>
         /// <param name="Location">The declaration site every diagnostic raised here is reported at.</param>
         /// <param name="Since">Where the projection's reports begin in the sink.</param>
@@ -450,6 +449,8 @@ namespace DwarfMapper.Generator.Pipeline
         private sealed record ProjectionRequest(
             ResolutionSettings Settings,
             MapperDeclarations Decls,
+            NestedMappingRegistry Registry,
+            string Name,
             bool SkipsNulls,
             LocationInfo? Location,
             int Since,
@@ -458,9 +459,15 @@ namespace DwarfMapper.Generator.Pipeline
         {
             /// <summary>
             ///     The pairs of objects the projection has met (<see cref="PairOf" />), each with whether it is being written still.
-            ///     This and <see cref="AllowedNulls" /> grow, one of each for the whole projection.
+            ///     This and the three after it grow, one of each for the whole projection.
             /// </summary>
             public Dictionary<string, bool> Pairs { get; } = new(StringComparer.Ordinal);
+
+            /// <summary>The pairs that a map hands to a method, for which the projection is refused, once each.</summary>
+            public HashSet<string> HandedOver { get; } = new(StringComparer.Ordinal);
+
+            /// <summary>The hooks that the projection is refused for, once each.</summary>
+            public HashSet<HookDeclaration> HooksMet { get; } = [];
 
             /// <summary>
             ///     The members whose <c>[MapProperty]</c> states <c>AllowNull = true</c>, by the way to each
@@ -1482,7 +1489,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
             if (srcType.TypeKind == TypeKind.Enum && tgtType.TypeKind == TypeKind.Enum && req.EnumPolicy.Strategy == EnumStrategy.ByValue)
             {
-                return Cast(tgtType, place);
+                return Cast(srcType, tgtType, place, req, diagnostics);
             }
 
             // ── C6: enum↔integral inline cast (SQL-translatable as a direct cast) ──
@@ -1495,7 +1502,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Width-safety check on the enum's underlying integral type.
                 if (EnumFitsIntegral(srcType, tgtType))
                 {
-                    return Cast(tgtType, place);
+                    return Cast(srcType, tgtType, place, req, diagnostics);
                 }
 
                 // Narrowing / lossy (e.g. enum:long→int, or unsigned-underlying enum:uint→int) — the source
@@ -1512,7 +1519,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // integral→enum: safe when source integral width ≤ enum underlying width.
                 if (IntegralFitsEnum(srcType, tgtType))
                 {
-                    return Cast(tgtType, place);
+                    return Cast(srcType, tgtType, place, req, diagnostics);
                 }
 
                 // Narrowing / lossy (e.g. long→enum:int, or int→enum:uint sign change) — the source does not
@@ -1584,11 +1591,14 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // ── Nullable-value source T? → a target that CAN hold null, or one that cannot ───────────────────────
-            // The null is asked about first: where it is refused, nothing is said of the value.
+            // The null is asked about first: where it is refused, nothing is said of the value. A map can hand the null on to a method as well
+            // (round 37, V-01), so that is asked for where the query has a way of its own.
             if (IsNullableValue(srcType, out var srcUnderlying))
             {
-                return AroundItsNull(srcType, tgtType, place, req, diagnostics) is { } guard
-                    ? Guarded(guard, ResolveProjectionExpr(srcUnderlying, tgtType, place with { Source = place.Source + ".Value" }, req, diagnostics))
+                return AroundItsNull(srcType, tgtType, place, req, diagnostics) is { } guard &&
+                       ResolveProjectionExpr(srcUnderlying, tgtType, place with { Source = place.Source + ".Value" }, req, diagnostics) is { } value &&
+                       !IsForAMethod(srcType, tgtType, place, req, diagnostics)
+                    ? Guarded(guard, value)
                     : null;
             }
 
@@ -1600,10 +1610,13 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
-        /// <summary>The value at <paramref name="place" /> as the <paramref name="type" /> that has its number.</summary>
-        private static string Cast(ITypeSymbol type, ProjectionPlace place)
+        /// <summary>
+        ///     The value at <paramref name="place" /> as the <paramref name="target" /> that has its number, or <see langword="null" /> where a map
+        ///     hands it to a method instead.
+        /// </summary>
+        private static string? Cast(ITypeSymbol source, ITypeSymbol target, ProjectionPlace place, ProjectionRequest req, List<DiagnosticInfo> diagnostics)
         {
-            return $"({TypeNames.Emitted(type)}){place.Source}";
+            return IsForAMethod(source, target, place, req, diagnostics) ? null : $"({TypeNames.Emitted(target)}){place.Source}";
         }
 
         /// <summary>
@@ -2021,6 +2034,11 @@ namespace DwarfMapper.Generator.Pipeline
             ProjectionRequest req,
             List<DiagnosticInfo> diagnostics)
         {
+            if (IsForAMethod(srcType, tgtType, place, req, diagnostics))
+            {
+                return null;
+            }
+
             // A .Map gives the object to the map that takes it, be that one for a base type of it, so that one says what is written here.
             var others = OtherPairsTaking(req.Decls, srcType, tgtType, true);
             if (others.Count > 1)
@@ -2039,6 +2057,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Read as that map reads it, whose members the type can hide or implement out of sight, and given as the type asked for: a
                 // constructor that takes the narrower type is another one.
                 var (source, target) = others[0];
+                ReportHooksPassedOver(srcType, tgtType, others[0], req, diagnostics);
                 // Whether it may be missing is asked of what stands here, on either side.
                 var made = ResolveProjectionNestedObjectExpr(
                     (INamedTypeSymbol)source.WithNullableAnnotation(srcType.NullableAnnotation),
@@ -2068,6 +2087,12 @@ namespace DwarfMapper.Generator.Pipeline
             // Nothing is written of a query that is refused, and what is wrong with this pair was said where it was met first.
             if (hasBeenMet && HasErrorSince(diagnostics, req.Since))
             {
+                return null;
+            }
+
+            if (!RefuseWhatEveryMapRuns(srcType, tgtType, place.Member, req, diagnostics))
+            {
+                req.Pairs[pair] = false;
                 return null;
             }
 

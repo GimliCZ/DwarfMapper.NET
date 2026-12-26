@@ -31,6 +31,15 @@ namespace DwarfMapper.Generator.Pipeline
                 return (Source is null || HasImplicitConversion(compilation, source, Source)) &&
                        (Target is null || HasImplicitConversion(compilation, target, Target));
             }
+
+            /// <summary>What a report calls it, by its attribute and by what it takes.</summary>
+            public string InAMessage => $"[{(Target is null ? "BeforeMap" : "AfterMap")}] method '{Method.Name}({string.Join(", ", Method.Parameters.Select(p => TypeNames.InAMessage(p.Type)))})'";
+        }
+
+        /// <summary>The mapper's hooks, those that run before the assignments first.</summary>
+        private static IEnumerable<HookDeclaration> HooksOf(MapperDeclarations decls)
+        {
+            return decls.BeforeHookDefs.Concat(decls.AfterHookDefs);
         }
 
         private static (List<HookDeclaration> Before, List<HookDeclaration> After) CollectHooks(INamedTypeSymbol classSymbol, List<DiagnosticInfo> diagnostics)
@@ -175,14 +184,13 @@ namespace DwarfMapper.Generator.Pipeline
             var arms = DispatchArms(decls.ClassSymbol, map.Name, map.ParamType).FindAll(arm => HasImplicitConversion(compilation, source, arm.Src));
             var (from, to) = TypeNames.PairInAMessage(source, target);
             var taken = TypeNames.InAMessage(map.ParamType);
-            return decls.BeforeHookDefs.Concat(decls.AfterHookDefs)
+            return HooksOf(decls)
                         .Where(hook => hook.AppliesTo(compilation, source, target) &&
                                        !hook.AppliesTo(compilation, map.ParamType, map.ReturnType) &&
                                        !arms.Exists(arm => hook.AppliesTo(compilation, arm.Src, arm.Tgt)))
                         .Select(hook => new DiagnosticInfo(DiagnosticDescriptors.HookPassedOver,
                             LocationInfo.FromFirst(hook.Method.Locations),
-                            $"[{(hook.Target is null ? "BeforeMap" : "AfterMap")}] method '{hook.Method.Name}({string.Join(", ", hook.Method.Parameters.Select(p => TypeNames.InAMessage(p.Type)))})' " +
-                            $"does not run where {TypeNames.One(from)} becomes {TypeNames.One(to)} inside another map: '{map.Name}({taken})' does that, and it runs the hooks for {TypeNames.One(taken)}; " +
+                            $"{hook.InAMessage} does not run where {TypeNames.One(from)} becomes {TypeNames.One(to)} inside another map: '{map.Name}({taken})' does that, and it runs the hooks for {TypeNames.One(taken)}; " +
                             $"declare a map for exactly '{from}' to '{to}', or let the hook take {TypeNames.One(taken)}"))
                         .ToList();
         }

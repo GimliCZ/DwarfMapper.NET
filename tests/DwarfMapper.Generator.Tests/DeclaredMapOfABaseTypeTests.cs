@@ -181,11 +181,14 @@ namespace DwarfMapper.Generator.Tests
                 "var d = new M().Project(new[] { new Club() }.AsQueryable()).Single().Held; return d.Name + \" \" + d.Extra;"));
         }
 
-        /// <summary>A map that a member names with <c>Use</c> is that member's, and what a dispatch makes of an object is for its arms to say.</summary>
+        /// <summary>
+        ///     A map that a member names with <c>Use</c> is that member's, and what a dispatch makes of an object is for its arms to say, so a query that is
+        ///     declared for the two types goes by none of what stands on it.
+        /// </summary>
         [Theory]
         [InlineData("public class Other { public Team Held { get; set; } = new(); } public class OtherDto { public TeamDto Held { get; set; } = null!; } ",
             "[MapProperty(\"Held\", \"Held\", Use = nameof(Special))] public partial OtherDto Map(Other o); [MapIgnore(\"Extra\")] public partial TeamDto Special(TeamBase t);")]
-        [InlineData("public class SpecialDto : TeamDto { } ", "[MapIgnore(\"Extra\")] [MapDerivedType<TeamBase, TeamDto>] [MapDerivedType<Team, SpecialDto>] public partial TeamDto Any(TeamBase t);")]
+        [InlineData("public class SpecialDto : TeamDto { } ", "[MapIgnore(\"Extra\")] [MapDerivedType<TeamBase, TeamDto>] [MapDerivedType<Team, SpecialDto>] public partial TeamDto Any(TeamBase t); public partial IQueryable<TeamDto> Teams(IQueryable<Team> q);")]
         public void A_query_does_not_go_by_a_map_that_is_for_something_else(string types, string maps)
         {
             Assert.Equal("n e TeamDto", RunSource("public class TeamBase { " + Members + "} public class Team : TeamBase { }" + Asked + types +

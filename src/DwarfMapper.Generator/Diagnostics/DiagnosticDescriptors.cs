@@ -2414,9 +2414,10 @@ namespace DwarfMapper.Generator.Diagnostics
         /// <summary>
         ///     <c>DWARF123</c> (Warning) — a <c>[BeforeMap]</c> or <c>[AfterMap]</c> method takes the type of an object that goes to
         ///     a map of its base type or its interface, and that map runs the hooks for its own types. What the hook checks, fills or
-        ///     blanks was left as it was, with nothing reported (round 37, M-41). Not reported: a hook whose object a method written
-        ///     by hand makes, which is all that method's doing. Args: {0} = the whole message, built by
-        ///     <c>MapperExtractor.HooksPassedOver</c>.
+        ///     blanks was left as it was, with nothing reported (round 37, M-41). An object inside a query is made as one of its base
+        ///     type in the same way (H-09). Not reported: a hook whose object a method written by hand makes, which is all that
+        ///     method's doing. Args: {0} = the whole message, built by <c>MapperExtractor.HooksPassedOver</c>, and for a query by
+        ///     <c>MapperExtractor.ReportHooksPassedOver</c>.
         /// </summary>
         public static readonly DiagnosticDescriptor HookPassedOver = new(
             "DWARF123",

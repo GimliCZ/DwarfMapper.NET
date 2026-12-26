@@ -753,8 +753,8 @@ expression tree your ORM translates to SQL. **Projection is provably translatabl
 collections (`.Select(…).ToList()/.ToArray()`), and dotted-path source flattening (`[MapProperty("A.B", …)]`) are all
 inlined into the expression tree. Only members needing a runtime conversion — narrowing, string-parse, enum-by-name, a
 custom `Use=`, a non-translatable collection/dictionary target (`HashSet`/`ISet`/immutable/`Dictionary`), or reference
-handling — and those that lead back to a type already being built are rejected as `DWARF028` (with a reason); do those with
-a runtime mapper instead.
+handling — those that lead back to a type already being built, and those for which a map would run code of yours, are rejected
+as `DWARF028` (with a reason); do those with a runtime mapper instead.
 
 A row becomes whatever a member of its type becomes, and need not be an object: a number, an enum by its value, a list
 (`IQueryable<List<TDto>>`), or an object that may not be there. A left join or `DefaultIfEmpty()` makes null rows; declare
@@ -764,8 +764,10 @@ A row becomes whatever a member of its type becomes, and need not be an object: 
 those of the class. An object inside it goes, member by member, by a query for its pair
 (`partial IQueryable<TInnerDto> Inner(IQueryable<TInner> q)`), then by the pair's map, then by the class. So where a map
 uses something that a query cannot, such as `Use =`, a query for the pair can name another source for that one member, and
-the rest of what the map says still holds. Two maps of one pair that say different things about it, or two queries, are
-`DWARF028`. A pair with neither of its own goes by the one that takes such an object, by a base type or an interface of it,
+the rest of what the map says still holds. The same goes for a value that `Map` hands to a method you wrote, or to a
+`[MapDerivedType]` dispatch: a query for the two types says that a query makes it member by member. A hook or a factory of the
+pair is for every map of it, and has no place beside a query over it. Two maps of one pair that say different things about it,
+or two queries, are `DWARF028`. A pair with neither of its own goes by the one that takes such an object, by a base type or an interface of it,
 as it does in `Map`; where more than one does, that is `DWARF028` too.
 
 The tree is built once per process, and every projection also exposes it as a static `{Method}Expression`

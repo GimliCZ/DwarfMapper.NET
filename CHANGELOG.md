@@ -423,6 +423,14 @@ section must stay under 125,000 characters.
   empty one. Each is `DWARF028` (Error) now, as the same member of a row is. A C# union into any other type became a bare
   object, or one that held the union's `Value`; that is `DWARF113` now. Fix: state `EnumStrategy = EnumStrategy.ByValue` for
   enums, and map the rest at runtime, after the query has run.
+- **A query is refused where a map would run your own code.** `Map` hands a value inside an object to the method that you wrote
+  for it, or to a `[MapDerivedType]` dispatch. It runs the hooks for the types of every object in there, and makes one with the
+  factory of its pair (`[MapConstructor]`). A query did none of that: it wrote the object out by its members, or cast the enum,
+  and said nothing, so `Project` and `Map` gave different values. Each is `DWARF028` (Error) now, and so is the factory of the
+  rows themselves, as their hooks were before. Fix: for a method or a dispatch, declare a query for the two types, such as
+  `private partial IQueryable<TownDto> Towns(IQueryable<Town> source);`, which says that a query makes them member by member. A
+  hook or a factory is for every map of its pair: keep it and the query in two mappers, or map at runtime. A hook for a type
+  whose objects a query makes as those of a base type is reported at the hook (`DWARF123`).
 
 ### New diagnostics
 
@@ -818,6 +826,9 @@ section must stay under 125,000 characters.
 - **A query names the types it makes with the nulls that they allow.** An enum declared inside a `Page<string?>`, and an
   object that goes by the map of a base type, were cast to the same type without the `?`. The compiler warned of that inside
   the generated file, where nobody can answer it.
+- **A hook for any object does not refuse a query over numbers, texts or lists.** With a `[BeforeMap]` method that takes an
+  `object`, a query over such rows was `DWARF028`, although no map runs a hook for them. The objects that a row holds are asked
+  about each for itself.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

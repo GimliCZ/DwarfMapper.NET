@@ -17,6 +17,10 @@ namespace DwarfMapper
     ///     An arm is mapped by the mapping method of the class that takes its source type, when there is one, and by a
     ///     generated map otherwise. Another dispatch counts only when it is declared for the arm's own source type, or when
     ///     it gives that type a more derived target than this method returns.
+    ///     <para>
+    ///         A query cannot ask an object for its type at run time. One that holds an object which <c>Map</c> hands to this
+    ///         method is refused (<c>DWARF028</c>), unless the mapper declares a query for its types.
+    ///     </para>
     /// </remarks>
     // A dispatch arm needs a base/derived HIERARCHY to dispatch over; the flat DTO pair has none, so both forms
 // were measured against a compilation where nothing could be more derived than anything else.

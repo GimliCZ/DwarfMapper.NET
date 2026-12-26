@@ -123,7 +123,8 @@ namespace DwarfMapper
     ///         it runs, the generator assigns every <b>settable</b> (non-<c>init</c>, non-read-only) destination member from
     ///         the source, exactly as a normal map would; <c>init</c>-only, <c>required</c> and get-only members are the
     ///         factory's responsibility and are not reassigned. An invalid factory name/signature is <c>DWARF059</c>; an
-    ///         attribute that matches no mapped pair is <c>DWARF056</c>.
+    ///         attribute that matches no mapped pair is <c>DWARF056</c>. A query can call no factory, so one over the pair, or
+    ///         over objects that hold it, is refused (<c>DWARF028</c>).
     ///     </para>
     /// </summary>
     /// <typeparam name="TSource">The source type of the pair whose construction this overrides.</typeparam>
