@@ -164,7 +164,7 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var (name, _) in node.Leaves.Where(leaf => members.Exists(member => member.Name == leaf.Name)))
                 if (maps.Find(map => map.LeavesOut.Contains(name)).Name is { } without && maps.Find(map => !map.LeavesOut.Contains(name)).Name is { } with)
                 {
-                    var (source, target) = (Written(node.Source), Written(node.Target));
+                    var (source, target) = (TypeNames.InAMessage(node.Source), TypeNames.InAMessage(node.Target));
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
                         req.Location,
                         $"[FlattenGraph] makes a '{target}' of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
@@ -173,8 +173,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             DiagnosticInfo.DropRepeats(diagnostics, start);
             return new HashSet<string>(maps.SelectMany(map => map.LeavesOut), IgnoreNameComparer);
-
-            static string Written(ITypeSymbol type) => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         }
 
         /// <summary>The members that <paramref name="map" /> leaves out, or the class for a pair that has no map (<see langword="null" />).</summary>

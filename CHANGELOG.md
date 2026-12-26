@@ -405,6 +405,9 @@ section must stay under 125,000 characters.
   cannot call. Such code did not compile before either.
 - `DWARFR18` (Error) - a source member of a `[MapTo]` pair matches a read-only destination member, so its value would
   be lost.
+- `DWARF123` (Warning) - a `[BeforeMap]` or `[AfterMap]` method takes the type of an object that a map declared for its base
+  type or its interface takes, so it does not run for that object. It never did, and nothing said so. Fix: declare a map for
+  exactly the object's types, or let the hook take what the map takes.
 
 ### Changed
 

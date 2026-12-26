@@ -94,6 +94,8 @@ namespace DwarfMapper.Generator.Pipeline
         // costs a fast path and never a value.
         private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
 
+        private Func<ITypeSymbol, ITypeSymbol, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType), List<DiagnosticInfo>> _hooksPassedOver = static (_, _, _) => [];
+
         private readonly List<(string NodeHelper, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
 
         // The flat-node helpers of each [FlattenGraph] walk.
@@ -265,6 +267,24 @@ namespace DwarfMapper.Generator.Pipeline
         public bool ElementMapIsAFieldCopy(ITypeSymbol src, ITypeSymbol tgt)
         {
             return _elementMapIsAFieldCopy(src, tgt);
+        }
+
+        /// <summary>
+        ///     Installs the rule that names the hooks for an object of a pair that a map of other types, which takes the object, does
+        ///     not run (DWARF123). Travels on the registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetHooksPassedOverRule(Func<ITypeSymbol, ITypeSymbol, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType), List<DiagnosticInfo>> rule)
+        {
+            _hooksPassedOver = rule;
+        }
+
+        /// <summary>
+        ///     The reports about the hooks for <paramref name="src" />→<paramref name="tgt" /> that <paramref name="map" /> does not
+        ///     run. None until <see cref="SetHooksPassedOverRule" /> installs a rule.
+        /// </summary>
+        public List<DiagnosticInfo> HooksPassedOver(ITypeSymbol src, ITypeSymbol tgt, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType) map)
+        {
+            return _hooksPassedOver(src, tgt, map);
         }
 
         /// <summary>

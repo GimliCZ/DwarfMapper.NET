@@ -8,7 +8,7 @@
 > `[DwarfMapper]` option actually does at each endpoint, measured by compiling with and
 > without it). All three are rendered from the code and checked against it, so they cannot drift.
 
-Every DwarfMapper diagnostic (`DWARF001`–`DWARF121`) is listed here with what triggers it and how to
+Every DwarfMapper diagnostic (`DWARF001`–`DWARF123`) is listed here with what triggers it and how to
 fix it. The IDE "learn more" link on each `DWARFnnn` diagnostic points at the matching `#dwarfNNN` anchor below;
 the `[MapTo]` registry's `DWARFRnn` ids carry no link and are described in the
 [registry table](#registry-diagnostics-mapto).
@@ -3164,6 +3164,37 @@ public sealed class PersonDto
     private static string Format(long phone) => "+" + phone;   // DWARF122 - `internal static` is enough
 }
 ```
+
+## dwarf123
+**A mapping hook does not run for an object that a map of other types takes** · Warning
+
+A hook runs in every map whose types convert to its parameters. An object inside another map goes to the map you declared
+for its types - or, where there is none, to one you declared for its base type or its interface, and then it is mapped as
+that type. A hook for the object's own type has no part in it: what it checks, blanks or fills stays as the other map left
+it.
+
+<!-- fence-exempt: the sample shows the shape that TRIGGERS the report; what it maps is exactly what the text says is lost -->
+```csharp
+[DwarfMapper]
+public partial class M
+{
+    public partial ClubDto Map(Club club);           // Club.Held is a Team
+    public partial TeamDto Map(TeamBase team);       // takes it, as a TeamBase
+
+    [AfterMap]
+    private void Blank(Team team, TeamDto dto) => dto.Note = "";   // DWARF123: does not run for Club.Held
+}
+```
+
+It is reported once for a hook and the types it is passed over for, at the hook, however many members and collections hold
+such an object. Behind a `[MapDerivedType]` dispatch the map of the arm that takes the object counts.
+
+**Fix:** declare a map for exactly these types, `public partial TeamDto Map(Team team);`. It goes before the wider one, and
+it runs every hook that fits, the ones for the base type included. Or let the hook take what the map takes: here a
+`TeamBase`, and then it runs for every other `TeamBase` too.
+
+Nothing is reported for an object that a method written by hand makes, or a map that a member names with `Use`: there you
+said yourself what makes it.
 
 ## Runtime exceptions
 

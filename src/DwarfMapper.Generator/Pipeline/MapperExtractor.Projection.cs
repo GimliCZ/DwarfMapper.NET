@@ -1671,7 +1671,7 @@ namespace DwarfMapper.Generator.Pipeline
                 EmitDwarf028(diagnostics,
                     req.Location,
                     place.Member,
-                    $"it leads back to '{Written(tgtType)}', which is being built already, and a query is " +
+                    $"it leads back to '{TypeNames.InAMessage(tgtType)}', which is being built already, and a query is " +
                     "written out in full, so this one would have no end; leave the member out with [MapIgnore], or map at runtime");
                 return null;
             }
@@ -1688,7 +1688,7 @@ namespace DwarfMapper.Generator.Pipeline
             if ((WhyNoneSpeaksForThePair(queries, "projected") ?? WhyNoneSpeaksForThePair(maps, "mapped")) is { } contradiction)
             {
                 req.Pairs[pair] = false;
-                EmitDwarf028(diagnostics, req.Location, place.Member, $"'{Written(srcType)}' to '{Written(tgtType)}' is {contradiction}");
+                EmitDwarf028(diagnostics, req.Location, place.Member, $"'{TypeNames.InAMessage(srcType)}' to '{TypeNames.InAMessage(tgtType)}' is {contradiction}");
                 return null;
             }
 
@@ -1752,11 +1752,6 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return innerBodyExpr;
-
-            static string Written(INamedTypeSymbol type)
-            {
-                return type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            }
         }
 
         /// <summary>

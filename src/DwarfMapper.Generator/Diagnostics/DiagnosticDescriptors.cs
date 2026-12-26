@@ -2419,5 +2419,21 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Error,
             true,
             helpLinkUri: HelpBase + "dwarf122");
+
+        /// <summary>
+        ///     <c>DWARF123</c> (Warning) — a <c>[BeforeMap]</c> or <c>[AfterMap]</c> method takes the type of an object that goes to
+        ///     a map of its base type or its interface, and that map runs the hooks for its own types. What the hook checks, fills or
+        ///     blanks was left as it was, with nothing reported (round 37, M-41). Not reported: a hook whose object a method written
+        ///     by hand makes, which is all that method's doing. Args: {0} = the whole message, built by
+        ///     <c>MapperExtractor.HooksPassedOver</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor HookPassedOver = new(
+            "DWARF123",
+            "A mapping hook does not run for an object that a map of other types takes",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Warning,
+            true,
+            helpLinkUri: HelpBase + "dwarf123");
     }
 }

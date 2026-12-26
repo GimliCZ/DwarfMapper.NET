@@ -74,5 +74,14 @@ namespace DwarfMapper.Generator.Core
         {
             return Emitted(type) + "?";
         }
+
+        /// <summary>
+        ///     The type as a message names it: the way its reader wrote it, without its namespaces and without a <c>?</c> of its
+        ///     own - a <c>Team</c> that may be null is a <c>Team</c> to the map a message is about.
+        /// </summary>
+        internal static string InAMessage(ITypeSymbol type)
+        {
+            return type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        }
     }
 }

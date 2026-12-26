@@ -393,6 +393,7 @@ namespace DwarfMapper.Generator.Pipeline
             nestedRegistry.SetPairCustomizationRule((s, t) => DescribeElementPairCustomization(decls, genComp, s, t));
             nestedRegistry.SetDeclaredRouteRule((name, paramType) => IsDeclaredDispatchOrFlattenMethod(classSymbol, name, paramType));
             nestedRegistry.SetSharedNameRule(name => SharesItsName(decls, name));
+            nestedRegistry.SetHooksPassedOverRule((s, t, map) => HooksPassedOver(decls, s, t, map));
             if (separateEmit)
             {
                 nestedRegistry.SetCallRule(own.Call);

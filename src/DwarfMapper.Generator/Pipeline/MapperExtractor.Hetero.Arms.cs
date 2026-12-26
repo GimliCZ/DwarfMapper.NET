@@ -192,7 +192,7 @@ namespace DwarfMapper.Generator.Pipeline
                 req.Location,
                 $"[FlattenGraph] cannot flatten member '{leaf.Name}' of type '{leaf.Type.ToDisplayString()}' under ReferenceHandling = Preserve; it is left " +
                 "at the destination's default. Leave it out on purpose with " +
-                $"[MapIgnore<{nodeDto.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}>(\"{leaf.Name}\")] " +
+                $"[MapIgnore<{TypeNames.InAMessage(nodeDto)}>(\"{leaf.Name}\")] " +
                 "(an [AfterMap] hook can fill it), or use ReferenceHandling = None for this mapper."));
             return true;
         }

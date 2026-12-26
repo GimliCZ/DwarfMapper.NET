@@ -429,6 +429,11 @@ namespace DwarfMapper.Generator.Pipeline
             // type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the unwrapped pair as
             // well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
             diagnostics.RemoveRange(attemptsFrom, diagnostics.Count - attemptsFrom);
+            if (hit.IsMap)
+            {
+                diagnostics.AddRange(req.NestedRegistry.HooksPassedOver(req.SrcType, req.TgtType, (hit.Name, hit.ParamType, hit.ReturnType)).FindAll(d => !diagnostics.Contains(d)));
+            }
+
             // It converts the pair whatever else has its name. C# would call the method closest to the value, and that can be one
             // that is another member's own, one that makes something else or takes something more, or the map the call is in.
             converter = (hit.IsMap ? hit.Name : req.NestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics),

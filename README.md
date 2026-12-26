@@ -676,7 +676,8 @@ collection, a `[MapDerivedType]` method and the map of a union take none (`DWARF
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination
 members. Hooks apply to every mapping whose types are assignable to their parameters, nested members and collection
 elements included, and run in the order the mapper declares them. A hook runs once for each object that is mapped, in
-every reference mode. Behind a `[MapDerivedType]` dispatch the map of the arm runs it, and the dispatch only for an arm
+every reference mode. An object goes to a map you declared for its base type where none is declared for its own, and that
+map runs the hooks for the base: one for the object's own type does not run there (`DWARF123`). Behind a `[MapDerivedType]` dispatch the map of the arm runs it, and the dispatch only for an arm
 that is a method of your own. Under `Preserve` an object reached again is not mapped again, so its hooks do not run
 again. A struct target is taken by `ref`, or the hook would change a copy (`DWARF023`); a `readonly` struct or an `in`
 parameter has nothing to lose and needs none. A `ref` hook can also put another object in the target's place: every

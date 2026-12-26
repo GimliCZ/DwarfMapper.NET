@@ -703,6 +703,10 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
 
             Assert.True(undocumented.Count == 0,
                 "Diagnostic(s) have no '## dwarfNNN' section in docs/diagnostics.md (the IDE 'learn more' link " + "would 404):\n" + string.Join("\n", undocumented));
+
+            // The page opens by saying which ids it lists. DWARF122 was on it while that line still ended at DWARF121.
+            var newest = GetAllDescriptors().Select(d => d.Descriptor.Id).Max(StringComparer.Ordinal);
+            Assert.Contains($"(`DWARF001`\u2013`{newest}`)", docText, StringComparison.Ordinal);
         }
 
         // ─────────────────────────────────────────────────────────────────────────

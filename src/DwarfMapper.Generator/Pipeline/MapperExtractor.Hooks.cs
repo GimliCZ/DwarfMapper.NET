@@ -158,6 +158,35 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     The hooks for an object of <paramref name="source" /> that becomes a <paramref name="target" /> which
+        ///     <paramref name="map" /> does not run (DWARF123): it takes the object as the type it is declared for.
+        /// </summary>
+        /// <remarks>
+        ///     A dispatch hands the object to the map of an arm, which runs the hooks for the arm's types. The report is about the hook
+        ///     and the two pairs and names no member, so that it is said once, however many objects the hook does not run for.
+        /// </remarks>
+        private static List<DiagnosticInfo> HooksPassedOver(
+            MapperDeclarations decls,
+            ITypeSymbol source,
+            ITypeSymbol target,
+            (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType) map)
+        {
+            var compilation = decls.Own.Compilation;
+            var arms = DispatchArms(decls.ClassSymbol, map.Name, map.ParamType).FindAll(arm => HasImplicitConversion(compilation, source, arm.Src));
+            var (from, to, taken) = (TypeNames.InAMessage(source), TypeNames.InAMessage(target), TypeNames.InAMessage(map.ParamType));
+            return decls.BeforeHookDefs.Concat(decls.AfterHookDefs)
+                        .Where(hook => hook.AppliesTo(compilation, source, target) &&
+                                       !hook.AppliesTo(compilation, map.ParamType, map.ReturnType) &&
+                                       !arms.Exists(arm => hook.AppliesTo(compilation, arm.Src, arm.Tgt)))
+                        .Select(hook => new DiagnosticInfo(DiagnosticDescriptors.HookPassedOver,
+                            LocationInfo.FromFirst(hook.Method.Locations),
+                            $"[{(hook.Target is null ? "BeforeMap" : "AfterMap")}] method '{hook.Method.Name}({string.Join(", ", hook.Method.Parameters.Select(p => TypeNames.InAMessage(p.Type)))})' " +
+                            $"does not run where a '{from}' becomes a '{to}' inside another map: '{map.Name}({taken})' does that, and it runs the hooks for a '{taken}'; " +
+                            $"declare a map for exactly '{from}' to '{to}', or let the hook take a '{taken}'"))
+                        .ToList();
+        }
+
+        /// <summary>
         ///     The call that reaches <paramref name="hook" /> from a map of <paramref name="source" /> to
         ///     <paramref name="target" />, and no other method of its name.
         /// </summary>

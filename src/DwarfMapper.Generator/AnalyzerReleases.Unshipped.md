@@ -128,6 +128,7 @@ DWARF119 | DwarfMapper | Error | A [MapDerivedType] dispatch has no arm for its 
 DWARF120 | DwarfMapper | Error | [DwarfMapper] and [GenerateMap] are not read on a record
 DWARF121 | DwarfMapper | Error | An inline array cannot be mapped as an object
 DWARF122 | DwarfMapper | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it
+DWARF123 | DwarfMapper | Warning | A mapping hook does not run for an object that a map of other types takes
 
 ; ── Registry front door ([MapTo]) ──────────────────────────────────────────────
 ; These ship in the same package and surface in the same IDE error list as the DWARF0xx rules, so a
