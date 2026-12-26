@@ -171,7 +171,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The source member a <c>[MapValue]</c> for <paramref name="target" /> shadows: the first member of the
         ///     group auto-match would have used — keyed the way THIS pair matches, normalized under
         ///     <c>NameConvention.Flexible</c> and by the pair's comparer otherwise — that <c>[MapIgnoreSource]</c>
-        ///     has not disowned. <see langword="null" /> when nothing would have matched or all of it is disowned.
+        ///     has not disowned. <see langword="null" /> when nothing would have matched or all of it is disowned, and
+        ///     under <c>AutoMatchMembers = false</c>, where a name matches nothing.
         /// </summary>
         /// <remarks>
         ///     Disowning is tested against the member's REAL name, never the target's spelling: source coverage
@@ -182,7 +183,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static string? ShadowedSourceMember(MemberRequest req, MemberLookups lookups, string target)
         {
-            if (!lookups.SourceGroups.TryGetValue(SourceGroupKey(lookups, target), out var group))
+            if (req.Options.ExplicitOnly || !lookups.SourceGroups.TryGetValue(SourceGroupKey(lookups, target), out var group))
             {
                 return null;
             }
@@ -646,9 +647,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // double-set), so ignoring it is CS9035 exactly as for a member no constructor touches. This
                     // guard used to exempt ctor-bound members and emitted `new C(X: s.X) { … }` with X omitted and
                     // no DWARF079 — found as pipeline mutant 11484, whose "is not null" flip reported correctly.
-                    if (!req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target.Name))
+                    if (req.Instead(target.Name) is var instead and not InsteadOfAMap.AnIgnore)
                     {
-                        acc.Diagnostics.Add(IgnoredRequired(target.Name, true, req.Location));
+                        acc.Diagnostics.Add(IgnoredRequired(target.Name, instead, req.Home, req.Location));
                     }
 
                     continue;
@@ -818,7 +819,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    acc.Diagnostics.Add(NothingIsMappedTo(target.Name, req.Home, req.Location));
+                    acc.Diagnostics.Add(NothingIsMappedTo(target.Name, req.Instead(target.Name), req.Home, req.Location));
                     continue;
                 }
 
@@ -915,7 +916,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            acc.Diagnostics.Add(MatchedByName(source, member, req.Home, req.Location));
+            acc.Diagnostics.Add(MatchedByName(source, member, req.Instead(member), req.Home, req.Location));
             return true;
         }
     }

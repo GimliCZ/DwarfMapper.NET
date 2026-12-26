@@ -58,10 +58,13 @@ namespace DwarfMapper.CodeFixes
         private static async Task<Document> WriteAsync(Document document, IEnumerable<Diagnostic> reports, string? property, CancellationToken cancellation)
         {
             var editor = await DocumentEditor.CreateAsync(document, cancellation).ConfigureAwait(false);
-            foreach (var (place, written) in Advised(editor.OriginalRoot, reports, property).Distinct())
-            {
-                editor.AddAttribute(place, Parsed(written).WithAdditionalAnnotations(Simplifier.Annotation));
-            }
+            // By what is declared there and not by the place, since a class can be in several parts.
+            var said = new HashSet<(string? Of, string Written)>();
+            foreach (var (place, written) in Advised(editor.OriginalRoot, reports, property))
+                if (said.Add((editor.SemanticModel.GetDeclaredSymbol(place, cancellation)?.ToDisplayString(), written)))
+                {
+                    editor.AddAttribute(place, Parsed(written).WithAdditionalAnnotations(Simplifier.Annotation));
+                }
 
             return editor.GetChangedDocument();
         }

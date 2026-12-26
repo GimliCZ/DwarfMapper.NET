@@ -2267,6 +2267,13 @@ namespace DwarfMapper.Generator.Pipeline
                     .Where(m => m.Symbol is IPropertySymbol { SetMethod.IsInitOnly: true })
                     .Select(m => m.Name), StringComparer.Ordinal);
 
+                // One that only its name would map is refused as well (DWARF072), and for it no mapping is to be advised either.
+                for (var i = updDiagnosticsStart; i < acc.Diagnostics.Count; i++)
+                    if (ReferenceEquals(acc.Diagnostics[i].Descriptor, DiagnosticDescriptors.AutoMatchDisabled) && acc.Diagnostics[i].MemberName is { } refused && updInitOnly.Contains(refused))
+                    {
+                        acc.Diagnostics[i] = NotAssignable(refused, updTgt, comp, policy.AllowNonPublic, methodLocation);
+                    }
+
                 if (updInitOnly.Count > 0)
                 {
                     var keptUpd = new List<MemberMap>(updMembers.Count);

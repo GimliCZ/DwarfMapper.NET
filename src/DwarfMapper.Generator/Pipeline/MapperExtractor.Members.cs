@@ -1031,6 +1031,12 @@ namespace DwarfMapper.Generator.Pipeline
                 return Directive("MapIgnore", [Target], $"\"{member}\"");
             }
 
+            /// <summary>The directive that gives <paramref name="member" /> a value, as a report shows it. Which value is for the reader to say.</summary>
+            public string Give(string member)
+            {
+                return Directive("MapValue", [Target], $"\"{member}\", …").Shown;
+            }
+
             private (string Shown, string Written) Directive(string name, ITypeSymbol[] pair, string members)
             {
                 return ($"[{Spelled(TypeNames.InAnAttribute)}]", "global::DwarfMapper." + Spelled(TypeNames.InAnAttributeInFull));
@@ -1039,47 +1045,68 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
-        /// <summary>DWARF001 for a <paramref name="member" /> that nothing is mapped to.</summary>
-        private static DiagnosticInfo NothingIsMappedTo(string member, DirectiveHome home, LocationInfo? location)
+        /// <summary>What a member can be told instead of what it is mapped from.</summary>
+        private enum InsteadOfAMap
         {
-            var leaveOut = home.LeaveOut(member);
+            /// <summary>That it is left out.</summary>
+            AnIgnore,
+
+            /// <summary>Its value. It is <c>required</c>, and the initializer that sets it cannot leave it out (CS9035).</summary>
+            AValue,
+
+            /// <summary>Nothing: it is <c>required</c> as well, and no <c>[MapValue]</c> is followed for it.</summary>
+            Nothing
+        }
+
+        /// <summary>DWARF001 for a <paramref name="member" /> that nothing is mapped to.</summary>
+        private static DiagnosticInfo NothingIsMappedTo(string member, InsteadOfAMap instead, DirectiveHome home, LocationInfo? location)
+        {
+            (string Shown, string Written)? leaveOut = instead is InsteadOfAMap.AnIgnore ? home.LeaveOut(member) : null;
+            var directive = leaveOut?.Shown ?? home.Give(member);
             return new DiagnosticInfo(
                 DiagnosticDescriptors.UnmappedMember,
                 location,
                 home.Named(member),
                 MemberName: member,
-                MessageArg2: home.IsTheMethod ? $"annotate the method with {leaveOut.Shown}" : $"write {leaveOut.Shown} on the mapper class",
-                LeaveOutWith: leaveOut.Written);
+                MessageArg2: instead is InsteadOfAMap.Nothing
+                    ? "drop `required` from the member"
+                    : (home.IsTheMethod ? $"annotate the method with {directive}" : $"write {directive} on the mapper class") +
+                      (leaveOut is null ? "; it is `required`, so it cannot be left out" : ""),
+                LeaveOutWith: leaveOut?.Written);
         }
 
         /// <summary>
         ///     DWARF072 for a <paramref name="member" /> that nothing but its name maps from <paramref name="source" />, which is a member of the
         ///     source or the path to one.
         /// </summary>
-        private static DiagnosticInfo MatchedByName(string source, string member, DirectiveHome home, LocationInfo? location)
+        private static DiagnosticInfo MatchedByName(string source, string member, InsteadOfAMap instead, DirectiveHome home, LocationInfo? location)
         {
             var map = home.MapFrom(source, member);
-            var leaveOut = home.LeaveOut(member);
+            (string Shown, string Written)? leaveOut = instead is InsteadOfAMap.AnIgnore ? home.LeaveOut(member) : null;
             return new DiagnosticInfo(
                 DiagnosticDescriptors.AutoMatchDisabled,
                 location,
                 "Destination member " + home.Named(member),
                 MemberName: member,
-                MessageArg2: $"Map it deliberately with {map.Shown} or skip it with {leaveOut.Shown}{home.Place}.",
+                MessageArg2: $"Map it deliberately with {map.Shown}" +
+                             (leaveOut is { } ignore
+                                 ? $" or skip it with {ignore.Shown}{home.Place}."
+                                 : (instead is InsteadOfAMap.AValue ? $" or give it a value with {home.Give(member)}" : "") + $"{home.Place}; it is `required`, so it cannot be skipped."),
                 MapWith: map.Written,
-                LeaveOutWith: leaveOut.Written);
+                LeaveOutWith: leaveOut?.Written);
         }
 
         /// <summary>
         ///     The same for a constructor's <paramref name="parameter" />. A directive names the <paramref name="member" /> that the parameter
         ///     sets, or the parameter where it sets none, and no ignore can name that. One that <paramref name="hasToBeGiven" /> cannot be
-        ///     skipped at all.
+        ///     skipped at all, and neither can a <c>required</c> member, unless the constructor says that it sets those.
         /// </summary>
         private static DiagnosticInfo MatchedByName(string source, IParameterSymbol parameter, string? member, bool hasToBeGiven, DirectiveHome home, LocationInfo? location)
         {
             if (member is not null && !hasToBeGiven)
             {
-                return MatchedByName(source, member, home, location);
+                var isRequired = IsRequiredMember(parameter.ContainingType, member) && !CtorSetsRequiredMembers((IMethodSymbol)parameter.ContainingSymbol);
+                return MatchedByName(source, member, isRequired ? InsteadOfAMap.Nothing : InsteadOfAMap.AnIgnore, home, location);
             }
 
             var name = member ?? parameter.Name;
@@ -1096,11 +1123,8 @@ namespace DwarfMapper.Generator.Pipeline
                 MapWith: map.Written);
         }
 
-        /// <summary>
-        ///     DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.
-        ///     <paramref name="takesAValue" /> says whether a <c>[MapValue]</c> could fill it instead.
-        /// </summary>
-        private static DiagnosticInfo IgnoredRequired(string member, bool takesAValue, LocationInfo? location)
+        /// <summary>DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.</summary>
+        private static DiagnosticInfo IgnoredRequired(string member, InsteadOfAMap instead, DirectiveHome home, LocationInfo? location)
         {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
@@ -1108,7 +1132,7 @@ namespace DwarfMapper.Generator.Pipeline
                 member,
                 MemberName: member,
                 MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). " +
-                             (takesAValue ? $"Supply a placeholder with [MapValue(\"{member}\", …)], map it" : "Map it") +
+                             (instead is InsteadOfAMap.AValue ? $"Supply a placeholder with {home.Give(member)}{(home.IsTheMethod ? "" : " on the mapper class")}, map it" : "Map it") +
                              ", or drop `required` from the member");
         }
 

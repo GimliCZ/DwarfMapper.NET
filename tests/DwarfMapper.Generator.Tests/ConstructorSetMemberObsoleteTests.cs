@@ -150,7 +150,7 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("declared", "'Text'", "[MapValue(\"Text\", …)]")]
         [InlineData("projection", "'Text'", "[MapValue(\"Text\", …)]")]
-        [InlineData("nested projection", "'Item.Text'", "[MapValue(\"Text\", …)]")]
+        [InlineData("nested projection", "'Item.Text'", "[MapValue<Dst>(\"Text\", …)] on the mapper class")]
         public void A_retired_member_the_initializer_has_to_name_is_reported(string form, string named, string remedy)
         {
             var source = Retired(form, "required, no constructor", "");

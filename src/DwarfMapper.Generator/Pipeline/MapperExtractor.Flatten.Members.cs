@@ -54,9 +54,9 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     writable[m.Name] = m.Type;
                 }
-                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) && !IsMadeWithItsRequiredMembers(named, req.NestedRegistry.Place))
+                else if (InsteadOfALeaf(req, node, m.Name) is var instead and not InsteadOfAMap.AnIgnore)
                 {
-                    acc.Diagnostics.Add(IgnoredRequired(m.Name, false, req.Location));
+                    acc.Diagnostics.Add(IgnoredRequired(m.Name, instead, new DirectiveHome(node.Source, node.Target, false), req.Location));
                 }
 
             var dto = TypeNames.Identity(node.Target);
@@ -216,22 +216,29 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // What a map says of a member hides what the class says of it, so the class is asked for itself too.
             if (!req.Policy.ExplicitOnly ||
-                speakers.Select(speaker => speaker.Said)
-                        .Append(WithThoseOfTheClass(req.Decls, null, node.Source, node.Target, req.Policy.AllowNonPublic))
-                        .Any(said => MapsAsItIs(said, leaf)))
+                speakers.Exists(speaker => MapsAsItIs(speaker.Said, leaf)) ||
+                MapsAsItIs(WithThoseOfTheClass(req.Decls, null, node.Source, node.Target, req.Policy.AllowNonPublic), leaf))
             {
                 return false;
             }
 
             // A map of the pair that says nothing of the member either is reported for it. This is the same thing, and is said in the same words.
             var silent = speakers.Find(speaker => speaker.Map is not null && LeftBy(speaker.Said, MemberNamedIn(node.Target, req.Compilation, req.Policy.AllowNonPublic))(leaf))?.Map;
+            var instead = InsteadOfALeaf(req, node, leaf);
             diagnostics.Add(MatchedByName(leaf,
                 leaf,
+                silent is not null && instead is InsteadOfAMap.Nothing ? InsteadOfAMap.AValue : instead,
                 new DirectiveHome(node.Source, node.Target, silent is not null),
                 silent is not null ? LocationInfo.FromFirst(silent.Locations)
                 : IsGeneratedPair(req.Decls, node.Source, node.Target) ? req.Decls.Location
                 : req.Location));
             return true;
+        }
+
+        /// <summary>What a node can be told of its <paramref name="member" /> instead of a mapping: at most an ignore, since a <c>[MapValue]</c> is not followed there.</summary>
+        private static InsteadOfAMap InsteadOfALeaf(FlattenGraphRequest req, FlatNode node, string member)
+        {
+            return node.Target is INamedTypeSymbol named && IsRequiredMember(named, member) && !IsMadeWithItsRequiredMembers(named, req.NestedRegistry.Place) ? InsteadOfAMap.Nothing : InsteadOfAMap.AnIgnore;
         }
 
         /// <summary>Whether a directive maps <paramref name="member" /> from the one of the same name and asks for nothing else.</summary>

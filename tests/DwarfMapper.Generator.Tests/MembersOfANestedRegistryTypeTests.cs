@@ -458,6 +458,38 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable));
         }
 
+        /// <summary>
+        ///     Where a name has to be stated, a type that goes into two others states the name of a member for both of them. The one that has no
+        ///     such member leaves it unread, as it does where names are matched.
+        /// </summary>
+        [Fact]
+        public void The_name_of_a_member_itself_is_for_the_destinations_that_have_it()
+        {
+            const string item = "public class Item { [MapProperty(\"Id\")] public int Id { get; set; } = 1; [MapProperty(\"Dropped\")] public int Dropped { get; set; } = 5; }\n" +
+                                "public class Slim { public int Id { get; set; } }\n" + Plain + "\n";
+            const string nested = Head + item +
+                                  "[MapTo(typeof(BoxDto))] public class Box { public Item Held { get; set; } = new(); } public class BoxDto { public ItemDto Held { get; set; } = new(); }\n" +
+                                  "[MapTo(typeof(CrateDto))] public class Crate { [MapProperty(\"Held\")] public Item Held { get; set; } = new(); } public class CrateDto { public Slim Held { get; set; } = new(); }\n" +
+                                  "public static class Probe { public static string Run() => new Box().ToBoxDto().Held.Dropped + \" \" + new Crate().ToCrateDto().Held.Id; }";
+            var atTheRoot = Head + item.Replace("public class Item {", "[MapTo(typeof(ItemDto), typeof(Slim))] public class Item {", StringComparison.Ordinal) +
+                            "public static class Probe { public static string Run() => new Item().ToItemDto().Dropped + \" \" + new Item().ToSlim().Id; }";
+
+            Assert.Equal(("", "5 1"), (Told(Explicit(nested)), GeneratorTestHarness.RunProbe(Explicit(nested))));
+            Assert.Equal(("", "5 1"), (Told(Explicit(atTheRoot)), GeneratorTestHarness.RunProbe(Explicit(atTheRoot))));
+
+            // Where names are matched it need not be stated, and one that is stated is meant for every destination.
+            Assert.StartsWith("DWARFR17: [MapProperty] destination member 'Dropped' on 'Slim' does not exist or is not writable", Told(atTheRoot), StringComparison.Ordinal);
+
+            // The name of another member is no way to say the same, and a value that would be lost is reported as ever.
+            var renamed = atTheRoot.Replace("public int Dropped { get; set; } = 5;", "public int Real { get; set; } = 5;", StringComparison.Ordinal);
+            Assert.StartsWith("DWARFR17: [MapProperty] destination member 'Dropped' on 'Slim' does not exist or is not writable", Told(Explicit(renamed)), StringComparison.Ordinal);
+            var readOnly = atTheRoot.Replace("Slim { ", "Slim { public int Dropped { get; } = 9; ", StringComparison.Ordinal);
+            Assert.Equal("DWARFR18: Destination member 'Dropped' on 'Slim' is read-only; a matching source value cannot be assigned and would be lost (make it settable, or write [MapIgnore] on the source member if that is intentional)",
+                Told(Explicit(readOnly)));
+
+            static string Told(string source) => string.Join("\n", GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable).Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture)));
+        }
+
         private static string WouldBeWired(string member, string type, string remedy)
         {
             return $"DWARFR10: Destination member '{member}' on '{type}' would be wired from a same-named source member, but this assembly is explicit-only ([assembly: DwarfMapperDefaults(AutoMatchMembers = false)]) " +

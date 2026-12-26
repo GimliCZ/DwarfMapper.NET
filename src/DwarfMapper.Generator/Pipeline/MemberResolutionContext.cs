@@ -96,6 +96,17 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>Where a directive about one of the members is written.</summary>
             public DirectiveHome Home => new(SourceType, TargetType, Map is not null);
 
+            /// <summary>
+            ///     What <paramref name="member" /> can be told instead of what it is mapped from. One that a parameter of the constructor sets as well takes
+            ///     no <c>[MapValue]</c>.
+            /// </summary>
+            public InsteadOfAMap Instead(string member)
+            {
+                return RequiredMembersAlreadySatisfied || !IsRequiredMember(TargetType, member) ? InsteadOfAMap.AnIgnore
+                    : ConsumedCtorParams?.Contains(member) is true ? InsteadOfAMap.Nothing
+                    : InsteadOfAMap.AValue;
+            }
+
             /// <summary>This resolution's policy half, for the conversion resolvers (round 31 T08).</summary>
             public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters) { Place = PairPlace.Member };
 

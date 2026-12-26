@@ -44,6 +44,8 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
                                      public class HolderDto { public TownDto In { get; set; } = new(); }
                                      public class HolderPlus { public TownPlus In { get; set; } = new(); }
                                      public class Flat { public int Number { get; set; } }
+                                     public class TownNeedy { public int Id { get; set; } public required int Number { get; set; } }
+                                     public class TownNeedier { public int Id { get; set; } public required int Rest { get; set; } }
                                      public class Outer { public class Box<T> { public T Held { get; set; } = default!; } public class BoxDto { public int Held { get; set; } } }
 
                                      """;
@@ -79,6 +81,8 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
                     "a member", "DWARF072", "Number", $"{Explicit} public partial class M {{ {Id} {town} }}",
                     ["[MapProperty(\"Number\", \"Number\")]", "[MapIgnore(\"Number\")]"]
                 },
+                { "a member that has to be given a value", "DWARF072", "Number", $"{Explicit} public partial class M {{ {Id} public partial TownNeedy Map(Town t); }}", ["[MapProperty(\"Number\", \"Number\")]"] },
+                { "nothing for a member that has to be given a value", "DWARF001", "Rest", "[DwarfMapper] public partial class M { public partial TownNeedier Map(Town t); }", [] },
                 {
                     "a member of an update", "DWARF072", "Number", $"{Explicit} public partial class M {{ {Id} public partial void Into(Town t, TownDto d); }}",
                     ["[MapProperty(\"Number\", \"Number\")]", "[MapIgnore(\"Number\")]"]
@@ -257,7 +261,8 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         /// <summary>
         ///     Every directive for every member, at once: this is how a mapper is turned to <c>AutoMatchMembers = false</c>. They are
         ///     all written at one place, on the method or on the class, where the batch fixer keeps the first alone. One that two
-        ///     reports advise, that of a map and that of a query over the same objects, is written once.
+        ///     reports advise, that of a map and that of a query over the same objects, is written once, in however many parts the
+        ///     class is.
         /// </summary>
         [Theory]
         [InlineData("DWARF072", 0, Explicit + "\npublic partial class M\n{\n    public partial TownDto Map(Town t);\n}",
@@ -268,8 +273,17 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
             Explicit + "\npublic partial class M\n{\n    [MapProperty(\"In\", \"In\")]\n    public partial HolderDto Map(Holder h);\n\n    public partial IQueryable<HolderDto> Query(IQueryable<Holder> q);\n}",
             Explicit + "\n[MapProperty<Town, TownDto>(\"Id\", \"Id\")]\n[MapProperty<Town, TownDto>(\"Number\", \"Number\")]\npublic partial class M\n{\n    [MapProperty(\"In\", \"In\")]\n    public partial HolderDto Map(Holder h);\n\n    [MapProperty(\"In\", \"In\")]\n    public partial IQueryable<HolderDto> Query(IQueryable<Holder> q);\n}")]
         [InlineData("DWARF001", 0,
+            "[DwarfMapper]\npublic partial class M\n{\n    public partial HolderPlus Map(Holder h);\n}\n\npublic partial class M\n{\n    public partial IQueryable<HolderPlus> Query(IQueryable<Holder> q);\n}",
+            "[DwarfMapper]\npublic partial class M\n{\n    public partial HolderPlus Map(Holder h);\n}\n\n[MapIgnore<TownPlus>(\"Rest\")]\npublic partial class M\n{\n    public partial IQueryable<HolderPlus> Query(IQueryable<Holder> q);\n}")]
+        [InlineData("DWARF001", 0,
             "[DwarfMapper]\npublic partial class M\n{\n    public partial HolderPlus Map(Holder h);\n\n    public partial IQueryable<HolderPlus> Query(IQueryable<Holder> q);\n}",
             "[DwarfMapper]\n[MapIgnore<TownPlus>(\"Rest\")]\npublic partial class M\n{\n    public partial HolderPlus Map(Holder h);\n\n    public partial IQueryable<HolderPlus> Query(IQueryable<Holder> q);\n}")]
+        [InlineData("DWARF001", 0,
+            "[DwarfMapper]\npublic partial class M\n{\n    public partial TownPlus Map(Town t);\n\n    public partial TownPlus Too(Town t);\n}\n\n[DwarfMapper]\npublic partial class N\n{\n    public partial TownPlus Map(Town t);\n}",
+            "[DwarfMapper]\npublic partial class M\n{\n    [MapIgnore(\"Rest\")]\n    public partial TownPlus Map(Town t);\n\n    [MapIgnore(\"Rest\")]\n    public partial TownPlus Too(Town t);\n}\n\n[DwarfMapper]\npublic partial class N\n{\n    [MapIgnore(\"Rest\")]\n    public partial TownPlus Map(Town t);\n}")]
+        [InlineData("DWARF001", 0,
+            "[DwarfMapper]\npublic partial class M\n{\n    public partial HolderPlus Map(Holder h);\n}\n\n[DwarfMapper]\npublic partial class N\n{\n    public partial HolderPlus Map(Holder h);\n}",
+            "[DwarfMapper]\n[MapIgnore<TownPlus>(\"Rest\")]\npublic partial class M\n{\n    public partial HolderPlus Map(Holder h);\n}\n\n[DwarfMapper]\n[MapIgnore<TownPlus>(\"Rest\")]\npublic partial class N\n{\n    public partial HolderPlus Map(Holder h);\n}")]
         public async Task All_of_them_are_written_at_once_and_each_once(string id, int action, string mapper, string expected)
         {
             using var workspace = new AdhocWorkspace();

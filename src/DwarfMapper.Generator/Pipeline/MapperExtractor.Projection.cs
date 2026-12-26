@@ -676,7 +676,9 @@ namespace DwarfMapper.Generator.Pipeline
                         writableByName,
                         // The projection lookup is already keyed the way this pair matches and carries the real
                         // source name — the spelling [MapIgnoreSource] is read under, here and for source coverage.
-                        name => sources.TryGetValue(name, out var shadowed)
+                        // Under AutoMatchMembers = false a name matches nothing, so there is none.
+                        name => !options.ExplicitOnly
+                                && sources.TryGetValue(name, out var shadowed)
                                 && !said.IgnoredSources.Contains(shadowed.Name)
                             ? shadowed.Name
                             : null,
@@ -789,9 +791,9 @@ namespace DwarfMapper.Generator.Pipeline
                 if (ignores.Contains(target.Name))
                 {
                     // CS9035 in the generated file, as it would be for .Map (ResolveAutoMatchedMembers).
-                    if (!setsRequiredMembers && IsRequiredMember(targetType, target.Name))
+                    if (Instead(target.Name) is var instead and not InsteadOfAMap.AnIgnore)
                     {
-                        diagnostics.Add(place.Report(IgnoredRequired(target.Name, true, location)));
+                        diagnostics.Add(place.Report(IgnoredRequired(target.Name, instead, home, location)));
                     }
 
                     continue;
@@ -872,7 +874,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     req.Given.Add((target.Name, null));
-                    diagnostics.Add(NothingIsMappedTo(target.Name, home, location));
+                    diagnostics.Add(NothingIsMappedTo(target.Name, Instead(target.Name), home, location));
                     continue;
                 }
 
@@ -929,8 +931,14 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 req.Given.Add((member, null));
-                diagnostics.Add(MatchedByName(source, member, home, location));
+                diagnostics.Add(MatchedByName(source, member, Instead(member), home, location));
                 return true;
+            }
+
+            // One that a parameter sets has been given its argument by then, or the object is refused.
+            InsteadOfAMap Instead(string member)
+            {
+                return !setsRequiredMembers && IsRequiredMember(targetType, member) ? InsteadOfAMap.AValue : InsteadOfAMap.AnIgnore;
             }
         }
 
@@ -1972,7 +1980,7 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             diagnostics.Add(req.Place.Report(new DiagnosticInfo(
-                matched.Count > 1 ? DiagnosticDescriptors.AmbiguousMatch : DiagnosticDescriptors.ConstructorParameterUnmapped,
+                matched.Count == 0 ? DiagnosticDescriptors.ConstructorParameterUnmapped : DiagnosticDescriptors.AmbiguousMatch,
                 req.Location,
                 paramName)));
             srcMember = default;

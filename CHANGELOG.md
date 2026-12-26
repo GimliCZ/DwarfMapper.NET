@@ -775,6 +775,13 @@ section must stay under 125,000 characters.
   another one they wrote `[MapIgnore("Member")]` on the method, which speaks of the method's own object alone, and for a pair
   of a `[GenerateMap]` they offered nothing. They write the form that names the pair on the mapper class now, as the message
   of `DWARF001` does too, and *Fix all* writes all of them at once.
+- **What a report about a member advises can be followed.** `DWARF001` and `DWARF072` offered a `[MapIgnore]` for a member that
+  is `required`, which is refused (`DWARF079`), and their code fixes wrote it. They offer a `[MapValue]` now, where one is
+  followed. Under `AutoMatchMembers = false` an `init`-only member of an update was to be mapped, which no update can do: it is
+  `DWARF007`, as where names match. A member of a `[MapTo]` type has to be named there, and the name was an error (`DWARFR17`)
+  for a second destination that has no such member, so no directive was right for both: that destination leaves the member
+  unread now. And a `[MapValue]` is not said to override the source's member any more (`DWARF064`), which nothing would have
+  mapped.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

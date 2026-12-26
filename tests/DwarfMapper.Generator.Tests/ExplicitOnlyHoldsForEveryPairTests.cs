@@ -320,6 +320,17 @@ namespace DwarfMapper.Generator.Tests
             }
         }
 
+        /// <summary>One report for one parameter: that its name would not have been enough is not said beside it.</summary>
+        [Theory]
+        [InlineData("public partial SlipRow Map(Slip s); ")]
+        [InlineData("public partial IQueryable<SlipRow> Project(IQueryable<Slip> q); ")]
+        public void A_parameter_of_another_type_is_asked_for_once(string map)
+        {
+            var place = new Place(map, "") { Types = "public class Slip { public Town Number { get; set; } = new(); } public record SlipRow(int Number); " };
+
+            Assert.Equal(Refused("'Number'", "Map it deliberately with [MapProperty(\"Number\", \"Number\")]; the constructor has to be given its parameter 'Number', so it cannot be skipped."), Reported(place, "", ""));
+        }
+
         /// <summary>What a factory gives a member is kept where the member is left out, and is not written over by its name.</summary>
         [Fact]
         public void A_member_that_a_factory_fills_is_not_matched_by_name()
@@ -393,6 +404,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("public class Pack { public List<Town> In { get; set; } = new() { new() }; } public class Box { public IReadOnlyList<Town> In { get; set; } = null!; } ", OfIn + "public partial Box Map(Pack p); ", "return Say.It(m.Map(new Pack()).In[0]);", "7|8")]
         [InlineData("public class Pack { public int[] A { get; set; } = { 7 }; } public class Box { public uint[] A { get; set; } = { }; } ", "[Reinterpret(\"A\")] public partial Box Map(Pack p); ", "return $\"{m.Map(new Pack()).A[0]}\";", "7")]
         [InlineData(Rows, "[Reinterpret(\"A\")] public partial RowDto Map(Row r); ", "return Say.It(m.Map(new Row()).A[0]);", "7|8")]
+        [InlineData("public class Pack { public int[] A { get; set; } = { 7 }; } public record Box(uint[] A); ", "[Reinterpret(\"A\")] public partial Box Map(Pack p); ", "return $\"{m.Map(new Pack()).A[0]}\";", "7")]
         [InlineData("public class Bare { } public class Box { public int Number { get; set; } } ", "public partial Box Map(Bare b, int number); ", "return $\"{m.Map(new Bare(), 9).Number}\";", "9")]
         public void What_is_named_as_a_whole_is_not_reported(string types, string map, string run, string result)
         {
@@ -436,8 +448,214 @@ namespace DwarfMapper.Generator.Tests
 
             static string Bare(string source) => source.Replace(" public int Rest { get; set; } = 8;", "", StringComparison.Ordinal)
                                                        .Replace(" public int Rest { get; set; } public static Spot New => new() { Number = 7, Rest = 8 };", " public static Spot New => new() { Number = 7 };", StringComparison.Ordinal);
+        }
 
-            static string ByNames(string source) => source.Replace("AutoMatchMembers = false", "AutoMatchMembers = true", StringComparison.Ordinal);
+        // ── Members that C# wants to be given a value ─────────────────────────────────────────────────────────────
+
+        /// <summary>
+        ///     No initializer may leave a <c>required</c> member out, so an ignore is not advised for one, which would be refused (DWARF079). What
+        ///     is advised does what it is advised for, and a value is offered where one is followed.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(EachPlace))]
+        public void A_required_member_is_not_offered_to_be_skipped(string where)
+        {
+            var place = Places[where];
+            var takesAValue = place.To is not ("NodeDto" or "LeafDto");
+            var value = takesAValue ? $" or give it a value with [MapValue<{place.To}>(\"Number\", …)]" : "";
+            var refused = Refused($"'{place.InAQuery}Number' of '{place.To}'",
+                $"Map it deliberately with [MapProperty<{place.From}, {place.To}>(\"Number\", \"Number\")]{value}, on the mapper class; it is `required`, so it cannot be skipped.");
+            var way = takesAValue ? $"Supply a placeholder with [MapValue<{place.To}>(\"Number\", …)] on the mapper class, map it" : "Map it";
+            foreach (var mode in ModesOf(place))
+            {
+                Assert.Equal((mode, refused), (mode, Told(Of(Named(place, "Rest"), mode, false))));
+                Assert.Equal((mode, "", place.Each("7|8")), (mode, Told(Of(Named(place, "Number") + Named(place, "Rest"), mode, false)), ResultOf(Named(place, "Number") + Named(place, "Rest"), mode, false)));
+                Assert.Equal((mode, CannotBeIgnored(place.InAQuery + "Number", way)), (mode, Told(Of(Ignored(place, "Number") + Named(place, "Rest"), mode, false))));
+                if (takesAValue)
+                {
+                    var five = $"[MapValue<{place.To}>(\"Number\", 5)] " + Named(place, "Rest");
+                    Assert.Equal((mode, "", place.Each("5|8")), (mode, Told(Of(five, mode, false)), ResultOf(five, mode, false)));
+                }
+
+                // The constructor says that it sets them, and there is no more to give.
+                Assert.Equal((mode, OnTheClass(place, "Number")), (mode, Told(Of(Named(place, "Rest"), mode, true))));
+                Assert.Equal((mode, "", place.Each("0|8")), (mode, Told(Of(Ignored(place, "Number") + Named(place, "Rest"), mode, true)), ResultOf(Ignored(place, "Number") + Named(place, "Rest"), mode, true)));
+            }
+
+            string Of(string onClass, string mode, bool isSet) => Requiring(place.To, Mapper(place, onClass, mode, ""), isSet);
+
+            string ResultOf(string onClass, string mode, bool isSet) => GeneratorTestHarness.RunProbe(Requiring(place.To, Mapper(place, onClass, mode, "") + Probe(place), isSet));
+        }
+
+        /// <summary>For the pair of a method the directives stand on it, and for one that the class generates they name it.</summary>
+        [Theory]
+        [InlineData("public partial TownDto Map(Town t); ", "", "return Say.It(m.Map(new Town()));", true)]
+        [InlineData("public partial IQueryable<TownDto> Project(IQueryable<Town> q); ", "", "return Say.It(m.Project(new[] { new Town() }.AsQueryable()).First());", true)]
+        [InlineData("", "[GenerateMap<Town, TownDto>] ", "return Say.It(m.Map(new Town()));", false)]
+        public void A_required_member_of_a_pair_of_the_class_is_not_offered_to_be_skipped(string map, string onClass, string run, bool isOfTheMethod)
+        {
+            var place = new Place(map, run) { OnClass = onClass };
+            var (pair, target, of, there) = isOfTheMethod ? ("", "", "", "") : ("<Town, TownDto>", "<TownDto>", " of 'TownDto'", " on the mapper class");
+            var refused = Refused("'Number'" + of,
+                $"Map it deliberately with [MapProperty{pair}(\"Number\", \"Number\")] or give it a value with [MapValue{target}(\"Number\", …)]{(isOfTheMethod ? "" : ",")}{there}; it is `required`, so it cannot be skipped.");
+            var rest = $"[MapProperty{pair}(\"Rest\", \"Rest\")] ";
+
+            Assert.Equal(refused, Told(Of(rest)));
+            Assert.Equal(("", "5|8"), (Told(Of(rest + $"[MapValue{target}(\"Number\", 5)] ")), GeneratorTestHarness.RunProbe(Of(rest + $"[MapValue{target}(\"Number\", 5)] "))));
+            Assert.Equal(CannotBeIgnored("Number", $"Supply a placeholder with [MapValue{target}(\"Number\", …)]{there}, map it"), Told(Of(rest + $"[MapIgnore{target}(\"Number\")] ")));
+
+            string Of(string said)
+            {
+                var (written, above) = isOfTheMethod ? (place with { Map = said + place.Map }, "") : (place, said);
+                return Requiring("TownDto", Mapper(written, above, "", "") + Probe(written), false);
+            }
+        }
+
+        /// <summary>An update has no initializer. The object that it is given keeps what it has.</summary>
+        [Fact]
+        public void A_required_member_of_what_is_updated_can_be_skipped()
+        {
+            var place = new Place("public partial void Put(Town t, TownDto d); ", "var d = new TownDto { Number = 3 }; m.Put(new Town(), d); return Say.It(d);");
+
+            Assert.Equal(OnTheMethod("Number") + "\n" + OnTheMethod("Rest"), Told(Requiring("TownDto", Mapper(place, "", "", ""), false)));
+
+            var said = place with { Map = "[MapIgnore(\"Number\")] [MapProperty(\"Rest\", \"Rest\")] " + place.Map };
+            Assert.Equal(("", "3|8"), (Told(Requiring("TownDto", Mapper(said, "", "", ""), false)), GeneratorTestHarness.RunProbe(Requiring("TownDto", Mapper(said, "", "", "") + Probe(said), false))));
+        }
+
+        /// <summary>
+        ///     A parameter that sets such a member does not spare the initializer, unless the constructor says so. A value is for a member that the
+        ///     initializer alone sets (DWARF042), so none is advised.
+        /// </summary>
+        [Fact]
+        public void A_required_member_that_a_parameter_sets_has_to_be_mapped()
+        {
+            var place = new Place("[MapProperty(\"Rest\", \"Rest\")] public partial Out Map(Town t); ", "return Say.It(m.Map(new Town()));")
+            {
+                Types = "public class Out { public Out(int number = 3) => Number = number; public required int Number { get; set; } public int Rest { get; set; } } "
+            };
+            var satisfied = place with { Types = place.Types.Replace("public Out(", "[System.Diagnostics.CodeAnalysis.SetsRequiredMembers] public Out(", StringComparison.Ordinal) };
+            var mapped = place with { Map = "[MapProperty(\"Number\", \"Number\")] " + place.Map };
+            const string ignored = "[MapIgnore(\"Number\")] ";
+
+            Assert.Equal(Refused("'Number'", "Map it deliberately with [MapProperty(\"Number\", \"Number\")]; it is `required`, so it cannot be skipped."), Reported(place, "", ""));
+            Assert.Equal(("", "7|8"), (Reported(mapped, "", ""), Result(mapped, "", "")));
+            Assert.Equal(CannotBeIgnored("Number", "Map it"), Reported(place with { Map = ignored + place.Map }, "", ""));
+
+            Assert.Equal(OnTheMethod("Number"), Reported(satisfied, "", ""));
+            Assert.Equal(("", "3|8"), (Reported(satisfied with { Map = ignored + place.Map }, "", ""), Result(satisfied with { Map = ignored + place.Map }, "", "")));
+
+            // For one that the source has nothing for, the constructor has its default. The initializer has to be given something all the same.
+            Assert.Equal("DWARF001 Error: Destination member 'Other' has no matching source member; map it or drop `required` from the member", Reported(OfAnother(place), "", ""));
+            Assert.Equal(("", "3|8"), (Reported(OfAnother(satisfied), "", ""), Result(OfAnother(satisfied) with { Run = "var d = m.Map(new Town()); return $\"{d.Other}|{d.Rest}\";" }, "", "")));
+
+            static Place OfAnother(Place place) => place with { Types = place.Types.Replace("Number", "Other", StringComparison.Ordinal).Replace("number", "other", StringComparison.Ordinal) };
+        }
+
+        /// <summary>
+        ///     The map of a node's pair that says nothing of the member is reported for it, with what that map can be told. It is one mistake, and
+        ///     the node says no more of it.
+        /// </summary>
+        [Fact]
+        public void A_required_member_that_the_map_of_a_node_says_nothing_of_is_reported_once()
+        {
+            const string one = "[MapProperty(\"Rest\", \"Rest\")] public partial NodeDto One(Node source); ";
+
+            Assert.Equal(Refused("'Number'", "Map it deliberately with [MapProperty(\"Number\", \"Number\")] or give it a value with [MapValue(\"Number\", …)]; it is `required`, so it cannot be skipped."),
+                Told(Requiring("NodeDto", Mapper(Places["a node"], "", "", one))));
+        }
+
+        /// <summary>The same for one that the source has nothing for, whether or not names are matched.</summary>
+        [Theory]
+        [MemberData(nameof(EachPlace))]
+        public void A_required_member_without_a_source_is_reported_with_what_gives_it_a_value(string where)
+        {
+            var place = Places[where];
+            if (place.To is "NodeDto" or "LeafDto")
+            {
+                return; // A node says nothing of what its source does not have.
+            }
+
+            var said = $"DWARF001 Error: Destination member '{place.InAQuery}Number' of '{place.To}' has no matching source member; map it or write [MapValue<{place.To}>(\"Number\", …)] on the mapper class; " +
+                       "it is `required`, so it cannot be left out";
+            var value = $"[MapValue<{place.To}>(\"Number\", 5)] ";
+            foreach (var mode in ModesOf(place))
+            {
+                Assert.Equal((mode, said), (mode, Told(Bare(Mapper(place, Named(place, "Rest"), mode, "")))));
+                Assert.Equal((mode, said), (mode, Told(ByNames(Bare(Mapper(place, "", mode, ""))))));
+                Assert.Equal((mode, "", place.Each("5|8")), (mode, Told(Bare(Mapper(place, value + Named(place, "Rest"), mode, ""))), GeneratorTestHarness.RunProbe(Bare(Mapper(place, value + Named(place, "Rest"), mode, "") + Probe(place)))));
+            }
+
+            const string own = "public partial TownDto Map(Town t); ";
+            Assert.Equal("DWARF001 Error: Destination member 'Number' has no matching source member; map it or annotate the method with [MapValue(\"Number\", …)]; it is `required`, so it cannot be left out",
+                Told(ByNames(Requiring("TownDto", Without(Mapper(new Place(own, ""), "", "", ""))))));
+
+            string Bare(string source) => Requiring(place.To, Without(source));
+
+            static string Without(string source) => source.Replace(" public int Number { get; set; } = 7;", "", StringComparison.Ordinal)
+                                                          .Replace("public struct Spot { public int Number { get; set; }", "public struct Spot {", StringComparison.Ordinal)
+                                                          .Replace("new() { Number = 7, Rest = 8 }", "new() { Rest = 8 }", StringComparison.Ordinal);
+        }
+
+        private static string CannotBeIgnored(string member, string way)
+        {
+            return $"DWARF079 Error: Destination member '{member}' cannot be ignored: it is `required`, so an object initializer that omits it does not compile (CS9035). {way}, or drop `required` from the member";
+        }
+
+        /// <summary>The <paramref name="source" /> with a <c>required</c> member <c>Number</c> of <paramref name="type" />, and with a constructor that says it sets it.</summary>
+        private static string Requiring(string type, string source, bool isSet = false)
+        {
+            var member = source.IndexOf("public int Number", source.IndexOf($" {type} ", StringComparison.Ordinal), StringComparison.Ordinal);
+            return source.Insert(member + "public ".Length, "required ")
+                         .Insert(member, isSet ? $"[System.Diagnostics.CodeAnalysis.SetsRequiredMembers] public {type}() {{ }} " : "")
+                         .Replace("public TownDto In { get; set; } = new();", "public TownDto In { get; set; } = null!;", StringComparison.Ordinal);
+        }
+
+        private static string ByNames(string source) => source.Replace("AutoMatchMembers = false", "AutoMatchMembers = true", StringComparison.Ordinal);
+
+        // ── Members that a directive cannot be followed for ───────────────────────────────────────────────────────
+
+        /// <summary>
+        ///     An update cannot set an init-only member, whatever maps it. So no mapping is advised for one: what the source has for it is lost, and
+        ///     that is reported, as it is where names are matched.
+        /// </summary>
+        [Fact]
+        public void An_init_only_member_of_what_is_updated_is_not_offered_to_be_mapped()
+        {
+            const string lost = "DWARF007 Error: Destination member 'Number' is read-only; a matching source value cannot be assigned and would be lost (annotate the method with [MapIgnore(\"Number\")] if intentional)";
+            var place = new Place("public partial void Put(Town t, Out d); ", "var d = new Out { Number = 3 }; m.Put(new Town(), d); return Say.It(d);") { Types = "public class Out { public int Number { get; init; } public int Rest { get; set; } } " };
+
+            Assert.Equal(lost + "\n" + OnTheMethod("Rest"), Reported(place, "", ""));
+            Assert.Equal(lost, Told(ByNames(Mapper(place, "", "", ""))));
+
+            var said = place with { Map = "[MapIgnore(\"Number\")] [MapProperty(\"Rest\", \"Rest\")] " + place.Map };
+            Assert.Equal(("", "3|8"), (Reported(said, "", ""), Result(said, "", "")));
+
+            // Where the source has nothing for it, none of its values is lost.
+            const string unmapped = "DWARF001 Error: Destination member 'Other' has no matching source member; map it or annotate the method with [MapIgnore(\"Other\")]";
+            var other = place with { Map = "[MapProperty(\"Rest\", \"Rest\")] " + place.Map, Types = place.Types.Replace("Number", "Other", StringComparison.Ordinal) };
+            Assert.Equal((unmapped, unmapped), (Reported(other, "", ""), Told(ByNames(Mapper(other, "", "", "")))));
+
+            // An initializer can set it, also in a class that has an update too.
+            const string create = "public partial Out Map(Town t); ";
+            Assert.Equal(OnTheMethod("Number") + "\n" + OnTheMethod("Rest"), Reported(place with { Map = create }, "", ""));
+            Assert.Equal(lost + "\n" + OnTheMethod("Number"), Reported(place with { Map = "[MapProperty(\"Rest\", \"Rest\")] " + create + "[MapProperty(\"Rest\", \"Rest\")] " + place.Map }, "", ""));
+        }
+
+        /// <summary>A value overrides the member of the source that its name would have mapped (DWARF064). Here none does.</summary>
+        [Theory]
+        [InlineData("[MapValue(\"Number\", 5)] [MapProperty(\"Rest\", \"Rest\")] public partial TownDto Map(Town t); ", "")]
+        [InlineData("[MapValue(\"Number\", 5)] [MapProperty(\"Rest\", \"Rest\")] public partial void Put(Town t, TownDto d); ", "")]
+        [InlineData("[MapValue(\"Number\", 5)] [MapProperty(\"Rest\", \"Rest\")] public partial IQueryable<TownDto> Project(IQueryable<Town> q); ", "")]
+        [InlineData(OfIn + "public partial HomeDto Map(Home h); ", "[MapValue<TownDto>(\"Number\", 5)] [MapProperty<Town, TownDto>(\"Rest\", \"Rest\")] ")]
+        [InlineData(OfIn + "public partial IQueryable<HomeDto> Project(IQueryable<Home> q); ", "[MapValue<TownDto>(\"Number\", 5)] [MapProperty<Town, TownDto>(\"Rest\", \"Rest\")] ")]
+        public void A_value_overrides_nothing(string map, string onClass)
+        {
+            var source = Mapper(new Place(map, ""), onClass, "", "");
+
+            Assert.Equal(("", 0, 1), (Told(source), Overridden(source), Overridden(ByNames(source))));
+
+            static int Overridden(string source) => GeneratorTestHarness.Run(source).Diagnostics.Count(d => d.Id == "DWARF064");
         }
 
         // ── What a method says that is about more than its own objects ────────────────────────────────────────────
@@ -501,15 +719,21 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void Each_one_is_reported_at_the_map_of_its_pair()
         {
+            const string member = OfIn + "public partial HomeDto Map(Home h);\n";
+            const string node = "[FlattenGraph(\"Root\", \"Flat\")] public partial TreeDto Map(Tree t);\n";
             foreach (var mode in Modes)
             {
-                Assert.Equal((mode, "Map(Home h);"), (mode, Standing("", "")));
-                Assert.Equal((mode, "One(Town source);"), (mode, Standing("", "public partial TownDto One(Town source);\n")));
-                Assert.Equal((mode, "M"), (mode, Standing("[GenerateMap<Town, TownDto>]\n", "")));
+                Assert.Equal((mode, "Map(Home h);"), (mode, Standing("", member)));
+                Assert.Equal((mode, "One(Town source);"), (mode, Standing("", member + "public partial TownDto One(Town source);\n")));
+                Assert.Equal((mode, "M"), (mode, Standing("[GenerateMap<Town, TownDto>]\n", member)));
 
-                string Standing(string onClass, string more)
+                Assert.Equal((mode, "Map(Tree t);"), (mode, Standing("", node)));
+                Assert.Equal((mode, "One(Node source);"), (mode, Standing("", node + "public partial NodeDto One(Node source);\n")));
+                Assert.Equal((mode, "M"), (mode, Standing("[GenerateMap<Node, NodeDto>]\n", node)));
+
+                string Standing(string onClass, string maps)
                 {
-                    var source = Types + "[DwarfMapper(AutoMatchMembers = false" + mode + ")]\n" + onClass + "public partial class M\n{\n" + OfIn + "public partial HomeDto Map(Home h);\n" + more + "}";
+                    var source = Types + Nodes + "[DwarfMapper(AutoMatchMembers = false" + mode + ")]\n" + onClass + "public partial class M\n{\n" + maps + "}";
                     return string.Join(",", GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Id == "DWARF072").Select(d => source[d.Location.SourceSpan.Start..].Split('\n')[0]).Distinct());
                 }
             }
@@ -553,11 +777,28 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("[MapProperty<Node, NodeDto>(\"Rest\", \"Number\")] ")]
         [InlineData("[MapProperty<Node, NodeDto>(\"Number\", \"Number\", AllowNull = true)] ")]
+        [InlineData("[MapProperty<Node, NodeDto>(\"Number\", \"Number\", NullSubstitute = 5)] ")]
         public void What_a_node_does_not_follow_names_nothing_for_it(string said)
         {
             var place = Places["a node"];
 
             Assert.Contains(OnTheClass(place, "Number"), Reported(place, said + Named(place, "Rest"), "").Split('\n'));
+        }
+
+        /// <summary>
+        ///     What the map of a node's pair says of a member in a way that a node does not follow is not nothing, and nothing is missing in that
+        ///     map. So the node is asked for it on the class.
+        /// </summary>
+        [Fact]
+        public void A_node_is_asked_for_what_the_map_of_its_pair_gives_from_another_member()
+        {
+            const string one = "[MapProperty(\"Rest\", \"Number\")] [MapProperty(\"Rest\", \"Rest\")] public partial NodeDto One(Node source); ";
+            var place = Places["a node"] with { Run = "return Say.It(m.Map(new Tree()).Flat[0], m.One(new Node()));" };
+            foreach (var mode in Modes)
+            {
+                Assert.Equal((mode, OnTheClass(place, "Number")), (mode, Reported(place, "", mode, one)));
+                Assert.Equal((mode, "", "7|8,8|8"), (mode, Reported(place, Named(place, "Number"), mode, one), Result(place, Named(place, "Number"), mode, one)));
+            }
         }
 
         private static string Reported(Place place, string onClass, string mode, string more = "")

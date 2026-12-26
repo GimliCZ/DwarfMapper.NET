@@ -117,14 +117,14 @@ only the id prefix and the category differ, and they carry no IDE help link.
 | `DWARFR07` | **Lossy implicit numeric conversion** (Info) — the conversion is implicit in C# but crosses numeric categories (`long`→`double`, `int`→`float`, `long`→`decimal`) and loses precision for large magnitudes. The `[DwarfMapper]` class model reports the same thing as `DWARF038`; map through an explicit member type if the precision matters. |
 | `DWARFR08` | **Two `[MapTo]` targets generate the same method name** (Error) — targets whose *simple* names collide (`Foo.Order` and `Bar.Order`) would each emit `ToOrder(this Src)` into one static class (CS0111). Rename a target, or use the `[DwarfMapper]` class model where every method is named explicitly. |
 | `DWARFR09` | **A type the `[MapTo]` registry constructs has no accessible parameterless constructor** (Error) — the registry builds every type it touches with `new T { … }`, and that is two kinds of type: the `[MapTo]` target itself, and every nested object — including a collection's **element** type. A positional record or any other constructor-only type in either position cannot be built that way. **Fix:** add a public parameterless constructor, or map the pair with the `[DwarfMapper]` class model, which supports constructor mapping. The message names the type at fault and, for a nested one, the member it was reached through. |
-| `DWARFR10` | **Member has a source match but auto-matching is disabled** (Error) — the registry counterpart of `DWARF072`. Under `[assembly: DwarfMapperDefaults(AutoMatchMembers = false)]` nothing is auto-wired by name, so a destination the names merely happen to line up with is refused rather than copied — the same trust boundary the class model draws, and as there for every object that is filled, a nested one or an element too. **Fix:** name the destination deliberately with `[MapProperty("Dest")]` on the source member. The registry fills every member of a destination, so one that has to stay unwritten goes from the destination's type, or the pair to the class model, where `[MapIgnore]` leaves it out. On a type that hosts the map into itself a directive is about that map; there the class model is the way for a name as well. A member refused here does *not* also draw `DWARFR02`. |
+| `DWARFR10` | **Member has a source match but auto-matching is disabled** (Error) — the registry counterpart of `DWARF072`. Under `[assembly: DwarfMapperDefaults(AutoMatchMembers = false)]` nothing is auto-wired by name, so a destination the names merely happen to line up with is refused rather than copied — the same trust boundary the class model draws, and as there for every object that is filled, a nested one or an element too. **Fix:** name the destination deliberately with `[MapProperty("Dest")]` on the source member. The registry fills every member of a destination, so one that has to stay unwritten goes from the destination's type, or the pair to the class model, where `[MapIgnore]` leaves it out. The name that a member states for itself is for each destination that has such a member; one that has none leaves it unread, as it does where names match. On a type that hosts the map into itself a directive is about that map; there the class model is the way for a name as well. A member refused here does *not* also draw `DWARFR02`. |
 | `DWARFR11` | **`[DwarfMapperConstructor]` is not read by the `[MapTo]` registry** (Warning) — the directive names the constructor DwarfMapper must build a target with, and this front door selects no constructor at all: every type it constructs — the `[MapTo]` target and every nested object (including a collection's element type) — is built with `new T { … }` and its members assigned afterwards. The mapping is still generated and still complete; what it is not is the construction the caller asked for, and the *same* annotation on the *same* type is honoured through a `[DwarfMapper]` class-model map over that pair. **Fix:** map the pair with the class model — a `partial Dst Map(Src s)` on a `[DwarfMapper]` class, which selects the annotated constructor — or remove the attribute if the object-initializer mapping is what you want. |
 | `DWARFR12` | **`[MapIgnore]` argument is not read by the `[MapTo]` registry** (Warning) — the registry's member-form `[MapIgnore]` ignores the **annotated source member itself**, so an argument written on it (`[MapIgnore("x")]`) is never read: the member is still ignored, and `"x"` names nothing. The identical text on a co-located `[GenerateMap]` host member is refused as `DWARF089`. **Fix:** write the bare `[MapIgnore]`, or map the pair with the `[DwarfMapper]` class model, where `[MapIgnore("Member")]` names a destination member to exclude. |
 | `DWARFR13` | **A `[MapTo]` source type cannot be generic** (Error) — the registry emits extension methods on the source type, and a generic source (`class Src<T>`, or any class nested in a generic type such as `Outer<T>.Src`) would leave `T` undeclared in them. The `[DwarfMapper]` class model refuses the same shape as `DWARF054`. Nothing is generated for the type. **Fix:** put `[MapTo]` on a non-generic source type, or map the closed pair (`Src<int>` → `Dto`) with the `[DwarfMapper]` class model, for example `[GenerateMap<Src<int>, Dto>]`. |
 | `DWARFR14` | **A `[MapTo]` target type cannot be an open generic** (Error) — `[MapTo(typeof(Dto<>))]`, or `typeof(Outer<>.Dto)` for a class nested in an unbound generic type, names no type the registry can construct. Nothing is generated for the source type. **Fix:** close the type arguments (`typeof(Dto<int>)`), or map the pair with the `[DwarfMapper]` class model. |
 | `DWARFR15` | **A nullable source is assigned where the destination forbids null** (Warning) — the registry counterpart of `DWARF070`. A nullable reference written straight into a member, element or dictionary value whose type forbids null (`string? Name` into `string Name`, `List<string?>` into `List<string>`, `Dictionary<K, string?>` into `Dictionary<K, string>`) is null-forgiven in the generated code, so no `CS8601`/`CS8619` reaches a file you cannot edit — which means a null at run time is stored rather than refused, and this warning is what says so. Fix it at the declaration — make the destination nullable, or the source non-nullable if it never holds null — or map the pair through the `[DwarfMapper]` class model, where `[MapProperty(NullSubstitute = …)]` supplies a fallback. A separate id rather than `DWARF070` because that message offers remedies this front door does not read. A nested object goes through a null-tolerant helper and is not reported, as in the class model, and neither is a null **collection**, which becomes an empty one (`List<string>?` into `List<string>`); a difference C# accepts (`string[]` into `string?[]`) needs neither. A deliberate null in a source member's own value is accepted for that member alone with `[MapProperty("Dest", AllowNull = true)]` on it; written where no null can reach, that is [`DWARF116`](#dwarf116). |
 | `DWARFR16` | **`[MapProperty]` argument is not read by the `[MapTo]` registry** (Warning) — the registry's member form reads the destination name, and `AllowNull` (which accepts `DWARFR15`), and nothing else: `Use`, `When`, `NullSubstitute`, `StringFormat` and `KeepDefault` are class-model features this front door does not apply, so a converter written there is not run and a guard does not guard. The member is still mapped, as if the argument were not written; map the pair through the `[DwarfMapper]` class model, where `[MapProperty]` honours it, or remove it. The `[MapProperty]` twin of `DWARFR12`. |
-| `DWARFR17` | **`[MapProperty]` destination member not found** (Error) — the registry's `DWARF008`: a `[MapProperty("Name")]` on a source member names a destination member the target does not have, or cannot write, so it binds nothing. Reported at the directive; fix the name (names match exactly, including case) or remove the attribute. In a nested type with a `[MapTo]` of its own that lists other targets, such a name is about those and is not reported. A member's own name matching nothing is only an unused source member and is not reported. |
+| `DWARFR17` | **`[MapProperty]` destination member not found** (Error) — the registry's `DWARF008`: a `[MapProperty("Name")]` on a source member names a destination member the target does not have, or cannot write, so it binds nothing. Reported at the directive; fix the name (names match exactly, including case) or remove the attribute. In a nested type with a `[MapTo]` of its own that lists other targets, such a name is about those and is not reported. A member's own name matching nothing is only an unused source member and is not reported, also where `AutoMatchMembers = false` asks for that name to be written. |
 | `DWARFR18` | **Destination member is read-only** (Error) — the registry's `DWARF007`: a source member's name matches a destination member the registry can read and not write (get-only, computed, `private set`, a readonly field), so its value would be lost. **Fix:** make the member settable, or write `[MapIgnore]` on the source member if losing the value is intentional. In a **nested** type that is a member of that type. One whose members describe the map into itself (`[GenerateMap<S, Leaf>]` on `Leaf`) has no place for it: map the pair with the `[DwarfMapper]` class model and `[MapIgnore<LeafDto>("Member")]`. |
 
 ---
@@ -134,7 +134,8 @@ only the id prefix and the category differ, and they carry no IDE help link.
 
 A destination member has no matching source member and no explicit handling. This is the core completeness
 gate. **Fix:** map it (`[MapProperty(src, "{member}")]`), give it a value (`[MapValue("{member}", …)]`), or
-intentionally drop it (`[MapIgnore("{member}")]`). See [`CORRECTNESS.md`](CORRECTNESS.md).
+intentionally drop it (`[MapIgnore("{member}")]`). A member that is `required` cannot be dropped ([`DWARF079`](#dwarf079)), so
+the message does not offer that for one. See [`CORRECTNESS.md`](CORRECTNESS.md).
 
 On the method, a directive is about the object that the method maps. A member of any other one is reported with its type
 (`'Rest' of 'TownDto'`): of an object inside it, an element of a collection, an arm of a dispatch, a pair of `[GenerateMap]`.
@@ -175,8 +176,9 @@ the type's own conversion operator. Without either, the pair is refused here. An
 
 A writable-looking pairing targets a read-only member, so the value would be lost. For an update-into that is a member which
 only a constructor sets, too, where the mapper class maps it for the pair (`[MapProperty<TSource, TTarget>]`): the pair's other
-maps follow the directive, and the update cannot. **Fix:** make the member settable, or `[MapIgnore("{member}")]` if dropping it
-is intentional. On an update that leaves the member as it is, and the other maps go on by the class.
+maps follow the directive, and the update cannot. An `init`-only member is read-only to an update as well, whatever maps it.
+**Fix:** make the member settable, or `[MapIgnore("{member}")]` if dropping it is intentional. On an update that leaves the member
+as it is, and the other maps go on by the class.
 
 The same is reported of a member that the target, an interface, *is inherited from more than one interface*: with
 `interface IOrder : IHasId, IHasKey`, where both declare `Id` and neither inherits the other, C# cannot tell which `Id` of an
@@ -764,7 +766,8 @@ have auto-matched it under the mapper's name convention (`first_name` for `First
 so the real source value is never read — usually a leftover stub from before the source member existed. The
 message names that source member as the source spells it. **Fix:** remove the `[MapValue]` to map the source
 member, or `[MapIgnoreSource("{source member}")]` — the name from the message — if the shadow is intended. A
-source member already disowned by `[MapIgnoreSource]` does not count as a shadow, at either endpoint.
+source member already disowned by `[MapIgnoreSource]` does not count as a shadow, at either endpoint. Under
+`AutoMatchMembers = false` nothing is auto-matched, so there is no shadow.
 
 ## dwarf065
 **Update-into replaces a nested member instead of merging it** · Info
@@ -979,7 +982,9 @@ public partial class AccountUpdateMapper
 | this field left alone (protected) | `[MapIgnore("X")]` | `[MapIgnore<Dst>("X")]` |
 
 The message names the directive that fits, and the code fix writes it where it belongs; *Fix all* does so for a whole file or
-project.
+project. A member that is `required` cannot be left alone ([`DWARF079`](#dwarf079)), so for one the message offers a value instead,
+or the mapping alone where a `[MapValue]` is not followed: for a node of a `[FlattenGraph]`, and for a member that a parameter of the
+constructor sets as well. An `init`-only member of an update cannot be mapped at all, and is [`DWARF007`](#dwarf007).
 
 **It holds wherever a name would decide**: for the members of an object inside, of an element of a collection, a span or a stream, of
 a dictionary's value, of an arm of a `[MapDerivedType]` or a union, of a node of a `[FlattenGraph]`, and of an object inside a query;
@@ -1165,7 +1170,8 @@ public partial class M
 | "it genuinely has no value here" | drop `required` from the member |
 
 The `[MapValue]` route is the usual answer when migrating: a repository or factory sets the real id on the next
-line. Say so in a comment — a placeholder that is never observed is fine, one that reaches storage is not.
+line. Say so in a comment — a placeholder that is never observed is fine, one that reaches storage is not. For an object inside
+another one it stands on the mapper class and names the type, `[MapValue<Doc>(nameof(Doc.Id), "")]`, as the message then says.
 
 > **Why this is common when migrating from AutoMapper.** AutoMapper constructs destinations *reflectively*,
 > which bypasses the `required` rule entirely, so `.Ignore()` on a required member simply leaves it `null`.
@@ -1174,7 +1180,8 @@ line. Say so in a comment — a placeholder that is never observed is fine, one 
 Not reported when the chosen constructor carries `[SetsRequiredMembers]`: it has set the member already, so ignoring it
 is legitimate.
 
-A node of a `[FlattenGraph]` takes no `[MapValue]`, so there the member is mapped, or no longer `required`. A node is made by
+A node of a `[FlattenGraph]` takes no `[MapValue]`, and neither does a member that a parameter of the constructor sets as well
+(`DWARF042`), so there the member is mapped, or no longer `required`. A node is made by
 the constructor without parameters, or by one whose parameters all have a default where there is none. It is that one's
 `[SetsRequiredMembers]` that counts.
 

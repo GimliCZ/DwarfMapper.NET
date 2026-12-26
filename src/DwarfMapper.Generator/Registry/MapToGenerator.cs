@@ -1092,8 +1092,9 @@ namespace DwarfMapper.Generator.Registry
                     if (!writables.Exists(w => w.Name == destName))
                     {
                         // A name the caller wrote binds nothing: DWARFR17, at the directive. A member's OWN name finding
-                        // nothing is only a source member the target does not use.
-                        if (named is not null)
+                        // nothing is only a source member the target does not use. Under the trust boundary that name is
+                        // written for the targets that have the member, and says no more of the others.
+                        if (named is not null && !(_explicitOnly && destName == m.Symbol.Name))
                         {
                             _diags.Add(new DiagnosticInfo(RegistryDiagnostics.MapPropertyUnknownTarget,
                                 named.Loc ?? _loc,
