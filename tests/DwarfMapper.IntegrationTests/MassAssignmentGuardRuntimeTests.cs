@@ -49,8 +49,51 @@ namespace DwarfMapper.IntegrationTests
         public partial void Update(AccountUpdateInput input, AccountEntity entity);
     }
 
+    public sealed class TransferInput
+    {
+        public string Note { get; set; } = "";
+
+        public AccountUpdateInput Account { get; set; } = new();
+    }
+
+    public sealed class TransferEntity
+    {
+        public string Note { get; set; } = "";
+
+        public AccountEntity Account { get; set; } = new();
+    }
+
+    // The same two types inside other ones. No method of this class maps them, so what is said of them names their pair.
+    [DwarfMapper(AutoMatchMembers = false)]
+    [MapProperty<AccountUpdateInput, AccountEntity>(nameof(AccountUpdateInput.DisplayName), nameof(AccountEntity.DisplayName))]
+    [MapIgnore<AccountEntity>(nameof(AccountEntity.IsAdmin))]
+    [MapIgnore<AccountEntity>(nameof(AccountEntity.Balance))]
+    public partial class TransferMapper
+    {
+        [MapProperty(nameof(TransferInput.Note), nameof(TransferEntity.Note))]
+        [MapProperty(nameof(TransferInput.Account), nameof(TransferEntity.Account))]
+        public partial TransferEntity Map(TransferInput input);
+    }
+
     public class MassAssignmentGuardRuntimeTests
     {
+        [Fact]
+        public void An_object_inside_another_one_takes_what_its_pair_names_and_nothing_else()
+        {
+            var entity = new TransferMapper().Map(new TransferInput
+            {
+                Note = "rent",
+                Account = new AccountUpdateInput
+                {
+                    DisplayName = "Mallory",
+                    IsAdmin = true,
+                    Balance = 1_000_000m
+                }
+            });
+
+            Assert.Equal(("rent", "Mallory", false, 0m), (entity.Note, entity.Account.DisplayName, entity.Account.IsAdmin, entity.Account.Balance));
+        }
+
         [Fact]
         public void A_protected_field_cannot_be_over_posted_from_untrusted_input()
         {

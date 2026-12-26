@@ -504,12 +504,18 @@ R.Check("F32 AllowNonPublic ctor",
 var f33Source = new F33S
 {
     Name = "n",
-    IsAdmin = true
+    IsAdmin = true,
+    Limits = new F33SLimits
+    {
+        Daily = 5,
+        Overdraft = 900
+    }
 };
 var f33 = new F33M().Map(f33Source);
 R.Check("F33 explicit-only maps named", f33.Name == "n");
 // The over-posting case: the source DID say admin, and the same-named destination member still did not get it.
 R.Check("F33 explicit-only drops unnamed", f33Source.IsAdmin && !f33.IsAdmin);
+R.Check("F33 explicit-only asks for the object inside too", f33.Limits is { Daily: 5, Overdraft: 0 });
 
 // F34 IgnoreObsoleteMembers — the obsolete destination needs no [MapIgnore]
 // Reading the obsolete member is exactly what the assertion is for: proving it was LEFT at its default.

@@ -1000,6 +1000,15 @@ namespace DwarfMapper.Conformance
         public string Name { get; set; } = "";
 
         public bool IsAdmin { get; set; } // the over-posting hazard: same name on both sides
+
+        public F33SLimits Limits { get; set; } = new();
+    }
+
+    public class F33SLimits
+    {
+        public int Daily { get; set; }
+
+        public int Overdraft { get; set; }
     }
 
     public class F33D
@@ -1007,14 +1016,27 @@ namespace DwarfMapper.Conformance
         public string Name { get; set; } = "";
 
         public bool IsAdmin { get; set; }
+
+        public F33DLimits Limits { get; set; } = new();
     }
 
+    public class F33DLimits
+    {
+        public int Daily { get; set; }
+
+        public int Overdraft { get; set; }
+    }
+
+    // The object inside is asked for as well. No method maps its pair, so what is said of it names the pair.
     [DwarfMapper(AutoMatchMembers = false)]
+    [MapProperty<F33SLimits, F33DLimits>(nameof(F33SLimits.Daily), nameof(F33DLimits.Daily))]
+    [MapIgnore<F33DLimits>(nameof(F33DLimits.Overdraft))]
     public partial class F33M
     {
         // Nothing is wired by name. Name is mapped because it is NAMED; IsAdmin is refused because it is not —
         // which is the whole point at a trust boundary.
         [MapProperty(nameof(F33S.Name), nameof(F33D.Name))]
+        [MapProperty(nameof(F33S.Limits), nameof(F33D.Limits))]
         [MapIgnore(nameof(F33D.IsAdmin))]
         public partial F33D Map(F33S s);
     }

@@ -408,6 +408,15 @@ section must stay under 125,000 characters.
   is `DWARF034`. What is declared for exactly the object's types has no part in the other map: a hook is reported
   (`DWARF123`), and so is a `[MapProperty<S, T>]` or a `[MapNullSkip<S, T>]` (`DWARF056`). Fix: where such an object is to
   be mapped otherwise, declare a map for exactly its types, or a query.
+- **`AutoMatchMembers = false` holds for every object a mapper makes.** It was asked of the members that a mapping method maps
+  itself, and of nothing else. The objects, elements and dictionary values inside, what a `[Flatten]` takes apart and a
+  `[FlattenGraph]` collects, and the parameters of a constructor were matched by name all the same, without a report. Each
+  of them is `DWARF072` (Error) now, and `DWARFR10` for an object inside a `[MapTo]` target. For a pair that no method of the
+  class maps, the directive stands on the mapper class and names the pair:
+  `[MapProperty<Address, AddressDto>("City", "City")]`, or `[MapIgnore<AddressDto>("City")]`. The report says which one, and
+  its code fix writes it: *Fix all* with *Add [MapProperty]* gives what the mapper did before, to be read through then. The
+  elements of a span or async-stream map are asked for like any other object, so `DWARF077`, which refused the option there,
+  is retired. A mapper without the option is not affected.
 
 ### New diagnostics
 
@@ -762,6 +771,10 @@ section must stay under 125,000 characters.
   write those names (CS8970), and `[MapIgnore<CrateDto<ValueTuple<int, int>>>("Number")]` was said to match no mapped pair
   (`DWARF056`) where the class maps a `Crate<(int A, int B)>`: there was no way to write a directive for such a pair. The same
   holds for the pair forms of `[MapProperty]`, `[MapValue]` and `[MapNullSkip]`.
+- **The code fixes of `DWARF001` and `DWARF072` write the directive that the report advises.** For a member of an object inside
+  another one they wrote `[MapIgnore("Member")]` on the method, which speaks of the method's own object alone, and for a pair
+  of a `[GenerateMap]` they offered nothing. They write the form that names the pair on the mapper class now, as the message
+  of `DWARF001` does too, and *Fix all* writes all of them at once.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

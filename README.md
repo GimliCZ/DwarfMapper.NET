@@ -1029,7 +1029,7 @@ is a single runnable app that asserts the core features at run time — flat/ren
 nested/collections, projection, all three cycle strategies, `[MapTo]`, `[Flatten]`/`[FlattenGraph]`, `[Reinterpret]`,
 hooks, `[ReverseMap]`, ambient registry, `[RoundTrip]` — plus adversarial "dirty paths" (null source →
 `ArgumentNullException`, narrowing overflow → `OverflowException` with no silent truncation, bad parse →
-`FormatException`, unguarded cycle → throw), with **86 runtime assertions** (a test keeps that figure equal to the
+`FormatException`, unguarded cycle → throw), with **87 runtime assertions** (a test keeps that figure equal to the
 sample). CI runs it and fails if any assertion fails or the count drops.
 
 ---
@@ -1044,8 +1044,8 @@ DwarfMapper treats mapping as an attack surface and a correctness surface at onc
   on any reflection fallback.
 - **Over-posting is a decision you can see.** Only members the generator resolved at build time are written, and an
   ambiguous match is a build error, never a silent guess. Matching by name still wires a same-named member, so where a
-  DTO carries untrusted input onto an entity, set `AutoMatchMembers = false` (each written member must then be named;
-  `DWARF072`) — see [over-posting guidance](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/SECURITY.md#over-posting--mass-assignment-guidance-consumer-responsibility).
+  DTO carries untrusted input onto an entity, set `AutoMatchMembers = false` (each written member must then be named, in
+  nested objects too; `DWARF072`) — see [over-posting guidance](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/SECURITY.md#over-posting--mass-assignment-guidance-consumer-responsibility).
 - **Proof-gated blit.** The bulk copy is emitted only behind a layout proof made at generation time, with no `unsafe`
   code; otherwise the generator emits ordinary assignments.
 - **Completeness diagnostics.** No silent data loss in either direction.
