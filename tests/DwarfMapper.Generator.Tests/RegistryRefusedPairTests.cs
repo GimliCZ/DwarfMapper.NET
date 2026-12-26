@@ -39,6 +39,24 @@ namespace DwarfMapper.Generator.Tests
                                        """);
         }
 
+        /// <summary>A pair in which a member has only its name to go by is refused once as well, whatever its annotations are.</summary>
+        [Fact]
+        public void A_pair_that_is_not_matched_by_name_is_reported_once()
+        {
+            AssertReported("DWARFR10", """
+                                       public class Holder<T> { public T Held { get; set; } = default!; }
+                                       public class Kept<T> { public T Held { get; set; } = default!; }
+                                       [MapTo(typeof(Dst))] public class Src
+                                       {
+                                           [MapProperty("First")] public Holder<string> First { get; set; } = new();
+                                           [MapProperty("Second")] public Holder<string> Second { get; set; } = new();
+                                           [MapProperty("Third")] public Holder<string?> Third { get; set; } = new();
+                                       }
+                                       public class Dst { public Kept<string> First { get; set; } = new(); public Kept<string> Second { get; set; } = new(); public Kept<string?> Third { get; set; } = new(); }
+
+                                       """, "[assembly: DwarfMapperDefaults(AutoMatchMembers = false)]\n");
+        }
+
         /// <summary>A pair refused before says nothing about the member after it, which is refused for itself.</summary>
         [Fact]
         public void A_member_with_no_conversion_after_a_refused_pair_is_still_reported()
@@ -69,9 +87,9 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(string.IsNullOrEmpty(id), generated.Contains(" ToDst(", StringComparison.Ordinal));
         }
 
-        private static void AssertReported(string ids, string types)
+        private static void AssertReported(string ids, string types, string defaults = "")
         {
-            var (diagnostics, _) = GeneratorTestHarness.RunMapToWithSource("#nullable enable\nusing DwarfMapper;\nnamespace Demo;\n" + types,
+            var (diagnostics, _) = GeneratorTestHarness.RunMapToWithSource("#nullable enable\nusing DwarfMapper;\n" + defaults + "namespace Demo;\n" + types,
                 NullableContextOptions.Enable);
             Assert.True(ids == string.Join(" ", diagnostics.Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal)),
                 "Expected " + ids + ", got:\n  " + string.Join("\n  ", diagnostics));

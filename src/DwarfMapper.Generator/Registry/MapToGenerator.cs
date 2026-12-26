@@ -137,7 +137,7 @@ namespace DwarfMapper.Generator.Registry
             var assemblyOptions = AssemblyConfiguration.OptionsFor(compilation);
             var explicitOnly = !MapperExtractor.ReadAutoMatchMembers(assemblyOptions);
             var nullAsNull = MapperExtractor.ReadNullCollections(assemblyOptions) == NullCollectionsBehavior.AsNull;
-            var resolver = new Resolver(CodePlace.Beside(ctx.SemanticModel), diags, location, nullAsNull);
+            var resolver = new Resolver(CodePlace.Beside(ctx.SemanticModel), diags, location, nullAsNull, explicitOnly);
 
             var targets = TargetsOf(ctx.Attributes);
             var targetCount = targets.Count;
@@ -215,7 +215,7 @@ namespace DwarfMapper.Generator.Registry
                 foreach (var m in members) given.Add(new Given(m.Symbol, m.Type, Said(m.Directives, ti), true));
 
                 var assignments = new List<Assignment>();
-                if (!resolver.Fill(new Filled(source, target, false), given, explicitOnly, assignments))
+                if (!resolver.Fill(new Filled(source, target, false), given, assignments))
                 {
                     hasError = true;
                 }
@@ -568,6 +568,21 @@ namespace DwarfMapper.Generator.Registry
                 return (Nested ? "Member " : "Source member ") + Shown(member);
             }
 
+            /// <summary>
+            ///     What to do about a member that nothing but its name would match (DWARFR10). The registry fills every member of a
+            ///     destination, so there is no directive that leaves one out.
+            /// </summary>
+            public string WayToNameIt(Given matched)
+            {
+                var member = matched.Symbol.Name;
+                var leaveOut = "[MapIgnore<" + TypeNames.InAnAttribute(Target) + ">(\"" + member + "\")] leaves it out";
+                return matched.IsRead
+                    ? "Name the destination deliberately with [MapProperty(\"" + member + "\")] on " + (Nested ? Shown(member) : "the source member") + "; one that has to stay unwritten goes from '" +
+                      Target.Name + "', or the pair to the [DwarfMapper] class model, where " + leaveOut + "."
+                    : "Map the pair with the [DwarfMapper] class model, where [MapProperty<" + TypeNames.InAnAttribute(Source) + ", " + TypeNames.InAnAttribute(Target) + ">(\"" + member + "\", \"" + member +
+                      "\")] names it and " + leaveOut + ": a directive on " + Shown(member) + " is about the map that the type hosts.";
+            }
+
             /// <summary>What to do about a value that would be lost on the read-only member it is meant for (DWARFR18).</summary>
             public string WayOutOfTheLoss(Given lost)
             {
@@ -653,13 +668,19 @@ namespace DwarfMapper.Generator.Registry
             private readonly LocationInfo? _loc;
             private readonly bool _nullAsNull;
 
-            public Resolver(CodePlace place, List<DiagnosticInfo> diags, LocationInfo? loc, bool nullAsNull)
+            // The trust boundary: a match by name is refused (DWARFR10), exactly as MapperExtractor does for
+            // [DwarfMapper(AutoMatchMembers = false)] - the completeness gate would never notice, because the member IS mapped.
+            // Asked of every object that is filled: what a nested one holds comes from outside as much as what leads to it.
+            private readonly bool _explicitOnly;
+
+            public Resolver(CodePlace place, List<DiagnosticInfo> diags, LocationInfo? loc, bool nullAsNull, bool explicitOnly)
             {
                 _place = place;
                 _comp = place.File.Compilation;
                 _diags = diags;
                 _loc = loc;
                 _nullAsNull = nullAsNull;
+                _explicitOnly = explicitOnly;
             }
 
             /// <summary>
@@ -1039,14 +1060,8 @@ namespace DwarfMapper.Generator.Registry
             /// </summary>
             /// <param name="place">The object to fill.</param>
             /// <param name="members">The readable members of its source.</param>
-            /// <param name="explicitOnly">
-            ///     The trust boundary: a match by name is refused (<c>DWARFR10</c>), exactly as MapperExtractor does for
-            ///     <c>[DwarfMapper(AutoMatchMembers = false)]</c> - the completeness gate would never notice, because the member IS
-            ///     mapped. Deliberately not asked of a nested pair, as the class model does not propagate it into an
-            ///     auto-synthesized nested mapper either: the boundary guards the pair the caller declared.
-            /// </param>
             /// <param name="assignments">Receives what is assigned, for an incomplete object as well.</param>
-            public bool Fill(Filled place, List<Given> members, bool explicitOnly, List<Assignment> assignments)
+            public bool Fill(Filled place, List<Given> members, List<Assignment> assignments)
             {
                 var complete = true;
                 var target = place.Target;
@@ -1096,11 +1111,12 @@ namespace DwarfMapper.Generator.Registry
                         continue;
                     }
 
-                    if (explicitOnly && named is null)
+                    if (_explicitOnly && named is null)
                     {
                         _diags.Add(new DiagnosticInfo(RegistryDiagnostics.AutoMatchDisabled,
                             _loc,
-                            $"'{destName}' on '{target.Name}'"));
+                            $"'{destName}' on '{target.Name}'",
+                            MessageArg2: place.WayToNameIt(m)));
                         complete = false;
                         autoMatchRefused.Add(destName);
                         continue;
@@ -1268,7 +1284,7 @@ namespace DwarfMapper.Generator.Registry
                 var assignments = new List<Assignment>();
                 // What a member in here accepts is no answer for the one that led here, which is asked about its own null.
                 var accepted = NullAccepted;
-                var complete = ReadNested(place, given) & Fill(place, given, false, assignments);
+                var complete = ReadNested(place, given) & Fill(place, given, assignments);
                 NullAccepted = accepted;
                 if (!complete)
                 {

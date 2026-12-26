@@ -107,15 +107,14 @@ namespace DwarfMapper.Generator.Registry
         // The trust boundary, mirroring DWARF072 in the class model — and a separate id rather than a reuse of it,
         // because DWARF072's message names [DwarfMapper(AutoMatchMembers = false)] and there is no mapper class at
         // this front door: the instruction arrives as [assembly: DwarfMapperDefaults(AutoMatchMembers = false)] and
-        // the fixes are written on the SOURCE member, not on a mapping method.
+        // the fixes are written on the SOURCE member, not on a mapping method. {1} is what to write, and where.
         public static readonly DiagnosticDescriptor AutoMatchDisabled = new(
             "DWARFR10",
             "Member has a source match but auto-matching is disabled",
             "Destination member {0} would be wired from a same-named source member, but this assembly is " +
             "explicit-only ([assembly: DwarfMapperDefaults(AutoMatchMembers = false)]) so nothing is auto-wired " +
-            "across the trust boundary. Name the destination deliberately with [MapProperty] on the source " +
-            "member, or exclude the source member with [MapIgnore]. This is what stops an untrusted same-named " +
-            "member (e.g. IsAdmin) from silently over-posting onto a protected one.",
+            "across the trust boundary. {1} This is what stops an untrusted same-named member (e.g. IsAdmin) " +
+            "from silently over-posting onto a protected one.",
             Category,
             DiagnosticSeverity.Error,
             true);

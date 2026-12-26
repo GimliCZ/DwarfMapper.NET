@@ -87,7 +87,7 @@ namespace DwarfMapper.Generator.Tests
         {
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(itemDto);
-            Assert.Equal("7", Run("list", item, itemDto, "item.Dropped + \"\""));
+            Assert.Equal(("7", "7"), (Run("list", item, itemDto, "item.Dropped + \"\""), Run("list", item, itemDto, "item.Dropped + \"\"", true)));
         }
 
         /// <summary>
@@ -405,6 +405,73 @@ namespace DwarfMapper.Generator.Tests
                           "the [DwarfMapper] class model, where [MapIgnore<ItemDto>(\"Note\")] states that losing it is intentional)"], diagnostics);
         }
 
+        // ── An assembly in which nothing is matched by name ───────────────────────────────────────────────────────
+
+        private const string Plain = "public class ItemDto { public int Id { get; set; } public int Dropped { get; set; } }";
+
+        /// <summary>
+        ///     With <c>AutoMatchMembers = false</c> a name decides nothing, inside another type as at the type a map begins at. The
+        ///     objects inside were filled by name all the same (round 37, S-01).
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(EveryPlace))]
+        public void Nothing_inside_is_matched_by_name_where_the_assembly_asks_for_names(string place)
+        {
+            var (refused, generated) = Report(place, "public class Item { public int Id { get; set; } = 1; public int Dropped { get; set; } = 5; }", Plain, true);
+            Assert.Equal([Unnamed("Id"), Unnamed("Dropped")], refused);
+            Assert.Empty(generated);
+
+            Assert.Equal([Unnamed("Dropped")], Report(place, "public class Item { [MapProperty(\"Id\")] public int Id { get; set; } = 1; public int Dropped { get; set; } = 5; }", Plain, true).Diagnostics);
+
+            Assert.Equal("1 7", Run(place,
+                "public class Item { [MapProperty(\"Id\")] public int Id { get; set; } = 1; [MapIgnore] public int Dropped { get; set; } = 5; [MapProperty(\"Dropped\")] public int Real { get; set; } = 7; }",
+                Plain, "item.Id + \" \" + item.Dropped", true));
+
+            static string Unnamed(string member)
+            {
+                return WouldBeWired(member, "ItemDto", $"Name the destination deliberately with [MapProperty(\"{member}\")] on '{member}' of nested type 'Item'; one that has to stay unwritten goes from 'ItemDto', " +
+                                                       $"or the pair to the [DwarfMapper] class model, where [MapIgnore<ItemDto>(\"{member}\")] leaves it out.");
+            }
+        }
+
+        /// <summary>What stands on the members of a type that hosts the map into itself is about that map, so it is not offered as an answer for this one.</summary>
+        [Theory]
+        [InlineData("[GenerateMap<Raw, Item>] public class Item { [MapProperty(\"Id\")] public int Id { get; set; } = 1; }")]
+        [InlineData("[GenerateMap<Raw, Kin>] public class Kin { [MapProperty(\"Id\")] public int Id { get; set; } = 1; } public class Item : Kin { }")]
+        public void A_type_that_hosts_its_map_is_sent_to_the_class_model_for_names(string item)
+        {
+            var (refused, generated) = Report("member", "public class Raw { public int Id { get; set; } } " + item, "public class ItemDto { public int Id { get; set; } }", true);
+
+            Assert.Equal([WouldBeWired("Id", "ItemDto", "Map the pair with the [DwarfMapper] class model, where [MapProperty<Item, ItemDto>(\"Id\", \"Id\")] names it and [MapIgnore<ItemDto>(\"Id\")] leaves it out: " +
+                                                         "a directive on 'Id' of nested type 'Item' is about the map that the type hosts.")], refused);
+            Assert.Empty(generated);
+        }
+
+        /// <summary>An object of the type that the destination asks for is handed over whole. No member of it is matched, by name or otherwise.</summary>
+        [Fact]
+        public void An_object_that_is_handed_over_needs_no_names()
+        {
+            var source = Explicit(Head + "public class Item { public int Id { get; set; } = 1; }\n" +
+                                  "[MapTo(typeof(BoxDto))] public class Box { [MapProperty(\"One\")] public Item One { get; set; } = new(); [MapProperty(\"All\")] public List<Item> All { get; set; } = new() { new() }; }\n" +
+                                  "public class BoxDto { public Item One { get; set; } = new(); public List<Item> All { get; set; } = new(); }\n");
+
+            Assert.Empty(GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable));
+        }
+
+        private static string WouldBeWired(string member, string type, string remedy)
+        {
+            return $"DWARFR10: Destination member '{member}' on '{type}' would be wired from a same-named source member, but this assembly is explicit-only ([assembly: DwarfMapperDefaults(AutoMatchMembers = false)]) " +
+                   $"so nothing is auto-wired across the trust boundary. {remedy} This is what stops an untrusted same-named member (e.g. IsAdmin) from silently over-posting onto a protected one.";
+        }
+
+        /// <summary>The same source in an assembly that maps nothing by name, where what leads to the item is named.</summary>
+        private static string Explicit(string source)
+        {
+            return source.Replace("namespace Demo;", "[assembly: DwarfMapperDefaults(AutoMatchMembers = false)]\nnamespace Demo;", StringComparison.Ordinal)
+                         .Replace("public class Shelf { public ", "public class Shelf { [MapProperty(\"Kept\")] public ", StringComparison.Ordinal)
+                         .Replace("public class Box { public ", "public class Box { [MapProperty(\"Held\")] public ", StringComparison.Ordinal);
+        }
+
         private static string Source(string place, string item, string itemDto, string read)
         {
             var (holds, takes, held) = Places[place];
@@ -414,20 +481,22 @@ namespace DwarfMapper.Generator.Tests
                    "public static class Probe { public static string Run() { var made = new Box().ToBoxDto(); var item = " + held + "; return " + read + "; } }";
         }
 
-        private static (IReadOnlyList<string> Diagnostics, string Generated) Report(string place, string item, string itemDto)
+        private static (IReadOnlyList<string> Diagnostics, string Generated) Report(string place, string item, string itemDto, bool explicitOnly = false)
         {
-            var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(Source(place, item, itemDto, "\"\""), NullableContextOptions.Enable);
+            var source = Source(place, item, itemDto, "\"\"");
+            var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(explicitOnly ? Explicit(source) : source, NullableContextOptions.Enable);
             return (diagnostics.Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture)).ToArray(), generated);
         }
 
-        private static string? Run(string place, string item, string itemDto, string read)
+        private static string? Run(string place, string item, string itemDto, string read, bool explicitOnly = false)
         {
             var third = item.Contains("typeof(Third)", StringComparison.Ordinal) ? "public class Third { public int Name { get; set; } }\n" : "";
             var other = item.Contains("typeof(Other)", StringComparison.Ordinal) && !itemDto.Contains("class Other", StringComparison.Ordinal)
                 ? "public class Other { public int " + (item.Contains("\"Dropped\"", StringComparison.Ordinal) ? "Dropped" : item.Contains("\"Title\"", StringComparison.Ordinal) ? "Title" : "Kept") + " { get; set; } }\n"
                 : "";
+            var source = Source(place, item, itemDto + "\n" + other + third, read);
             var compilation = GeneratorTestHarness.BuildCompilation("NestedRegistryType_" + Guid.NewGuid().ToString("N"),
-                Source(place, item, itemDto + "\n" + other + third, read), NullableContextOptions.Enable);
+                explicitOnly ? Explicit(source) : source, NullableContextOptions.Enable);
             CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
             Assert.True(diagnostics.IsEmpty, string.Join("\n", diagnostics));
             using var image = new MemoryStream();
