@@ -139,6 +139,21 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(("", "0"), (Reported(Types, "[MapIgnore<Domain.Node>(\"Number\")] ", flat), Result(Types, "[MapIgnore<Domain.Node>(\"Number\")] ", flat, "return $\"{new M().Map(new Api.Tree()).All[0].Number}\";")));
         }
 
+        /// <summary>A sentence needs no more than the name of a type; an attribute finds one that stands in another only through that.</summary>
+        [Fact]
+        public void A_node_whose_type_stands_in_another_is_named_through_it_where_it_is_written()
+        {
+            const string types = "using System.Collections.Generic; using DwarfMapper; " +
+                                 "namespace Api { public class Node { public int Number { get; set; } = 7; public List<Node> Kids { get; set; } = new(); } public class Tree { public Node Root { get; set; } = new(); } } " +
+                                 "namespace Domain { public class Garden { public class Elm { public int Number { get; set; } } } public class Wood { public List<Garden.Elm> All { get; set; } = new(); } } ";
+            const string flat = "[FlattenGraph(\"Root\", \"All\")] public partial Domain.Wood Map(Api.Tree t); ";
+            const string two = "[MapIgnore(\"Number\")] public partial Domain.Garden.Elm Short(Api.Node n); public partial Domain.Garden.Elm Full(Api.Node n); ";
+
+            Assert.Equal("DWARF034 Error: [FlattenGraph] makes an 'Elm' of each 'Node', for which the mapper has two maps that differ: 'Short' leaves out 'Number' and 'Full' does not; " +
+                         "let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<Garden.Elm>(\"Number\")] if its nodes are to leave it out",
+                Reported(types, "", flat + two));
+        }
+
         /// <summary>An object that a node leaves out under <c>Preserve</c> comes with the ignore that says it is meant.</summary>
         [Fact]
         public void A_member_that_a_node_does_not_get_is_reported_with_the_type_of_the_node()
@@ -172,6 +187,14 @@ namespace DwarfMapper.Generator.Tests
 
             const string advised = "[MapIgnore<Domain.Part>(\"Weight\")] ";
             Assert.Equal(("", "0|0"), (Reported(types, advised, map, preserve), Result(types, advised, map, "var d = new M().Map(new Api.Machine()); return $\"{d.Main.Weight}|{d.Spare.Weight}\";", preserve)));
+
+            // One that stands in another type is written through that.
+            var nested = types.Replace("public struct Part { public int Weight { get; set; } public List<Part> Parts { get; set; } } public class Machine { public Part Main { get; set; } public Part Spare { get; set; } }",
+                "public class Works { public struct Item { public int Weight { get; set; } public List<Item> Parts { get; set; } } } public class Machine { public Works.Item Main { get; set; } public Works.Item Spare { get; set; } }", StringComparison.Ordinal);
+            var ofTheNested = Reported(nested, "", "[MapProperty(\"Main\", \"Main\", Use = nameof(Short))] " + map + "[MapIgnore(\"Weight\")] public partial Domain.Works.Item Short(Api.Part p); ", preserve);
+            Assert.StartsWith("DWARF032 Error: What 'Short' says about 'Part' holds for every 'Part' inside the one it maps", ofTheNested, StringComparison.Ordinal);
+            Assert.EndsWith("on the mapper class ([MapIgnore<Works.Item>(...)], [MapProperty<Part, Works.Item>(...)]), or declare another method that maps 'Part' to 'Item': those inside are mapped by it then.", ofTheNested,
+                StringComparison.Ordinal);
         }
 
         [Theory]
