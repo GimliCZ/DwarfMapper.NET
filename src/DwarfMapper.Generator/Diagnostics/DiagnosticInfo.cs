@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
@@ -67,7 +68,15 @@ namespace DwarfMapper.Generator.Diagnostics
         // earns a `consider passing it by 'in'` note. Handed over rather than parsed back out of the message
         // for ruling 1's reason — the message prints this number, and a fix reading it there would break the
         // day the wording moves, silently.
-        string? TransferModelSize = null)
+        string? TransferModelSize = null,
+        // The attribute a code fix should WRITE to map the member that this diagnostic is about, complete and with every type in full:
+        // `global::DwarfMapper.MapProperty<global::Demo.In, global::Demo.Out>("Number", "Number")`. DWARF072 sets it. Handed over rather
+        // than re-derived, like SourcePair: the source's member can be spelled otherwise or be a path, and one about a pair that is not the
+        // method's own has to name it. Null where there is nothing to write. A plain string, for the cache.
+        string? MapWith = null,
+        // The same for leaving the member out, which DWARF001 sets as well. Null where it cannot be left out, because a constructor has to
+        // be given it.
+        string? LeaveOutWith = null)
     {
         /// <summary>Property bag key under which <see cref="MemberName" /> reaches a CodeFixProvider.</summary>
         public const string MemberPropertyKey = "Member";
@@ -89,6 +98,12 @@ namespace DwarfMapper.Generator.Diagnostics
         /// <summary>Property bag key under which <see cref="TransferModelSize" /> reaches a CodeFixProvider.</summary>
         public const string TransferModelSizePropertyKey = "TransferModelSize";
 
+        /// <summary>Property bag key under which <see cref="MapWith" /> reaches a CodeFixProvider.</summary>
+        public const string MapWithPropertyKey = "MapWith";
+
+        /// <summary>Property bag key under which <see cref="LeaveOutWith" /> reaches a CodeFixProvider.</summary>
+        public const string LeaveOutWithPropertyKey = "LeaveOutWith";
+
         /// <summary>
         ///     Removes from <paramref name="diagnostics" /> every entry at or after <paramref name="since" /> that repeats
         ///     one before it word for word at the same place. For a pair of types mapped twice because their type arguments
@@ -101,6 +116,37 @@ namespace DwarfMapper.Generator.Diagnostics
                 {
                     diagnostics.RemoveAt(i);
                 }
+        }
+
+        /// <summary>
+        ///     Keeps the first alone of those reports of the kinds <paramref name="of" /> that say the same at the same place, whoever made
+        ///     them. It is confined to its method only where all of them were: what stands in for a method at the objects that others lead to is
+        ///     the whole class's.
+        /// </summary>
+        internal static void SayOnce(List<DiagnosticInfo> diagnostics, params DiagnosticDescriptor[] of)
+        {
+            var said = new Dictionary<DiagnosticInfo, int>();
+            for (var i = 0; i < diagnostics.Count; i++)
+            {
+                if (Array.IndexOf(of, diagnostics[i].Descriptor) < 0)
+                {
+                    continue;
+                }
+
+                var ofTheClass = diagnostics[i] with { ScopedToMethod = false };
+                if (!said.TryGetValue(ofTheClass, out var first))
+                {
+                    said.Add(ofTheClass, i);
+                    continue;
+                }
+
+                if (!diagnostics[i].ScopedToMethod)
+                {
+                    diagnostics[first] = ofTheClass;
+                }
+
+                diagnostics.RemoveAt(i--);
+            }
         }
 
         public bool IsError => (SeverityOverride ?? Descriptor.DefaultSeverity) == DiagnosticSeverity.Error;
@@ -132,6 +178,16 @@ namespace DwarfMapper.Generator.Diagnostics
             if (TransferModelSize is not null)
             {
                 properties = properties.Add(TransferModelSizePropertyKey, TransferModelSize);
+            }
+
+            if (MapWith is not null)
+            {
+                properties = properties.Add(MapWithPropertyKey, MapWith);
+            }
+
+            if (LeaveOutWith is not null)
+            {
+                properties = properties.Add(LeaveOutWithPropertyKey, LeaveOutWith);
             }
 
             // No properties travel as null, which Diagnostic.Create accepts, rather than as an empty dictionary.

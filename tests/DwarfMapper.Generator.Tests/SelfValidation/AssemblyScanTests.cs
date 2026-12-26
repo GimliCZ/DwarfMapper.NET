@@ -39,6 +39,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
     ///     DWARF004 — reserved since initial design (do not reuse).
     ///     DWARF006 — superseded by DWARF026 (NoMappableConstructor); descriptor removed, id retired.
     ///     DWARF029 — reserved since initial design (do not reuse).
+    ///     DWARF077 — superseded by DWARF072 (AutoMatchDisabled); descriptor removed, id retired.
     /// </summary>
     file static class ReservedIds
     {
@@ -48,6 +49,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "DWARF006",
             "DWARF019", // retired; superseded by DWARF028 (ProjectionNotTranslatable)
             "DWARF029",
+            "DWARF077", // retired; superseded by DWARF072 (AutoMatchDisabled)
             // DWARF102/104/105: held by the round-29 plan for tasks still to land, so DWARF106 was allocated
             // out of order rather than renumbering work already specified against those ids. Each entry leaves
             // when its task claims it; this block must only SHRINK. DWARF101 left it in round 29 T0.3

@@ -197,20 +197,20 @@ namespace DwarfMapper.Generator.Tests.Contracts
         [Theory]
         [InlineData(Endpoint.SpanMap)]
         [InlineData(Endpoint.AsyncStream)]
-        public void An_explicit_only_mapper_refuses_element_wise_endpoints_with_DWARF077(Endpoint endpoint)
+        public void An_explicit_only_mapper_asks_for_the_members_of_the_elements(Endpoint endpoint)
         {
             // The trust boundary the parity property found missing. [DwarfMapper(AutoMatchMembers = false)]
             // guarded .Map and silently did not guard .MapSpan on the SAME mapper, because span and async-stream
-            // map the element pair through an auto-synthesized mapper that explicit-only does not propagate into.
-            // Half a trust boundary is worse than none, because the developer believes they have one.
+            // map the element pair through an auto-synthesized mapper that explicit-only did not reach. They were
+            // refused for it (DWARF077, retired), and now the option holds for that pair as for any other.
             var src = EndpointSources.Build(endpoint, options: "AutoMatchMembers = false");
             var (diagnostics, _) = GeneratorTestHarness.Run(src);
 
-            Assert.Contains(diagnostics, d => string.Equals(d.Id, "DWARF077", StringComparison.Ordinal));
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "DWARF072", StringComparison.Ordinal));
         }
 
         [Fact]
-        public void DWARF077_does_not_fire_when_the_mapper_is_not_explicit_only()
+        public void The_members_of_the_elements_are_not_asked_for_when_the_mapper_is_not_explicit_only()
         {
             // The negative control. A refusal that fires unconditionally would break every span mapper and would
             // still satisfy the test above.
@@ -220,7 +220,7 @@ namespace DwarfMapper.Generator.Tests.Contracts
                      })
             {
                 var (diagnostics, _) = GeneratorTestHarness.Run(EndpointSources.Build(endpoint));
-                Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "DWARF077", StringComparison.Ordinal));
+                Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "DWARF072", StringComparison.Ordinal));
             }
         }
     }

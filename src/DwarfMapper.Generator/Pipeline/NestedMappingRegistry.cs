@@ -138,6 +138,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public CodePlace Place { get; init; }
 
+        /// <summary>
+        ///     Whether a member is mapped only where something says so (<c>AutoMatchMembers = false</c>). Travels on the registry for the same
+        ///     reason.
+        /// </summary>
+        public bool IsExplicitOnly { get; init; }
+
         /// <summary>What tells the helpers of <see cref="Inside" /> from those of the mapper: the ending of their names.</summary>
         public string Ending => Inside is null ? "" : EndingFor(Inside);
 

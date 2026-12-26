@@ -29,6 +29,9 @@ namespace DwarfMapper.Generator.Core
                                   SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers |
                                   SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
 
+        private static readonly SymbolDisplayFormat TypeArgumentOfAnAttributeInFull =
+            SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
+
         /// <summary>
         ///     The type itself, with no annotation at all: the operand of <c>typeof</c>, the key a pair is registered and
         ///     looked up by, and text in a message. <c>Box&lt;string?&gt;</c> and <c>Box&lt;string&gt;</c> are one type to
@@ -98,6 +101,12 @@ namespace DwarfMapper.Generator.Core
         internal static string InAnAttribute(ITypeSymbol type)
         {
             return type.ToDisplayString(TypeArgumentOfAnAttribute);
+        }
+
+        /// <summary>The same as a code fix writes it, for any file: <c>global::Demo.Box&lt;string&gt;</c>.</summary>
+        internal static string InAnAttributeInFull(ITypeSymbol type)
+        {
+            return type.ToDisplayString(TypeArgumentOfAnAttributeInFull);
         }
     }
 }

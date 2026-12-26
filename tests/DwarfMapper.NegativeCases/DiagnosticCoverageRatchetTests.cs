@@ -37,13 +37,13 @@ namespace DwarfMapper.NegativeCases
     public class DiagnosticCoverageRatchetTests
     {
         /// <summary>
-        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-26 (54 entries: the 78 ids
-        ///     of 2026-08-12 minus the twenty-four retired by gained cases and deletions since — the latest being
-        ///     DWARF003, DWARF039 and DWARF056, which round 37 made silent routes report, and DWARF065, which an update that
-        ///     DWARF090 is about reports as well). Shrink-only: lower it in the same
+        ///     The exact size of <see cref="PredatesThisProject" />. Measured 2026-12-26 (53 entries: the 78 ids
+        ///     of 2026-08-12 minus the twenty-five retired by gained cases and deletions since — the latest being
+        ///     DWARF003, DWARF039 and DWARF056, which round 37 made silent routes report, DWARF065, which an update that
+        ///     DWARF090 is about reports as well, and DWARF077, which is gone: DWARF072 is reported in its place). Shrink-only: lower it in the same
         ///     commit as the entry it loses, and never raise it — a raise would be the hatch this pin exists to close.
         /// </summary>
-        private const int PredatesThisProjectPin = 54;
+        private const int PredatesThisProjectPin = 53;
 
         /// <summary>
         ///     The highest DWARF id that existed on 2026-08-12, compared ordinally (the ids are fixed-width, and
@@ -103,8 +103,7 @@ namespace DwarfMapper.NegativeCases
             // case pins the wording that shape needs — the two remedies the member spelling offers cannot
             // reach a parameter, so a message true of one is false of the other.
             "DWARF068", "DWARF069", "DWARF071",
-            "DWARF073", "DWARF074", "DWARF075", "DWARF076",
-            "DWARF077"
+            "DWARF073", "DWARF074", "DWARF075", "DWARF076"
         ];
 
         private static IEnumerable<string> AllDescriptorIds()

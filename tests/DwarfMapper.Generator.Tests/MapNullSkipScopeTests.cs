@@ -356,7 +356,7 @@ namespace DwarfMapper.Generator.Tests
         {
             // D6. A span or async-stream map takes its configuration only from directives that NAME the pair, so
             // the method form cannot reach it — the same rule DWARF090 already stated for [MapIgnore] and
-            // [MapProperty]. Refused rather than propagated, for the reason DWARF077 gives: one method's directive
+            // [MapProperty]. Refused rather than propagated, for the reason DWARF090 gives: one method's directive
             // must not silently reconfigure a mapper another route to the pair shares.
             const string spanMethod = """
 

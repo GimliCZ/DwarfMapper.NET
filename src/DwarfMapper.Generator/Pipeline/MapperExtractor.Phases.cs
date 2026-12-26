@@ -1777,11 +1777,6 @@ namespace DwarfMapper.Generator.Pipeline
                     MapEndpointKind.AsyncStream,
                     methodLocation,
                     acc.Diagnostics);
-                if (RefusesElementsMatchedByName(method, policy, methodLocation, acc.Diagnostics))
-                {
-                    return true;
-                }
-
                 if (!TryResolveConversion(PolicySettings(policy, decls, asComp, asAutoNest).ForElementEndpoint(),
                         asSrcElem,
                         asDstElem,
@@ -2538,10 +2533,6 @@ namespace DwarfMapper.Generator.Pipeline
                     MapEndpointKind.SpanMap,
                     methodLocation,
                     acc.Diagnostics);
-                if (RefusesElementsMatchedByName(method, policy, methodLocation, acc.Diagnostics))
-                {
-                    return true;
-                }
 
                 // Round 37 P-03: the resolver refuses an element pair with an [InlineArray] struct (DWARF121), whose object
                 // map reaches element 0 at most. Two inline arrays that the block copy moves whole - they line up, and
@@ -3463,8 +3454,10 @@ namespace DwarfMapper.Generator.Pipeline
                     pendingNestedModels.Add((model, pending.Name, pending.Origin));
                 }
 
-                // Holder<string> -> Dto and Holder<string?> -> Dto are two maps of one pair of types.
-                if (!built.Add((TypeNames.Identity(pending.Src), TypeNames.Identity(pending.Tgt))))
+                // Holder<string> -> Dto and Holder<string?> -> Dto are two maps of one pair of types, and so are the map that the class
+                // declares for a pair and the one that stands in for it here. What is wrong with the types is wrong with both.
+                var isAnother = !built.Add((TypeNames.Identity(pending.Src), TypeNames.Identity(pending.Tgt)));
+                if (isAnother || IsGeneratedPair(decls, pending.Src, pending.Tgt) || DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, pending.Src, pending.Tgt) is not null)
                 {
                     DiagnosticInfo.DropRepeats(acc.Diagnostics, reported);
                 }
@@ -3534,7 +3527,10 @@ namespace DwarfMapper.Generator.Pipeline
             // declared method's location"), ISSUE-012 found the code that was supposed to compute it dead and
             // recorded null as the contract — which put every nested-pair error on the project node instead
             // of a line, with a remedy ("annotate the method") that names nothing the reader can find.
-            LocationInfo? nestedLocation = nestedOrigin;
+            // A pair that the class declares is reported where it does: what is said of it is changed there.
+            var nestedLocation = declaredPartial is not null ? LocationInfo.FromFirst(declaredPartial.Locations)
+                : isGeneratedPair ? decls.Location
+                : nestedOrigin;
 
             // A helper acc.Synthesized for a pair the class ALSO declares must construct it the way the declared
             // pair does. Under Preserve/SetNull the element route is REQUIRED to be a acc.Synthesized helper —
@@ -3653,17 +3649,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // reached from two classes ended up with opposite null semantics.
                     SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, declaredPartial, nestedSrc, nestedTgt, policy.SkipNullSrc),
                     AllowNonPublic: policy.AllowNonPublic,
-                    // FALSE on purpose: this is the auto-acc.Synthesized NESTED mapper. Explicit-only guards
-                    // the TOP-LEVEL trust boundary; reaching a nested pair already required the developer
-                    // to map that edge explicitly (top-level auto-nest is blocked by DWARF072), so the
-                    // nested contents map normally. Propagating it would give every nested member DWARF072
-                    // — a acc.Synthesized mapper has no [MapProperty] to satisfy it — making nested objects
-                    // unmappable. For a nested trust boundary, declare that pair's own
-                    // [DwarfMapper(AutoMatchMembers = false)] mapper.
-                    ExplicitOnly: false,
-                    // IgnoreObsolete DOES propagate, unlike ExplicitOnly: skipping an obsolete nested
-                    // member just leaves it at its default — safe and consistent, with no "unmappable"
-                    // hazard.
+                    ExplicitOnly: policy.ExplicitOnly,
                     IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 nestedLocation,
                 acc.Diagnostics,

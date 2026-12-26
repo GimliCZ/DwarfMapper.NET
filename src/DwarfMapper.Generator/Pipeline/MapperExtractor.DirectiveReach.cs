@@ -748,7 +748,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool IsAnsweredByAnIgnore(DiagnosticInfo report)
         {
-            return ReferenceEquals(report.Descriptor, DiagnosticDescriptors.UnmappedMember) || ReferenceEquals(report.Descriptor, DiagnosticDescriptors.ReadOnlyDestinationMember);
+            return ReferenceEquals(report.Descriptor, DiagnosticDescriptors.UnmappedMember) ||
+                   ReferenceEquals(report.Descriptor, DiagnosticDescriptors.ReadOnlyDestinationMember) ||
+                   ReferenceEquals(report.Descriptor, DiagnosticDescriptors.AutoMatchDisabled);
         }
 
         /// <summary>

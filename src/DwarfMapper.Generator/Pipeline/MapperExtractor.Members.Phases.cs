@@ -761,6 +761,11 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         var fm = flatMatches[0];
                         var path = fm.Root + "." + fm.Leaf;
+                        if (RefusesAMatchByName(req, acc, path, target.Name))
+                        {
+                            continue;
+                        }
+
                         if (CopiesAsDirected(req, acc, new MemberMap(target.Name, path), fm.LeafType, target.Type, null))
                         {
                             acc.ConsumedFlattenRoots.Add(fm.Root);
@@ -813,10 +818,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnmappedMember,
-                        req.Location,
-                        target.Name,
-                        MemberName: target.Name));
+                    acc.Diagnostics.Add(NothingIsMappedTo(target.Name, req.Home, req.Location));
                     continue;
                 }
 
@@ -837,13 +839,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // attacker-controlled same-named field (IsAdmin) cannot over-post onto a protected member. Explicit
                 // [MapProperty]/[MapValue]/[MapIgnore] have already been honoured above, and a [Reinterpret] says that this
                 // member is mapped; only the implicit by-name wire is blocked here.
-                if (req.Options.ExplicitOnly && !req.ReinterpretMembers.Contains(target.Name))
+                if (RefusesAMatchByName(req, acc, source.Name, target.Name))
                 {
-                    acc.Diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.AutoMatchDisabled,
-                        req.Location,
-                        target.Name,
-                        MemberName: target.Name));
                     continue;
                 }
 
@@ -905,6 +902,21 @@ namespace DwarfMapper.Generator.Pipeline
                             acc.Diagnostics)));
                 }
             }
+        }
+
+        /// <summary>
+        ///     Whether <c>AutoMatchMembers = false</c> keeps <paramref name="member" /> from being mapped from <paramref name="source" />, where
+        ///     nothing but the name says so. It is reported then (DWARF072). A <c>[Reinterpret]</c> says that the member is mapped.
+        /// </summary>
+        private static bool RefusesAMatchByName(MemberRequest req, MemberAccumulators acc, string source, string member)
+        {
+            if (!req.Options.ExplicitOnly || req.ReinterpretMembers.Contains(member))
+            {
+                return false;
+            }
+
+            acc.Diagnostics.Add(MatchedByName(source, member, req.Home, req.Location));
+            return true;
         }
     }
 }

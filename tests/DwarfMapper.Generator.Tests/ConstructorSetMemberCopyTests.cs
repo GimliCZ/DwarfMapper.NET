@@ -457,7 +457,7 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("True", Run(Within(Shared("positional", "[MapShare(nameof(Dst.Names))]"), "")));
             Assert.Equal("4294967294", Run(Within(Reinterpreted("positional", "[Reinterpret(nameof(Dst.Items))]"), "")));
             Assert.Equal("5", Run(Within(Taken("argument", "MapDenseEnumKeys", "Counts"), "")));
-            Assert.Equal(2, Errors(Nested(Source(Target("positional", "long[]", "Items"), "[Reinterpret(nameof(Dst.Items))]", "d.Id")), "DWARF022").Length);
+            Assert.Single(Errors(Nested(Source(Target("positional", "long[]", "Items"), "[Reinterpret(nameof(Dst.Items))]", "d.Id")), "DWARF022"));
         }
 
         /// <summary>A factory sets what only an initializer can set. The method declared for the pair makes the object itself, and follows them.</summary>

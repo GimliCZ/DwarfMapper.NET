@@ -81,7 +81,6 @@ severity a project sees.
 | `DWARF074` | Error | [MapCollectionKey] cannot be applied here |
 | `DWARF075` | Warning | [FlattenGraph] leaf member was not flattened |
 | `DWARF076` | Warning | Source and target are the same type |
-| `DWARF077` | Error | Explicit-only mapping is not enforced element-wise |
 | `DWARF078` | Warning | No code was generated for this mapper |
 | `DWARF079` | Error | [MapIgnore] cannot ignore a required member |
 | `DWARF080` | Info | A [MapConstructor] factory cannot assign this member |
@@ -146,4 +145,4 @@ severity a project sees.
 | `DWARFR17` | Error | [MapProperty] destination member not found |
 | `DWARFR18` | Error | Destination member is read-only |
 
-136 diagnostics.
+135 diagnostics.

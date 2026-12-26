@@ -193,6 +193,23 @@ Counts move with them: pipeline `provenEquivalent` 11 → 6. The **denominator i
 2026-09-26 run's 284, so the ceiling is recomputed as (284 − 6) / 284 = 97.88 %. The next authoritative pipeline run re-measures
 both, and moves the ceiling in that commit.
 
+## Rows retired on 2026-12-26 — one place writes a directive, and a document without syntax can be made
+
+Eight codefixes rows (proven-equivalent, 1 each). The six of `AddMapIgnoreCodeFixProvider` and
+`ResolveExplicitOnlyMemberCodeFixProvider` went with the code that they adjudicated: both providers hand over to
+`AdvisedDirective.cs`, which writes the directive that a report carries. There the redundant argument
+`getInnermostNodeForTie: true` is left out, and a missing root is no early return but an answer like any other.
+
+The other two were the `root is null` early returns of `AddReverseMapInverseCodeFixProvider` and
+`RestateBaseConfigurationCodeFixProvider`. Their proof said that the branch is unreachable, because a C# document always has a
+root. A document need not be C#: a workspace knows a language as soon as one service is exported for it, and
+`GetSyntaxRootAsync` answers null for one without a parser. `DocumentWithoutSyntaxCodeFixTests` makes such a document and asks each
+provider. **The proof was wrong, not merely outdated**, and both mutants are killed.
+
+Three rows take their place, the `ConfigureAwait(false)` calls of `AdvisedDirective.cs`, with the proof that the retired ones had.
+Counts: 52 → 47 rows and 55 → 50 mutants, codefixes `provenEquivalent` 22 → 17. The leg stands at 131 of 148, and the 17 that are
+left are the 17 rows.
+
 ## Rows retired on 2026-09-14 — `DwarfMapperRegistry.Key` equality is compiler-generated
 
 One runtime row — `Key.Equals(Key)` (ruled-in-practice, 1) — adjudicated the Logical mutant `Source ==
@@ -324,7 +341,7 @@ recomputes the ceilings in the same commit.
 | generator | `stryker-config.json` | 415 | 96.62 % (2026-09-23, AT the ceiling; the report's 97.11 % is two static-mutant phantom kills) | 14 | 0 | 0 | 96.62 % |
 | doctooling | `stryker-config.doctooling.json` | 290 | 96.55 % (2026-09-26, AT the ceiling; the search-pattern pair closed) | 10 | 0 | 0 | 96.55 % |
 | runtime | `stryker-config.runtime.json` | 126 | 97.62 % (2026-09-14, round-30 Key record-struct ruling; denominator stale since round-31 T12) | 2 | 0 | 1 | 98.41 % |
-| codefixes | `stryker-config.codefixes.json` | 178 | 87.64 % (re-verified 2026-09-26, unchanged; AT the ceiling) | 22 | 0 | 0 | 87.64 % |
+| codefixes | `stryker-config.codefixes.json` | 148 | 88.51 % (2026-12-26, AT the ceiling) | 17 | 0 | 0 | 88.51 % |
 | pipeline | `stryker-config.pipeline.json` | 284 | 94.72 % (2026-09-26, then AT the ceiling; denominator stale since round 37 retired nine rows) | 6 | 0 | 0 | 97.88 % |
 | testing | `stryker-config.testing.json` | 110 | 100.00 % (2026-09-21, round-30 survivor kill programme) | 0 | 0 | 0 | 100.00 % |
 
@@ -578,14 +595,14 @@ is its documentation. Edit both together — the scan cross-checks the summary n
     },
     "codefixes": {
       "config": "stryker-config.codefixes.json",
-      "scoreable": 178,
-      "measuredRawScore": 87.64,
-      "measuredOn": "2026-09-26",
-      "provenEquivalent": 22,
+      "scoreable": 148,
+      "measuredRawScore": 88.51,
+      "measuredOn": "2026-12-26",
+      "provenEquivalent": 17,
       "ruledInPractice": 0,
       "probablyEquivalent": 0,
-      "rawCeiling": 87.64,
-      "rawCeilingFormula": "(178 - 22) / 178 — the measurement EQUALS the ceiling: 18 survivors plus 4 NoCoverage is 22 undetected against 22 proven rows, so every undetected mutant here is adjudicated. RE-VERIFIED 2026-09-26 (StrykerOutput/2026-09-26.12-14-29) and unchanged at 87.64 %. The re-run was owed on provenance rather than suspicion: the 2026-09-15 measurement predated two commits to this assembly by ninety minutes, one of them a behaviour fix, and a floor measured before a behaviour change describes the wrong code even when the number agrees. It agreed."
+      "rawCeiling": 88.51,
+      "rawCeilingFormula": "(148 - 17) / 148 - the measurement EQUALS the ceiling: 17 survivors against 17 proven rows, matched one for one, and nothing uncovered. 30 mutants fewer than on 2026-09-26, because one place writes the directive that a report carries where two providers each held a copy of that code (round 37). The first run on it found 130 of 148: the eighteenth was a block that nothing reached, the name of a type that stands in no namespace, and a test reaches it since."
     },
     "testing": {
       "config": "stryker-config.testing.json",
@@ -949,8 +966,8 @@ is its documentation. Edit both together — the scan cross-checks the summary n
     },
     {
       "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/AddMapIgnoreCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
+      "file": "src/DwarfMapper.CodeFixes/AdvisedDirective.cs",
+      "member": "FixAll",
       "lineAtProof": 35,
       "lineCurrent": 35,
       "mutator": "Boolean mutation",
@@ -958,35 +975,35 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "mutated": "ConfigureAwait(true)",
       "occurrences": 1,
       "category": "proven-equivalent",
-      "proof": "ConfigureAwait selects whether the continuation resumes on a captured SynchronizationContext. It cannot change what the awaited call RETURNS, and the syntax root is the only thing read from it; the provider then does no thread-affine work. Under xunit there is no context to capture, so both forms resume on the thread pool. Distinguishing them would require observing WHICH thread resumed, which asserts nothing about the fix.",
+      "proof": "ConfigureAwait selects whether the continuation resumes on a captured SynchronizationContext. It cannot change what the awaited call RETURNS, which is all that is read from it, and no thread-affine work follows. Under xunit there is no context to capture, so both forms resume on the thread pool. Distinguishing them would require observing WHICH thread resumed, which asserts nothing about the fix.",
       "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
     },
     {
       "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/AddMapIgnoreCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 38,
-      "lineCurrent": 38,
-      "mutator": "Statement mutation",
-      "original": "return;",
-      "mutated": ";",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "The mutated statement is the early return taken when GetSyntaxRootAsync yields null. A C# source document always has a syntax root -- null is returned only for a document that does not support syntax trees -- and a code fix is only ever registered against a diagnostic in one. The branch is unreachable, so removing its return changes nothing. The guard stays in the source deliberately: the API contract permits null, so deleting it would trade a dead line for a NullReferenceException if that contract is ever met.",
-      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
-    },
-    {
-      "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/AddMapIgnoreCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 49,
-      "lineCurrent": 49,
+      "file": "src/DwarfMapper.CodeFixes/AdvisedDirective.cs",
+      "member": "OfferAsync",
+      "lineAtProof": 44,
+      "lineCurrent": 44,
       "mutator": "Boolean mutation",
-      "original": "getInnermostNodeForTie: true",
-      "mutated": "getInnermostNodeForTie: false",
+      "original": "ConfigureAwait(false)",
+      "mutated": "ConfigureAwait(true)",
       "occurrences": 1,
       "category": "proven-equivalent",
-      "proof": "getInnermostNodeForTie chooses between a node and its direct parent when the two share an identical span. Every caller immediately walks upward with FirstAncestorOrSelf<T>, and a tie means one candidate is the parent of the other, so both have the same ancestors above the tied pair and the search lands on the same node either way.",
+      "proof": "ConfigureAwait selects whether the continuation resumes on a captured SynchronizationContext. It cannot change what the awaited call RETURNS, which is all that is read from it, and no thread-affine work follows. Under xunit there is no context to capture, so both forms resume on the thread pool. Distinguishing them would require observing WHICH thread resumed, which asserts nothing about the fix.",
+      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
+    },
+    {
+      "leg": "codefixes",
+      "file": "src/DwarfMapper.CodeFixes/AdvisedDirective.cs",
+      "member": "WriteAsync",
+      "lineAtProof": 60,
+      "lineCurrent": 60,
+      "mutator": "Boolean mutation",
+      "original": "ConfigureAwait(false)",
+      "mutated": "ConfigureAwait(true)",
+      "occurrences": 1,
+      "category": "proven-equivalent",
+      "proof": "ConfigureAwait selects whether the continuation resumes on a captured SynchronizationContext. It cannot change what the awaited call RETURNS, which is all that is read from it, and no thread-affine work follows. Under xunit there is no context to capture, so both forms resume on the thread pool. Distinguishing them would require observing WHICH thread resumed, which asserts nothing about the fix.",
       "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
     },
     {
@@ -994,7 +1011,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/AddReverseMapInverseCodeFixProvider.cs",
       "member": "RegisterCodeFixesAsync",
       "lineAtProof": 37,
-      "lineCurrent": 37,
+      "lineCurrent": 38,
       "mutator": "Boolean mutation",
       "original": "ConfigureAwait(false)",
       "mutated": "ConfigureAwait(true)",
@@ -1007,22 +1024,8 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "leg": "codefixes",
       "file": "src/DwarfMapper.CodeFixes/AddReverseMapInverseCodeFixProvider.cs",
       "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 40,
-      "lineCurrent": 40,
-      "mutator": "Statement mutation",
-      "original": "return;",
-      "mutated": ";",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "The mutated statement is the early return taken when GetSyntaxRootAsync yields null. A C# source document always has a syntax root -- null is returned only for a document that does not support syntax trees -- and a code fix is only ever registered against a diagnostic in one. The branch is unreachable, so removing its return changes nothing. The guard stays in the source deliberately: the API contract permits null, so deleting it would trade a dead line for a NullReferenceException if that contract is ever met.",
-      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
-    },
-    {
-      "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/AddReverseMapInverseCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
       "lineAtProof": 45,
-      "lineCurrent": 45,
+      "lineCurrent": 46,
       "mutator": "Boolean mutation",
       "original": "getInnermostNodeForTie: true",
       "mutated": "getInnermostNodeForTie: false",
@@ -1036,7 +1039,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/AddReverseMapInverseCodeFixProvider.cs",
       "member": "InverseName",
       "lineAtProof": 98,
-      "lineCurrent": 98,
+      "lineCurrent": 99,
       "mutator": "Equality mutation",
       "original": "dot >= 0",
       "mutated": "dot > 0",
@@ -1050,7 +1053,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/AddReverseMapInverseCodeFixProvider.cs",
       "member": "InverseName",
       "lineAtProof": 104,
-      "lineCurrent": 104,
+      "lineCurrent": 105,
       "mutator": "Equality mutation",
       "original": "generic >= 0",
       "mutated": "generic > 0",
@@ -1061,72 +1064,16 @@ is its documentation. Edit both together — the scan cross-checks the summary n
     },
     {
       "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/ResolveExplicitOnlyMemberCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 46,
-      "lineCurrent": 46,
-      "mutator": "Boolean mutation",
-      "original": "ConfigureAwait(false)",
-      "mutated": "ConfigureAwait(true)",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "ConfigureAwait selects whether the continuation resumes on a captured SynchronizationContext. It cannot change what the awaited call RETURNS, and the syntax root is the only thing read from it; the provider then does no thread-affine work. Under xunit there is no context to capture, so both forms resume on the thread pool. Distinguishing them would require observing WHICH thread resumed, which asserts nothing about the fix.",
-      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
-    },
-    {
-      "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/ResolveExplicitOnlyMemberCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 49,
-      "lineCurrent": 49,
-      "mutator": "Statement mutation",
-      "original": "return;",
-      "mutated": ";",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "The mutated statement is the early return taken when GetSyntaxRootAsync yields null. A C# source document always has a syntax root -- null is returned only for a document that does not support syntax trees -- and a code fix is only ever registered against a diagnostic in one. The branch is unreachable, so removing its return changes nothing. The guard stays in the source deliberately: the API contract permits null, so deleting it would trade a dead line for a NullReferenceException if that contract is ever met.",
-      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
-    },
-    {
-      "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/ResolveExplicitOnlyMemberCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 60,
-      "lineCurrent": 60,
-      "mutator": "Boolean mutation",
-      "original": "getInnermostNodeForTie: true",
-      "mutated": "getInnermostNodeForTie: false",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "getInnermostNodeForTie chooses between a node and its direct parent when the two share an identical span. Every caller immediately walks upward with FirstAncestorOrSelf<T>, and a tie means one candidate is the parent of the other, so both have the same ancestors above the tied pair and the search lands on the same node either way.",
-      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
-    },
-    {
-      "leg": "codefixes",
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "RegisterCodeFixesAsync",
       "lineAtProof": 50,
-      "lineCurrent": 50,
+      "lineCurrent": 54,
       "mutator": "Boolean mutation",
       "original": "ConfigureAwait(false)",
       "mutated": "ConfigureAwait(true)",
       "occurrences": 1,
       "category": "proven-equivalent",
       "proof": "ConfigureAwait selects whether the continuation resumes on a captured SynchronizationContext. It cannot change what the awaited call RETURNS, and the syntax root is the only thing read from it; the provider then does no thread-affine work. Under xunit there is no context to capture, so both forms resume on the thread pool. Distinguishing them would require observing WHICH thread resumed, which asserts nothing about the fix.",
-      "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
-    },
-    {
-      "leg": "codefixes",
-      "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
-      "member": "RegisterCodeFixesAsync",
-      "lineAtProof": 53,
-      "lineCurrent": 53,
-      "mutator": "Statement mutation",
-      "original": "return;",
-      "mutated": ";",
-      "occurrences": 1,
-      "category": "proven-equivalent",
-      "proof": "The mutated statement is the early return taken when GetSyntaxRootAsync yields null. A C# source document always has a syntax root -- null is returned only for a document that does not support syntax trees -- and a code fix is only ever registered against a diagnostic in one. The branch is unreachable, so removing its return changes nothing. The guard stays in the source deliberately: the API contract permits null, so deleting it would trade a dead line for a NullReferenceException if that contract is ever met.",
       "anchor": "Issues/ledgers/codefixes-mutation-survivors.md"
     },
     {
@@ -1134,7 +1081,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "RegisterCodeFixesAsync",
       "lineAtProof": 58,
-      "lineCurrent": 58,
+      "lineCurrent": 62,
       "mutator": "Boolean mutation",
       "original": "getInnermostNodeForTie: true",
       "mutated": "getInnermostNodeForTie: false",
@@ -1148,7 +1095,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "WithRestatement",
       "lineAtProof": 172,
-      "lineCurrent": 177,
+      "lineCurrent": 181,
       "mutator": "Block removal mutation",
       "original": "return document;",
       "mutated": "{ }",
@@ -1162,7 +1109,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "WithRestatement",
       "lineAtProof": 177,
-      "lineCurrent": 181,
+      "lineCurrent": 185,
       "mutator": "Equality mutation",
       "original": "replacements.Count > 0",
       "mutated": "replacements.Count >= 0",
@@ -1176,7 +1123,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "WithRestatement",
       "lineAtProof": 182,
-      "lineCurrent": 186,
+      "lineCurrent": 190,
       "mutator": "Equality mutation",
       "original": "additions.Count > 0",
       "mutated": "additions.Count >= 0",
@@ -1190,7 +1137,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "Short",
       "lineAtProof": 285,
-      "lineCurrent": 294,
+      "lineCurrent": 298,
       "mutator": "Conditional (false) mutation",
       "original": "cut < 0 ? name : name.Substring(cut + 1)",
       "mutated": "name.Substring(cut + 1)",
@@ -1204,7 +1151,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "Short",
       "lineAtProof": 285,
-      "lineCurrent": 294,
+      "lineCurrent": 298,
       "mutator": "Equality mutation",
       "original": "cut < 0",
       "mutated": "cut <= 0",
@@ -1218,7 +1165,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "TryReadPair",
       "lineAtProof": 347,
-      "lineCurrent": 352,
+      "lineCurrent": 356,
       "mutator": "String mutation",
       "original": "source = target = string.Empty",
       "mutated": "source = target = \"Stryker was here!\"",
@@ -1232,7 +1179,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "TryReadPair",
       "lineAtProof": 349,
-      "lineCurrent": 354,
+      "lineCurrent": 358,
       "mutator": "Logical mutation",
       "original": "|| string.IsNullOrEmpty(pair)",
       "mutated": "&& string.IsNullOrEmpty(pair)",
@@ -1246,7 +1193,7 @@ is its documentation. Edit both together — the scan cross-checks the summary n
       "file": "src/DwarfMapper.CodeFixes/RestateBaseConfigurationCodeFixProvider.cs",
       "member": "TryReadDerivedPair",
       "lineAtProof": 367,
-      "lineCurrent": 372,
+      "lineCurrent": 376,
       "mutator": "String mutation",
       "original": "source = target = string.Empty",
       "mutated": "source = target = \"Stryker was here!\"",

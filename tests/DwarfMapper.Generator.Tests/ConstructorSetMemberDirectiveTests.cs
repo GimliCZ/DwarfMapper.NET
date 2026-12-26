@@ -323,10 +323,8 @@ namespace DwarfMapper.Generator.Tests
         public void An_ignored_member_a_constructor_has_to_be_given_is_reported(string form, string shape)
         {
             var (diagnostics, _) = GeneratorTestHarness.Run(Source(form, Shape(shape), Ignore(form)));
-            var reports = diagnostics.Where(d => d.Id == "DWARF079").ToList();
-            // A shared pair is mapped twice, at the method that declares it and behind the member, and each says so at its place.
-            Assert.Equal(form == "declared, shared" ? 2 : 1, reports.Count);
-            var reported = reports[0];
+            // A shared pair is mapped twice, by the method that declares it and behind the member. It is one mistake, at the method.
+            var reported = Assert.Single(diagnostics, d => d.Id == "DWARF079");
             var message = reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
             Assert.Contains(form == "nested projection" ? "'Item.Text' cannot be ignored" : "'Text' cannot be ignored", message, System.StringComparison.Ordinal);
             Assert.Contains(shape == "positional" ? "parameter 'Text'" : "parameter 'text'", message, System.StringComparison.Ordinal);

@@ -6,8 +6,8 @@
 //       to say "yes, deliberately".
 // EXPECT: DWARF072, DWARF078
 // EXPECT-MESSAGE DWARF072: 'IsAdmin'
-// EXPECT-MESSAGE DWARF072: [MapProperty]
-// EXPECT-MESSAGE DWARF072: [MapIgnore]
+// EXPECT-MESSAGE DWARF072: [MapProperty("IsAdmin", "IsAdmin")]
+// EXPECT-MESSAGE DWARF072: [MapIgnore("IsAdmin")]
 // EXPECT-CS: CS8795
 
 using DwarfMapper;

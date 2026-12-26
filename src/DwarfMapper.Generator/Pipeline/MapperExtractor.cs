@@ -354,14 +354,18 @@ namespace DwarfMapper.Generator.Pipeline
             var publicMethodLocs = new Dictionary<int, LocationInfo?>();
 
             // NestedMappingRegistry: local to this Extract call (contains ISymbol — never stored in model).
-            var nestedRegistry = new NestedMappingRegistry { Place = separateEmit ? CodePlace.Beside(ctx.SemanticModel) : CodePlace.In(ctx.SemanticModel, classSyntax) };
+            var nestedRegistry = new NestedMappingRegistry
+            {
+                Place = separateEmit ? CodePlace.Beside(ctx.SemanticModel) : CodePlace.In(ctx.SemanticModel, classSyntax),
+                IsExplicitOnly = explicitOnly
+            };
 
             // The three bundles the per-method loop threads. Built ONCE, here, so every value is decided at
             // a single site — the property that made required parameters the right answer to ISSUE-044, kept
             // while the parameter list that answer cost us goes away.
             var decls = new MapperDeclarations(own, allMethods, mapperMethods, classIgnores,
                 classIgnoreSources, mapperReservedConverters, valueProviders, pairProps, pairIgnores,
-                pairValues, pairConstructors, pairNullSkips, beforeHookDefs, afterHookDefs, genPairs);
+                pairValues, pairConstructors, pairNullSkips, beforeHookDefs, afterHookDefs, genPairs) { Location = genLoc };
 
             // Round 29 T0.2c: the array/list blit decision lives inside TryResolveConversion, which is handed a
             // pair of types and never sees `decls` — so the ONE question "does a pair-scoped directive or hook
@@ -586,6 +590,10 @@ namespace DwarfMapper.Generator.Pipeline
                 policy,
                 acc,
                 LocationInfo.From(classSyntax.Identifier.GetLocation()));
+
+            // A map that the class declares is asked for what it says, and so is what stands in for it where its objects are met. Both miss
+            // the same members.
+            DiagnosticInfo.SayOnce(diagnostics, DiagnosticDescriptors.UnmappedMember, DiagnosticDescriptors.AutoMatchDisabled);
 
             // A mapper nested inside another type (e.g. inside the service that owns it) must have its generated
             // half re-declared inside that same containing type. Skipped for the co-located ([GenerateMap]) form,
@@ -905,7 +913,7 @@ namespace DwarfMapper.Generator.Pipeline
                 ExtrasByTarget(said.Extras),
                 said.Formats,
                 retired.Where(members.ContainsKey).ToList())
-                .Copying(said.Reinterpreted, said.Shared, said.Dense);
+                .Copying(said.Reinterpreted, said.Shared, said.Dense) with { Map = said.Map };
         }
 
         /// <summary>
@@ -963,24 +971,6 @@ namespace DwarfMapper.Generator.Pipeline
                 .Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapIgnoreSourceFqn))
                 .Select(a => a.ConstructorArguments.Length == 1 ? a.ConstructorArguments[0].Value : null)
                 .OfType<string>();
-        }
-
-        /// <summary>
-        ///     Refuses a map of single elements under <c>AutoMatchMembers = false</c> (DWARF077). A bound of trust that cannot be kept
-        ///     must not be kept by half, so such a map is not generated at all.
-        /// </summary>
-        /// <returns>Whether it is refused.</returns>
-        private static bool RefusesElementsMatchedByName(IMethodSymbol method, MapperPolicy policy, LocationInfo? location, List<DiagnosticInfo> diagnostics)
-        {
-            if (policy.ExplicitOnly)
-            {
-                diagnostics.Add(new DiagnosticInfo(
-                    DiagnosticDescriptors.ExplicitOnlyNotElementWise,
-                    location,
-                    method.Name));
-            }
-
-            return policy.ExplicitOnly;
         }
 
         /// <summary>
@@ -1637,7 +1627,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///         outside every method range and is never scoped. That is also the right answer on the merits,
         ///         for the reason DWARF090 already records: a synthesized mapper is SHARED by every route that
         ///         reaches the pair, so its incompleteness is true of each of them and attributing it to one
-        ///         method would be wrong rather than merely difficult. A span map and an async-stream map map
+        ///         method would be wrong rather than merely difficult. Its remedy says so: a directive on the class, which
+        ///         names the pair. A span map and an async-stream map map
         ///         their element pair that way, which is why an incomplete element pair kills their class.
         ///     </para>
         /// </remarks>

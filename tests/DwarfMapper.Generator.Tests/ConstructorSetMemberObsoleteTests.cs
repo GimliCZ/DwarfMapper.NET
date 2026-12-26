@@ -90,26 +90,21 @@ namespace DwarfMapper.Generator.Tests
             return data;
         }
 
-        /// <summary>The call needs the argument, so the member cannot be left out: said once for each map, with the ways out there are.</summary>
+        /// <summary>The call needs the argument, so the member cannot be left out: said once, with the ways out there are.</summary>
         [Theory]
         [MemberData(nameof(Mandatory))]
         public void A_retired_member_a_constructor_has_to_be_given_is_reported(string form, string shape)
         {
             var source = Retired(form, shape, "");
-            var reports = Reports(source, "DWARF079");
-            Assert.Equal(form == "declared, shared" ? 2 : 1, reports.Length);
-            foreach (var text in reports.Select(d => d.GetMessage(CultureInfo.InvariantCulture)))
-            {
-                Assert.Contains(form == "nested projection" ? "'Item.Text' cannot be ignored" : "'Text' cannot be ignored", text, StringComparison.Ordinal);
-                Assert.Contains("IgnoreObsoleteMembers", text, StringComparison.Ordinal);
-                Assert.Contains("constructor of 'Demo.Dst'", text, StringComparison.Ordinal);
-                Assert.Contains("[DwarfMapperConstructor]", text, StringComparison.Ordinal);
-                Assert.DoesNotContain("[MapIgnore", text, StringComparison.Ordinal);
-                // No default helps in an expression tree. A directive does, for an object inside one as well.
-                Assert.Equal(!Projected.Contains(form), text.Contains("a default", StringComparison.Ordinal));
-                Assert.Contains("[MapProperty]", text, StringComparison.Ordinal);
-            }
-
+            var text = Assert.Single(Reports(source, "DWARF079")).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains(form == "nested projection" ? "'Item.Text' cannot be ignored" : "'Text' cannot be ignored", text, StringComparison.Ordinal);
+            Assert.Contains("IgnoreObsoleteMembers", text, StringComparison.Ordinal);
+            Assert.Contains("constructor of 'Demo.Dst'", text, StringComparison.Ordinal);
+            Assert.Contains("[DwarfMapperConstructor]", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("[MapIgnore", text, StringComparison.Ordinal);
+            // No default helps in an expression tree. A directive does, for an object inside one as well.
+            Assert.Equal(!Projected.Contains(form), text.Contains("a default", StringComparison.Ordinal));
+            Assert.Contains("[MapProperty]", text, StringComparison.Ordinal);
             Assert.Empty(Reports(source, "DWARF024"));
         }
 

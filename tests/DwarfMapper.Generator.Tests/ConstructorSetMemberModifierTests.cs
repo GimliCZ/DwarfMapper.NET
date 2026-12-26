@@ -39,12 +39,6 @@ namespace DwarfMapper.Generator.Tests
             return diagnostic.GetMessage(CultureInfo.InvariantCulture);
         }
 
-        /// <summary>A shared pair is mapped at the method that declares it and behind the member, and each says what is wrong at its place.</summary>
-        private static int Places(string form)
-        {
-            return form == "declared, shared" ? 2 : 1;
-        }
-
         public static TheoryData<string, string> Substituted()
         {
             var data = new TheoryData<string, string>();
@@ -198,7 +192,7 @@ namespace DwarfMapper.Generator.Tests
             {
                 var source = Source(form, Shape(shape), Guard(form, predicate));
                 var reports = Reports(source, "DWARF050");
-                Assert.Equal(Places(form), reports.Length);
+                Assert.Single(reports);
                 Assert.All(reports, d => Assert.Contains("'Text'", Text(d), StringComparison.Ordinal));
                 Assert.All(reports, d => Assert.Contains(because, Text(d), StringComparison.Ordinal));
                 Assert.All(reports, d => Assert.EndsWith(
@@ -268,7 +262,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var source = Source(form, Shape(shape), "[MapProperty(nameof(Src.Other), nameof(Dst.Text), KeepDefault = true)]");
             var reports = Reports(source, "DWARF116");
-            Assert.Equal(Places(form), reports.Length);
+            Assert.Single(reports);
             Assert.All(reports, d => Assert.Contains("no When guard", Text(d), StringComparison.Ordinal));
         }
 

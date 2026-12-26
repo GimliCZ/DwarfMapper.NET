@@ -47,6 +47,9 @@ namespace DwarfMapper.Generator.Pipeline
         {
             /// <summary>The type that declares the maps.</summary>
             public INamedTypeSymbol ClassSymbol => Own.Declaring;
+
+            /// <summary>Where that type is named: the place of what there is to report of a pair that a <c>[GenerateMap]</c> declares.</summary>
+            public LocationInfo? Location { get; init; }
         }
 
         /// <summary>

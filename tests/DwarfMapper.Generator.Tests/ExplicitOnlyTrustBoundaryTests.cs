@@ -18,8 +18,9 @@ namespace DwarfMapper.Generator.Tests
     ///         the over-post becomes a build error the developer must resolve deliberately.
     ///     </para>
     ///     <para>
-    ///         The negative cases matter as much as the positive one: explicit <c>[MapProperty]</c>, <c>[MapValue]</c>,
-    ///         <c>[MapIgnore]</c> and constructor parameters must still work, or the mode is unusable and nobody adopts it.
+    ///         The negative cases matter as much as the positive one: explicit <c>[MapProperty]</c>, <c>[MapValue]</c> and
+    ///         <c>[MapIgnore]</c> must still work, or the mode is unusable and nobody adopts it. That it holds for every pair, at every
+    ///         endpoint, is asked by <see cref="ExplicitOnlyHoldsForEveryPairTests" />.
     ///     </para>
     /// </summary>
     public class ExplicitOnlyTrustBoundaryTests
@@ -170,48 +171,49 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Fact]
-        public void Explicit_only_still_resolves_constructor_parameters()
+        public void Explicit_only_asks_for_the_parameters_of_a_constructor_too()
         {
-            // A ctor-only target (positional record) must remain mappable — ctor params are structurally required,
-            // not an optional over-post. Otherwise the mode would be unusable for records.
-            const string source = """
-                                  using DwarfMapper;
-                                  namespace Demo;
-                                  public class Src { public int Id { get; set; } public string Name { get; set; } = ""; }
-                                  public record Dst(int Id, string Name);
-                                  [DwarfMapper(AutoMatchMembers = false)]
-                                  public partial class M { public partial Dst Map(Src s); }
-                                  """;
+            // A constructor's parameter is a member under another syntax: `record Dst(int Id, string Name)` says what
+            // `class Dst { Id; Name; }` says. It was matched by name all the same, because the call needs it. It is named instead, and
+            // a record stays mappable.
+            static string Mapped(string directives) => $$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class Src { public int Id { get; set; } public string Name { get; set; } = ""; }
+                public record Dst(int Id, string Name);
+                [DwarfMapper(AutoMatchMembers = false)]
+                public partial class M { {{directives}} public partial Dst Map(Src s); }
+                """;
 
-            var compileErrors = GeneratorTestHarness.RunAndGetCompilationErrors(source).ToList();
-            Assert.True(compileErrors.Count == 0,
-                "Explicit-only broke constructor-parameter resolution:\n  " + string.Join("\n  ", compileErrors.Select(e => $"{e.Id}: {e.GetMessage(CultureInfo.InvariantCulture)}")));
+            Assert.Equal(["DWARF072", "DWARF072"], GeneratorTestHarness.Run(Mapped("")).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            GeneratorAssert.CompilesClean(Mapped("[MapProperty(nameof(Src.Id), nameof(Dst.Id))] [MapProperty(nameof(Src.Name), nameof(Dst.Name))]"));
         }
 
         [Fact]
-        public void Explicit_only_leaves_a_nested_explicitly_mapped_object_mapping_normally()
+        public void Explicit_only_asks_for_the_members_of_a_nested_object_too()
         {
-            // Explicit-only guards the TOP-LEVEL boundary. Once the developer explicitly maps a nested edge, the
-            // nested contents map by auto-match (the developer opted into that whole object). Must compile.
-            const string source = """
-                                  using DwarfMapper;
-                                  namespace Demo;
-                                  public class Addr { public string City { get; set; } = ""; }
-                                  public class AddrDto { public string City { get; set; } = ""; }
-                                  public class Src { public string Name { get; set; } = ""; public Addr Home { get; set; } = new(); }
-                                  public class Dst { public string Name { get; set; } = ""; public AddrDto Home { get; set; } = new(); }
-                                  [DwarfMapper(AutoMatchMembers = false)]
-                                  public partial class M
-                                  {
-                                      [MapProperty(nameof(Src.Name), nameof(Dst.Name))]
-                                      [MapProperty(nameof(Src.Home), nameof(Dst.Home))]
-                                      public partial Dst Map(Src s);
-                                  }
-                                  """;
+            // Mapping `Home` says that the object is mapped, and nothing of what is in it. Its members were matched by name for that,
+            // so an `IsAdmin` one level down was copied under a mapper that promises to copy nothing by name.
+            static string Mapped(string ofThePair) => $$"""
+                using DwarfMapper;
+                namespace Demo;
+                public class Addr { public string City { get; set; } = ""; }
+                public class AddrDto { public string City { get; set; } = ""; }
+                public class Src { public string Name { get; set; } = ""; public Addr Home { get; set; } = new(); }
+                public class Dst { public string Name { get; set; } = ""; public AddrDto Home { get; set; } = new(); }
+                [DwarfMapper(AutoMatchMembers = false)]
+                {{ofThePair}}
+                public partial class M
+                {
+                    [MapProperty(nameof(Src.Name), nameof(Dst.Name))]
+                    [MapProperty(nameof(Src.Home), nameof(Dst.Home))]
+                    public partial Dst Map(Src s);
+                }
+                """;
 
-            var compileErrors = GeneratorTestHarness.RunAndGetCompilationErrors(source).ToList();
-            Assert.True(compileErrors.Count == 0,
-                "Explicit-only broke a nested explicitly-mapped object:\n  " + string.Join("\n  ", compileErrors.Select(e => $"{e.Id}: {e.GetMessage(CultureInfo.InvariantCulture)}")));
+            Assert.StartsWith("Destination member 'City' of 'AddrDto' has a same-named source member",
+                Assert.Single(GeneratorTestHarness.Run(Mapped("")).Diagnostics, d => d.Severity == DiagnosticSeverity.Error).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            GeneratorAssert.CompilesClean(Mapped("[MapProperty<Addr, AddrDto>(nameof(Addr.City), nameof(AddrDto.City))]"));
         }
     }
 }

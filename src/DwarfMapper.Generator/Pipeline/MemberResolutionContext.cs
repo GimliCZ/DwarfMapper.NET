@@ -90,6 +90,12 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<string> IgnoredSourceMembers,
             HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
+            /// <summary>The method that maps the pair, or <see langword="null" /> where only the class speaks of it.</summary>
+            public IMethodSymbol? Map { get; init; }
+
+            /// <summary>Where a directive about one of the members is written.</summary>
+            public DirectiveHome Home => new(SourceType, TargetType, Map is not null);
+
             /// <summary>This resolution's policy half, for the conversion resolvers (round 31 T08).</summary>
             public ResolutionSettings Settings => new(Compilation, EnumPolicy, NullStrategy, Options, ReservedConverters) { Place = PairPlace.Member };
 

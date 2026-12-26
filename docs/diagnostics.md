@@ -67,7 +67,7 @@ point is acknowledging a deliberate same-type clone, and for `DWARF108`. Ids rep
 mostly have a better in-place answer already — `[MapIgnore]`, `[MapValue]`, `[MapProperty]` — which states
 *what you meant* rather than merely silencing the message.
 
-`DWARF004`, `DWARF006`, `DWARF019`, `DWARF029` and `DWARF102` are retired/reserved ids and are never emitted.
+`DWARF004`, `DWARF006`, `DWARF019`, `DWARF029`, `DWARF077` and `DWARF102` are retired/reserved ids and are never emitted.
 
 The `[MapTo]` registry front door emits a **separate** `DWARFR01`–`DWARFR18` family — see
 [Registry diagnostics](#registry-diagnostics-mapto) just below.
@@ -83,9 +83,9 @@ rule, without giving up the guarantees you *do* want:
    depth guard) stay on. `DWARF001` is enforced *by construction* — you cannot accidentally ship an incomplete
    map even if you silence its id.
 2. **One-click resolutions.** The common completeness diagnostics carry code fixes: `DWARF001` → *Add
-   [MapIgnore]*, `DWARF072` → *Map it* / *Ignore it*, `DWARF052` → *scaffold the inverse*, `DWARF085` →
+   [MapIgnore]*, `DWARF072` → *Add [MapProperty]* / *Add [MapIgnore]*, `DWARF052` → *scaffold the inverse*, `DWARF085` →
    *restate the base configuration* / *mark a deliberate override*. Adopt member by
-   member from the IDE lightbulb rather than hand-editing attributes. `DWARF103` carries one too — it
+   member from the IDE lightbulb rather than hand-editing attributes, or all of them with *Fix all*. `DWARF103` carries one too — it
    rewrites a transfer model, and every model it holds, into `readonly record struct`s in one step.
 3. **Tighten as you go.** Escalate a suggestion to a build error once a module is clean
    (`dotnet_diagnostic.DWARF038.severity = error` in a `.globalconfig` for strict, Mapperly-style conversions;
@@ -135,6 +135,11 @@ only the id prefix and the category differ, and they carry no IDE help link.
 A destination member has no matching source member and no explicit handling. This is the core completeness
 gate. **Fix:** map it (`[MapProperty(src, "{member}")]`), give it a value (`[MapValue("{member}", …)]`), or
 intentionally drop it (`[MapIgnore("{member}")]`). See [`CORRECTNESS.md`](CORRECTNESS.md).
+
+On the method, a directive is about the object that the method maps. A member of any other one is reported with its type
+(`'Rest' of 'TownDto'`): of an object inside it, an element of a collection, an arm of a dispatch, a pair of `[GenerateMap]`.
+Its directive stands on the mapper class and names the type: `[MapIgnore<TownDto>("Rest")]`, `[MapValue<TownDto>("Rest", …)]` or
+`[MapProperty<Town, TownDto>(src, "Rest")]`.
 
 ## dwarf002
 **Mapper type must be partial** · Error
@@ -956,25 +961,36 @@ auto-matching off makes every such wire an explicit, reviewable decision.
 ```csharp
 [DwarfMapper(AutoMatchMembers = false)]        // explicit-only: nothing auto-wires
 [MapIgnore("IsAdmin")]                          // protected — never assigned
+[MapProperty<AddressInput, Address>(nameof(AddressInput.City), nameof(Address.City))]  // allowed, in the object inside
 public partial class AccountUpdateMapper
 {
     [MapProperty(nameof(Input.DisplayName), nameof(Account.DisplayName))]  // allowed
+    [MapProperty(nameof(Input.Home), nameof(Account.Home))]                // an object: its own members are asked for too
     public partial Account Map(Input input);
 }
 ```
 
 **Fix** — for each member the mapper reports:
 
-| You want | Use |
-|---|---|
-| this field to be mapped | `[MapProperty(nameof(Src.X), nameof(Dst.X))]` |
-| this field to be a fixed/computed value | `[MapValue(nameof(Dst.X), …)]` |
-| this field left alone (protected) | `[MapIgnore("X")]` |
+| You want | For the object the method maps, on the method | For any other pair of types, on the class |
+|---|---|---|
+| this field to be mapped | `[MapProperty(nameof(Src.X), nameof(Dst.X))]` | `[MapProperty<Src, Dst>(nameof(Src.X), nameof(Dst.X))]` |
+| this field to be a fixed/computed value | `[MapValue(nameof(Dst.X), …)]` | `[MapValue<Dst>(nameof(Dst.X), …)]` |
+| this field left alone (protected) | `[MapIgnore("X")]` | `[MapIgnore<Dst>("X")]` |
+
+The message names the directive that fits, and the code fix writes it where it belongs; *Fix all* does so for a whole file or
+project.
+
+**It holds wherever a name would decide**: for the members of an object inside, of an element of a collection, a span or a stream, of
+a dictionary's value, of an arm of a `[MapDerivedType]` or a union, of a node of a `[FlattenGraph]`, and of an object inside a query;
+for the parameters of a constructor, so that `record Dst(int Id)` is asked for like `class Dst { public int Id { get; set; } }`; and
+for the leaves of a `[Flatten]`, which are named by their path (`[MapProperty("Home.City", "City")]`). A parameter that a constructor
+has to be given cannot be ignored, and the message says so. Not asked for is what no name decides: an additional parameter of the
+mapping method, which the caller hands over for that member; an object that is assigned as it is; and a `[Reinterpret]`, which copies
+by position.
 
 Related: `DWARF001` is the *other* completeness case — a destination member that has **no** source at all.
-`DWARF072` is specifically "a source exists, but I won't auto-wire it here." Constructor parameters,
-`[Flatten]`, and additional mapping parameters still resolve in explicit-only mode — they are already explicit
-or structurally required; only the implicit by-name matching of settable members is disabled. See
+`DWARF072` is specifically "a source exists, but I won't auto-wire it here." See
 [`SECURITY.md`](SECURITY.md#over-posting--mass-assignment-guidance-consumer-responsibility).
 
 ---
@@ -1081,34 +1097,6 @@ Warning, so a warnings-as-errors build still fails until you make that choice ex
 > not pass through — a Roslyn limitation rather than something DwarfMapper can honour. Use `[SuppressMessage]`
 > for an in-file, next-to-the-code hatch, or a `.globalconfig` to change the rule project-wide.
 > An `.editorconfig` does not reach it either.
-
----
-
-## dwarf077
-**Explicit-only mapping is not enforced element-wise** · Error
-
-A mapper declared `[DwarfMapper(AutoMatchMembers = false)]` also declares a **span** or **async-stream**
-method. Those endpoints do not resolve members themselves — they map the *element* pair through an
-auto-synthesized mapper, and explicit-only deliberately does **not** propagate into synthesized mappers
-(a synthesized mapper has no `[MapProperty]` to satisfy it, so propagating would make nested objects
-unmappable). Applied selectively, one class-level option would guard `.Map` and silently **not** guard
-`.MapSpan` on the same mapper — half a trust boundary, which is how over-posting reaches production. So the
-combination is refused.
-
-<!-- fence-exempt: illustrates the DWARF077 gap between endpoints; a sample would have to fail the build -->
-```csharp
-[DwarfMapper(AutoMatchMembers = false)]
-public partial class M
-{
-    public partial Dst Map(Src s);                              // guarded: DWARF072 per auto-matched member
-    public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);  // DWARF077 — not guarded element-wise
-}
-```
-
-**Fix:** declare a dedicated `[DwarfMapper(AutoMatchMembers = false)]` mapper for the element pair and call
-it from your own span/stream loop, so the boundary is enforced where the members are actually resolved. If
-this mapper is not a trust boundary, remove `AutoMatchMembers = false` from it and keep the guard on the
-mapper that does cross one — see [`SECURITY.md`](SECURITY.md#over-posting--mass-assignment-guidance-consumer-responsibility).
 
 ---
 
@@ -1745,7 +1733,7 @@ Where only the `Dog` has a `Note` and the `Animal` has none, the directive on th
 becomes of a member that a plain `Animal` has nothing for, as [`DWARF119`](#dwarf119) advises for the arm of the base, and
 the other arm fills it. That is reported as an **information** and not as a warning.
 
-> **Why refused rather than propagated.** For the reason [`DWARF077`](#dwarf077) already states: the map of the other
+> **Why refused rather than propagated.** The map of the other
 > pair is one map, shared by every route to the pair. Pushing one method's directive into it would silently re-configure
 > what some **other** method maps — a worse defect than the silence, and invisible from the declaration that caused it.
 > The forms that name the pair exist precisely so the caller can say which pair they mean, and where there is none, a

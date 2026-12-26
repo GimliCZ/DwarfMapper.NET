@@ -557,7 +557,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>What stands on a method, and the renames it has <paramref name="inherited" />.</summary>
         private static PairDirectives DirectivesOn(IMethodSymbol method, List<(string Source, string Target, string? Use, bool AllowNull)> inherited)
         {
-            return DirectivesIn(method.GetAttributes(), inherited);
+            return DirectivesIn(method.GetAttributes(), inherited) with { Map = method };
         }
 
         /// <summary>What <paramref name="attributes" /> say of a pair, together with the renames it has <paramref name="inherited" />.</summary>
@@ -637,7 +637,14 @@ namespace DwarfMapper.Generator.Pipeline
             List<string> Shared,
             List<(string Member, int Offset)> Dense,
             HashSet<string> IgnoredSources,
-            List<(string Source, string Target, string? Use, bool AllowNull)> Inherited);
+            List<(string Source, string Target, string? Use, bool AllowNull)> Inherited)
+        {
+            /// <summary>
+            ///     The method that maps the pair, on which a directive is about it without naming its types, or <see langword="null" /> where
+            ///     only the class speaks of the pair.
+            /// </summary>
+            public IMethodSymbol? Map { get; init; }
+        }
 
         // ── Pair-scoped member config: [MapProperty<S,T>] / [MapIgnore<T>] declared on the class ──────────────
         // These give a [GenerateMap] pair (or an auto-synthesized nested pair) member config without a partial

@@ -36,7 +36,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor UnmappedMember = new(
             "DWARF001",
             "Destination member is not mapped",
-            "Destination member '{0}' has no matching source member; map it or annotate the method with [MapIgnore(\"{0}\")]",
+            "Destination member {0} has no matching source member; map it or {1}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -793,25 +793,8 @@ namespace DwarfMapper.Generator.Diagnostics
             true,
             helpLinkUri: HelpBase + "dwarf076");
 
-        // The explicit-only trust boundary ([DwarfMapper(AutoMatchMembers = false)]) guards the TOP-LEVEL pair of
-        // a mapping method. Span and async-stream methods do not resolve members themselves — they map the ELEMENT
-        // pair through an auto-synthesized mapper, and explicit-only deliberately does not propagate into
-        // synthesized mappers (a synthesized mapper has no [MapProperty] to satisfy it, so propagating would make
-        // nested objects unmappable). The consequence was that one class-level option guarded .Map and silently did
-        // not guard .MapSpan on the same mapper: the developer's model is "this mapper class is explicit-only", and
-        // it held at one endpoint and not the other. Refusing loudly is the only honest option — silently applying
-        // half a trust boundary is how over-posting reaches production.
-        public static readonly DiagnosticDescriptor ExplicitOnlyNotElementWise = new(
-            "DWARF077",
-            "Explicit-only mapping is not enforced element-wise",
-            "Method '{0}' maps elements through an auto-synthesized mapper, which " +
-            "[DwarfMapper(AutoMatchMembers = false)] does not guard, so the explicit-only trust boundary would " +
-            "not apply to the element members. Declare a dedicated [DwarfMapper(AutoMatchMembers = false)] " +
-            "mapper for the element pair and call it, or remove AutoMatchMembers = false from this mapper.",
-            Category,
-            DiagnosticSeverity.Error,
-            true,
-            helpLinkUri: HelpBase + "dwarf077");
+        // DWARF077 (ExplicitOnlyNotElementWise) — retired; superseded by DWARF072 (AutoMatchDisabled), which is
+        // reported for the members of every pair, the elements of a span map and of a stream included. Do not reuse.
 
         /// <summary>
         ///     Signpost emitted when a mapper class is skipped because it has blocking errors.
@@ -1030,10 +1013,10 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor AutoMatchDisabled = new(
             "DWARF072",
             "Member has a source match but auto-matching is disabled",
-            "Destination member '{0}' has a same-named source member, but this mapper is explicit-only " +
-            "([DwarfMapper(AutoMatchMembers = false)]) so nothing is auto-wired across the trust boundary. Map it " +
-            "deliberately with [MapProperty] or skip it with [MapIgnore]. This is what stops an untrusted " +
-            "same-named field (e.g. IsAdmin) from silently over-posting onto a protected member.",
+            "{0} has a same-named source member, but this mapper is explicit-only " +
+            "([DwarfMapper(AutoMatchMembers = false)]) so nothing is auto-wired across the trust boundary. {1} " +
+            "This is what stops an untrusted same-named field (e.g. IsAdmin) from silently over-posting onto a " +
+            "protected member.",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -1295,11 +1278,9 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         A directive that names no pair is about the one object its method maps. The map of a collection, a span map
         ///         and an async-stream map hand on each element, a <c>[MapDerivedType]</c> dispatch each object, the map of a
         ///         union each case, and an update makes the objects of its own types that it finds inside the one it is given.
-        ///         All of these go through the map of their pair, which is shared and never sees the directive. It is the
-        ///         generalization of <see cref="ExplicitOnlyNotElementWise" />: <c>DWARF077</c> closed the case for the
-        ///         explicit-only trust boundary alone, the surface matrix then measured the same silence for the directives at
-        ///         the two element-wise endpoints (findings D1, D2 and D12), and round 37 for every other method that hands
-        ///         objects on (M-31, M-42b).
+        ///         All of these go through the map of their pair, which is shared and never sees the directive. The surface matrix
+        ///         measured the silence at the two element-wise endpoints (findings D1, D2 and D12), and round 37 for every other
+        ///         method that hands objects on (M-31, M-42b).
         ///     </para>
         ///     <para>
         ///         A <c>[MapIgnore]</c> of the class is about the pairs that the class declares, wherever an object of one is met.
@@ -1307,7 +1288,7 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         none has it was called an ignore that names nothing (M-42).
         ///     </para>
         ///     <para>
-        ///         Refused rather than propagated, and the reason is the one <c>DWARF077</c> already states: the map of the
+        ///         Refused rather than propagated, because the map of the
         ///         pair is shared by every route that reaches it. Pushing one method's directive into it would silently
         ///         re-configure what some other method maps — a worse defect than the silence, and invisible from the
         ///         declaration that caused it.

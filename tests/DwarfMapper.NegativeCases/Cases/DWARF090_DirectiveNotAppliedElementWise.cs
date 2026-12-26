@@ -8,7 +8,7 @@
 //       (surface-matrix findings D1 and D2). The class-level [MapIgnore] here proves the class site behaves
 //       the same way as the method site, which is what made D1 four cells rather than two.
 //
-//       Refused rather than propagated, for the reason DWARF077 gives about the same synthesized mapper:
+//       Refused rather than propagated:
 //       pushing one method's unscoped directive into a shared pair would silently re-configure a nested
 //       mapping another method owns. The remedy is the PAIR-SCOPED twin, which does reach the element pair.
 // EXPECT: DWARF038, DWARF090

@@ -23,12 +23,13 @@ namespace DwarfMapper.Generator.Pipeline
         ///     the pair maps (round 29): there is nothing for it to disagree with. That is why this asks
         ///     <see cref="IsAutoNestedObjectPair" /> and not <see cref="AutoNestWouldClaim" />: a struct nothing of which can
         ///     be set has no element map either, but there the resolver refuses the pair, and a copy of its private fields
-        ///     would go past the refusal.
+        ///     would go past the refusal. With <c>AutoMatchMembers = false</c> there is something for it to disagree with: a copy
+        ///     gives each member the one of the same name, and that has to have been said.
         /// </remarks>
         private static bool BlockCopyStandsIn(ConversionRequest req, ITypeSymbol srcElem, ITypeSymbol tgtElem)
         {
             return BlittableProof.CanReinterpret(srcElem, tgtElem) &&
-                   (!IsAutoNestedObjectPair(req with { SrcType = srcElem, TgtType = tgtElem }) ||
+                   ((!req.NestedRegistry.IsExplicitOnly && !IsAutoNestedObjectPair(req with { SrcType = srcElem, TgtType = tgtElem })) ||
                     req.NestedRegistry.ElementMapIsAFieldCopy(srcElem, tgtElem));
         }
 
@@ -131,10 +132,11 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // The member the element map writes this field through and the one it reads the value from; the
                 // proof made the two fields' names equal. Skipped, unwritable or unreadable, the field is left at its
-                // default or the pair is refused.
+                // default or the pair is refused, as it is where a name is not enough and nothing else maps the member.
                 if (WritingMember(targetFields[i]) is not { } member ||
                     ReadingMember(sourceFields[i]) is not { } read ||
                     ignored.Contains(member.Name) ||
+                    (policy.ExplicitOnly && !decls.PairProps.Exists(p => IsPairPropMatch(p, s, t) && IsDoneAnyway(p, [(member.Name, read.Name)]))) ||
                     !writable.Contains(member, SymbolEqualityComparer.Default) ||
                     !readable.Contains(read, SymbolEqualityComparer.Default) ||
                     !FieldTypesAgree(decls, policy, compilation, registry, sourceFields[i].Type, targetFields[i].Type))

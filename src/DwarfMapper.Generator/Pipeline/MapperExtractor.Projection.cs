@@ -81,8 +81,8 @@ namespace DwarfMapper.Generator.Pipeline
                 DiagnosticDescriptors.ProjectionMethodNotGenerated,
                 DiagnosticDescriptors.ProjectionNotTranslatable,
                 // I17: completeness is per METHOD at every endpoint, this one included. A projection resolves
-                // its own members (MapperExtractor.Projection emits UnmappedMember at two sites, both inside
-                // this method's diagnostic range), and its method-level [MapIgnore] set is its own — so a
+                // its own members and those of the objects inside, all within
+                // this method's diagnostic range, and its method-level [MapIgnore] set is its own — so a
                 // destination member this projection does not map says nothing about the Map methods beside it.
                 // Reading it as class-level here and per-method everywhere else would make the SAME error
                 // proportional at four endpoints and not at the fifth.
@@ -219,10 +219,7 @@ namespace DwarfMapper.Generator.Pipeline
                 : Options.CaseInsensitive ? StringComparer.OrdinalIgnoreCase
                 : StringComparer.Ordinal;
 
-            /// <summary>
-            ///     For the object at <paramref name="place" />, inside the projected one. <c>AutoMatchMembers = false</c> is for the pair of
-            ///     the projection alone.
-            /// </summary>
+            /// <summary>For the object at <paramref name="place" />, inside the projected one.</summary>
             public ProjectionRequest At(ProjectionPlace place, IMethodSymbol? query, bool skipsNulls)
             {
                 return this with
@@ -230,7 +227,7 @@ namespace DwarfMapper.Generator.Pipeline
                     Place = place,
                     Query = query,
                     Given = [],
-                    Settings = Settings with { Options = Options with { ExplicitOnly = false, SkipNullSourceMembers = skipsNulls } }
+                    Settings = Settings with { Options = Options with { SkipNullSourceMembers = skipsNulls } }
                 };
             }
         }
@@ -379,6 +376,9 @@ namespace DwarfMapper.Generator.Pipeline
             var location = req.Location;
             var options = req.Options;
             var comparer = req.Comparer;
+
+            // What stands on the method is about the projected object. One inside is another pair's.
+            var home = new DirectiveHome(sourceType, targetType, !place.IsInside, place.Path);
             var ctorDirectives = DirectivesForTheConstructor(said,
                 IgnorableMembers(targetType, compilation, options.AllowNonPublic, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)),
                 RetiredMembers(options.IgnoreObsolete, MemberFacts.Named(targetType, compilation, ProjectionPublicOnly), said.Named, said.Values)) with { Convention = comparer };
@@ -745,6 +745,17 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 RefuseLeftOutArguments(projectionCtor, ctorDirectives, ctorArgTargets, req, diagnostics);
+                if (options.ExplicitOnly)
+                {
+                    // As below for a member. A call in an expression tree is given every argument, so none can be skipped.
+                    foreach (var parameter in projectionCtor.Parameters)
+                        if (!ctorArgTargets.Contains(parameter.Name) && SourcesOfAParameter(parameter.Name, sources) is { Count: 1 } matched)
+                        {
+                            ctorArgTargets.Add(parameter.Name);
+                            req.Given.Add((parameter.Name, null));
+                            diagnostics.Add(MatchedByName(matched[0].Name, parameter, ctorDirectives.MemberSetBy(parameter), true, home, location));
+                        }
+                }
 
                 var ctorExpr = ResolveProjectionCtorExpr(
                     projectionCtor,
@@ -829,6 +840,11 @@ namespace DwarfMapper.Generator.Pipeline
                     if (flatMatches.Count == 1)
                     {
                         var fm = flatMatches[0];
+                        if (IsRefusedAsAMatchByName(fm.Root + "." + fm.Leaf, target.Name))
+                        {
+                            continue;
+                        }
+
                         // The root counts as READ, as that of a dotted [MapProperty] does: a flattened
                         // member is the root's data arriving under another name, so source-coverage must not
                         // then report the root as consumed by nothing.
@@ -856,7 +872,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     req.Given.Add((target.Name, null));
-                    diagnostics.Add(place.Report(new DiagnosticInfo(DiagnosticDescriptors.UnmappedMember, location, target.Name, MemberName: target.Name)));
+                    diagnostics.Add(NothingIsMappedTo(target.Name, home, location));
                     continue;
                 }
 
@@ -866,13 +882,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // .Project — a security control that silently did not apply at one endpoint. Explicit
                 // [MapProperty]/[MapValue]/[MapIgnore] have already been handled above; only the implicit
                 // by-name wire is blocked, matching ResolveMembers exactly.
-                if (options.ExplicitOnly)
+                if (IsRefusedAsAMatchByName(src.Name, target.Name))
                 {
-                    diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.AutoMatchDisabled,
-                        location,
-                        target.Name,
-                        MemberName: target.Name));
                     continue;
                 }
 
@@ -909,6 +920,18 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return HasErrorSince(diagnostics, start) ? null : result;
+
+            bool IsRefusedAsAMatchByName(string source, string member)
+            {
+                if (!options.ExplicitOnly)
+                {
+                    return false;
+                }
+
+                req.Given.Add((member, null));
+                diagnostics.Add(MatchedByName(source, member, home, location));
+                return true;
+            }
         }
 
         private static bool HasErrorSince(List<DiagnosticInfo> diagnostics, int start)
@@ -1941,28 +1964,30 @@ namespace DwarfMapper.Generator.Pipeline
             List<DiagnosticInfo> diagnostics,
             out (string Name, ITypeSymbol Type) srcMember)
         {
-            if (srcReadable.TryGetValue(paramName, out srcMember))
+            var matched = SourcesOfAParameter(paramName, srcReadable);
+            if (matched.Count == 1)
             {
-                return true;
-            }
-
-            var insensitive = srcReadable
-                .Where(kv => StringComparer.OrdinalIgnoreCase.Equals(kv.Key, paramName))
-                .Select(kv => kv.Value)
-                .ToList();
-
-            if (insensitive.Count == 1)
-            {
-                srcMember = insensitive[0];
+                srcMember = matched[0];
                 return true;
             }
 
             diagnostics.Add(req.Place.Report(new DiagnosticInfo(
-                insensitive.Count > 1 ? DiagnosticDescriptors.AmbiguousMatch : DiagnosticDescriptors.ConstructorParameterUnmapped,
+                matched.Count > 1 ? DiagnosticDescriptors.AmbiguousMatch : DiagnosticDescriptors.ConstructorParameterUnmapped,
                 req.Location,
                 paramName)));
             srcMember = default;
             return false;
+        }
+
+        /// <summary>
+        ///     The members of the source that go by the name of a constructor's parameter: the one that has it as the mapper compares names, or
+        ///     else each that has it but for its case.
+        /// </summary>
+        private static List<(string Name, ITypeSymbol Type)> SourcesOfAParameter(string paramName, Dictionary<string, (string Name, ITypeSymbol Type)> sources)
+        {
+            return sources.TryGetValue(paramName, out var exact)
+                ? [exact]
+                : sources.Where(kv => StringComparer.OrdinalIgnoreCase.Equals(kv.Key, paramName)).Select(kv => kv.Value).ToList();
         }
 
         /// <summary>
