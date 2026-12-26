@@ -365,6 +365,11 @@ in the query — so only the `Use =` form is refused.
 A destination struct with no writable member and no usable constructor is refused as well, as a member and as the
 projected type itself: every row would be the struct's default.
 
+**A row is held to what a member is held to.** It need not be an object: a number, a text, an enum, a list, an array, or an
+object that may not be there (`IQueryable<OrderDto?>`, for what `DefaultIfEmpty()` or a left join leaves empty) becomes as a row
+what it becomes as a member of one, and what is refused there is refused here. The report then names the query itself
+(`Projection member 'Project'`).
+
 So is a member that leads back to a type the query is already building: a node's list of nodes, or the orders of the
 customer of an order. A query has no calls, everything in it is written out, and this one would have no end. **Fix:** leave
 the member out with `[MapIgnore]`, give it a destination type that ends the chain, or map the type with `Map`.
@@ -840,8 +845,9 @@ something is one of four things, and the message says which:
 * **`Mapping parameter 'x'`** — an extra parameter on the map method
   (`partial Dst Map(Src s, Child? inner)`), matched to the destination member by name.
 * **`The source element mapped into 'Items'`** — a nullable reference *element* of a mapped collection, array,
-  span or async stream (`List<Child?>` into `List<ChildDto>`). The name is the destination member, or the
-  method for a span / async-stream endpoint, because that is what locates the edge.
+  span or async stream (`List<Child?>` into `List<ChildDto>`), or a row of a query (`IQueryable<Child?>` into
+  `IQueryable<ChildDto>`). The name is the destination member, or the method for a span / async-stream endpoint and for a
+  query, because that is what locates the edge.
 * **`The source value mapped into 'Lookup'`** — the same thing for a dictionary *value*
   (`Dictionary<string, Child?>` into `Dictionary<string, ChildDto>`).
 
@@ -1682,6 +1688,7 @@ What stands on a mapping method is about the object that the method maps. A dire
 for this one object, and for none that the method hands to another map:
 
 - The map of a **collection**, a **span map** and an **async-stream map** hand on each element.
+- A **query** whose rows are collections (`IQueryable<List<Town>>`) writes each element out by what the mapper says of its pair.
 - A method with `[MapDerivedType]` hands each object to the map of its own type, and the map of a C# **union** each case.
 - An **update** maps the object it is given itself. An object of the same types that it finds inside that one is made anew,
   by the map of their pair.
@@ -1745,6 +1752,10 @@ the pair:
 | `[MapNullSkip(false)]` | `[MapNullSkip<Src, Dst>(false)]` on the class | applied. `[DwarfMapper(SkipNullSourceMembers = …)]` reaches the pair too, if the policy is meant for the whole mapper |
 | `[Flatten("Child")]` | `[MapProperty<Src, Dst>("Child.<leaf>", "<leaf>")]` on the class, one for each leaf | applied. There is no `[Flatten<Src, Dst>]`: the path names each leaf |
 | `[Reinterpret("Data")]`, `[MapShare("Data")]`, a `StringFormat` | the same on a **declared** map of the pair, `partial Dst Map(Src s)` beside it | no form of these names a pair. Where the class declares a map of the pair, the elements, arms and cases go through that one, and what stands on it holds |
+
+In a query, the forms above hold for whatever a query can do. For a `Use`, a `When`, a `NullSubstitute`, a `StringFormat`, a value
+provider, a `[MapNullSkip]` and a path into an object of the destination there is none, because each is
+[`DWARF028`](#dwarf028) for any pair. The report says so: remove the directive, or map at runtime.
 
 If the directive is meant for the method's own object alone, say of the other pair what is true there, and the warning is
 gone: `[MapProperty<Dog, DogDto>("Note", "Note")]` on the class states that a `Dog` is mapped with its `Note`.
@@ -1939,6 +1950,9 @@ public partial class M
     public partial List<TreeDto> MapAll(List<Tree> trees);
 }
 ```
+
+Nor is a query a map of one object when its rows are collections or values (`IQueryable<List<Tree>>`, `IQueryable<int>`). Every
+directive of this section is reported there in the same words.
 
 A directive is about a map that is **generated**. On a method that is written by hand — a converter, a hook, or a
 partial method whose body you supply — nothing is generated that could go by it:
@@ -2961,11 +2975,11 @@ The package carries the generator twice, and the compiler decides which one runs
 - **Compilers older than Roslyn 5.12** (the .NET 10 SDKs, Visual Studio before 18.12) run the build that maps no
   union. A mapping between two **different** types where either one is a union is refused everywhere: a member
   (`Pet` → `PetDto`, `Pet` → `object`, `Cat` → `Pet`), a mapping method's own endpoints
-  (`partial PetDto Map(Pet p)`), and a projection member.
+  (`partial PetDto Map(Pet p)`), and a member or a row of a projection.
 - **Roslyn 5.12 or newer** (the .NET 11 SDK) runs the build that maps unions, in a C# 15 project: one union into
   another case by case (see [Map C# 15 unions](howto/map-unions.md), and DWARF114 for how cases are paired), and a
   case type into its union (`Cat` → `Pet`) by the language's own union conversion. Refused there: a project compiled as C# 14 or older (the generated map would
-  need C# 15 and fail with CS9327), a union in a projection, a union with no case types, a union into or out of a type
+  need C# 15 and fail with CS9327), a union in a projection, as a member and as the row, a union with no case types, a union into or out of a type
   that is neither a union nor one of its cases (`Pet` → `object`, `string` → `Pet`), a union map declared between
   nullable unions (declare it between the union types; a `Pet?` member maps through it), and an empty source union
   into a non-nullable class union when the source can be empty (one of its case types is nullable).

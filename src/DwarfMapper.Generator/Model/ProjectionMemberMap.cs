@@ -12,9 +12,9 @@ namespace DwarfMapper.Generator.Model
     /// </summary>
     /// <param name="TargetName">
     ///     The destination member name (used as the LHS of member-init).
-    ///     Empty string ("") signals a constructor-only projection where
-    ///     <see cref="InlineExpr"/> is the entire lambda body expression
-    ///     (e.g. "new global::D.DstRec(x: __s.X, y: __s.Y)").
+    ///     Empty string ("") signals that <see cref="InlineExpr"/> is no member's: a
+    ///     constructor's call (e.g. "new global::D.DstRec(__s.X, __s.Y)") or the
+    ///     entire lambda body expression.
     /// </param>
     /// <param name="InlineExpr">
     ///     The complete RHS inline expression, e.g.:

@@ -756,6 +756,10 @@ custom `Use=`, a non-translatable collection/dictionary target (`HashSet`/`ISet`
 handling — and those that lead back to a type already being built are rejected as `DWARF028` (with a reason); do those with
 a runtime mapper instead.
 
+A row becomes whatever a member of its type becomes, and need not be an object: a number, an enum by its value, a list
+(`IQueryable<List<TDto>>`), or an object that may not be there. A left join or `DefaultIfEmpty()` makes null rows; declare
+`IQueryable<TDto?>` for them, and they stay null.
+
 **What the mapper says of a pair holds in a query.** The projected object goes by the attributes of its own method, then by
 those of the class. An object inside it goes, member by member, by a query for its pair
 (`partial IQueryable<TInnerDto> Inner(IQueryable<TInner> q)`), then by the pair's map, then by the class. So where a map

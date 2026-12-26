@@ -1198,9 +1198,9 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // ── A query: IQueryable<D> Project(IQueryable<S> src) ───────────────────
-            if (IsQuery(method, out var row, out var made) && made is INamedTypeSymbol madeNamed)
+            if (IsQuery(method, out var row, out var made))
             {
-                ExtractQuery(method, row, madeNamed, decls, policy, acc);
+                ExtractQuery(method, row, made, decls, policy, acc);
                 return;
             }
 
@@ -2981,13 +2981,16 @@ namespace DwarfMapper.Generator.Pipeline
                    .Select(query => query.Method);
         }
 
-        /// <summary>The mapper's queries, each with the type it reads and the one it makes, in the order of the declarations.</summary>
+        /// <summary>
+        ///     The mapper's queries, each with the type it reads and the one it makes, in the order of the declarations. Rows that need not be
+        ///     there are of the types that they have when they are: what stands on the query is about those.
+        /// </summary>
         private static IEnumerable<(IMethodSymbol Method, ITypeSymbol Read, ITypeSymbol Made)> Queries(MapperDeclarations decls)
         {
             foreach (var m in decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>())
                 if (decls.Own.IsMap(m) && IsQuery(m, out var read, out var made))
                 {
-                    yield return (m, read, made);
+                    yield return (m, Unwrapped(read), Unwrapped(made));
                 }
         }
 
@@ -3202,10 +3205,25 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>Whether a declared map of the pair gives nothing to the members of <paramref name="target" />, but makes or fills it whole.</summary>
         private static bool IsConvertedWhole(MapperDeclarations decls, MapperPolicy policy, ITypeSymbol source, ITypeSymbol target)
         {
-            return IsACollection(target) ||
-                   IsUnionType(target) ||
-                   IsQueryable(target, out _) ||
-                   IsMadeAsAValue(decls, policy, source, target, HasDeclaredFactory(decls, source, target));
+            return MadeByItsMembers(target) is null || IsMadeAsAValue(decls, policy, source, target, HasDeclaredFactory(decls, source, target));
+        }
+
+        /// <summary>
+        ///     The type of the objects that a map or a query of the <paramref name="target" /> makes or fills member by member, or
+        ///     <see langword="null" /> where it is no such type: a collection, a union, a value.
+        /// </summary>
+        private static INamedTypeSymbol? MadeByItsMembers(ITypeSymbol target)
+        {
+            return WithoutItsNull(target) is INamedTypeSymbol made && !IsACollection(made) && !IsUnionType(made) && !IsQueryable(made, out _) && !IsValueLikeDestination(made)
+                ? made
+                : null;
+        }
+
+        /// <summary>The type of what is there where a <paramref name="type" /> says that something may be missing, else the type itself.</summary>
+        private static ITypeSymbol WithoutItsNull(ITypeSymbol type)
+        {
+            TryGetNullableCapableTarget(type, out var there);
+            return there;
         }
 
         /// <summary>

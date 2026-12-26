@@ -417,6 +417,12 @@ section must stay under 125,000 characters.
   its code fix writes it: *Fix all* with *Add [MapProperty]* gives what the mapper did before, to be read through then. The
   elements of a span or async-stream map are asked for like any other object, so `DWARF077`, which refused the option there,
   is retired. A mapper without the option is not affected.
+- **A query is refused where it cannot make what a row should become.** A row that is no object was made as one, and what it
+  held was lost without a word. From `IQueryable<string>` to `IQueryable<int>`, or from `long` to `int`, every row was 0; from
+  one enum to another by name, it was the enum's default; a list of texts became an empty list of numbers, and a dictionary an
+  empty one. Each is `DWARF028` (Error) now, as the same member of a row is. A C# union into any other type became a bare
+  object, or one that held the union's `Value`; that is `DWARF113` now. Fix: state `EnumStrategy = EnumStrategy.ByValue` for
+  enums, and map the rest at runtime, after the query has run.
 
 ### New diagnostics
 
@@ -801,6 +807,17 @@ section must stay under 125,000 characters.
   had the compiler's own warning for it (`CS8601`, `CS8603`, `CS8604`), which nobody can fix or silence there and which breaks
   a build that treats warnings as errors. It is `DWARF070` now, as for a `string?`, and `AllowNull = true` accepts it. The
   generated file has no such warning either where the source's class says nothing of nulls (`#nullable disable`).
+- **A query over numbers, enums, lists and rows that may be null gives them.** `Project` made every row as an object, by its
+  members. So `IQueryable<long>` out of `IQueryable<int>` and an enum by its value came out as zeros,
+  `IQueryable<List<OrderDto>>` out of `IQueryable<List<Order>>` as empty lists and `IQueryable<object>` as bare objects, and
+  nothing was reported. A null row, as `DefaultIfEmpty()` or a left join makes one, threw a `NullReferenceException`, and a
+  query over texts or arrays was refused for the parameters of a constructor. A row now becomes what a member of its type
+  becomes, and a null one stays null (`IQueryable<OrderDto?>`) or is reported where the type forbids it (`DWARF070`, and
+  `DWARF028` for a value type). What stands on such a query about the members of an object does not hold for the elements of
+  its rows, and is reported (`DWARF090`, `DWARF092`) as it is on the map of a list.
+- **A query names the types it makes with the nulls that they allow.** An enum declared inside a `Page<string?>`, and an
+  object that goes by the map of a base type, were cast to the same type without the `?`. The compiler warned of that inside
+  the generated file, where nobody can answer it.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

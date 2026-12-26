@@ -615,6 +615,15 @@ namespace DwarfMapper.Generator.Pipeline
             return classDefault;
         }
 
+        /// <summary>
+        ///     <see cref="ResolveNullSkip" /> for an object that a query writes out. What stands on the <paramref name="query" /> of its pair goes
+        ///     before what stands on the declared <paramref name="map" /> of it, as every directive does there.
+        /// </summary>
+        private static bool ResolveNullSkipInAQuery(MapperDeclarations decls, ISymbol? query, ISymbol? map, ITypeSymbol source, ITypeSymbol target, bool classDefault)
+        {
+            return (query is null ? null : ReadMapNullSkip(query.GetAttributes())) ?? ResolveNullSkip(decls.PairNullSkips, map, source, target, classDefault);
+        }
+
         private static bool ReadAllowNonPublic(ImmutableArray<AttributeData> attributes)
         {
             foreach (var attr in attributes)

@@ -40,13 +40,13 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Reports each directive about the map of one object that stands on a map which hands on whatever it is given: the map of a
-        ///     collection, of a value and of a union (round 37, M-34).
+        ///     collection, of a value and of a union (round 37, M-34), and a query over them (P-14).
         /// </summary>
         private static void ReportDirectivesOfASingleObject(IMethodSymbol method, List<DiagnosticInfo> diagnostics)
         {
+            var isAQuery = IsQuery(method, out _, out _);
             foreach (var (directive, place) in WrittenOn(method))
-                if (KnownNames.IsOurs(directive.AttributeClass) &&
-                    KnownNames.AttributeSimpleName(directive.AttributeClass) is KnownNames.FlattenGraph or KnownNames.MapDenseEnumKeys or KnownNames.ReverseMap)
+                if (KnownNames.IsOurs(directive.AttributeClass) && IsOfASingleObject(KnownNames.AttributeSimpleName(directive.AttributeClass)))
                 {
                     diagnostics.Add(new DiagnosticInfo(
                         DiagnosticDescriptors.DirectiveNotReadAtThisEndpoint,
@@ -54,6 +54,18 @@ namespace DwarfMapper.Generator.Pipeline
                         $"{AsWritten(place.GetSyntax())} on '{method.Name}' is not read: it is about the map of one object, and '{method.Name}' maps none itself. " +
                         "Put it on the map it is meant for."));
                 }
+
+            bool IsOfASingleObject(string? directive)
+            {
+                return directive is KnownNames.FlattenGraph or KnownNames.MapDenseEnumKeys or KnownNames.ReverseMap ||
+                       (isAQuery && (directive is KnownNames.MapDerivedType or KnownNames.MapCollectionKey || SaysHowAMemberIsCopied(directive)));
+            }
+        }
+
+        /// <summary>Whether a <paramref name="directive" /> says how a member is copied, which no query does, whatever its pair.</summary>
+        private static bool SaysHowAMemberIsCopied(string? directive)
+        {
+            return directive is KnownNames.MapShare or KnownNames.Reinterpret;
         }
 
         /// <summary>The attributes of <paramref name="symbol" /> that are written in the code being compiled, and where.</summary>
@@ -83,7 +95,11 @@ namespace DwarfMapper.Generator.Pipeline
             IMethodSymbol? Method,
             (ITypeSymbol Source, INamedTypeSymbol Target)? Updated,
             IReadOnlyList<(string Name, string? Takes)> Calls,
-            LocationInfo? Location);
+            LocationInfo? Location)
+        {
+            /// <summary>The object in each row that a query converts whole, if there is one: it calls no map for that, but writes it out itself.</summary>
+            public ReachedMap? WrittenOut { get; init; }
+        }
 
         /// <summary>Notes that the map being worked out leaves objects to what its <paramref name="converters" /> are; one without a name converts nothing.</summary>
         private static void NoteHandOver(
@@ -132,6 +148,9 @@ namespace DwarfMapper.Generator.Pipeline
             ///     be asked, else <see langword="null" />.
             /// </summary>
             public IReadOnlyList<(string Member, string? Source)>? Given { get; init; }
+
+            /// <summary>Whether it is an object that a query writes out, which goes by a query for its pair as well.</summary>
+            public bool IsInAQuery { get; init; }
 
             /// <summary>
             ///     Whether what it maps cannot be told: a map of the class that was refused, which has said why, and a query, which maps
@@ -256,11 +275,26 @@ namespace DwarfMapper.Generator.Pipeline
         ///         Nor for an object that a member holds: it is asked about where a map is declared for it. Each map that owes
         ///         an answer gives its own: another one accepting a member unread says nothing about this one.
         ///     </para>
+        ///     <para>
+        ///         A query over collections writes the object in them out by what a query for its pair says too, and that one answers then.
+        ///     </para>
         /// </remarks>
         private static void ReportSourceCoverageOwed(HandOver owed, MapperPolicy policy, BuiltMaps built)
         {
             var decls = built.Decls;
             var ignoreSources = owed.Method is null ? [] : ReadIgnoreSources(owed.Method.GetAttributes()).ToList();
+            if (owed.WrittenOut is { Given: { } given } row && !HasAMapOfItsOwn(row) && !QueriesFor(decls, row.Source, row.Target).Any())
+            {
+                EmitSourceCoverageFromConsumed(row.Source,
+                    MembersRead(given),
+                    decls.ClassIgnoreSources,
+                    ignoreSources,
+                    policy,
+                    decls.Own.Compilation,
+                    owed.Location,
+                    built.Acc.Diagnostics);
+            }
+
             foreach (var map in MapsBehind(owed.Calls, false, HasAMapOfItsOwn, built))
                 if (map.Model is { DerivedTypeArms.Count: 0 } helper)
                 {
@@ -303,6 +337,9 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>Whether a <c>[MapNullSkip]</c> asks for the skip.</summary>
             public bool Skips { get; init; }
 
+            /// <summary>Whether it asks for what no query can do, so that it is refused there (DWARF028) in each form.</summary>
+            public bool IsForMapsAlone { get; init; }
+
             /// <summary>The directive as its author wrote it.</summary>
             public string Written => AsWritten(Place.GetSyntax());
         }
@@ -323,14 +360,15 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         Source = source,
                         HasFormat = formats.Count > 0,
-                        IsPlain = use is null && !allowNull && said.Extras.Count == 0 && formats.Count == 0
+                        IsPlain = use is null && !allowNull && said.Extras.Count == 0 && formats.Count == 0,
+                        IsForMapsAlone = use is not null || formats.Count > 0 || target.IndexOf('.') >= 0 || said.Extras.Any(extra => extra.HasNullSub || extra.When is not null)
                     };
 
                 foreach (var ignored in said.Ignored)
                     yield return new WrittenDirective(KnownNames.MapIgnore, ignored, place);
 
                 foreach (var value in said.Values)
-                    yield return new WrittenDirective(KnownNames.MapValue, value.Target, place);
+                    yield return new WrittenDirective(KnownNames.MapValue, value.Target, place) { IsForMapsAlone = value.Use is not null };
 
                 foreach (var root in said.FlattenRoots)
                     yield return new WrittenDirective(KnownNames.Flatten, root, place);
@@ -343,18 +381,19 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (ReadMapNullSkip(alone) is { } skips)
                 {
-                    yield return new WrittenDirective(KnownNames.MapNullSkip, "", place) { Skips = skips };
+                    yield return new WrittenDirective(KnownNames.MapNullSkip, "", place) { Skips = skips, IsForMapsAlone = skips };
                 }
             }
         }
 
         /// <summary>A map that objects are handed to, and what a directive is judged by there.</summary>
         /// <param name="Map">The map.</param>
-        /// <param name="Followed">The declared map whose directives it goes by; <see langword="null" /> when only the class speaks of its pair.</param>
+        /// <param name="Followed">The declared map, or the query, whose directives it goes by; <see langword="null" /> when only the class speaks of its pair.</param>
         /// <param name="MemberNamed">Gives the member that a directive's name is for.</param>
         /// <param name="IsLeft">Tells whether nothing is said there of what a member is mapped from.</param>
         /// <param name="IsCopied">Tells whether it is said there how a member is copied. A plain rename can be said beside that, and nothing else.</param>
         /// <param name="IsGathered">Tells whether a <c>[FlattenGraph]</c> fills a member there. Nothing can be said beside that.</param>
+        /// <param name="SkipsNulls">Tells whether a member keeps its value there when its source is null, given what the mapper says of that.</param>
         /// <param name="Members">What a <c>[MapIgnore]</c> can name there.</param>
         /// <param name="Mapped">What the map gives its members and its constructor; <see langword="null" /> when it was refused.</param>
         private sealed record JudgedMap(
@@ -364,6 +403,7 @@ namespace DwarfMapper.Generator.Pipeline
             Func<string, bool> IsLeft,
             Func<string, bool> IsCopied,
             Func<string, bool> IsGathered,
+            Func<bool, bool> SkipsNulls,
             Dictionary<string, ISymbol> Members,
             IReadOnlyList<MemberMap>? Mapped);
 
@@ -391,7 +431,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var diagnostics = built.Acc.Diagnostics;
             var behind = new Lazy<JudgedMaps>(() => MapsJudgedBehind(method, handOver, policy, built));
-            foreach (var directive in DirectivesWrittenOn(method))
+            var isAQuery = IsQuery(method, out _, out _);
+            foreach (var directive in DirectivesWrittenOn(method).Where(directive => !isAQuery || !SaysHowAMemberIsCopied(directive.Attribute)))
             {
                 var followers = behind.Value.Followers.Where(map => FateOf(directive, map, policy, built) is not null).ToList();
                 var isRead = handOver.Updated is not null || followers.Count > 0;
@@ -427,6 +468,11 @@ namespace DwarfMapper.Generator.Pipeline
         private static JudgedMaps MapsJudgedBehind(IMethodSymbol method, HandOver handOver, MapperPolicy policy, BuiltMaps built)
         {
             var maps = handOver.Updated is { } pair ? MapsOfThePairBehind(pair, handOver.Calls, built) : MapsBehind(handOver.Calls, false, static _ => false, built);
+            if (handOver.WrittenOut is { } row)
+            {
+                maps.Add(row);
+            }
+
             var judged = maps.Where(map => map.MapsMembers)
                              .Select(map => Judged(map, policy, built))
                              .ToLookup(map => SymbolEqualityComparer.Default.Equals(map.Followed, method));
@@ -456,22 +502,23 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var decls = built.Decls;
             var compilation = decls.Own.Compilation;
-            var followed = DeclaredMapFollowed(decls, map.Inside, map.Source, map.Target);
-            var said = WithThoseOfTheClass(decls,
-                followed is null ? null : DirectivesOn(followed, InheritedBy(decls, followed, map.Source, map.Target)),
-                map.Source,
-                map.Target,
-                policy.AllowNonPublic);
+            var declared = DeclaredMapFollowed(decls, map.Inside, map.Source, map.Target);
+            var ofTheMap = declared is null ? null : DirectivesOn(declared, InheritedBy(decls, declared, map.Source, map.Target));
+            var query = map.IsInAQuery ? QueriesFor(decls, map.Source, map.Target).FirstOrDefault() : null;
+            var said = map.IsInAQuery
+                ? DirectivesInAQuery(decls, query, declared, map.Source, map.Target, policy.AllowNonPublic)
+                : WithThoseOfTheClass(decls, ofTheMap, map.Source, map.Target, policy.AllowNonPublic);
             var memberNamed = MemberNamedIn(map.Target, compilation, policy.AllowNonPublic);
             var mapped = map.Model is { } model
                 ? model.Members.Concat(model.ConstructorArguments).ToList()
                 : map.Given?.Select(given => new MemberMap(given.Member, given.Source ?? "")).ToList();
             return new JudgedMap(map,
-                followed,
+                query ?? declared,
                 memberNamed,
                 LeftBy(said, memberNamed),
-                IsOneOf(said.Shared.Concat(said.Reinterpreted).Concat(said.Dense.Select(dense => dense.Member))),
-                IsOneOf(followed is null ? [] : ReadFlattenGraphAttributes(followed).Select(graph => graph.TargetCollection)),
+                IsOneOf(ofTheMap is null ? [] : ofTheMap.Shared.Concat(ofTheMap.Reinterpreted).Concat(ofTheMap.Dense.Select(dense => dense.Member))),
+                IsOneOf(declared is null ? [] : ReadFlattenGraphAttributes(declared).Select(graph => graph.TargetCollection)),
+                byDefault => ResolveNullSkipInAQuery(decls, query, declared, map.Source, map.Target, byDefault),
                 IgnorableMembers(map.Target, compilation, policy.AllowNonPublic, built.Acc.IgnorableMembersMemo),
                 mapped);
 
@@ -490,7 +537,7 @@ namespace DwarfMapper.Generator.Pipeline
             return directive.Attribute switch
             {
                 KnownNames.Flatten => FateOfAFlatten(directive, map, policy, built.Decls.Own.Compilation),
-                KnownNames.MapNullSkip => FateOfANullSkip(directive, map, policy, built.Decls),
+                KnownNames.MapNullSkip => FateOfANullSkip(directive, map, policy, built.Decls.Own.Compilation),
                 _ => FateOfAMember(directive, map, policy, built.Decls.Own.Compilation)
             };
         }
@@ -573,7 +620,8 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return named.Exists(member => map.IsLeft(member) && WouldTakeOne(member) && map.Mapped?.Any(m => map.MemberNamed(m.TargetName) == member) != true)
+            // A query says of each member without a source that it has none, where a map leaves it out.
+            return named.Exists(member => map.IsLeft(member) && WouldTakeOne(member) && map.Mapped?.Any(m => map.MemberNamed(m.TargetName) == member && !(map.Map.IsInAQuery && m.SourceName.Length == 0)) != true)
                 ? new Fate($"nothing is taken out of '{directive.Member}'")
                 : new Fate();
 
@@ -586,24 +634,20 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
-        private static Fate FateOfANullSkip(WrittenDirective directive, JudgedMap map, MapperPolicy policy, MapperDeclarations decls)
+        private static Fate FateOfANullSkip(WrittenDirective directive, JudgedMap map, MapperPolicy policy, Compilation compilation)
         {
-            // Asked with both answers of the mapper, one that is said of the pair itself is the same. And a struct whose memory is copied
-            // begins with the null that it would keep: it has no constructor of its own.
-            if (policy.SkipNullSrc == directive.Skips || Skips(true) == Skips(false) || map.Map.Model is not { } model)
+            // Asked with both answers of the mapper, one that is said of the pair itself is the same.
+            if (policy.SkipNullSrc == directive.Skips || map.SkipsNulls(true) == map.SkipsNulls(false))
             {
                 return new Fate();
             }
 
-            var sourceWhoseNullIsSkipped = SourceWhoseNullIsSkipped((map.Map.Source, map.Map.Target), decls.Own.Compilation, policy.AllowNonPublic, NamesComparedBy(policy), false);
-            return model.Members.Any(member => !map.IsGathered(member.TargetName) && sourceWhoseNullIsSkipped(member) is { } type && (!type.IsReferenceType || SourceMayBeNullRef(type)))
+            // A struct whose memory is copied begins with the null that it would keep: it has no constructor of its own.
+            IEnumerable<MemberMap>? members = map.Map.IsInAQuery ? map.Mapped : map.Map.Model?.Members;
+            var sourceWhoseNullIsSkipped = SourceWhoseNullIsSkipped((map.Map.Source, map.Map.Target), compilation, policy.AllowNonPublic, NamesComparedBy(policy), false);
+            return members?.Any(member => !map.IsGathered(member.TargetName) && sourceWhoseNullIsSkipped(member) is { } type && (!type.IsReferenceType || SourceMayBeNullRef(type))) == true
                 ? new Fate($"a member whose source is null {(directive.Skips ? "is assigned" : "keeps its value")} as if nothing were said of it", $"[MapNullSkip<{PairOf(map)}>({BoolLiteral(!directive.Skips)})]")
                 : new Fate();
-
-            bool Skips(bool byDefault)
-            {
-                return ResolveNullSkip(decls.PairNullSkips, map.Followed, map.Map.Source, map.Map.Target, byDefault);
-            }
         }
 
         private static bool HasAReadable(JudgedMap map, string name, StringComparer comparer, MapperPolicy policy, Compilation compilation)
@@ -633,13 +677,15 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var (from, to) = TypeNames.PairInAMessage(map.Map.Source, map.Map.Target);
             var inside = UpdatedTarget(method) is null ? "" : " inside the object that it updates";
-            var through = map.Followed is null
-                ? "the map of that pair, which is shared by every route to it and takes its configuration only from directives that name the pair"
-                : $"'{map.Followed.Name}({from})', which takes its configuration from what stands on it and from directives that name the pair";
+            var through = map.Map.IsInAQuery
+                ? "inside the query, where an object goes by the query or the map of its pair and by directives that name the pair"
+                : map.Followed is null
+                    ? "through the map of that pair, which is shared by every route to it and takes its configuration only from directives that name the pair"
+                    : $"through '{map.Followed.Name}({from})', which takes its configuration from what stands on it and from directives that name the pair";
             return new DiagnosticInfo(
                 DiagnosticDescriptors.DirectiveDoesNotReach,
                 LocationInfo.FromReference(directive.Place),
-                $"{directive.Written} on '{method.Name}' does not reach {TypeNames.One(from)}{inside}: it becomes {TypeNames.One(to)} through {through}. There {fate.Instead}. {RemedyFor(directive, map, fate, isRead)}");
+                $"{directive.Written} on '{method.Name}' does not reach {TypeNames.One(from)}{inside}: it becomes {TypeNames.One(to)} {through}. There {fate.Instead}. {RemedyFor(directive, map, fate, isRead)}");
         }
 
         /// <summary>
@@ -648,6 +694,11 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static string RemedyFor(WrittenDirective directive, JudgedMap map, Fate fate, bool isRead)
         {
+            if (map.Map.IsInAQuery && directive.IsForMapsAlone)
+            {
+                return "A query cannot do that for any pair (DWARF028): remove it, or map at runtime.";
+            }
+
             if (directive.Attribute == KnownNames.Flatten)
             {
                 return $"Write [MapProperty<{PairOf(map)}>(\"{directive.Member}.<leaf>\", \"<leaf>\")] on the mapper class, one for each leaf.";
@@ -744,7 +795,7 @@ namespace DwarfMapper.Generator.Pipeline
             var decls = built.Decls;
             return DeclaredPairs(decls).Where(pair => !IsConvertedWhole(decls, policy, pair.Source, pair.Target))
                                        .Select(pair => pair.Target)
-                                       .Concat(Queries(decls).Select(query => query.Made))
+                                       .Concat(Queries(decls).Select(query => MadeByItsMembers(query.Made)).OfType<ITypeSymbol>())
                                        .Any(target => IgnorableMembers(target, decls.Own.Compilation, policy.AllowNonPublic, built.Acc.IgnorableMembersMemo).ContainsKey(name));
         }
 

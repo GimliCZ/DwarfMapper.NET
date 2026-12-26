@@ -134,7 +134,7 @@ is nullable — the switch is exhaustive, and an empty source throws as the same
 
 | Diagnostic | When |
 |---|---|
-| `DWARF113` | A compiler older than Roslyn 5.12; a C# 14 project; a union in a projection (`IQueryable`); a union into or out of a type that is neither a union nor one of its cases (`Pet` → `object`); a union with no case types; a union map declared between nullable unions (declare it between the union types); an empty source into a non-nullable class union. |
+| `DWARF113` | A compiler older than Roslyn 5.12; a C# 14 project; a union in a projection (`IQueryable`), as a member and as the row; a union into or out of a type that is neither a union nor one of its cases (`Pet` → `object`); a union with no case types; a union map declared between nullable unions (declare it between the union types); an empty source into a non-nullable class union. |
 | `DWARF114` | A source case no rule pairs with a target case, or two declared methods could pair. |
 | `DWARF035` | An explicit arm whose source is no case type of the source union, or whose target does not convert to the target union. |
 

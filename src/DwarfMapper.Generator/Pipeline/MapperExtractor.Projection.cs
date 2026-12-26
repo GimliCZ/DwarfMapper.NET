@@ -95,40 +95,62 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Works out a query (<see cref="IsQuery" />): what it makes of each row, as an expression that a provider can translate. A query that
         ///     something was refused of is not written at all: <see cref="TryScopeProjectionRefusalToItsMethod" />.
         /// </summary>
+        /// <remarks>
+        ///     Objects are made member by member (<see cref="MadeByItsMembers" />), by what stands on the method. Any other row is converted whole, as a
+        ///     member of its type is, and what stands on the method is about none of the objects in it (round 37, P-14: the members of a number, a
+        ///     text and a list were asked for instead, and where none of them needed a source every row came out as zero or empty, without a word).
+        /// </remarks>
         private static void ExtractQuery(
             IMethodSymbol method,
             ITypeSymbol source,
-            INamedTypeSymbol target,
+            ITypeSymbol target,
             MapperDeclarations decls,
             MapperPolicy policy,
             MapperAccumulators acc)
         {
             var compilation = decls.Own.Compilation;
             var location = LocationInfo.FromFirst(method.Locations);
+            var made = MadeByItsMembers(target);
+            // An object made of one that is always there is laid out member by member where the query is written. Any other row is one expression.
+            var isOneExpression = TryGetNullableCapableTarget(source, out var read) || IsNullableValue(target, out _) || made is null;
 
             // Everything this projection method reports lands at or after this index, and that is what
             // makes a refusal ATTRIBUTABLE to one method rather than to the class (TASKS.md I14 — see
             // TryScopeProjectionRefusalToItsMethod).
             var projDiagStart = acc.Diagnostics.Count;
 
+            // DWARF113, as for a member: a union was taken for an object with a Value.
+            if (UnionRefusal(source, target, method.Name, compilation, true) is { } unionMessage)
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnionTypeNotMapped, location, unionMessage));
+                return;
+            }
+
             // Before the DWARF028 early exit below, which used to add the method with empty projection
             // members and continue: a directive dropped here is dropped whether or not reference
             // handling also refuses the endpoint.
-            ReportDirectivesNotReadHere(method,
-                source,
-                target,
-                MapEndpointKind.Projection,
-                location,
-                acc.Diagnostics);
-
-            ReportIgnoresOfNothing(method, target, decls, policy, location, acc);
-
-            // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
-            // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
-            if (InlineArrayRefusal(source, target, method.Name, InlineArrayProjectionRemedy) is { } projInlineArrayMessage)
+            if (made is null)
             {
-                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, location, projInlineArrayMessage));
-                return;
+                ReportDirectivesOfASingleObject(method, acc.Diagnostics);
+            }
+            else
+            {
+                ReportDirectivesNotReadHere(method,
+                    read,
+                    made,
+                    MapEndpointKind.Projection,
+                    location,
+                    acc.Diagnostics);
+
+                ReportIgnoresOfNothing(method, made, decls, policy, location, acc);
+
+                // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
+                // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
+                if (InlineArrayRefusal(read, made, method.Name, InlineArrayProjectionRemedy) is { } projInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, location, projInlineArrayMessage));
+                    return;
+                }
             }
 
             // Plan 19D: DWARF028 — ReferenceHandling != None is incompatible with projection
@@ -154,7 +176,7 @@ namespace DwarfMapper.Generator.Pipeline
             // VF5: Hooks (before/after) cannot live inside an expression tree.
             // Detect any applicable hook for this projection's source/target and emit DWARF028
             // instead of silently dropping it. Per thesis: loud, never silent.
-            if (decls.BeforeHookDefs.Concat(decls.AfterHookDefs).Any(h => h.AppliesTo(compilation, source, target)))
+            if (decls.BeforeHookDefs.Concat(decls.AfterHookDefs).Any(h => h.AppliesTo(compilation, read, WithoutItsNull(target))))
             {
                 EmitDwarf028(acc.Diagnostics,
                     location,
@@ -165,9 +187,6 @@ namespace DwarfMapper.Generator.Pipeline
             // Per-method [AutoNest] override, matching every other endpoint (C1). Projection ignored
             // the option entirely before this.
             var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
-            // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
-            // item D). What a provider cannot take of it is refused member by member, never dropped.
-            var said = DirectivesOf(decls, method, [], source, target, policy.AllowNonPublic);
             var projRequest = new ProjectionRequest(new ResolutionSettings(compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                     CaseInsensitive: policy.CaseInsensitive,
                     AutoNest: projAutoNest,
@@ -202,7 +221,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // NotCompilableCellCeiling rather than closing anything. That was the R4 ordering
                     // defect in the instrument, not a fact about this option, and it is fixed: a
                     // CS8795 behind a blocking DWARF error now reads Refused.
-                    SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, source, target, policy.SkipNullSrc),
+                    SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, read, WithoutItsNull(target), policy.SkipNullSrc),
                     AllowNonPublic: policy.AllowNonPublic,
                     ExplicitOnly: policy.ExplicitOnly,
                     IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
@@ -210,30 +229,61 @@ namespace DwarfMapper.Generator.Pipeline
                 policy.SkipNullSrc,
                 location,
                 projDiagStart,
-                new ProjectionPlace("__s", null, "", 0),
+                new ProjectionPlace(IsNullableValue(source, out _) ? "__s.Value" : "__s", null, "", 0),
                 method);
-            projRequest.Pairs[PairOf(source, target)] = true;
+            var row = new ProjectionPlace("__s", null, method.Name, 0) { IsOfARow = true };
             var projDiagnosticsStart = acc.Diagnostics.Count;
-            var projMembers = ResolveProjectionMembers(
-                source,
-                target,
-                said,
-                projRequest,
-                acc.Diagnostics);
-            foreach (var (inner, made, given) in projRequest.Inside)
-                acc.NestedRegistry.RecordMadeInPlace(inner, made, given);
+            List<ProjectionMemberMap>? projMembers;
+            if (made is null)
+            {
+                projMembers = Alone(ResolveProjectionExpr(source, target, row, projRequest, acc.Diagnostics));
+            }
+            else
+            {
+                projRequest.Pairs[PairOf(read, made)] = true;
+                projMembers = ResolveProjectionMembers(
+                    read,
+                    made,
+                    // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
+                    // item D). What a provider cannot take of it is refused member by member, never dropped.
+                    DirectivesOf(decls, method, [], read, made, policy.AllowNonPublic),
+                    projRequest,
+                    acc.Diagnostics);
+                if (isOneExpression)
+                {
+                    projMembers = Alone(Guarded(AroundItsNull(source, target, row, projRequest, acc.Diagnostics), projMembers is null ? null : ObjectOf(made, projMembers)));
+                }
+            }
+
+            foreach (var (innerSource, innerTarget, given) in projRequest.Inside)
+                acc.NestedRegistry.RecordMadeInPlace(innerSource, innerTarget, given);
 
             // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
             // reports in this window, and this is the one place they all pass through.
-            SettleProjectionNullReports(ReadExplicitMaps(method.GetAttributes()), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, location);
+            SettleProjectionNullReports(made is null ? [] : ReadExplicitMaps(method.GetAttributes()), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, location);
 
-            // Source-side completeness for projection. The resolver already knows which source members it
-            // read, so this needed tracking rather than new analysis — it was simply never asked. Of a path the root is read.
-            if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
+            if (made is null)
             {
+                // What stands on the method is judged by what the object in the rows came to. A refusal can keep it from being met, and it cannot be told
+                // what the others are given of an object that a member was refused of.
+                var isRefused = acc.Diagnostics.Skip(projDiagStart).Any(report => report.IsError && !IsAnsweredByAnIgnore(report));
+                if (!isRefused || projRequest.Inside.Count > 0)
+                {
+                    acc.HandOvers.Add(new HandOver(method, null, [], location)
+                    {
+                        WrittenOut = projRequest.Inside.Take(1)
+                                                .Select(inside => new ReachedMap("", inside.Source, inside.Target, null, null) { Given = isRefused ? null : inside.Given, IsInAQuery = true })
+                                                .FirstOrDefault()
+                    });
+                }
+            }
+            else if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
+            {
+                // Source-side completeness for projection. The resolver already knows which source members it
+                // read, so this needed tracking rather than new analysis — it was simply never asked.
                 EmitSourceCoverageFromConsumed(
-                    source,
-                    new HashSet<string>(projRequest.Given.Select(given => given.Source).OfType<string>().Select(source => source.Split('.')[0]), StringComparer.Ordinal),
+                    read,
+                    MembersRead(projRequest.Given),
                     decls.ClassIgnoreSources,
                     ReadIgnoreSources(method.GetAttributes()),
                     policy,
@@ -264,14 +314,25 @@ namespace DwarfMapper.Generator.Pipeline
                 EquatableArray.From(Array.Empty<HookCall>()),
                 EquatableArray.From(Array.Empty<HookCall>()),
                 true,
-                TypeNames.Identity(target),
+                isOneExpression ? TypeNames.Declared(target) : TypeNames.Emitted(target),
                 ProjectionMembers: EquatableArray.From(projMembers ?? []),
                 ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method),
-                ProjectionSourceElementFullName: TypeNames.Identity(source),
+                ProjectionSourceElementFullName: TypeNames.Declared(source),
                 ProjectionExpressionName: ProjectionExpressionNameFor(method, location, acc.Diagnostics)));
-            return;
+
+            // One expression for the whole row, or none when it was refused.
+            static List<ProjectionMemberMap>? Alone(string? expression)
+            {
+                return expression is null ? null : [new ProjectionMemberMap("", expression)];
+            }
+        }
+
+        /// <summary>The members of its source that an object is <paramref name="given" /> something of. Of a path the first is read.</summary>
+        private static HashSet<string> MembersRead(IEnumerable<(string Member, string? Source)> given)
+        {
+            return new HashSet<string>(given.Select(member => member.Source).OfType<string>().Select(source => source.Split('.')[0]), StringComparer.Ordinal);
         }
 
         /// <summary>
@@ -469,7 +530,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     neither has the projected object itself.
         /// </param>
         /// <param name="Member">
-        ///     The member it fills, with the way to that (<c>Order.Buyer</c>); empty for the projected object itself.
+        ///     The member it fills, with the way to that (<c>Order.Buyer</c>); empty for the projected object itself. For a row that is no
+        ///     such object, and for an element of one, the name of the query (<see cref="IsOfARow" />).
         /// </param>
         /// <param name="Depth">
         ///     How many nesting levels down it stands. It bounds the recursion (<c>ProjectionMaxDepth</c>) and names the element
@@ -477,11 +539,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </param>
         private readonly record struct ProjectionPlace(string Source, string? Read, string Member, int Depth)
         {
-            /// <summary>Whether it is part of another object.</summary>
+            /// <summary>Whether it is anything but the projected object itself.</summary>
             public bool IsInside => Member.Length > 0;
 
+            /// <summary>Whether it is a whole row, or an element of one, and part of no other object.</summary>
+            public bool IsOfARow { get; init; }
+
             /// <summary>What a report puts in front of the name of a member of it.</summary>
-            public string Path => IsInside ? Member + "." : "";
+            public string Path => IsInside && !IsOfARow ? Member + "." : "";
 
             /// <summary>The level its members are read at. The projected object itself is none.</summary>
             private int OfMembers => IsInside ? Depth + 1 : 0;
@@ -1397,11 +1462,27 @@ namespace DwarfMapper.Generator.Pipeline
                 return place.Source;
             }
 
+            // ── Anything else into a Nullable<U> ──────────────────────────────────
+            // What is there becomes a U, which widens to the target by itself. Asked before the enums, whose rules are about
+            // the U: a class into a struct and only that was lifted, at the end (round 37 P-14).
+            // `S1? M` → `D1? M` where S1 is a class and D1 a struct is the re-kinded pair, the other way round: .Map lifts it (I7's
+            // reverse genre, the NullableProjectRef handling). The lift is a CALL-SITE question at both endpoints, because a
+            // value-typed inner expression has no way to answer null; here the call site is this ternary.
+            if (!IsNullableValue(srcType, out _) && IsNullableValue(tgtType, out var liftedUnderlying))
+            {
+                // The annotation is STRIPPED for the recursion on purpose. The inner question is only "how does
+                // an S1 become a D1", and the nested-object resolver adds its OWN null guard for a nullable
+                // reference source — which, with a VALUE-type target below it, would produce
+                // `x == null ? null : new D1 { … }`: two arms with no best common type (CS0173), nested inside
+                // the guard this branch is about to add anyway. One guard, and it is this one.
+                return Guarded(AroundItsNull(srcType, tgtType, place, req, diagnostics),
+                    ResolveProjectionExpr(srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), liftedUnderlying, place, req, diagnostics));
+            }
+
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
             if (srcType.TypeKind == TypeKind.Enum && tgtType.TypeKind == TypeKind.Enum && req.EnumPolicy.Strategy == EnumStrategy.ByValue)
             {
-                var tgtFqn = TypeNames.Identity(tgtType);
-                return $"({tgtFqn}){place.Source}";
+                return $"({TypeNames.Emitted(tgtType)}){place.Source}";
             }
 
             // ── C6: enum↔integral inline cast (SQL-translatable as a direct cast) ──
@@ -1414,8 +1495,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // Width-safety check on the enum's underlying integral type.
                 if (EnumFitsIntegral(srcType, tgtType))
                 {
-                    var tgtFqn = TypeNames.Identity(tgtType);
-                    return $"({tgtFqn}){place.Source}";
+                    return $"({TypeNames.Emitted(tgtType)}){place.Source}";
                 }
 
                 // Narrowing / lossy (e.g. enum:long→int, or unsigned-underlying enum:uint→int) — the source
@@ -1432,8 +1512,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // integral→enum: safe when source integral width ≤ enum underlying width.
                 if (IntegralFitsEnum(srcType, tgtType))
                 {
-                    var tgtFqn = TypeNames.Identity(tgtType);
-                    return $"({tgtFqn}){place.Source}";
+                    return $"({TypeNames.Emitted(tgtType)}){place.Source}";
                 }
 
                 // Narrowing / lossy (e.g. long→enum:int, or int→enum:uint sign change) — the source does not
@@ -1446,7 +1525,8 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // ── UNSAFE: enum by-name (enumPolicy == ByName, different enum types) ──
-            if ((srcType.TypeKind == TypeKind.Enum || tgtType.TypeKind == TypeKind.Enum) && req.EnumPolicy.Strategy == EnumStrategy.ByName)
+            // One enum that may be missing on the side of the source has no name to look for, only a null (asked about below).
+            if ((srcType.TypeKind == TypeKind.Enum || tgtType.TypeKind == TypeKind.Enum) && !SymbolEqualityComparer.Default.Equals(Unwrapped(srcType), tgtType) && req.EnumPolicy.Strategy == EnumStrategy.ByName)
             {
                 EmitDwarf028(diagnostics,
                     req.Location,
@@ -1504,91 +1584,13 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // ── Nullable-value source T? → a target that CAN hold null, or one that cannot ───────────────────────
-            // C5: emit a null-preserving HasValue ternary (SQL-translatable) instead of .Value, which
-            // throws on null.
-            //
-            // The gate asks TryGetNullableCapableTarget — CAN the destination store the null? — not
-            // IsNullableValue, which asks the destination's KIND. Asking the kind is what made `S1? M` →
-            // `D1? M` project when D1 happened to be a struct and be REFUSED with DWARF028 when D1 was a class
-            // or a record, while .Map on the same mapper lifted all of them (TASKS.md I14; the runtime half of
-            // the same confusion is I7). One question, one answer, at both endpoints.
+            // The null is asked about first: where it is refused, nothing is said of the value.
             if (IsNullableValue(srcType, out var srcUnderlying))
             {
-                if (TryGetNullableCapableTarget(tgtType, out var tgtUnderlying))
-                {
-                    // int?→long?: null-preserving ternary: __s.X.HasValue ? (long?)__s.X.Value : null
-                    var innerExpr = ResolveProjectionExpr(srcUnderlying, tgtUnderlying, place with { Source = place.Source + ".Value" }, req, diagnostics);
-                    if (innerExpr is null)
-                    {
-                        return null;
-                    }
-
-                    // The cast is carried ONLY for a Nullable<U> target, where the two arms (U and the null
-                    // literal) have no best common type and CS0173 would follow. For a nullable-ANNOTATED
-                    // REFERENCE target the inner expression already has the target's own type and the null
-                    // literal converts to it, so the conditional's natural type IS the target — the same shape
-                    // ResolveProjectionNestedObjectExpr has always emitted for a nullable reference source.
-                    if (IsNullableValue(tgtType, out _))
-                    {
-                        var tgtNullableFqn = TypeNames.Identity(tgtType);
-                        return $"{place.Source}.HasValue ? ({tgtNullableFqn}){innerExpr} : null";
-                    }
-
-                    return $"{place.Source}.HasValue ? {innerExpr} : null";
-                }
-
-                // int?→long (non-nullable target): REFUSED. This link needs a null decision, and NullStrategy —
-                // the option that makes it — never reaches the projection engine, so the emitted `.Value` ignored
-                // it: a mapper configured NullStrategy.SetDefault returned 0 from .Map and threw
-                // InvalidOperationException from .Project for the same input. Emitting `.Value` also pushes the
-                // failure to runtime inside a provider-translated query, where NULL semantics are the provider's,
-                // not ours. Refusing at build time keeps the null decision explicit and the two paths honest.
-                // Deliberately annotation-strict on the reference side, exactly as TryGetNullableCapableTarget
-                // is for .Map: an un-annotated (or oblivious) reference target is a promise that it holds no
-                // null, so the documented NullStrategy contract keeps governing it — and NullStrategy is the
-                // one thing this endpoint cannot express.
-                EmitDwarf028(diagnostics,
-                    req.Location,
-                    place.Member,
-                    "a nullable source mapped to a target that cannot hold null needs a null decision, and " + "NullStrategy is not translatable in projection; make the target nullable, or map this " + "member at runtime");
-                return null;
-            }
-
-            // Reference source into a Nullable<U> target — the re-kinded pair, the other way round.
-            // `S1? M` → `D1? M` where S1 is a class and D1 a struct. Nothing above catches it: Nullable<D1> is
-            // excluded from IsMappableObjectPair by name, so the nested-object branch declines and the pair fell
-            // through to "no translatable conversion found" — while .Map lifts it (I7's reverse genre, the
-            // NullableProjectRef handling). The lift is a CALL-SITE question at both endpoints, because a
-            // value-typed inner expression has no way to answer null; here the call site is this ternary.
-            if (srcType.IsReferenceType && IsNullableValue(tgtType, out var refTgtUnderlying))
-            {
-                // The annotation is STRIPPED for the recursion on purpose. The inner question is only "how does
-                // an S1 become a D1", and the nested-object resolver adds its OWN null guard for a nullable
-                // reference source — which, with a VALUE-type target below it, would produce
-                // `x == null ? null : new D1 { … }`: two arms with no best common type (CS0173), nested inside
-                // the guard this branch is about to add anyway. One guard, and it is this one.
-                var refInnerExpr = ResolveProjectionExpr(
-                    srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
-                    refTgtUnderlying,
-                    place,
-                    req,
-                    diagnostics);
-                if (refInnerExpr is null)
-                {
-                    return null;
-                }
-
-                // A non-nullable-annotated source cannot be null, so it needs no guard — only the widening to
-                // Nullable<U>, which is implicit. Guarding it would be the false-CS8601 shape
-                // ProjectionSourceMayBeNull exists to avoid.
-                if (!ProjectionSourceMayBeNull(srcType))
-                {
-                    return refInnerExpr;
-                }
-
-                // The cast is required here: null and U have no best common type (CS0173).
-                var refTgtNullableFqn = TypeNames.Identity(tgtType);
-                return $"{NullGuardOperand(place.Source, srcType)} == null ? null : ({refTgtNullableFqn})({refInnerExpr})";
+                TryGetNullableCapableTarget(tgtType, out var tgtUnderlying);
+                return AroundItsNull(srcType, tgtType, place, req, diagnostics) is { } guard
+                    ? Guarded(guard, ResolveProjectionExpr(srcUnderlying, tgtUnderlying, place with { Source = place.Source + ".Value" }, req, diagnostics))
+                    : null;
             }
 
             // ── Fallback: no translatable conversion found ────────────────────────
@@ -1843,7 +1845,109 @@ namespace DwarfMapper.Generator.Pipeline
             diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.NullableRefSourceToNonNullableTarget,
                 req.Location,
                 place.Read is { } read ? NullSourceLabel(read) : NullSourceLabel(place.Member, NullSourceKind.CollectionElement),
-                MemberName: place.Depth == 0 ? place.Member : null));
+                MemberName: place is { Read: not null, Depth: 0 } ? place.Member : null));
+        }
+
+        /// <summary>
+        ///     What to write around the expression for a value that is there, for a null to stay one where the value can be missing: in front of it and
+        ///     behind it, both empty where it cannot. <see langword="null" /> where the target has no place for the null, which is reported then.
+        /// </summary>
+        /// <param name="source">The type of the value.</param>
+        /// <param name="target">What it becomes.</param>
+        /// <param name="place">Where it stands.</param>
+        /// <param name="req">Where to report.</param>
+        /// <param name="diagnostics">What is reported.</param>
+        private static (string Before, string After)? AroundItsNull(
+            ITypeSymbol source,
+            ITypeSymbol target,
+            ProjectionPlace place,
+            ProjectionRequest req,
+            List<DiagnosticInfo> diagnostics)
+        {
+            // C5: a null-preserving HasValue ternary (SQL-translatable) instead of .Value, which throws on null.
+            //
+            // The gate asks TryGetNullableCapableTarget — CAN the destination store the null? — not
+            // IsNullableValue, which asks the destination's KIND. Asking the kind is what made `S1? M` →
+            // `D1? M` project when D1 happened to be a struct and be REFUSED with DWARF028 when D1 was a class
+            // or a record, while .Map on the same mapper lifted all of them (TASKS.md I14; the runtime half of
+            // the same confusion is I7). One question, one answer, at both endpoints.
+            if (IsNullableValue(source, out _))
+            {
+                if (!TryGetNullableCapableTarget(target, out _))
+                {
+                    // int?→long (non-nullable target): REFUSED. This link needs a null decision, and NullStrategy —
+                    // the option that makes it — never reaches the projection engine, so the emitted `.Value` ignored
+                    // it: a mapper configured NullStrategy.SetDefault returned 0 from .Map and threw
+                    // InvalidOperationException from .Project for the same input. Emitting `.Value` also pushes the
+                    // failure to runtime inside a provider-translated query, where NULL semantics are the provider's,
+                    // not ours. Refusing at build time keeps the null decision explicit and the two paths honest.
+                    // Deliberately annotation-strict on the reference side, exactly as TryGetNullableCapableTarget
+                    // is for .Map: an un-annotated (or oblivious) reference target is a promise that it holds no
+                    // null, so the documented NullStrategy contract keeps governing it — and NullStrategy is the
+                    // one thing this endpoint cannot express.
+                    EmitDwarf028(diagnostics,
+                        req.Location,
+                        place.Member,
+                        "a nullable source mapped to a target that cannot hold null needs a null decision, and " + "NullStrategy is not translatable in projection; make the target nullable, or map this " + "member at runtime");
+                    return null;
+                }
+
+                // The cast is carried ONLY for a Nullable<U> target, where the two arms (U and the null
+                // literal) have no best common type and CS0173 would follow. For a nullable-ANNOTATED
+                // REFERENCE target the inner expression already has the target's own type and the null
+                // literal converts to it, so the conditional's natural type IS the target.
+                return ($"{place.Source}.HasValue ? " + (IsNullableValue(target, out _) ? $"({TypeNames.Emitted(target)})" : ""), " : null");
+            }
+
+            // A null-navigation ternary ONLY when the source may actually be null (nullable-
+            // annotated or nullable-oblivious). A non-nullable source needs no guard (guarding it would
+            // assign null to a non-nullable target — CS8603).
+            if (!ProjectionSourceMayBeNull(source))
+            {
+                return ("", "");
+            }
+
+            var whenMissing = $"{NullGuardOperand(place.Source, source)} == null ? null";
+            if (IsNullableValue(target, out _))
+            {
+                // The cast is required here: null and U have no best common type (CS0173).
+                return ($"{whenMissing} : ({TypeNames.Emitted(target)})(", ")");
+            }
+
+            // ... and only when the TARGET slot can hold the null. A VALUE-type target cannot: the two arms
+            // would be `null` and a struct, which has no best common type, and the generated file failed to
+            // compile with CS0037 — silently, because the resolver reported nothing. The same
+            // kind-instead-of-capability confusion I14/I7 name. Found by the I14
+            // sibling hunt (round 23), not by sampling: this cell is `class Src { Nested? N }` →
+            // `class Dst { NestedStruct N }`, which the type-graph generators mirror kinds across and so
+            // never build. The honest answer is the refusal a nullable-VALUE source into a null-incapable
+            // target already gets: .Map answers it by throwing per NullStrategy from inside the synthesized
+            // helper, and NullStrategy is precisely what a provider-translated expression cannot express.
+            // A nullable-ANNOTATED REFERENCE target keeps the long-standing ternary — it can hold the null.
+            if (target.IsValueType)
+            {
+                EmitDwarf028(diagnostics,
+                    req.Location,
+                    place.Member,
+                    $"a nullable source mapped to the value-type target '{TypeNames.Identity(target)}' needs a null decision, and " + "NullStrategy is not translatable in projection; make the target nullable, or map this " + "member at runtime");
+                return null;
+            }
+
+            // A null where the type forbids one is reported, as that of a text is, when the source says that it can come. One that says
+            // nothing of nulls promises nothing. Either way it is the null written here that the compiler would warn of (CS8601, CS8603, CS8604),
+            // in a file that nobody can edit.
+            if (NullRefIntoNonNullableRef(source, target))
+            {
+                ReportForbiddenNull(place, req, diagnostics);
+            }
+
+            return ($"{whenMissing}{(target.NullableAnnotation == NullableAnnotation.NotAnnotated ? "!" : "")} : ", "");
+        }
+
+        /// <summary>The expression for a value that is there with what <see cref="AroundItsNull" /> puts around it, or none when either was refused.</summary>
+        private static string? Guarded((string Before, string After)? guard, string? value)
+        {
+            return guard is { } around && value is not null ? around.Before + value + around.After : null;
         }
 
         /// <summary>
@@ -1934,11 +2038,11 @@ namespace DwarfMapper.Generator.Pipeline
                 var made = ResolveProjectionNestedObjectExpr(
                     (INamedTypeSymbol)source.WithNullableAnnotation(srcType.NullableAnnotation),
                     (INamedTypeSymbol)target.WithNullableAnnotation(tgtType.NullableAnnotation),
-                    place with { Source = $"(({TypeNames.Identity(source)}){place.Source}!)" },
+                    place with { Source = $"(({TypeNames.Emitted(source)}){place.Source}!)" },
                     req,
                     diagnostics);
                 return made is { } narrower && !SymbolEqualityComparer.Default.Equals(target, tgtType)
-                    ? $"({TypeNames.Identity(tgtType)}{(ProjectionSourceMayBeNull(srcType) && tgtType.NullableAnnotation != NullableAnnotation.NotAnnotated ? "?" : "")})({narrower})"
+                    ? $"({TypeNames.Emitted(tgtType)}{(ProjectionSourceMayBeNull(srcType) && tgtType.NullableAnnotation != NullableAnnotation.NotAnnotated ? "?" : "")})({narrower})"
                     : made;
             }
 
@@ -1974,7 +2078,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var query = queries.FirstOrDefault();
             var map = maps.FirstOrDefault();
-            var skipsNulls = (query is null ? null : ReadMapNullSkip(query.GetAttributes())) ?? ResolveNullSkip(req.Decls.PairNullSkips, map, srcType, tgtType, req.SkipsNulls);
+            var skipsNulls = ResolveNullSkipInAQuery(req.Decls, query, map, srcType, tgtType, req.SkipsNulls);
 
             req.Pairs[pair] = true;
             var start = diagnostics.Count;
@@ -1998,55 +2102,24 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            var tgtFqn = TypeNames.Identity(tgtType);
-
-            // The constructor's call, or `new T`, and what is assigned beside it.
-            var call = members.Count > 0 && members[0].TargetName.Length == 0 ? members[0].InlineExpr : null;
-            var assigned = string.Join(", ", members.Where(m => m.TargetName.Length > 0).Select(m => $"{m.EmitTargetName} = {m.InlineExpr}"));
-            var innerBodyExpr = call is null ? $"new {tgtFqn} {{ {assigned} }}" : assigned.Length == 0 ? call : $"{call} {{ {assigned} }}";
-
-            // Wrap with a null-navigation ternary ONLY when the source may actually be null (nullable-
-            // annotated or nullable-oblivious). A non-nullable source needs no guard (guarding it would
-            // assign null to a non-nullable target — CS8603).
-            if (ProjectionSourceMayBeNull(srcType))
-            {
-                // ... and only when the TARGET slot can hold the null. A VALUE-type target cannot: the two arms
-                // would be `null` and a struct, which has no best common type, and the generated file failed to
-                // compile with CS0037 — silently, because the resolver reported nothing. The same
-                // kind-instead-of-capability confusion I14/I7 name, one function further down. Found by the I14
-                // sibling hunt (round 23), not by sampling: this cell is `class Src { Nested? N }` →
-                // `class Dst { NestedStruct N }`, which the type-graph generators mirror kinds across and so
-                // never build. The honest answer is the refusal a nullable-VALUE source into a null-incapable
-                // target already gets: .Map answers it by throwing per NullStrategy from inside the synthesized
-                // helper, and NullStrategy is precisely what a provider-translated expression cannot express.
-                // A nullable-ANNOTATED REFERENCE target keeps the long-standing ternary — it can hold the null.
-                if (tgtType.IsValueType)
-                {
-                    EmitDwarf028(diagnostics,
-                        req.Location,
-                        place.Member,
-                        $"a nullable source mapped to the value-type target '{tgtFqn}' needs a null decision, and " + "NullStrategy is not translatable in projection; make the target nullable, or map this " + "member at runtime");
-                    return null;
-                }
-
-                // A null where the type forbids one is reported, as that of a text is, when the source says that it can come. One that says
-                // nothing of nulls promises nothing. Either way it is the null written here that the compiler would warn of (CS8601, CS8603, CS8604),
-                // in a file that nobody can edit.
-                if (NullRefIntoNonNullableRef(srcType, tgtType))
-                {
-                    ReportForbiddenNull(place, req, diagnostics);
-                }
-
-                return $"{NullGuardOperand(place.Source, srcType)} == null ? null{(tgtType.NullableAnnotation == NullableAnnotation.NotAnnotated ? "!" : "")} : {innerBodyExpr}";
-            }
-
-            return innerBodyExpr;
+            return Guarded(AroundItsNull(srcType, tgtType, place, req, diagnostics), ObjectOf(tgtType, members));
 
             static string Named(ITypeSymbol source, ITypeSymbol target)
             {
                 var (from, to) = TypeNames.PairInAMessage(source, target);
                 return $"'{from}' to '{to}'";
             }
+        }
+
+        /// <summary>
+        ///     A new object of the <paramref name="type" /> with what its <paramref name="members" /> are given: the constructor's call, or
+        ///     <c>new T</c>, and what is assigned beside it.
+        /// </summary>
+        private static string ObjectOf(INamedTypeSymbol type, List<ProjectionMemberMap> members)
+        {
+            var call = members.Count > 0 && members[0].TargetName.Length == 0 ? members[0].InlineExpr : null;
+            var assigned = string.Join(", ", members.Where(m => m.TargetName.Length > 0).Select(m => $"{m.EmitTargetName} = {m.InlineExpr}"));
+            return call is null ? $"new {TypeNames.Emitted(type)} {{ {assigned} }}" : assigned.Length == 0 ? call : $"{call} {{ {assigned} }}";
         }
 
         /// <summary>
@@ -2183,7 +2256,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return $"new {TypeNames.Identity(ctor.ContainingType)}({string.Join(", ", argParts)})";
+            return $"new {TypeNames.Emitted(ctor.ContainingType)}({string.Join(", ", argParts)})";
         }
 
         /// <summary>

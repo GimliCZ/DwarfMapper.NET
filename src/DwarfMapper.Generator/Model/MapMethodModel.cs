@@ -46,7 +46,7 @@ namespace DwarfMapper.Generator.Model
     ///     For projection methods (<see cref="IsProjection"/> = true), the inline expression
     ///     fragments for each member (nested new / Select / ctor / direct assign).
     ///     When the FIRST entry has an empty <see cref="ProjectionMemberMap.TargetName"/>, its
-    ///     <see cref="ProjectionMemberMap.InlineExpr"/> is a <c>new T(…)</c> constructor call and any entries
+    ///     <see cref="ProjectionMemberMap.InlineExpr"/> is the whole row, or a <c>new T(…)</c> constructor call and any entries
     ///     after it are members the constructor did not take, emitted as an object initializer on top of it.
     ///     Otherwise every entry is a member-init binding.
     ///     Empty for non-projection methods.
@@ -241,7 +241,7 @@ namespace DwarfMapper.Generator.Model
     /// </param>
     /// <param name="ProjectionSourceElementFullName">
     ///     The SOURCE element type of an <see cref="IsProjection" /> method (<c>S</c> of <c>IQueryable&lt;S&gt;</c>),
-    ///     fully qualified. It types the static <c>Expression&lt;Func&lt;S, D&gt;&gt;</c> field the tree is hoisted
+    ///     fully qualified, annotations included. It types the static <c>Expression&lt;Func&lt;S, D&gt;&gt;</c> field the tree is hoisted
     ///     into (round 31 T10) — a field initializer has no <c>Queryable.Select</c> call to infer the lambda from.
     ///     Empty for every other method shape.
     /// </param>
