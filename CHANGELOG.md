@@ -870,6 +870,9 @@ section must stay under 125,000 characters.
 - **A path into an object that C# lets be set only while it is built is an error, `DWARF045`.** `[MapProperty("Town",
   "Address.City")]` on a record, or where `Address`, `City` or another member of the address is `init`-only or `required`,
   gave a generated file that did not compile (CS8852, CS9035). The report writes the directive down that works.
+- **`DWARF046` warns where a path could be written into the source and the map cannot see it.** A factory can put an object of
+  the source into the member, and so can a constructor with what it is given for a parameter that no member goes by. The path
+  then changed the source, without a word. The map does what it did; the report says how to be on the safe side.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

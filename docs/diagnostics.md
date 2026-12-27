@@ -609,6 +609,11 @@ A constructor that sets the member can be given the source's own object as well,
 `To(Place address)` takes the source's `Address`. **Fix:** give the parameter an object of its own,
 `[MapProperty("Address", "address", Use = nameof(Copy))]`. The report writes the directive down.
 
+It is a **warning** where the map cannot see whose object it is: a factory (`[MapConstructor]`) builds the target and the source
+has an object that fits, or a constructor is given one for a parameter that no member goes by (`To(Place home)`). **Fix:** set in
+the factory what the paths are for and leave them out, or give the parameter an object of its own. Mapping the member whole
+behind the path, with a converter, does it in both cases.
+
 ## dwarf047
 **Additional mapping parameter is unused** · Info
 

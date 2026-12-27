@@ -590,10 +590,13 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             foreach (var into in writtenInto)
+            {
+                acc.Diagnostics.AddRange(CouldBeWrittenIntoTheSource(req, lookups, into));
                 if (RestThatIsNotMapped(req, lookups, into) is { } rest)
                 {
                     acc.Diagnostics.Add(rest);
                 }
+            }
         }
 
         /// <summary>

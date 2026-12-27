@@ -94,7 +94,7 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>The method that maps the pair, or <see langword="null" /> where only the class speaks of it.</summary>
             public IMethodSymbol? Map { get; init; }
 
-            /// <summary>The members that hold an object of the source once the target is built.</summary>
+            /// <summary>The objects of the source that the constructor is given.</summary>
             public IReadOnlyList<HandedOver> OfTheSource { get; init; } = [];
 
             /// <summary>Where a directive about one of the members is written.</summary>
@@ -121,19 +121,20 @@ namespace DwarfMapper.Generator.Pipeline
             }
         }
 
-        /// <summary>A member for which a constructor is given an object of the source as it is.</summary>
-        /// <param name="Member">The member that the parameter sets.</param>
+        /// <summary>An object of the source that a constructor is given as it is.</summary>
+        /// <param name="Member">The member that the parameter sets, or <see langword="null" /> where no member goes by its name.</param>
         /// <param name="Parameter">The parameter.</param>
+        /// <param name="Type">The type of the parameter.</param>
         /// <param name="Source">The member of the source, or the path to it, that the object is read from.</param>
         /// <param name="ByName">Whether no directive gives it to the parameter: their names agree.</param>
-        private sealed record HandedOver(string Member, string Parameter, string Source, bool ByName);
+        private sealed record HandedOver(string? Member, string Parameter, ITypeSymbol Type, string Source, bool ByName);
 
         /// <summary>What building the target does to its members. The passes over the members leave them to it.</summary>
         /// <param name="Names">What the parameters of a constructor go by, or the members that a factory owns.</param>
         /// <param name="MustInitialize">Of these, what the object initializer sets all the same (<see cref="ComputeRequiredMustInitialize" />).</param>
         private sealed record SetWhileBuilding(HashSet<string> Names, HashSet<string> MustInitialize)
         {
-            /// <summary>The members for which a constructor is given an object of the source.</summary>
+            /// <summary>The objects of the source that a constructor is given.</summary>
             public IReadOnlyList<HandedOver> OfTheSource { get; private init; } = [];
 
             /// <summary>By a constructor without parameters.</summary>
@@ -152,11 +153,11 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var parameter in ctor.Parameters)
                 {
                     // Nothing converts what is read from the source, so the member holds that very object.
-                    if (arguments.FirstOrDefault(a => StringComparer.Ordinal.Equals(a.TargetName, parameter.Name)) is { ConverterMethod: null, SourceName: { Length: > 0 } source } &&
-                        directives.MemberSetBy(parameter) is { } member)
+                    if (arguments.FirstOrDefault(a => StringComparer.Ordinal.Equals(a.TargetName, parameter.Name)) is { ConverterMethod: null, SourceName: { Length: > 0 } source })
                     {
-                        ofTheSource.Add(new HandedOver(member,
+                        ofTheSource.Add(new HandedOver(directives.MemberSetBy(parameter),
                             parameter.Name,
+                            parameter.Type,
                             source,
                             !directives.Maps.Any(map => SymbolEqualityComparer.Default.Equals(directives.ParameterNamed(ctor, map.Target), parameter))));
                     }

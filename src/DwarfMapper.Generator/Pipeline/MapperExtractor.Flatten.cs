@@ -450,6 +450,42 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     DWARF046 as a warning for the member <paramref name="into" /> that paths lead into, when an object of the source can be in it and the
+        ///     map cannot see that: a factory puts there what it likes, and so does a constructor with what it is given for a parameter that no
+        ///     member goes by.
+        /// </summary>
+        private static IEnumerable<DiagnosticInfo> CouldBeWrittenIntoTheSource(MemberRequest req, MemberLookups lookups, string into)
+        {
+            // Mapped whole behind the path, the member has another object by the time the path is written.
+            if (req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into)))
+            {
+                yield break;
+            }
+
+            var root = lookups.WritableByName[into];
+            var said = $"the paths into '{into}' are written into the object that the ";
+            var objects = string.Join("' or '", MemberFacts.Readable(req.SourceType, req.Compilation, req.Options.AllowNonPublic)
+                .Where(member => HasImplicitConversion(req.Compilation, member.Type, root))
+                .Select(member => member.Name));
+            if (req.BuiltByFactory && objects.Length > 0)
+            {
+                yield return MightWrite($"{said}factory puts there, and that could be the source's own '{objects}'; set in the factory what they are for, and leave them out");
+            }
+
+            foreach (var given in req.OfTheSource.Where(given => given.Member is null && HasImplicitConversion(req.Compilation, given.Type, root)))
+            {
+                var home = HomeOfThePathsInto(req, into);
+                yield return MightWrite($"{said}constructor puts there, and the source's own '{given.Source}' is what it takes for its parameter '{given.Parameter}'; " +
+                                        $"give it an object of its own with a converter: {home.Convert(given.Source, given.Parameter)}{home.Place}");
+            }
+
+            DiagnosticInfo MightWrite(string message)
+            {
+                return new DiagnosticInfo(DiagnosticDescriptors.UnflattenConflict, req.Location, message, DiagnosticSeverity.Warning);
+            }
+        }
+
+        /// <summary>
         ///     A path into a member that is assigned the source's own object (DWARF046): what the path writes would be written into the
         ///     source. Into an object that the map makes for the member it is followed.
         /// </summary>

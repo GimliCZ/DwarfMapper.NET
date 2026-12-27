@@ -411,6 +411,70 @@ namespace DwarfMapper.Generator.Tests
                 """)), StringComparison.Ordinal);
         }
 
+        /// <summary>
+        ///     What a constructor does with an object for a parameter that no member goes by cannot be seen, and the object is the source's own. With one
+        ///     of its own, as advised, the source keeps what it holds.
+        /// </summary>
+        [Theory]
+        [InlineData("by its name", "public partial class M { GIVEN public partial Rest Map(From f); ", "", "[MapProperty(", "")]
+        [InlineData("by a directive", "public partial class M { GIVEN public partial Rest Map(From f); ", "[MapProperty(\"Home\", \"home\")]", "[MapProperty(", "")]
+        [InlineData("a generated pair", "[GenerateMap<From, Rest>] GIVEN public partial class M { ", "", "[MapProperty<From, Rest>(", ", on the mapper class")]
+        public void What_a_constructor_does_with_the_object_it_is_given_cannot_be_seen(string what, string mapper, string given, string form, string place)
+        {
+            ArgumentNullException.ThrowIfNull(mapper);
+            string With(string beside) => Types + "public class Rest { public Rest(Place home) { Address = home; } public Place Address { get; set; } }\n[DwarfMapper] [MapIgnoreSource(\"Address\")] " +
+                                          mapper.Replace("GIVEN", form + "\"Town\", \"Address.City\")] " + beside, StringComparison.Ordinal) + Own + " }\n" + Reading("m.Map(f)");
+
+            var advised = form + "\"Home\", \"home\", Use = …)]";
+            Assert.Equal((what, "DWARF046: the paths into 'Address' are written into the object that the constructor puts there, and the source's own 'Home' is what it takes for its parameter 'home'; " +
+                                $"give it an object of its own with a converter: {advised}{place}"), (what, Assert.Single(Warnings(With(given)))));
+            Assert.Equal((what, ""), (what, string.Join("; ", Warnings(With(Followed(advised))))));
+            Assert.Equal((what, "town,z"), (what, Run(With(Followed(advised)))));
+        }
+
+        /// <summary>Nor can what a factory does. It can hand over an object of the source, where that has one that fits.</summary>
+        [Theory]
+        [InlineData("one", "public Place Home { get; set; } = new() { City = \"c\" };", "'Home'")]
+        [InlineData("one of a derived class", "public Villa Home { get; set; } = new() { City = \"c\" };", "'Home'")]
+        [InlineData("two", "public Place Home { get; set; } = new() { City = \"c\" }; public Place? Work { get; set; }", "'Home' or 'Work'")]
+        public void What_a_factory_puts_into_the_member_cannot_be_seen(string what, string objects, string named)
+        {
+            string With(string path, string made) => Types + $$"""
+                public class Owner { public string Town { get; set; } = "town"; {{objects}} }
+                public class Rest { public Place Address { get; set; } = new(); public int Number { get; set; } }
+                [DwarfMapper] [GenerateMap<Owner, Rest>] [MapConstructor<Owner, Rest>(nameof(Make))] {{path}} [MapIgnore<Rest>("Number")] public partial class M { private static Rest Make(Owner f) => new() { Address = {{made}} }; }
+                public static class Probe { public static string Run() { var f = new Owner(); return new M().Map(f).Address.City + "," + f.Home.City; } }
+                """;
+
+            const string OnTheClass = "[MapProperty<Owner, Rest>(\"Town\", \"Address.City\")]";
+            Assert.Equal((what, $"DWARF046: the paths into 'Address' are written into the object that the factory puts there, and that could be the source's own {named}; " +
+                                "set in the factory what they are for, and leave them out"),
+                (what, Assert.Single(Warnings(With(OnTheClass, "f.Home")))));
+            var followed = With("[MapIgnore<Rest>(\"Address\")]", "new() { City = f.Town }");
+            Assert.Equal((what, ""), (what, string.Join("; ", Warnings(followed))));
+            Assert.Equal((what, "town,c"), (what, Run(followed)));
+        }
+
+        /// <summary>Nothing is said where the object cannot be one of the source, or the map gives the member another one before the path is written.</summary>
+        [Theory]
+        [InlineData("a parameter for another member", "public class Rest { public Rest(Place second) { Second = second; } public Place Address { get; set; } = new(); public Place Second { get; } }", "", "")]
+        [InlineData("a parameter of another type", "public class Rest { public Rest(PlaceDto home) { Kept = home.Zip; } public Place Address { get; set; } = new(); public string Kept; }", "", "")]
+        [InlineData("a parameter, and the whole behind the path", "public class Rest { public Rest(Place home) { Address = home; } public Place Address { get; set; } }", "", "[MapProperty(\"Home\", \"Address\", Use = \"Own\")]")]
+        [InlineData("a factory, and the whole behind the path", "public class Rest { public Place Address { get; set; } = new(); }", "Make(Owner f) => new() { Address = f.Home };", "[MapProperty<Owner, Rest>(\"Home\", \"Address\", Use = \"Own\")]")]
+        [InlineData("a factory, and no such object", "public class Rest { public PlaceDto Address { get; set; } = new(); }", "Make(Owner f) => new();", "")]
+        public void Nothing_is_said_of_an_object_that_is_not_the_sources(string what, string type, string factory, string behind)
+        {
+            ArgumentNullException.ThrowIfNull(factory);
+            var mapper = factory.Length > 0
+                ? $"[GenerateMap<Owner, Rest>] [MapConstructor<Owner, Rest>(nameof(Make))] [MapProperty<Owner, Rest>(\"Town\", \"Address.City\")] {behind} public partial class M {{ private static Rest {factory} {Own} }}"
+                : $"[MapIgnoreSource(\"Second\")] public partial class M {{ {Path} {behind} public partial Rest Map(Owner f); {Own} }}";
+            var source = Types + type + "\npublic class Owner { public string Town { get; set; } = \"town\"; public Place Home { get; set; } = new() { City = \"c\" }; public Place Second { get; set; } = new(); " +
+                "public string Kept { get; set; } = \"\"; }\n[DwarfMapper] " + mapper +
+                "\npublic static class Probe { public static string Run() { var f = new Owner(); return new M().Map(f).Address.City + \",\" + f.Home.City; } }";
+            Assert.Equal((what, ""), (what, string.Join("; ", Warnings(source))));
+            Assert.Equal((what, "town,c"), (what, Run(source)));
+        }
+
         private static string Followed(string advised)
         {
             return advised.Replace("Use = …", "Use = \"Own\"", StringComparison.Ordinal);
