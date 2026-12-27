@@ -842,6 +842,9 @@ section must stay under 125,000 characters.
   a member go by the order of the files' names where the parts stand in several files.
 - **Two types of one name that each bring their map, `One.Order` and `Two.Order`, are reported (`DWARF057`).** Both would get
   an `OrderMapper`; the generator ended the same way, and now everything else is generated.
+- **What a `[MapTo]` lists and nothing can be made of is reported (`DWARFR01`).** An array, a pointer or a `null` among the
+  types was passed over without a word, and the names of a member, one for each type of the list, were counted without it.
+  `[MapTo(null)]` ended the generator with a warning (`CS8785`), and no map of the project was generated.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

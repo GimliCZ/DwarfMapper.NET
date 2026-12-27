@@ -339,8 +339,9 @@ namespace DwarfMapper.Generator.Tests
 
 
         /// <summary>
-        ///     As <see cref="RunMapTo" />, but also returns the generated registry extension source — needed to
-        ///     assert on what the registry DID emit (e.g. that an unassignable member is not assigned at all).
+        ///     As <see cref="RunMapTo" />, but also returns the generated registry extension sources, all of them, in the
+        ///     order they were added — needed to assert on what the registry DID emit (e.g. that an unassignable member is
+        ///     not assigned at all), and on what it did not.
         /// </summary>
         public static (ImmutableArray<Diagnostic> Diagnostics, string GeneratedSource) RunMapToWithSource(
             string source,
@@ -351,13 +352,7 @@ namespace DwarfMapper.Generator.Tests
             var driver = CSharpGeneratorDriver.Create(new MapToGenerator());
             Drive(driver, compilation, out var output, out var genDiagnostics);
 
-            var generated = output.SyntaxTrees
-                                .Where(t => t.FilePath.EndsWith(".g.cs", StringComparison.Ordinal))
-                                .Select(t => t.ToString())
-                                .FirstOrDefault() ??
-                            string.Empty;
-
-            return (genDiagnostics, generated);
+            return (genDiagnostics, string.Join("\n", output.SyntaxTrees.Where(t => t.FilePath.EndsWith(".g.cs", StringComparison.Ordinal))));
         }
 
         /// <summary>

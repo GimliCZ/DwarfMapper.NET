@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using DwarfMapper.Generator.Collections;
 using DwarfMapper.Generator.Core;
@@ -151,7 +152,7 @@ namespace DwarfMapper.Generator.Registry
             var nullAsNull = MapperExtractor.ReadNullCollections(assemblyOptions) == NullCollectionsBehavior.AsNull;
             var resolver = new Resolver(CodePlace.Beside(ctx.SemanticModel), diags, location, nullAsNull, explicitOnly);
 
-            var targets = TargetsOf(MemberDirectives.MapToOn(source));
+            var targets = TargetsOf(source);
             var targetCount = targets.Count;
 
             // Per-member directives in source order; each aligns positionally to a [MapTo] target.
@@ -174,7 +175,18 @@ namespace DwarfMapper.Generator.Registry
 
             for (var ti = 0; ti < targetCount; ti++)
             {
-                var target = targets[ti];
+                var (listed, isRefused) = targets[ti];
+                if (isRefused)
+                {
+                    continue;
+                }
+
+                if (listed is not INamedTypeSymbol target)
+                {
+                    diags.Add(new DiagnosticInfo(RegistryDiagnostics.InvalidTarget, location, listed?.ToDisplayString() ?? "null"));
+                    hasError = true;
+                    continue;
+                }
 
                 // Before every other target check: an unbound type's constructors and members describe no type that
                 // exists, so the parameterless-constructor check below used to answer for it — with the wrong reason.
@@ -260,7 +272,7 @@ namespace DwarfMapper.Generator.Registry
             // registry read the SAME resolution the facade reads is what closes that; the cost is that a library
             // shipping [MapTo] types for another assembly to consume must now say so, exactly as one shipping
             // [DwarfMapper] classes always had to.
-            var isPublic = AssemblyConfiguration.PublicExtensions(compilation) && IsAccessiblePublic(source) && targets.All(IsAccessiblePublic);
+            var isPublic = AssemblyConfiguration.PublicExtensions(compilation) && IsAccessiblePublic(source) && targets.Select(target => target.Type).OfType<INamedTypeSymbol>().All(IsAccessiblePublic);
             return new Model(
                 TypeNames.Identity(source),
                 // Carried as a bool rather than re-derived in Emit, which sees only the cache-safe model and no
@@ -602,7 +614,7 @@ namespace DwarfMapper.Generator.Registry
             /// </summary>
             public string WayToNameOneForEach(Given given)
             {
-                var listed = TargetsOf(MemberDirectives.MapToOn(Source)).Count;
+                var listed = TargetsOf(Source).Count;
                 return listed == 1 || MemberDirectives.Read(given.Symbol).Count > 1
                     ? ""
                     : "; where it is meant for another type that '" + Source.Name + "' is mapped to, " + (listed == 0 ? "list the types in a [MapTo] on '" + Source.Name + "' and " : "") +
@@ -619,25 +631,18 @@ namespace DwarfMapper.Generator.Registry
             }
         }
 
-        /// <summary>The targets of <c>[MapTo]</c> applications in declaration order: what stacked member directives go by.</summary>
-        private static List<INamedTypeSymbol> TargetsOf(IEnumerable<AttributeData> applications)
+        /// <summary>
+        ///     What the <c>[MapTo]</c> applications on <paramref name="source" /> list, in source order. Stacked directives on a member
+        ///     go by it, so each entry is there in its place, whatever can be made of it: an array, a pointer, or
+        ///     <see langword="null" /> for a <c>null</c>, in the list or instead of one, and for what the compiler refuses.
+        /// </summary>
+        private static List<(ITypeSymbol? Type, bool IsRefused)> TargetsOf(INamedTypeSymbol source)
         {
-            var targets = new List<INamedTypeSymbol>();
-            foreach (var attr in applications)
-            {
-                if (attr.ConstructorArguments.Length != 1)
-                {
-                    continue;
-                }
-
-                foreach (var tc in attr.ConstructorArguments[0].Values)
-                    if (tc.Value is INamedTypeSymbol t)
-                    {
-                        targets.Add(t);
-                    }
-            }
-
-            return targets;
+            return MemberDirectives.MapToOn(source)
+                                   .SelectMany(application => application.ConstructorArguments)
+                                   .SelectMany(list => list.IsNull ? ImmutableArray.Create(list) : list.Values)
+                                   .Select(entry => (entry.Kind == TypedConstantKind.Type ? entry.Value as ITypeSymbol : null, entry.Kind == TypedConstantKind.Error))
+                                   .ToList();
         }
 
         /// <summary>
@@ -1022,8 +1027,8 @@ namespace DwarfMapper.Generator.Registry
             /// </summary>
             private bool ReadNested(Filled place, List<Given> members)
             {
-                var listed = TargetsOf(MemberDirectives.MapToOn(place.Source));
-                var slot = listed.FindIndex(t => SymbolEqualityComparer.Default.Equals(t, place.Target));
+                var listed = TargetsOf(place.Source);
+                var slot = listed.FindIndex(t => SymbolEqualityComparer.Default.Equals(t.Type, place.Target));
                 var legible = true;
                 foreach (var (symbol, _, type) in MemberFacts.Readable(place.Source, RegistryCompilation, RegistryAllowNonPublic))
                 {
