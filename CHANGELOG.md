@@ -861,6 +861,9 @@ section must stay under 125,000 characters.
   `int`: its null threw at run time where the member could hold it, the operator was reported as an explicit one (`DWARF038`,
   an error under `ImplicitConversions = false`), and an `explicit operator int` beside it was called instead. It is the
   operator now that C# calls for the member's own type, and its null stays one.
+- **A path is written after the object it leads into, also where a condition lets that object in.** With
+  `[MapProperty("Town", "Address.City")]` beside a `[MapProperty("Home", "Address", When = …)]` or under a null skip, the town
+  was written first and the object was then replaced, so the town was gone and nothing said so.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

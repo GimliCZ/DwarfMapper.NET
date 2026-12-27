@@ -10,7 +10,8 @@ namespace DwarfMapper.Generator.Tests
 {
     /// <summary>
     ///     A path into a member, <c>[MapProperty("Town", "Address.City")]</c>, is written into the object that the map makes for the member
-    ///     (round 37). M-58: for a member that a constructor sets, the object can be the source's own.
+    ///     (round 37). M-58: for a member that a constructor sets, the object can be the source's own. M-59: the object can be one that is
+    ///     assigned only under a condition.
     /// </summary>
     public class PathsIntoMembersTests
     {
@@ -153,6 +154,59 @@ namespace DwarfMapper.Generator.Tests
                 [DwarfMapper] public partial class M { {{Path}} public partial Loose Map(Bare b); }
                 public static class Probe { public static string Run() { var a = new M().Map(new Bare()).Address!; return a.City + "," + a.Zip; } }
                 """));
+        }
+
+        /// <summary>
+        ///     The member is given an object only where a guard or the null skip lets it, and the path is written into the one that the member
+        ///     holds then. It was written before, into an object that was replaced after it, and the value was gone.
+        /// </summary>
+        [Theory]
+        [InlineData("a guard", "", ", When = nameof(IsOn)", "f.On = false")]
+        [InlineData("the null skip of the class", "SkipNullSourceMembers = true", "", "f.Maybe = null")]
+        [InlineData("the null skip of the method", "", ")] [MapNullSkip(true", "f.Maybe = null")]
+        public void A_path_is_written_after_the_object_that_a_condition_lets_in(string what, string option, string condition, string shut)
+        {
+            foreach (var mode in new[] { "", "ReferenceHandling = ReferenceHandlingStrategy.Preserve", "OnCycle = OnCycleStrategy.SetNull" })
+                foreach (var map in new[] { "public partial Kept Map(Rich f);", "public partial void Put(Rich f, Kept into);" })
+                {
+                    var options = string.Join(", ", new[] { option, mode }.Where(o => o.Length > 0));
+                    var made = map.Contains("Put", StringComparison.Ordinal) ? "var t = new Kept(); m.Put(f, t);" : "var t = m.Map(f);";
+                    Assert.Equal((what, mode, map, "town,z town,tz"), (what, mode, map, Run(Types + $$"""
+                        public class Rich { public string Town { get; set; } = "town"; public bool On { get; set; } = true; public Place? Maybe { get; set; } = new() { City = "c", Zip = "z" }; }
+                        public class Kept { public PlaceDto Address { get; set; } = new() { City = "tc", Zip = "tz" }; }
+                        [DwarfMapper({{options}})] public partial class M
+                        {
+                            {{Path}} [MapProperty("Maybe", "Address"{{condition}})] {{map}}
+                            private static bool IsOn(Rich f) => f.On;
+                        }
+                        public static class Probe
+                        {
+                            private static string Of(Rich f) { var m = new M(); {{made}} return t.Address.City + "," + t.Address.Zip; }
+                            public static string Run() { var open = Of(new Rich()); var f = new Rich(); {{shut}}; return open + " " + Of(f); }
+                        }
+                        """)));
+                }
+        }
+
+        /// <summary>So no such object may be the source's own, whatever lets it in.</summary>
+        [Theory]
+        [InlineData("", ", When = nameof(IsOn)")]
+        [InlineData("SkipNullSourceMembers = true", "")]
+        [InlineData("", ")] [MapNullSkip(true")]
+        public void An_object_of_the_source_is_refused_whatever_lets_it_in(string option, string condition)
+        {
+            foreach (var map in new[] { "public partial Kept Map(Rich f);", "public partial void Put(Rich f, Kept into);" })
+            {
+                Assert.Equal((map, TakenAsDirected), (map, Assert.Single(Errors(Types + $$"""
+                    public class Rich { public string Town { get; set; } = "town"; public bool On { get; set; } = true; public Place? Maybe { get; set; } = new(); }
+                    public class Kept { public Place Address { get; set; } = new(); }
+                    [DwarfMapper({{option}})] public partial class M
+                    {
+                        {{Path}} [MapProperty("Maybe", "Address"{{condition}})] {{map}}
+                        private static bool IsOn(Rich f) => f.On;
+                    }
+                    """))));
+            }
         }
 
         private static string Followed(string advised)

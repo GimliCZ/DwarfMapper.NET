@@ -1579,7 +1579,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Emits the unflatten members onto <paramref name="targetVar" />: each intermediate root is created once, when
-        ///     it is null, and then the dotted leaf is assigned. The first part of <see cref="EmitDeferredAssignments" />, and
+        ///     it is null, and then the dotted leaf is assigned. The last part of <see cref="EmitDeferredAssignments" />, and
         ///     the only part the [MapConstructor] branch of the default body needs. That branch writes its When and null-skip
         ///     members inline, and an unflatten member carries neither: the extractor refuses When on a dotted target
         ///     (DWARF045) and leaves it out of the null skip.
@@ -1618,9 +1618,10 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Emits the deferred (post-construction) member assignments onto <paramref name="targetVar" />:
-        ///     unflatten members (instantiate each intermediate root once, then assign the dotted leaf) and
-        ///     When-guarded members (<c>if (pred(src)) target.X = value;</c>). Shared by the normal, Preserve, and
-        ///     SetNull emit paths so every path handles Phase-4 (unflatten) and Phase-8 (When) members identically.
+        ///     When-guarded members (<c>if (pred(src)) target.X = value;</c>), null-skip members, and the unflatten members
+        ///     (instantiate each intermediate root once, then assign the dotted leaf). These come last: a guarded member can be
+        ///     the root of one, and an object assigned after the leaf took the leaf's value away (round 37, M-59). Shared by the
+        ///     normal, Preserve, SetNull and update-into emit paths, so every path writes them in one order.
         ///     <paramref name="indent" /> is the full leading whitespace for each emitted statement. The value expressions
         ///     read the method's own parameter, <c>method.EmitParameterName</c>.
         /// </summary>
@@ -1633,8 +1634,6 @@ namespace DwarfMapper.Generator.Pipeline
             string indent)
         {
             var paramName = method.EmitParameterName;
-            EmitUnflattenAssignments(sb, method, targetVar, ctxVarName, depthArg, indent);
-
             foreach (var member in method.Members)
             {
                 // A keyed member ([MapCollectionKey], update-into only) took its When predicate into the upsert itself.
@@ -1668,6 +1667,8 @@ namespace DwarfMapper.Generator.Pipeline
                 AppendValueExpression(sb, member, paramName, ctxVarName, depthArg, sourceProvenNonNull: true);
                 sb.AppendLine(";");
             }
+
+            EmitUnflattenAssignments(sb, method, targetVar, ctxVarName, depthArg, indent);
         }
 
         /// <summary>
