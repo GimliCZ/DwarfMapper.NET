@@ -75,6 +75,21 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("typeof(global::Demo.Doc), typeof(global::Demo.Other)", req, StringComparison.Ordinal);
         }
 
+        /// <summary>A record is a class, and C# takes the attribute on one. It was read on a <c>class</c> alone, and a root did not look for the pair (round 37, M-99).</summary>
+        [Theory]
+        [InlineData("class Consumer { }")]
+        [InlineData("record Consumer;")]
+        [InlineData("record class Consumer { }")]
+        public void A_use_is_declared_on_a_class_of_either_kind(string declared)
+        {
+            foreach (var use in new[] { "[UsesMap<Doc, Model>]", "[UsesMap(typeof(Doc), typeof(Model))]" })
+            {
+                var source = "using DwarfMapper;\n[assembly: DwarfMapperValidationRoot]\nnamespace Demo;\npublic class Doc { } public class Model { }\n" + use + " public " + declared;
+                Assert.Contains("DwarfRequiresMap(typeof(global::Demo.Doc), typeof(global::Demo.Model))", Requires(source), StringComparison.Ordinal);
+                GeneratorAssert.Reports(source, "DWARF061");
+            }
+        }
+
         [Fact]
         public void Non_facade_Map_call_and_object_source_are_not_detected()
         {

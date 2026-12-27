@@ -216,12 +216,12 @@ namespace DwarfMapper.Generator
 
             var classUsesMap = context.SyntaxProvider.ForAttributeWithMetadataName(
                 KnownNames.UsesMapFqn,
-                static (node, _) => node is ClassDeclarationSyntax,
+                static (node, _) => node is TypeDeclarationSyntax,
                 static (ctx, ct) => AmbientRequiresCollector.ReadClassUsesMap(ctx, ct));
 
             var classUsesMapGeneric = context.SyntaxProvider.ForAttributeWithMetadataName(
                 "DwarfMapper.UsesMapAttribute`2",
-                static (node, _) => node is ClassDeclarationSyntax,
+                static (node, _) => node is TypeDeclarationSyntax,
                 static (ctx, ct) => AmbientRequiresCollector.ReadClassUsesMap(ctx, ct));
 
             var ambientUses = facadeRequires.Collect()

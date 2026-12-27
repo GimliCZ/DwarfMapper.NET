@@ -877,6 +877,8 @@ section must stay under 125,000 characters.
 - **`DWARF046` warns where a path could be written into the source and the map cannot see it.** A factory can put an object of
   the source into the member, and so can a constructor with what it is given for a parameter that no member goes by. The path
   then changed the source, without a word. The map does what it did; the report says how to be on the safe side.
+- **`[UsesMap]` on a record is followed.** It was read on a `class` alone. On a `record` the pair was left out of what the
+  assembly asks for, so a `[DwarfMapperValidationRoot]` did not look for it, without a word.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
