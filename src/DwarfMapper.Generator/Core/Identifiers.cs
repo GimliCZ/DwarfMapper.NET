@@ -130,6 +130,15 @@ namespace DwarfMapper.Generator.Core
         }
 
         /// <summary>
+        ///     <see cref="Unescaped" /> for a dotted name, a namespace as the compiler's own format writes it: what the type is found
+        ///     by, and what a file is called. A name has no <c>@</c> but before one of its segments.
+        /// </summary>
+        public static string UnescapedPath(string path)
+        {
+            return path.Replace("@", "");
+        }
+
+        /// <summary>
         ///     The name of the method <paramref name="call" /> calls, as its symbol has it. A method of a type that hosts its
         ///     maps is called through the type (<c>global::Demo.OrderDto.@class</c>), and is looked for, and spoken of, by name.
         /// </summary>

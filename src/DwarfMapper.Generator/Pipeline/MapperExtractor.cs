@@ -164,7 +164,7 @@ namespace DwarfMapper.Generator.Pipeline
             // rather than producing an opaque downstream failure.
             if (separateEmit)
             {
-                var fqMapper = mapperNamespace.Length == 0 ? emitClassName : mapperNamespace + "." + emitClassName;
+                var fqMapper = mapperNamespace.Length == 0 ? emitClassName : Identifiers.UnescapedPath(mapperNamespace) + "." + emitClassName;
                 if (ctx.SemanticModel.Compilation.GetTypeByMetadataName(fqMapper) is not null)
                 {
                     diagnostics.Add(new DiagnosticInfo(

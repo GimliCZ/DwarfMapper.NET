@@ -70,7 +70,8 @@ namespace DwarfMapper.Generator.Model
     {
         /// <summary>
         ///     Unique per generated file. Includes the containing types: <c>Outer.M</c> and a namespace-level <c>M</c>
-        ///     are different mappers and must not collide on one hint name (AddSource throws on a duplicate).
+        ///     are different mappers and must not collide on one hint name (AddSource throws on a duplicate, and on an <c>@</c>,
+        ///     which the <see cref="Namespace" /> has before a keyword).
         /// </summary>
         public string HintName
         {
@@ -78,7 +79,7 @@ namespace DwarfMapper.Generator.Model
             {
                 var nested = string.Join(".", ContainingTypes.Select(TypeNameOf));
                 var local = string.IsNullOrEmpty(nested) ? ClassName : nested + "." + ClassName;
-                return string.IsNullOrEmpty(Namespace) ? local : $"{Namespace}.{local}";
+                return string.IsNullOrEmpty(Namespace) ? local : $"{Identifiers.UnescapedPath(Namespace)}.{local}";
             }
         }
 

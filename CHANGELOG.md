@@ -832,6 +832,9 @@ section must stay under 125,000 characters.
 - **The comparison of two structs for a block copy has a bound.** For a struct that contains itself, which is an error of
   its own (`CS0523`) and what a file holds while it is typed, the comparison had no end, and the compiler ended with it.
   Structs more than 16 levels deep in one another are mapped one by one now, as they already were where they are measured.
+- **A mapper in a namespace with a keyword in its name is generated.** For `namespace Shop.@event` the generator ended with a
+  warning (`CS8785`), and no mapper of the project was generated. A type there that brings its own map now also gets `DWARF057`
+  where the name of its mapper is taken.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
