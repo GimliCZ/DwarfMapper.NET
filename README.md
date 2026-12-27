@@ -553,7 +553,8 @@ public partial class OrderMapper
 - **Unflattening (dotted target)**: the *target* may also be a single-level dotted path —
   `[MapProperty(nameof(Src.City), "Address.City")]` assigns `City` through an intermediate `Address`, which is
   instantiated once if null (`if (t.Address is null) t.Address = new …();`). Multiple leaves into the same intermediate
-  share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
+  share one instance. The intermediate must be a **class with a public parameterless constructor**, and neither it nor its
+  member one that C# lets be set only while the object is built, as a record's is (else `DWARF045`); a
   direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
   into which the path would write; so does a constructor that is given that object. A target path deeper than one level is also `DWARF045`, and so
   is `When`, `NullSubstitute` or `StringFormat` on a dotted target.

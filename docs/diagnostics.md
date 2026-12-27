@@ -591,6 +591,12 @@ constructor), or the directive carries a `When`, a `NullSubstitute` or a `String
 **Fix:** use a single-level target path into a class with a parameterless constructor. In place of a `NullSubstitute` or a
 `StringFormat`, name a converter with `Use`.
 
+A path is written into an object that is there, or into one made with `new` where there is none. So it is an error as well
+where C# lets a member be set only while its object is built: a record's member or another `init`-only one on either side of
+the dot, a `required` member of the target that nothing else gives a value, or a `required` member inside. **Fix:** map the
+member whole, with a converter that makes the object: `[MapProperty("Town", "Address", Use = nameof(ToAddress))]`. The report
+writes the directive down.
+
 ## dwarf046
 **Conflicting [MapProperty] unflatten target** · Error
 

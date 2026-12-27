@@ -11,7 +11,7 @@ namespace DwarfMapper.Generator.Tests
     /// <summary>
     ///     A path into a member, <c>[MapProperty("Town", "Address.City")]</c>, is written into the object that the map makes for the member
     ///     (round 37). M-58: for a member that a constructor sets, the object can be the source's own. M-59: the object can be one that is
-    ///     assigned only under a condition.
+    ///     assigned only under a condition. M-57: C# lets some members be set only while their object is built.
     /// </summary>
     public class PathsIntoMembersTests
     {
@@ -207,6 +207,92 @@ namespace DwarfMapper.Generator.Tests
                     }
                     """))));
             }
+        }
+
+        /// <summary>
+        ///     The path is written into an object that is there already, and into one made by <c>new</c> where there is none. A member that C# lets be
+        ///     set only while its object is built can be on neither side of the dot. The generated file did not compile, and nothing of ours said why.
+        /// </summary>
+        [Theory]
+        [InlineData("a record", "public record To(PlaceDto Address);", "'Address' can be set only while its object is built (it is init-only)")]
+        [InlineData("an init-only member", "public class To { public PlaceDto Address { get; init; } = new(); }", "'Address' can be set only while its object is built (it is init-only)")]
+        [InlineData("one of a base class", "public class Up { public PlaceDto Address { get; init; } = new(); } public class To : Up { }", "'Address' can be set only while its object is built (it is init-only)")]
+        [InlineData("a required member", "public class To { public required PlaceDto Address { get; set; } }", "'Address' can be set only while its object is built (it is required)")]
+        [InlineData("a required field", "public class To { public required PlaceDto Address; }", "'Address' can be set only while its object is built (it is required)")]
+        [InlineData("an init-only leaf", "public class Leaf { public string City { get; init; } = \"\"; } public class To { public Leaf Address { get; set; } = new(); }", "'City' can be set only while its object is built (it is init-only)")]
+        [InlineData("a required leaf", "public class Leaf { public required string City { get; set; } } public class To { public Leaf Address { get; set; } = null!; }", "'City' can be set only while its object is built (it is required)")]
+        [InlineData("another required member beside the leaf", "public class Leaf { public string City { get; set; } = \"\"; public required string Note { get; set; } } public class To { public Leaf Address { get; set; } = null!; }", "'Note' can be set only while its object is built (it is required)")]
+        [InlineData("a required one of the base class", "public class Low { public required string Note; } public class Leaf : Low { public string City { get; set; } = \"\"; } public class To { public Leaf Address { get; set; } = null!; }", "'Note' can be set only while its object is built (it is required)")]
+        public void A_path_needs_members_that_can_be_set_afterwards(string what, string target, string why)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            var made = target.Contains("class Leaf", StringComparison.Ordinal) ? "Leaf" : "PlaceDto";
+            var note = target.Contains("Note", StringComparison.Ordinal) ? ", Note = \"\"" : "";
+            var one = $"private static {made} One(string town) => new() {{ City = town{note} }};";
+            foreach (var (onClass, onMethod, map, place) in new[]
+                     {
+                         ("", "[MapProperty(HERE)]", "public partial To Map(From f);", ""),
+                         ("[MapProperty<From, To>(HERE)]", "", "public partial To Map(From f);", ", on the mapper class"),
+                         ("[GenerateMap<From, To>] [MapProperty<From, To>(HERE)]", "", "", ", on the mapper class")
+                     })
+            {
+                var form = onClass.Length > 0 ? "[MapProperty<From, To>(" : "[MapProperty(";
+                var source = Types + target + $"\n[DwarfMapper] {onClass} public partial class M {{ {onMethod} {map} {one} }}\n" +
+                             "public static class Probe { public static string Run() => new M().Map(new From()).Address.City; }";
+                Assert.Equal((what, map, $"DWARF045: unflatten target 'Address.City' is written into an object that is there, and {why}; " +
+                                         $"map 'Address' whole instead, with a converter that makes it: {form}\"Town\", \"Address\", Use = …)]{place}"),
+                    (what, map, Assert.Single(Errors(source.Replace("HERE", "\"Town\", \"Address.City\"", StringComparison.Ordinal)))));
+                Assert.Equal((what, map, "town"), (what, map, Run(source.Replace("HERE", "\"Town\", \"Address\", Use = \"One\"", StringComparison.Ordinal))));
+            }
+        }
+
+        /// <summary>An update builds nothing, so <c>required</c> asks nothing of it, and a member that is init-only it cannot set at all.</summary>
+        [Fact]
+        public void An_update_builds_nothing()
+        {
+            Assert.Equal("town,uz", Run(Types + $$"""
+                public class To { public required PlaceDto Address { get; set; } }
+                [DwarfMapper] public partial class M { {{Path}} public partial void Put(From f, To into); }
+                public static class Probe { public static string Run() { var t = new To { Address = new() { Zip = "uz" } }; new M().Put(new From(), t); return t.Address.City + "," + t.Address.Zip; } }
+                """));
+            Assert.Equal(["DWARF045: unflatten target 'Address.City' is written into an object that is there, and 'Address' can be set only while its object is built (it is init-only); " +
+                          "an update builds none, so leave the path out"],
+                Errors(Types + $$"""
+                    public class To { public PlaceDto Address { get; init; } = new(); }
+                    [DwarfMapper] public partial class M { {{Path}} public partial void Put(From f, To into); }
+                    """));
+        }
+
+        /// <summary>Nor does a map whose factory builds the object, and there the factory is the place.</summary>
+        [Fact]
+        public void A_factory_builds_it()
+        {
+            Assert.Equal(["DWARF045: unflatten target 'Address.City' is written into an object that is there, and 'Address' can be set only while its object is built (it is init-only); " +
+                          "the factory builds it, so set the member there, and leave the path out"],
+                Errors(Types + """
+                    public class To { public PlaceDto Address { get; init; } = new(); }
+                    [DwarfMapper] [GenerateMap<From, To>] [MapConstructor<From, To>(nameof(Make))] [MapProperty<From, To>("Town", "Address.City")]
+                    public partial class M { private static To Make(From f) => new(); }
+                    """));
+        }
+
+        /// <summary>
+        ///     A <c>required</c> member is set when something else gives it its object: a directive behind the path, a constructor that says it sets
+        ///     them all, or a factory. And an object whose constructor says so can be made for the path.
+        /// </summary>
+        [Theory]
+        [InlineData("a directive", "public class To { public required PlaceDto Address { get; set; } }", "", " [MapProperty(\"Home\", \"Address\")]", "town,z")]
+        [InlineData("a constructor", "public class To { [SetsRequiredMembers] public To() { Address = new() { Zip = \"sz\" }; } public required PlaceDto Address { get; set; } }", "", "", "town,sz")]
+        [InlineData("a constructor of the object", "public class Leaf { [SetsRequiredMembers] public Leaf() { City = \"\"; } public required string City { get; set; } public string Zip { get; set; } = \"lz\"; } public class To { public Leaf Address { get; set; } = null!; }", "", "", "town,lz")]
+        [InlineData("a factory", "public class To { public required PlaceDto Address { get; set; } }", "[GenerateMap<From, To>] [MapConstructor<From, To>(nameof(Make))]", "", "town,fz")]
+        public void What_something_else_sets_is_written_into(string what, string target, string onClass, string beside, string expected)
+        {
+            ArgumentNullException.ThrowIfNull(onClass);
+            var mapper = onClass.Length > 0
+                ? $"{onClass} [MapProperty<From, To>(\"Town\", \"Address.City\")] public partial class M {{ private static To Make(From f) => new() {{ Address = new() {{ Zip = \"fz\" }} }}; }}"
+                : $"public partial class M {{ {Path}{beside} public partial To Map(From f); }}";
+            Assert.Equal((what, expected), (what, Run(Types.Replace("using System;", "using System; using System.Diagnostics.CodeAnalysis;", StringComparison.Ordinal) + target + "\n[DwarfMapper] " + mapper + "\n" +
+                "public static class Probe { public static string Run() { var t = new M().Map(new From()); return t.Address.City + \",\" + t.Address.Zip; } }")));
         }
 
         private static string Followed(string advised)

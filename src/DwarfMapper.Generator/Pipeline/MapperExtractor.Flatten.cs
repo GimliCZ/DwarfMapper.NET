@@ -333,6 +333,80 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     Where a directive for the member <paramref name="into" /> is written when paths lead into it: where they are. On the method, it would
+        ///     take the member from the class, and the paths of the class with it.
+        /// </summary>
+        private static DirectiveHome HomeOfThePathsInto(MemberRequest req, string into)
+        {
+            return req.Home with
+            {
+                IsTheMethod = req.Map is { } map && ReadExplicitMaps(map.GetAttributes()).Exists(written => written.Target.StartsWith(into + ".", StringComparison.Ordinal))
+            };
+        }
+
+        /// <summary>
+        ///     Why a <paramref name="path" /> is not written into the object that the map finds in the member it leads into, which is a
+        ///     <paramref name="root" />, or <see langword="null" /> when it is.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37. M-57 (DWARF045): C# lets one of the members be set only while its object is built, and the generated file did not compile.
+        ///     M-58 (DWARF046): a constructor sets the member, and was given the source's own object.
+        /// </remarks>
+        private static DiagnosticInfo? WhyNotWrittenInto(MemberRequest req, (string Source, string Target) path, INamedTypeSymbol root)
+        {
+            var into = path.Target.Substring(0, path.Target.IndexOf('.'));
+            var leaf = path.Target.Substring(into.Length + 1);
+            var home = HomeOfThePathsInto(req, into);
+
+            if (IsInitOnly(req, req.TargetType, into))
+            {
+                return TooLate(into, "init-only",
+                    req.BuiltByFactory ? "the factory builds it, so set the member there, and leave the path out"
+                    : req.ConsumedCtorParams is null ? "an update builds none, so leave the path out"
+                    : GivenWhole());
+            }
+
+            // A required member has its value where a directive behind the path gives it one.
+            if (!req.BuiltByFactory && WhyOnlyInitialized(req, into) is not null && !req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into)))
+            {
+                return TooLate(into, "required", GivenWhole());
+            }
+
+            if (IsInitOnly(req, root, leaf))
+            {
+                return TooLate(leaf, "init-only", GivenWhole());
+            }
+
+            // Where the member holds no object the path makes one, and `new` sets nothing.
+            if (!IsMadeWithItsRequiredMembers(root, req.NestedRegistry.Place) &&
+                MemberFacts.Named(root, req.Compilation, req.Options.AllowNonPublic)
+                    .Where(member => IsRequiredMember(root, member.Name))
+                    .Select(member => member.Name)
+                    .OrderBy(name => name, StringComparer.Ordinal)
+                    .FirstOrDefault() is { } required)
+            {
+                return TooLate(required, "required", GivenWhole());
+            }
+
+            return req.OfTheSource.FirstOrDefault(o => StringComparer.Ordinal.Equals(o.Member, into)) is not { } own ? null
+                : own.ByName ? PathIntoTheSource(path.Target, own, home, req.Location)
+                : PathIntoTheSource(path.Target, into, req.Location);
+
+            string GivenWhole()
+            {
+                return $"map '{into}' whole instead, with a converter that makes it: {home.Convert(path.Source, into)}{home.Place}";
+            }
+
+            DiagnosticInfo TooLate(string member, string how, string wayOut)
+            {
+                return new DiagnosticInfo(DiagnosticDescriptors.UnflattenInvalid,
+                    req.Location,
+                    $"unflatten target '{path.Target}' is written into an object that is there, and '{member}' can be set only while its object is built " +
+                    $"(it is {how}); {wayOut}");
+            }
+        }
+
+        /// <summary>
         ///     A path into a member that is assigned the source's own object (DWARF046): what the path writes would be written into the
         ///     source. Into an object that the map makes for the member it is followed.
         /// </summary>

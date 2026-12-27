@@ -1367,13 +1367,19 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            if (MemberFacts.Writable(req.TargetType, req.Compilation, req.Options.AllowNonPublic)
-                .Any(m => StringComparer.Ordinal.Equals(m.Name, target) && m.Symbol is IPropertySymbol { SetMethod.IsInitOnly: true }))
+            if (IsInitOnly(req, req.TargetType, target))
             {
                 return "it is init-only";
             }
 
             return !req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target) ? "it is required" : null;
+        }
+
+        /// <summary>Whether the writable member <paramref name="name" /> of <paramref name="type" /> is a property with an <c>init</c> accessor.</summary>
+        private static bool IsInitOnly(MemberRequest req, INamedTypeSymbol type, string name)
+        {
+            return MemberFacts.Writable(type, req.Compilation, req.Options.AllowNonPublic)
+                .Any(m => StringComparer.Ordinal.Equals(m.Name, name) && m.Symbol is IPropertySymbol { SetMethod.IsInitOnly: true });
         }
 
         /// <summary>

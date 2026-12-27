@@ -864,6 +864,9 @@ section must stay under 125,000 characters.
 - **A path is written after the object it leads into, also where a condition lets that object in.** With
   `[MapProperty("Town", "Address.City")]` beside a `[MapProperty("Home", "Address", When = …)]` or under a null skip, the town
   was written first and the object was then replaced, so the town was gone and nothing said so.
+- **A path into an object that C# lets be set only while it is built is an error, `DWARF045`.** `[MapProperty("Town",
+  "Address.City")]` on a record, or where `Address`, `City` or another member of the address is `init`-only or `required`,
+  gave a generated file that did not compile (CS8852, CS9035). The report writes the directive down that works.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
