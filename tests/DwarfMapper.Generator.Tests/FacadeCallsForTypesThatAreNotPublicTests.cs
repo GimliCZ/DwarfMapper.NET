@@ -30,6 +30,8 @@ namespace DwarfMapper.Generator.Tests
                                      internal static class Den { public class Kept { public string Name { get; set; } = "n"; } }
                                      public interface INamed { string Name { get; } }
                                      internal class Derived : Open { }
+                                     internal class Further : Derived { }
+                                     internal struct Dot : INamed { public string Name { get; set; } }
                                      internal class Named : INamed { public string Name { get; set; } = "n"; }
 
                                      """;
@@ -79,6 +81,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("Map<Open, LoneDto>(new Open())", "'Open' to 'LoneDto'", "'LoneDto' is", "it")]
         [InlineData("Map<Lone, Lone>(new Lone())", "'Lone' to 'Lone'", "'Lone' is", "it")]
         [InlineData("Map<Den.Kept, OpenDto>(new Den.Kept())", "'Kept' to 'OpenDto'", "'Den' is", "it")]
+        [InlineData("Map<Dot, OpenDto>(new Dot())", "'Dot' to 'OpenDto'", "'Dot' is", "it")]
+        [InlineData("Map<Derived, LoneDto>(new Derived())", "'Derived' to 'LoneDto'", "'Derived' and 'LoneDto' are", "them")]
         [InlineData("Map<Lone[], List<LoneDto>>(new Lone[0])", "'Lone[]' to 'List<LoneDto>'", "'Lone' and 'LoneDto' are", "them")]
         [InlineData("Map<Dictionary<string, Lone>, OpenDto>(new())", "'Dictionary<string, Lone>' to 'OpenDto'", "'Lone' is", "it")]
         [InlineData("DwarfMapperFacade.Instance.Map<LoneDto>((object)new Open())", "'object' to 'LoneDto'", "'LoneDto' is", "it")]
@@ -103,6 +107,7 @@ namespace DwarfMapper.Generator.Tests
         /// </summary>
         [Theory]
         [InlineData("Derived", "Open")]
+        [InlineData("Further", "Open")]
         [InlineData("Named", "INamed")]
         public void A_map_of_a_public_base_type_can_be_asked_for(string type, string asked)
         {

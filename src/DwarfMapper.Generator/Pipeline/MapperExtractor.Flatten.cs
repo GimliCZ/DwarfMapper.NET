@@ -363,11 +363,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             var type = Unwrapped(lookups.SourceGroups[SourceGroupKey(lookups, into)].First(member => StringComparer.Ordinal.Equals(member.Name, source)).Type);
             var isItself = HasImplicitConversion(req.Compilation, type, root);
-            var isMappedByMembers = !isItself && IsMappableObjectPair(req.Compilation, type, root, true);
+            var isMappedByMembers = !isItself && req.Options.AutoNest && IsMappableObjectPair(req.Compilation, type, root);
             if (!isItself &&
                 !isMappedByMembers &&
                 req.Compilation.ClassifyConversion(type, root) is not { IsUserDefined: true } &&
-                !req.AllMethods.Any(method => HasImplicitConversion(req.Compilation, type, method.ParamType) && HasImplicitConversion(req.Compilation, method.ReturnType, root)))
+                !req.AllMethods.Concat(req.AutoCandidates).Any(method => HasImplicitConversion(req.Compilation, type, method.ParamType) && HasImplicitConversion(req.Compilation, method.ReturnType, root)))
             {
                 return null;
             }
