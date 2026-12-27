@@ -45,7 +45,7 @@ namespace DwarfMapper.Generator.Tests.Fuzzing
         [Fact]
         public void The_harness_actually_fails_when_a_generator_throws()
         {
-            // Without this control the 24 attacks below would pass even if GeneratorRunner silently
+            // Without this control the attacks below would pass even if GeneratorRunner silently
             // swallowed crashes - which is precisely the failure mode they exist to catch. Roslyn hides
             // the exception on GeneratorRunResult.Exception, so "no exception escaped RunGenerators" is
             // NOT evidence the generator survived.
@@ -185,6 +185,49 @@ namespace DwarfMapper.Generator.Tests.Fuzzing
                             public partial BDto To(B b);
                         }
                         """);
+        }
+
+        /// <summary>
+        ///     A struct that contains itself is an error of its own (CS0523), and what a file holds while somebody types. A walk over the fields of
+        ///     one has no end (round 37, C-49), and a stack that runs over cannot be caught: it ends the process of the compiler, or of the editor.
+        ///     It would end the run of these tests as well.
+        /// </summary>
+        /// <param name="source">the struct: with itself inside, an optional one, one that holds it, a larger one of itself at each level.</param>
+        /// <param name="target">the one it is mapped to.</param>
+        [Theory]
+        [InlineData("Loop", "LoopDto")]
+        [InlineData("Maybe", "MaybeDto")]
+        [InlineData("Outer", "OuterDto")]
+        [InlineData("Larger<int>", "LargerDto<int>")]
+        public void A_struct_that_contains_itself_does_not_crash(string source, string target)
+        {
+            NeverThrows($$"""
+                          using System;
+                          using System.Collections.Generic;
+                          using DwarfMapper;
+                          namespace Demo;
+                          public struct Loop { public int V { get; set; } public Loop In { get; set; } }
+                          public struct LoopDto { public int V { get; set; } public LoopDto In { get; set; } }
+                          public struct Maybe { public int V; public Maybe? In; }
+                          public struct MaybeDto { public int V; public MaybeDto? In; }
+                          public struct Outer { public int V; public Inner In; }
+                          public struct Inner { public int V; public Outer Out; }
+                          public struct OuterDto { public int V; public InnerDto In; }
+                          public struct InnerDto { public int V; public OuterDto Out; }
+                          public struct Larger<T> { public T V; public Larger<Larger<T>> In; }
+                          public struct LargerDto<T> { public T V; public LargerDto<LargerDto<T>> In; }
+                          public class Has { public {{source}}[] Named { get; set; } = null!; public Dictionary<int, {{source}}[]> ByKey { get; set; } = null!; }
+                          public class HasDto { public {{target}}[] Named { get; set; } = null!; public Dictionary<int, {{target}}[]> ByKey { get; set; } = null!; }
+                          [DwarfMapper]
+                          [MapProperty<{{source}}, {{target}}>("V", "V")]
+                          public partial class M
+                          {
+                              public partial {{target}}[] Array({{source}}[] r);
+                              public partial List<{{target}}> List(List<{{source}}> r);
+                              public partial void Span(ReadOnlySpan<{{source}}> r, Span<{{target}}> o);
+                              [Reinterpret(nameof(HasDto.Named))] public partial HasDto Object(Has r);
+                          }
+                          """);
         }
 
         [Fact]

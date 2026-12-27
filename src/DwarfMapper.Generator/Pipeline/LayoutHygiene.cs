@@ -61,13 +61,6 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public const int MinimumWastedBytes = 8;
 
-        /// <summary>
-        ///     Recursion cap for nested structs. A struct cannot legally contain itself (CS0523), but a
-        ///     generator sees code the compiler has not accepted yet, so the walk is bounded rather than
-        ///     trusting the language rule. Hitting the cap is a refusal, like every other "cannot tell" here.
-        /// </summary>
-        private const int MaxDepth = 16;
-
         private static readonly IReadOnlyList<string> NoOrder = Array.Empty<string>();
 
         /// <summary>
@@ -143,7 +136,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         // No depth guard of its own: Measure enters at 0, and every deeper call arrives through MeasureMember, which
-        // refuses past MaxDepth before it gets here.
+        // refuses past BlittableProof.MaxDepth before it gets here.
         private static Layout? MeasureStruct(ITypeSymbol type, int depth)
         {
             if (type is not INamedTypeSymbol named || named.TypeKind != TypeKind.Struct)
@@ -296,7 +289,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static (int Size, int Align)? MeasureMember(ITypeSymbol type, int depth)
         {
-            if (depth > MaxDepth)
+            if (depth > BlittableProof.MaxDepth)
             {
                 return null;
             }

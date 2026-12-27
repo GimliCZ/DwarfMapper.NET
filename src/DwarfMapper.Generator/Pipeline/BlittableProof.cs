@@ -32,6 +32,15 @@ namespace DwarfMapper.Generator.Pipeline
     /// </summary>
     internal static class BlittableProof
     {
+        /// <summary>
+        ///     How many levels down structs in structs are followed, here and where <see cref="LayoutHygiene" /> measures them. A
+        ///     struct cannot legally contain itself (CS0523), but a generator sees code the compiler has not accepted yet, and there
+        ///     such a walk has no end. To remember the types on the way would not give it one: a generic struct can hold a larger one
+        ///     of itself at each level. What stands deeper is refused, like every other "cannot tell" here, so it is mapped one
+        ///     by one.
+        /// </summary>
+        public const int MaxDepth = 16;
+
         public static bool CanReinterpret(ITypeSymbol src, ITypeSymbol dst)
         {
             // Identity is the existing Clone() memmove, not a reinterpret.
@@ -396,10 +405,15 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     True when two types are byte-identical in layout AND field-name-aligned, so a positional
-        ///     reinterpret equals DwarfMapper's name-based mapping. Recurses through nested structs.
+        ///     reinterpret equals DwarfMapper's name-based mapping. Recurses through nested structs, down to <see cref="MaxDepth" />.
         /// </summary>
-        private static bool LayoutIdentical(ITypeSymbol a, ITypeSymbol b, bool byBytesOnly = false)
+        private static bool LayoutIdentical(ITypeSymbol a, ITypeSymbol b, bool byBytesOnly = false, int depth = 0)
         {
+            if (depth > MaxDepth)
+            {
+                return false;
+            }
+
             if (SymbolEqualityComparer.Default
                 .Equals(a, b))
             {
@@ -414,11 +428,12 @@ namespace DwarfMapper.Generator.Pipeline
             // Nullable<T> is {bool hasValue; T value}, sequential, unmanaged when T is (C# 8 rule); two Nullable<T>
             // instantiations have the same layout exactly when their T's do. The metadata-struct rule below would refuse
             // it (no source to read [StructLayout] from), so it is decided here, by the proof over T — measured in
-            // Issues/round29 §10: an optional nested member keeps the root blit at 0.15x / 0.06x.
+            // Issues/round29 §10: an optional nested member keeps the root blit at 0.15x / 0.06x. It is no level of its own:
+            // only fields go a level down, and without them this ends with the type as it is written.
             if (a is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nna &&
                 b is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nnb)
             {
-                return LayoutIdentical(nna.TypeArguments[0], nnb.TypeArguments[0], byBytesOnly);
+                return LayoutIdentical(nna.TypeArguments[0], nnb.TypeArguments[0], byBytesOnly, depth);
             }
 
             if (IsPrimitive(a) || IsPrimitive(b))
@@ -493,7 +508,8 @@ namespace DwarfMapper.Generator.Pipeline
 
                 if (!LayoutIdentical(fa[i].Type,
                         fb[i].Type,
-                        byBytesOnly))
+                        byBytesOnly,
+                        depth + 1))
                 {
                     return false; // recurse: primitive same-SpecialType, identical type, or nested layout-identical struct
                 }

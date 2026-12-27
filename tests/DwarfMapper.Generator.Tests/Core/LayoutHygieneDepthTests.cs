@@ -27,8 +27,6 @@ namespace DwarfMapper.Generator.Tests.Core
     /// </summary>
     public class LayoutHygieneDepthTests
     {
-        private const int MaxDepth = 16;
-
         /// <summary>A chain <c>S0 { S1 { S2 { … } } }</c> of the requested depth, innermost holding an int.</summary>
         private static string NestedStructs(int depth)
         {
@@ -66,19 +64,17 @@ namespace DwarfMapper.Generator.Tests.Core
         }
 
         /// <summary>
-        ///     Past <c>MaxDepth</c> the walk REFUSES rather than recursing or throwing. Null is the contract —
+        ///     Past <c>BlittableProof.MaxDepth</c> the walk REFUSES rather than recursing or throwing. Null is the contract —
         ///     "anything whose width this generator may not claim" — and a refused measurement simply means no
-        ///     layout advisory, which is the safe direction.
+        ///     layout advisory, which is the safe direction. The rows stand on either side of the limit, and well past it.
         /// </summary>
-        [Fact]
-        public void A_nest_deeper_than_the_limit_refuses_instead_of_recursing()
+        [Theory]
+        [InlineData(15, true)]
+        [InlineData(16, false)]
+        [InlineData(20, false)]
+        public void A_nest_deeper_than_the_limit_refuses_instead_of_recursing(int inside, bool isMeasured)
         {
-            var deep = NestedStructs(MaxDepth + 4);
-
-            var measured = LayoutHygiene.Measure(Type(deep, "T.S0"));
-
-            Assert.True(measured is null,
-                "a nest deeper than MaxDepth must refuse; measuring it would mean the guard never fired.");
+            Assert.Equal(isMeasured, LayoutHygiene.Measure(Type(NestedStructs(inside), "T.S0")) is not null);
         }
 
         /// <summary>

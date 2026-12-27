@@ -867,6 +867,36 @@ namespace DwarfMapper.Generator.Tests
             GeneratorAssert.DoesNotReport(src, "DWARF100");
         }
 
+        /// <summary>
+        ///     How deep the proof follows structs in structs. Somewhere it has to end, for one that contains itself has no last level (round 37,
+        ///     C-49), and past that the elements are mapped one by one. Each value arrives either way.
+        /// </summary>
+        /// <param name="inside">how many structs are in one another below the first.</param>
+        /// <param name="optional">what makes each of them optional: that is no level of its own.</param>
+        /// <param name="isABlock">whether the array is copied as one block.</param>
+        [Theory]
+        [InlineData(15, "", true)]
+        [InlineData(16, "", false)]
+        [InlineData(15, "?", true)]
+        [InlineData(16, "?", false)]
+        public void Structs_in_structs_are_copied_as_a_block_down_to_the_last_level_that_is_followed(int inside, string optional, bool isABlock)
+        {
+            string Nest(string name) => string.Concat(Enumerable.Range(0, inside).Select(level => $"public struct {name}{level} {{ public {name}{level + 1}{optional} In; }}\n")) +
+                                        $"public struct {name}{inside} {{ public int V; }}\n";
+            var filled = string.Concat(Enumerable.Range(0, inside).Select(level => $"new S{level} {{ In = ")) + $"new S{inside} {{ V = 7 }}" + string.Concat(Enumerable.Repeat(" }", inside));
+            var last = string.Concat(Enumerable.Repeat(optional is "" ? ".In" : ".In!.Value", inside)) + ".V";
+            var source = $$"""
+                           using DwarfMapper;
+                           namespace Demo;
+                           {{Nest("S")}}
+                           {{Nest("D")}}
+                           [DwarfMapper] public partial class M { public partial D0[] Map(S0[] r); }
+                           public static class Probe { public static string Run() => new M().Map(new[] { new S0(), {{filled}} })[1]{{last}}.ToString(); }
+                           """;
+
+            Assert.Equal(("7", isABlock), (GeneratorTestHarness.RunProbe(source), GeneratorTestHarness.Run(source).GeneratedSource.Contains("__DwarfBlit_", StringComparison.Ordinal)));
+        }
+
         private static void AssertNoBlitHelper(Assembly asm)
         {
             var helpers = BlitHelpers(asm);

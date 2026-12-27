@@ -782,7 +782,7 @@ on each projection method as the reminder. A `list.AsQueryable()` source skips t
 
 When `TSrc[]` and `TDst[]` have **provably identical memory layout** — both unmanaged, `Sequential`, same packing and
 explicit `Size`, the same `[InlineArray]` length, every instance field in one declaration, and the same ordered field
-names/types (including nested structs and fixed-buffer lengths, recursively) — DwarfMapper skips the element loop and
+names/types (including nested structs, down to 16 levels, and fixed-buffer lengths) — DwarfMapper skips the element loop and
 reinterprets the whole block in one vectorized `MemoryMarshal.Cast` memmove. The storage need not be an array on both
 sides: `List<T>` (and the interfaces that materialise to it), `ImmutableArray<T>`, enum arrays whose conversion is a
 reinterpret, `Nullable<T>` pairs and span maps take the same copy. The proof **is** the guard: the copy

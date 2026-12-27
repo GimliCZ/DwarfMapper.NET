@@ -829,6 +829,9 @@ section must stay under 125,000 characters.
 - **A hook for any object does not refuse a query over numbers, texts or lists.** With a `[BeforeMap]` method that takes an
   `object`, a query over such rows was `DWARF028`, although no map runs a hook for them. The objects that a row holds are asked
   about each for itself.
+- **The comparison of two structs for a block copy has a bound.** For a struct that contains itself, which is an error of
+  its own (`CS0523`) and what a file holds while it is typed, the comparison had no end, and the compiler ended with it.
+  Structs more than 16 levels deep in one another are mapped one by one now, as they already were where they are measured.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
