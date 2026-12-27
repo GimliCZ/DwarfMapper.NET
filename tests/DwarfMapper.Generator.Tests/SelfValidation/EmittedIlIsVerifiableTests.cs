@@ -146,7 +146,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         {
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(),
                                                       new Registry.MapToGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var output, out _);
 
             using var fs = File.Create(path);
             var result = output.Emit(fs);

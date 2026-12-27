@@ -26,17 +26,15 @@ namespace DwarfMapper.Generator.Tests.Framework
 
             var compilation = GeneratorTestHarness.BuildCompilation("DwarfMapperRunnerAsm", source, nullable);
             var driver = CSharpGeneratorDriver.Create(generator);
-            var ranDriver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            var ranDriver = GeneratorTestHarness.Drive(driver, compilation, out _, out var diagnostics);
 
             // Take outputs from the run result (HintName + SourceText) rather than filtering
             // syntax-tree paths: Roslyn derives a tree's path from the hint name plus ".cs", not
             // ".g.cs", so any emitter whose hint name doesn't already end in ".g" was silently
-            // dropped from every golden fingerprint under the old path-filter approach. Note that
-            // RunGeneratorsAndUpdateCompilation returns the UPDATED driver (GeneratorDriver is immutable) —
-            // GetRunResult must be called on that return value, not on the pre-run "driver".
-            var result = ranDriver.GetRunResult();
-            AssertNoGeneratorCrash(result);
-            var outputs = result.Results
+            // dropped from every golden fingerprint under the old path-filter approach. Note that Drive returns the
+            // UPDATED driver (GeneratorDriver is immutable) — GetRunResult must be called on that return value, not on
+            // the pre-run "driver".
+            var outputs = ranDriver.GetRunResult().Results
                 .SelectMany(r => r.GeneratedSources)
                 .ToImmutableDictionary(
                     g => g.HintName,

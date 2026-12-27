@@ -32,8 +32,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
                 [GeneratorTestHarness.ReferenceTo(typeof(object).Assembly)],
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-            CSharpGeneratorDriver.Create(new DwarfGenerator())
-                .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), compilation, out var output, out var diagnostics);
 
             Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
             Assert.Contains(output.SyntaxTrees, t => t.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) &&

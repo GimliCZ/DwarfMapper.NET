@@ -25,7 +25,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var compilation = GeneratorTestHarness.BuildCompilation(assemblyName, source).AddReferences(extra);
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var output, out _);
             using var ms = new MemoryStream();
             var result = output.Emit(ms);
             Assert.True(result.Success,

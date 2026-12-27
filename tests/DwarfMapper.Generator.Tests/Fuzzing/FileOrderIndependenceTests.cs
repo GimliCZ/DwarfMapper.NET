@@ -78,7 +78,7 @@ namespace DwarfMapper.Generator.Tests.Fuzzing
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var output, out _);
 
             // Concatenate only the GENERATED trees, ordered by hint name so the comparison is about content
             // rather than about the order the driver happened to add them.

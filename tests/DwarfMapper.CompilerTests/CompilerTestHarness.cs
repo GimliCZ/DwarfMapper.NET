@@ -221,8 +221,16 @@ namespace DwarfMapper.CompilerTests
                 References.Value,
                 SampleOptions);
 
-            var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+            var ran = CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator())
+                .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+
+            // Roslyn keeps the exception of a generator to itself and reports a warning of its own (CS8785).
+            foreach (var result in ran.GetRunResult().Results)
+                if (result.Exception is { } ex)
+                {
+                    throw new InvalidOperationException($"Generator threw {ex.GetType().Name}: {ex.Message}", ex);
+                }
+
             return (generatorDiagnostics, (CSharpCompilation)output);
         }
 

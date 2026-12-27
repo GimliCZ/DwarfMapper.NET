@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DwarfMapper.Generator.Registry;
+using DwarfMapper.Generator.Tests.Framework;
 using DwarfMapper.Testing;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -177,6 +178,21 @@ namespace DwarfMapper.Generator.Tests
             return byName.Values.Select(p => (MetadataReference)ReferenceTo(p)).ToArray();
         }
 
+        /// <summary>
+        ///     The one place where a driver runs over a compilation: fails when a generator threw, which Roslyn turns into a warning
+        ///     and no files, and when what it wrote does not parse (<see cref="AssertGeneratedSourceParses" />).
+        /// </summary>
+        /// <returns>The driver that ran: a driver does not change, and the one handed in knows nothing of the run.</returns>
+        public static GeneratorDriver Drive(GeneratorDriver driver, Compilation compilation, out Compilation output, out ImmutableArray<Diagnostic> diagnostics)
+        {
+            ArgumentNullException.ThrowIfNull(driver);
+
+            var ran = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out diagnostics);
+            GeneratorRunner.AssertNoGeneratorCrash(ran.GetRunResult());
+            AssertGeneratedSourceParses(output);
+            return ran;
+        }
+
         public static (ImmutableArray<Diagnostic> Diagnostics, string GeneratedSource) Run(
             string source,
             NullableContextOptions nullable = NullableContextOptions.Disable,
@@ -185,8 +201,7 @@ namespace DwarfMapper.Generator.Tests
             var compilation = BuildCompilation("DwarfMapperTestAsm", source, nullable, allowUnsafe);
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var genDiagnostics);
-            AssertGeneratedSourceParses(output);
+            Drive(driver, compilation, out var output, out var genDiagnostics);
 
             return (genDiagnostics, PerMapperFile(output.SyntaxTrees));
         }
@@ -210,9 +225,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var compilation = BuildCompilation("DwarfMapperTestAsm", source, nullable);
 
-            var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator())
-                .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
-            AssertGeneratedSourceParses(output);
+            var driver = Drive(CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator()), compilation, out var output, out _);
 
             var dwarfFile = typeof(DwarfGenerator).FullName!;
             var diagnostics = driver.GetRunResult().Results
@@ -283,8 +296,7 @@ namespace DwarfMapper.Generator.Tests
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(),
                 new MapToGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var genDiagnostics);
-            AssertGeneratedSourceParses(output);
+            Drive(driver, compilation, out var output, out var genDiagnostics);
 
             var generated = string.Join("\n",
                 output.SyntaxTrees
@@ -311,8 +323,7 @@ namespace DwarfMapper.Generator.Tests
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(),
                 new MapToGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var genDiagnostics);
-            AssertGeneratedSourceParses(output);
+            Drive(driver, compilation, out var output, out var genDiagnostics);
 
             var generated = string.Join("\n",
                 output.SyntaxTrees
@@ -338,8 +349,7 @@ namespace DwarfMapper.Generator.Tests
             var compilation = BuildCompilation("DwarfMapperMapToTestAsm", source, nullable);
 
             var driver = CSharpGeneratorDriver.Create(new MapToGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var genDiagnostics);
-            AssertGeneratedSourceParses(output);
+            Drive(driver, compilation, out var output, out var genDiagnostics);
 
             var generated = output.SyntaxTrees
                                 .Where(t => t.FilePath.EndsWith(".g.cs", StringComparison.Ordinal))
@@ -364,8 +374,7 @@ namespace DwarfMapper.Generator.Tests
             var compilation = BuildCompilation(assemblyName, source, nullable);
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
-            AssertGeneratedSourceParses(output);
+            Drive(driver, compilation, out var output, out _);
 
             return output.SyntaxTrees
                        .Where(t => t.FilePath.EndsWith(hintNameSuffix, StringComparison.Ordinal))
@@ -388,8 +397,7 @@ namespace DwarfMapper.Generator.Tests
             // registry's emitted extension class is as much "generated code that must compile" as the mapper's.
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator(),
                 new MapToGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
-            AssertGeneratedSourceParses(outputCompilation);
+            Drive(driver, compilation, out var outputCompilation, out _);
 
             return ForErrorsOnly(outputCompilation).GetDiagnostics()
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -446,8 +454,7 @@ namespace DwarfMapper.Generator.Tests
             var driver = includeRegistry
                 ? CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator())
                 : CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
-            AssertGeneratedSourceParses(outputCompilation);
+            Drive(driver, compilation, out var outputCompilation, out _);
 
             return outputCompilation.GetDiagnostics()
                 .Where(d => d.Severity >= DiagnosticSeverity.Warning)
@@ -493,8 +500,8 @@ namespace DwarfMapper.Generator.Tests
         ///         for it.
         ///     </para>
         ///     <para>
-        ///         Called from every method here that drives a generator, so its reach is the whole generator-test
-        ///         corpus rather than a fixture list someone has to remember to extend.
+        ///         Called from <see cref="Drive" />, through which every test of this project runs a driver, so its reach is the
+        ///         whole generator-test corpus rather than a fixture list someone has to remember to extend.
         ///     </para>
         /// </remarks>
         public static void AssertGeneratedSourceParses(Compilation output)
@@ -599,8 +606,7 @@ namespace DwarfMapper.Generator.Tests
             var compilation = BuildCompilation("FuzzAsm_" + Guid.NewGuid().ToString("N"), source);
 
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
-            AssertGeneratedSourceParses(output);
+            Drive(driver, compilation, out var output, out var diagnostics);
             var generated = PerMapperFile(output.SyntaxTrees);
 
             using var ms = new MemoryStream();
@@ -618,8 +624,7 @@ namespace DwarfMapper.Generator.Tests
         public static (Assembly? Assembly, ImmutableArray<Diagnostic> Errors) EmitAssembly(CSharpCompilation compilation)
         {
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
-            AssertGeneratedSourceParses(outputCompilation);
+            Drive(driver, compilation, out var outputCompilation, out _);
 
             using var ms = new MemoryStream();
             var result = ForErrorsOnly(outputCompilation).Emit(ms);
@@ -642,9 +647,7 @@ namespace DwarfMapper.Generator.Tests
         /// </summary>
         public static string RunProbe(string source)
         {
-            CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator())
-                .RunGeneratorsAndUpdateCompilation(BuildCompilation("FuzzAsm_" + Guid.NewGuid().ToString("N"), source), out var output, out var diagnostics);
-            AssertGeneratedSourceParses(output);
+            Drive(CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator()), BuildCompilation("FuzzAsm_" + Guid.NewGuid().ToString("N"), source), out var output, out var diagnostics);
 
             using var ms = new MemoryStream();
             var result = ForErrorsOnly(output).Emit(ms);

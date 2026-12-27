@@ -88,8 +88,7 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         public void DWARF103s_handles_resolve_back_to_the_types_they_name()
         {
             var compilation = GeneratorTestHarness.BuildCompilation("DwarfMapperTestAsm", TransferModelWithNested);
-            CSharpGeneratorDriver.Create(new DwarfGenerator())
-                .RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), compilation, out _, out var diagnostics);
 
             var d = Assert.Single(diagnostics.Where(x => x.Id == "DWARF103"));
 

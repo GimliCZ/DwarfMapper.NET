@@ -476,7 +476,7 @@ namespace DwarfMapper.Generator.Tests
                 compilation = compilation.AddReferences(MetadataReference.CreateFromImage(libraryImage));
             }
 
-            CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator(), new MapToGenerator()), compilation, out var output, out var diagnostics);
             var reports = diagnostics.Where(d => d.Id == "DWARF089" || d.Severity == DiagnosticSeverity.Error)
                                      .Select(d => d.Id + " at " + At(d) + ": " + d.GetMessage(CultureInfo.InvariantCulture))
                                      .ToArray();

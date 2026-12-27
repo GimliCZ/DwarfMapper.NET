@@ -262,7 +262,7 @@ namespace DwarfMapper.Generator.Tests.Round31
             }
 
             var driver = CSharpGeneratorDriver.Create([new DwarfGenerator().AsSourceGenerator()], parseOptions: Interceptable);
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var output, out _);
             var interceptors = output.SyntaxTrees
                 .FirstOrDefault(t => t.FilePath.EndsWith("DwarfMapper.Interceptors.g.cs", StringComparison.Ordinal))
                 ?.ToString() ?? string.Empty;

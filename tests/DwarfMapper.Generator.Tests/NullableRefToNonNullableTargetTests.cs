@@ -44,7 +44,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var compilation = GeneratorTestHarness.BuildCompilation("NullCtxAsm", source, ctx);
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var outCompilation, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var outCompilation, out _);
 
             return outCompilation.GetDiagnostics()
                 .Where(d => d.Severity >= DiagnosticSeverity.Warning && d.Id.StartsWith("CS", StringComparison.Ordinal))

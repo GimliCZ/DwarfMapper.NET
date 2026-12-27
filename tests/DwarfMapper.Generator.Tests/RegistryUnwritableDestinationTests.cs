@@ -235,7 +235,7 @@ namespace DwarfMapper.Generator.Tests
         private static (IReadOnlyList<Diagnostic> Diagnostics, string? Answer) Execute(string source)
         {
             var compilation = GeneratorTestHarness.BuildCompilation("RegistryUnwritable_" + Guid.NewGuid().ToString("N"), source, NullableContextOptions.Enable);
-            CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new MapToGenerator()), compilation, out var output, out var diagnostics);
             using var image = new MemoryStream();
             var emitted = output.Emit(image);
             Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));

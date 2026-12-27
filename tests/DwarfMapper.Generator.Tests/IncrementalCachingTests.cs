@@ -121,7 +121,7 @@ namespace DwarfMapper.Generator.Tests
                         """;
             var compilation = GeneratorTestHarness.BuildCompilation("Prov_" + ns, src);
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var output, out _);
             using var ms = new MemoryStream();
             Assert.True(output.Emit(ms).Success);
             return MetadataReference.CreateFromImage(ms.ToArray());

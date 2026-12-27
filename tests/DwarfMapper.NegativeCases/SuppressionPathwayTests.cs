@@ -103,16 +103,7 @@ namespace DwarfMapper.NegativeCases
 
             var ran = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
 
-            // A generator that THREW reports nothing, which would make every assertion below pass for the
-            // wrong reason. Roslyn parks the exception rather than letting it escape, so it has to be read.
-            foreach (var result in ran.GetRunResult().Results)
-            {
-                if (result.Exception is { } ex)
-                {
-                    throw new InvalidOperationException(
-                        $"Generator threw {ex.GetType().Name}: {ex.Message}", ex);
-                }
-            }
+            CaseDriver.AssertNoGeneratorThrew(ran);
 
             return diagnostics;
         }

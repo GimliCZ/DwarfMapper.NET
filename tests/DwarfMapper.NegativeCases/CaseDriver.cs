@@ -83,7 +83,7 @@ namespace DwarfMapper.NegativeCases
                 parseOptions: parseOptions,
                 optionsProvider: new BuildPropertiesProvider(buildProperties));
 
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+            AssertNoGeneratorThrew(driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics));
 
             var generated = string.Join("\n\n",
                 output.SyntaxTrees
@@ -92,6 +92,20 @@ namespace DwarfMapper.NegativeCases
                     .Select(t => t.ToString()));
 
             return new Outcome(generatorDiagnostics, output.GetDiagnostics(), generated);
+        }
+
+        /// <summary>
+        ///     Fails when a generator threw: Roslyn keeps the exception to itself and reports a warning of its own (<c>CS8785</c>),
+        ///     so the generator would look like one that has nothing to say, and nothing is what a clean case expects.
+        /// </summary>
+        /// <param name="ran">The driver that came back from the run, not the one it was started on.</param>
+        internal static void AssertNoGeneratorThrew(GeneratorDriver ran)
+        {
+            foreach (var result in ran.GetRunResult().Results)
+                if (result.Exception is { } ex)
+                {
+                    throw new InvalidOperationException($"Generator threw {ex.GetType().Name}: {ex.Message}", ex);
+                }
         }
 
         /// <summary>

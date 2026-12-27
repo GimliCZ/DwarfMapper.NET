@@ -90,7 +90,7 @@ namespace DwarfMapper.Generator.Tests.Round31
 
             var driver = CSharpGeneratorDriver.Create([new DwarfGenerator().AsSourceGenerator()],
                 optionsProvider: new GlobalOptionsProvider(options));
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(driver, compilation, out _, out var diagnostics);
             return diagnostics;
         }
 

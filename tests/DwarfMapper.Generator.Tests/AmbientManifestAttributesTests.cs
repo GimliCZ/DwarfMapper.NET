@@ -177,8 +177,7 @@ namespace DwarfMapper.Generator.Tests
         public void A_generator_emitted_manifest_does_not_trip_DWARF086()
         {
             var compilation = GeneratorTestHarness.BuildCompilation("DwarfMapperTestAsm", OrdinaryMapper);
-            CSharpGeneratorDriver.Create(new DwarfGenerator())
-                .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), compilation, out var output, out _);
 
             var emitted = output.Assembly.GetAttributes()
                 .Where(a => a.AttributeClass?.Name == nameof(DwarfProvidesMapAttribute))
@@ -189,8 +188,7 @@ namespace DwarfMapper.Generator.Tests
                     a.ApplicationSyntaxReference!.SyntaxTree.FilePath,
                     StringComparison.Ordinal));
 
-            CSharpGeneratorDriver.Create(new DwarfGenerator())
-                .RunGeneratorsAndUpdateCompilation(output, out _, out var second);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), output, out _, out var second);
 
             Assert.DoesNotContain(second, x => string.Equals(x.Id, "DWARF086", StringComparison.Ordinal));
         }

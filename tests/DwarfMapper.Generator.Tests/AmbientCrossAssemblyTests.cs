@@ -33,7 +33,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var compilation = GeneratorTestHarness.BuildCompilation(assemblyName, source);
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            GeneratorTestHarness.Drive(driver, compilation, out var output, out _);
 
             using var ms = new MemoryStream();
             var result = output.Emit(ms);
@@ -48,7 +48,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var compilation = GeneratorTestHarness.BuildCompilation("AmbientRootAsm", source).AddReferences(extraRefs);
             var driver = CSharpGeneratorDriver.Create(new DwarfGenerator());
-            driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(driver, compilation, out _, out var diagnostics);
             return diagnostics;
         }
 

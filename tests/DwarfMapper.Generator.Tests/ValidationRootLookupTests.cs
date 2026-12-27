@@ -188,8 +188,7 @@ namespace DwarfMapper.Generator.Tests
 
         private static PortableExecutableReference Compile(string name, string source, params MetadataReference[] references)
         {
-            CSharpGeneratorDriver.Create(new DwarfGenerator()).RunGeneratorsAndUpdateCompilation(
-                GeneratorTestHarness.BuildCompilation(name, source).AddReferences(references), out var output, out _);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), GeneratorTestHarness.BuildCompilation(name, source).AddReferences(references), out var output, out _);
             using var stream = new MemoryStream();
             var result = output.Emit(stream);
             Assert.True(result.Success, string.Join("\n", result.Diagnostics));
@@ -198,8 +197,7 @@ namespace DwarfMapper.Generator.Tests
 
         private static (ImmutableArray<Diagnostic> Diagnostics, string Validate) Root(string source, params MetadataReference[] references)
         {
-            var driver = CSharpGeneratorDriver.Create(new DwarfGenerator()).RunGeneratorsAndUpdateCompilation(
-                GeneratorTestHarness.BuildCompilation("Root", "[assembly: DwarfMapper.DwarfMapperValidationRoot]\n" + source).AddReferences(references), out _, out var diagnostics);
+            var driver = GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), GeneratorTestHarness.BuildCompilation("Root", "[assembly: DwarfMapper.DwarfMapperValidationRoot]\n" + source).AddReferences(references), out _, out var diagnostics);
             return (diagnostics, driver.GetRunResult().Results[0].GeneratedSources.SingleOrDefault(s => s.HintName == "DwarfMapper.Validate.g.cs").SourceText?.ToString() ?? "");
         }
 

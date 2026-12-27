@@ -564,7 +564,7 @@ namespace DwarfMapper.Generator.Tests
             var source = Source(place, item, itemDto + "\n" + other + third, read);
             var compilation = GeneratorTestHarness.BuildCompilation("NestedRegistryType_" + Guid.NewGuid().ToString("N"),
                 explicitOnly ? Explicit(source) : source, NullableContextOptions.Enable);
-            CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new MapToGenerator()), compilation, out var output, out var diagnostics);
             Assert.True(diagnostics.IsEmpty, string.Join("\n", diagnostics));
             using var image = new MemoryStream();
             var emitted = output.Emit(image);

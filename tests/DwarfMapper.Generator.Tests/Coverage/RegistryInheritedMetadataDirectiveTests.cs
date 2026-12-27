@@ -31,7 +31,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
         private static (string Message, string At) Reported(string library, string consumer, string id)
         {
             var compilation = GeneratorTestHarness.BuildCompilation("RegistryInheritedMetadataDirective.Consumer", consumer, NullableContextOptions.Enable).AddReferences(Library(library));
-            CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new MapToGenerator()), compilation, out _, out var diagnostics);
 
             var report = Assert.Single(diagnostics, x => x.Id == id);
             var span = report.Location.GetLineSpan().Span;
@@ -53,7 +53,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                     """;
             var compilation = GeneratorTestHarness.BuildCompilation("RegistryInheritedMetadataDirective.Consumer", consumer).AddReferences(library);
 
-            CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new MapToGenerator()), compilation, out _, out var diagnostics);
 
             var d = Assert.Single(diagnostics, x => x.Id == "DWARFR12");
             Assert.StartsWith("[MapIgnore(\"X\")] on 'A' carries an argument the [MapTo] registry does not read", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
@@ -82,7 +82,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
                                     """;
             var compilation = GeneratorTestHarness.BuildCompilation("RegistryInheritedMetadataDirective.Consumer", consumer).AddReferences(library);
 
-            CSharpGeneratorDriver.Create(new MapToGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new MapToGenerator()), compilation, out _, out var diagnostics);
 
             var d = Assert.Single(diagnostics, x => x.Id == "DWARFR16");
             Assert.StartsWith("[MapProperty(\"…\", …)] on 'A' sets Use, which the [MapTo] registry does not read", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);

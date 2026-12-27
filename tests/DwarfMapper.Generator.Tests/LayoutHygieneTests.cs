@@ -1002,8 +1002,7 @@ namespace DwarfMapper.Generator.Tests
                     CSharpSyntaxTree.ParseText(second, path: secondPath)
                 });
 
-            CSharpGeneratorDriver.Create(new DwarfGenerator())
-                .RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(CSharpGeneratorDriver.Create(new DwarfGenerator()), compilation, out _, out var diagnostics);
 
             return diagnostics.Where(d => d.Id == "DWARF101").ToList();
         }

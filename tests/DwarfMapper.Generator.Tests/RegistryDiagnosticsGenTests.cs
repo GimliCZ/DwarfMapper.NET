@@ -873,8 +873,7 @@ namespace DwarfMapper.Generator.Tests
                 compilation = compilation.AddReferences(MetadataReference.CreateFromImage(image.ToArray()));
             }
 
-            Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new MapToGenerator())
-                                 .RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+            GeneratorTestHarness.Drive(Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new MapToGenerator()), compilation, out _, out var diagnostics);
 
             var r17 = Assert.Single(diagnostics, d => d.Id == "DWARFR17");
             Assert.Equal("[MapProperty] destination member 'Nmae' on 'Dto' does not exist or is not writable (names match " +
