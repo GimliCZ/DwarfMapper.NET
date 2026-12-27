@@ -555,7 +555,7 @@ public partial class OrderMapper
   instantiated once if null (`if (t.Address is null) t.Address = new …();`). Multiple leaves into the same intermediate
   share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
   direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
-  into which the path would write. A target path deeper than one level is also `DWARF045`, and so
+  into which the path would write; so does a constructor that is given that object. A target path deeper than one level is also `DWARF045`, and so
   is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
 - Of several methods that could convert a value the one for exactly its types goes first; two that fit equally well are
   `DWARF013`. An invalid `Use` method is `DWARF014`. If no conversion is possible at all, the build still fails: `DWARF005`,

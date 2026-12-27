@@ -339,6 +339,7 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Diagnostics.Add(KeepDefaultMatchesNothing(tgtName, NothingLeavesItUnassigned, req.Location));
                     }
 
+                    var before = acc.Result.Count;
                     ResolveUnflattenTarget(
                         req.SourceType,
                         srcName,
@@ -355,6 +356,19 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Synthesized,
                         req.NestedRegistry,
                         acc.Result);
+
+                    // Round 37 (M-58): a constructor sets the member, and was given the source's own object. Asked of a path that is one:
+                    // what is wrong with the path itself is reported alone.
+                    if (acc.Result.Count > before && req.OfTheSource.FirstOrDefault(o => StringComparer.Ordinal.Equals(o.Member, into)) is { } own)
+                    {
+                        // The way out stands where the path does. On the method, it would take the member from the class, and the path with it.
+                        var home = req.Home with
+                        {
+                            IsTheMethod = req.Map is { } map && ReadExplicitMaps(map.GetAttributes()).Exists(written => StringComparer.Ordinal.Equals(written.Target, tgtName))
+                        };
+                        acc.Diagnostics.Add(own.ByName ? PathIntoTheSource(tgtName, own, home, req.Location) : PathIntoTheSource(tgtName, into, req.Location));
+                    }
+
                     continue;
                 }
 

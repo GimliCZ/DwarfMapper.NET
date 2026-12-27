@@ -1677,16 +1677,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Resolve constructor arguments (empty set when objInitOnly).
             MemberMap[] ctorArgs;
-            HashSet<string> consumedParams;
-            // Members that are `required` AND satisfied via a ctor param but whose ctor is NOT annotated
-            // [SetsRequiredMembers]: C# requires them to ALSO be set in the object initializer (CS9035).
-            // These must NOT be excluded from the initializer even though they are in consumedParams.
-            HashSet<string> requiredMustInitialize;
+            SetWhileBuilding building;
             if (objInitOnly)
             {
                 ctorArgs = Array.Empty<MemberMap>();
-                consumedParams = new HashSet<string>(StringComparer.Ordinal);
-                requiredMustInitialize = new HashSet<string>(StringComparer.Ordinal);
+                building = SetWhileBuilding.Nothing;
             }
             else
             {
@@ -1706,10 +1701,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return;
                 }
 
-                consumedParams = ctorDirectives.NamesOf(ctor);
-                // Compute which consumed-param members are `required` and whose ctor lacks [SetsRequiredMembers].
-                // Those must still be emitted in the object initializer to satisfy the C# `required` rule.
-                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, ctorDirectives);
+                building = SetWhileBuilding.ByAConstructor(ctor, namedTargetType, ctorDirectives, ctorArgs);
             }
 
             var members = ResolveMembers(
@@ -1733,8 +1725,7 @@ namespace DwarfMapper.Generator.Pipeline
                 decls.AllMethods,
                 decls.MapperMethods,
                 acc.Synthesized,
-                consumedParams,
-                requiredMustInitialize,
+                building,
                 acc.NestedRegistry,
                 decls.ValueProviders,
                 extraParams,
@@ -2012,7 +2003,6 @@ namespace DwarfMapper.Generator.Pipeline
                     decls.AllMethods,
                     decls.MapperMethods,
                     acc.Synthesized,
-                    null,
                     null,
                     acc.NestedRegistry,
                     decls.ValueProviders,
@@ -2809,8 +2799,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 MemberMap[] genCtorArgs;
-                HashSet<string> genConsumed;
-                HashSet<string> genRequiredInit;
+                SetWhileBuilding genBuilding;
 
                 // Whether the chosen constructor already satisfies every `required` member. Tracked separately
                 // from genRequiredInit because the selected ctor is scoped to the pattern below and DWARF079 asks
@@ -2825,8 +2814,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Factory builds the object; only settable members are assigned afterward, so init-only /
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = CollectFactoryExcludedMembers(genTgtNamed, genComp, policy.AllowNonPublic);
-                    genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
+                    genBuilding = SetWhileBuilding.ByAFactory(CollectFactoryExcludedMembers(genTgtNamed, genComp, policy.AllowNonPublic));
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                              genTgtNamed,
@@ -2843,8 +2831,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = new HashSet<string>(StringComparer.Ordinal);
-                    genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
+                    genBuilding = SetWhileBuilding.Nothing;
                 }
                 else
                 {
@@ -2863,8 +2850,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    genConsumed = genDirectives.NamesOf(genCtor);
-                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genDirectives);
+                    genBuilding = SetWhileBuilding.ByAConstructor(genCtor, genTgtNamed, genDirectives, genCtorArgs);
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                 }
 
@@ -2891,8 +2877,7 @@ namespace DwarfMapper.Generator.Pipeline
                     decls.AllMethods,
                     decls.MapperMethods,
                     acc.Synthesized,
-                    genConsumed,
-                    genRequiredInit,
+                    genBuilding,
                     acc.NestedRegistry,
                     decls.ValueProviders,
                     requiredMembersAlreadySatisfied: genCtorSetsRequired,
@@ -3392,8 +3377,7 @@ namespace DwarfMapper.Generator.Pipeline
             // scoped to the pattern below.
             var nestedCtorSetsRequired = false;
             MemberMap[] nestedCtorArgs;
-            HashSet<string> nestedConsumed;
-            HashSet<string> nestedRequiredMustInit;
+            SetWhileBuilding nestedBuilding;
             var nestedDirectives = DirectivesForTheConstructor(said,
                 IgnorableMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
                 RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), said.Named, said.Values));
@@ -3403,8 +3387,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // The factory builds the object; only settable members are assigned afterwards, so init-only
                 // and required members are excluded — the factory owns them. Same shape as the declared path.
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic);
-                nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
+                nestedBuilding = SetWhileBuilding.ByAFactory(CollectFactoryExcludedMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic));
             }
             else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                          nestedTgt,
@@ -3423,8 +3406,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = new HashSet<string>(StringComparer.Ordinal);
-                nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
+                nestedBuilding = SetWhileBuilding.Nothing;
             }
             else
             {
@@ -3445,8 +3427,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return null;
                 }
 
-                nestedConsumed = nestedDirectives.NamesOf(nestedCtor);
-                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedDirectives);
+                nestedBuilding = SetWhileBuilding.ByAConstructor(nestedCtor, nestedTgt, nestedDirectives, nestedCtorArgs);
                 nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
             }
 
@@ -3476,8 +3457,7 @@ namespace DwarfMapper.Generator.Pipeline
                 decls.AllMethods,
                 decls.MapperMethods,
                 acc.Synthesized,
-                nestedConsumed,
-                nestedRequiredMustInit,
+                nestedBuilding,
                 acc.NestedRegistry,
                 decls.ValueProviders,
                 requiredMembersAlreadySatisfied: nestedCtorSetsRequired,

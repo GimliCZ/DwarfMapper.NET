@@ -99,8 +99,7 @@ namespace DwarfMapper.Generator.Pipeline
             // REQUIRED, because every caller has one to pass and always did: as optional
             // parameters their `null` defaults were never taken, and each carried a null branch no input reached
             // (ISSUE-044's reason, the other way round — a default nobody uses is a guard nobody tests).
-            HashSet<string>? consumedCtorParams,
-            HashSet<string>? requiredMustInitialize,
+            SetWhileBuilding? building,
             NestedMappingRegistry nestedRegistry,
             // REQUIRED for the same reason: every caller passes the mapper's parameterless providers, never null.
             IReadOnlyList<(string Name, ITypeSymbol ReturnType)> valueProviders,
@@ -115,7 +114,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Named for the fact rather than for the constructor, because the update-into case has no constructor
             // and reading it as "the ctor sets them" would be nonsense at that call site.
             bool requiredMembersAlreadySatisfied = false,
-            // Whether a [MapConstructor] FACTORY builds the target. The members in consumedCtorParams are then those
+            // Whether a [MapConstructor] FACTORY builds the target. The members in building.Names are then those
             // the factory owns, which the generator does not assign. A constructor PARAMETER carries a mapped source
             // value, whereas such a member carries whatever the factory chose and drops the source value silently.
             // Only the second is a data-loss hazard, so only the second raises DWARF080.
@@ -198,8 +197,8 @@ namespace DwarfMapper.Generator.Pipeline
                 new HashSet<string>(said.Reinterpreted, StringComparer.Ordinal),
                 new HashSet<string>(said.Shared, StringComparer.Ordinal),
                 denseEnumDirectives,
-                consumedCtorParams,
-                requiredMustInitialize,
+                building?.Names,
+                building?.MustInitialize,
                 nestedRegistry,
                 said.Values,
                 valueProviders,
@@ -208,7 +207,7 @@ namespace DwarfMapper.Generator.Pipeline
                 requiredMembersAlreadySatisfied,
                 builtByFactory,
                 said.IgnoredSources,
-                settings.ReservedConverters) { Map = said.Map };
+                settings.ReservedConverters) { Map = said.Map, OfTheSource = building?.OfTheSource ?? [] };
             var lookups = new MemberLookups(comparer,
                 flexible,
                 writableByName,
@@ -249,7 +248,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Satisfied via ctor param → not a silent loss.
-                var setWhileBuilding = consumedCtorParams is not null && consumedCtorParams.Contains(readOnly.Name);
+                var setWhileBuilding = building is not null && building.Names.Contains(readOnly.Name);
                 if (setWhileBuilding && !builtByFactory)
                 {
                     continue;
@@ -328,7 +327,7 @@ namespace DwarfMapper.Generator.Pipeline
             // ResolveConstructorArguments; one that resolved to nothing already carries the diagnostic saying why.
             foreach (var m in result.Where(m => !m.NullRefIntoNonNullable &&
                                                 allowNull.Contains(m.TargetName) &&
-                                                consumedCtorParams?.Contains(m.TargetName) != true)
+                                                building?.Names.Contains(m.TargetName) != true)
                          .OrderBy(m => m.TargetName, StringComparer.Ordinal))
                 diagnostics.Add(StaleAllowNull(m, location));
 
@@ -1037,6 +1036,12 @@ namespace DwarfMapper.Generator.Pipeline
             public (string Shown, string Written) MapFrom(string source, string member)
             {
                 return Directive("MapProperty", true, $"\"{source}\", \"{member}\"");
+            }
+
+            /// <summary>The same with a converter, as a report shows it. Which converter is for the reader to say.</summary>
+            public string Convert(string source, string member)
+            {
+                return Directive("MapProperty", true, $"\"{source}\", \"{member}\", Use = …").Shown;
             }
 
             /// <summary>The same for the directive that leaves <paramref name="member" /> out.</summary>

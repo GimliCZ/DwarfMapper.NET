@@ -327,8 +327,9 @@ section must stay under 125,000 characters.
 - **A path into a member that is assigned the source's own object is `DWARF046` in either order.** Where `Home` and `Address`
   are of one class, `[MapProperty("Home", "Address")]` assigns the object that the source holds. With
   `[MapProperty("Town", "Address.City")]` before it, the map wrote the town into that object, and so into its source. Behind it,
-  the path was refused already. For a member that a constructor sets it is not reported yet. Fix: keep one of the two, or give
-  the member an object of its own with a converter (`Use`).
+  the path was refused already. It is so too for a member that a constructor sets, where the names alone can hand the object
+  over: `[MapProperty("Town", "Address.City")]` beside a source member `Address` and a constructor `To(Place address)`. Fix:
+  keep one of the two, or give the member an object of its own with a converter (`Use`).
 - **A parameter that takes its default no longer leads to another constructor.** One that nothing gives a value was left out of
   the call, and C# chose a constructor for the call that was left. For `Order(int id, string note = "none")` beside
   `Order(int id)` it called the second, and for a struct whose parameters all have defaults, the constructor that every struct

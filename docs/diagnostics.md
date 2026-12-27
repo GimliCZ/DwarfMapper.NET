@@ -599,6 +599,10 @@ An unflatten target conflicts with a direct mapping of the same root: `[MapPrope
 where both members are of one class. The path would be written into the source. **Fix:** keep one or the other. To have both,
 write the path first and give the member an object of its own, with a converter (`Use`) that makes one.
 
+A constructor that sets the member can be given the source's own object as well, by a directive or because the names agree:
+`To(Place address)` takes the source's `Address`. **Fix:** give the parameter an object of its own,
+`[MapProperty("Address", "address", Use = nameof(Copy))]`. The report writes the directive down.
+
 ## dwarf047
 **Additional mapping parameter is unused** · Info
 

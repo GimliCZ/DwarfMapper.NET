@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -93,6 +94,9 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>The method that maps the pair, or <see langword="null" /> where only the class speaks of it.</summary>
             public IMethodSymbol? Map { get; init; }
 
+            /// <summary>The members that hold an object of the source once the target is built.</summary>
+            public IReadOnlyList<HandedOver> OfTheSource { get; init; } = [];
+
             /// <summary>Where a directive about one of the members is written.</summary>
             public DirectiveHome Home => new(SourceType, TargetType, Map is not null);
 
@@ -114,6 +118,51 @@ namespace DwarfMapper.Generator.Pipeline
             public CopyRequest Copies(MemberAccumulators acc)
             {
                 return new CopyRequest(ReinterpretMembers, ShareMembers, DenseEnumMembers, Settings, AllMethods, AutoCandidates, NestedRegistry, Location, acc.Synthesized, acc.Diagnostics);
+            }
+        }
+
+        /// <summary>A member for which a constructor is given an object of the source as it is.</summary>
+        /// <param name="Member">The member that the parameter sets.</param>
+        /// <param name="Parameter">The parameter.</param>
+        /// <param name="Source">The member of the source, or the path to it, that the object is read from.</param>
+        /// <param name="ByName">Whether no directive gives it to the parameter: their names agree.</param>
+        private sealed record HandedOver(string Member, string Parameter, string Source, bool ByName);
+
+        /// <summary>What building the target does to its members. The passes over the members leave them to it.</summary>
+        /// <param name="Names">What the parameters of a constructor go by, or the members that a factory owns.</param>
+        /// <param name="MustInitialize">Of these, what the object initializer sets all the same (<see cref="ComputeRequiredMustInitialize" />).</param>
+        private sealed record SetWhileBuilding(HashSet<string> Names, HashSet<string> MustInitialize)
+        {
+            /// <summary>The members for which a constructor is given an object of the source.</summary>
+            public IReadOnlyList<HandedOver> OfTheSource { get; private init; } = [];
+
+            /// <summary>By a constructor without parameters.</summary>
+            public static SetWhileBuilding Nothing => ByAFactory(new HashSet<string>(StringComparer.Ordinal));
+
+            /// <summary>By a factory, which owns the members <paramref name="owned" />.</summary>
+            public static SetWhileBuilding ByAFactory(HashSet<string> owned)
+            {
+                return new SetWhileBuilding(owned, new HashSet<string>(StringComparer.Ordinal));
+            }
+
+            /// <summary>By <paramref name="ctor" />, called with <paramref name="arguments" />.</summary>
+            public static SetWhileBuilding ByAConstructor(IMethodSymbol ctor, INamedTypeSymbol target, ConstructorDirectives directives, MemberMap[] arguments)
+            {
+                var ofTheSource = new List<HandedOver>();
+                foreach (var parameter in ctor.Parameters)
+                {
+                    // Nothing converts what is read from the source, so the member holds that very object.
+                    if (arguments.FirstOrDefault(a => StringComparer.Ordinal.Equals(a.TargetName, parameter.Name)) is { ConverterMethod: null, SourceName: { Length: > 0 } source } &&
+                        directives.MemberSetBy(parameter) is { } member)
+                    {
+                        ofTheSource.Add(new HandedOver(member,
+                            parameter.Name,
+                            source,
+                            !directives.Maps.Any(map => SymbolEqualityComparer.Default.Equals(directives.ParameterNamed(ctor, map.Target), parameter))));
+                    }
+                }
+
+                return new SetWhileBuilding(directives.NamesOf(ctor), ComputeRequiredMustInitialize(ctor, target, directives)) { OfTheSource = ofTheSource };
             }
         }
 

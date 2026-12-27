@@ -172,7 +172,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <see cref="MemberMap.UnflattenIntermediateFqn" /> drives post-construction instantiation, and marks
         ///     the root handled (suppressing DWARF001 and blocking auto-match). Emits DWARF045 (invalid path /
         ///     non-constructible intermediate / deeper-than-one-level) or DWARF046 (root already mapped directly). A root that
-        ///     is mapped after the path is judged there (<see cref="PathIntoTheSource" />).
+        ///     is mapped after the path is judged there, and one that a constructor sets by the caller (<c>PathIntoTheSource</c>).
         /// </summary>
         private static void ResolveUnflattenTarget(
             ITypeSymbol sourceType,
@@ -342,6 +342,15 @@ namespace DwarfMapper.Generator.Pipeline
                 location,
                 $"unflatten target '{path}' would write into the source, whose own object is assigned to '{member}'; keep one of the two, " +
                 $"or give '{member}' an object of its own with a converter (Use)");
+        }
+
+        /// <summary>The same where no directive gives the object to the constructor, so that the one to write is the way out.</summary>
+        private static DiagnosticInfo PathIntoTheSource(string path, HandedOver taken, DirectiveHome home, LocationInfo? location)
+        {
+            return new DiagnosticInfo(DiagnosticDescriptors.UnflattenConflict,
+                location,
+                $"unflatten target '{path}' would write into the source, whose own object the constructor's parameter '{taken.Parameter}' takes; " +
+                $"give it an object of its own with a converter: {home.Convert(taken.Source, taken.Parameter)}{home.Place}");
         }
 
         /// <summary>
