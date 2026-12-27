@@ -31,6 +31,9 @@ namespace DwarfMapper.Generator.Registry
         /// </summary>
         internal const string ExtractStepName = "MapToExtract";
 
+        /// <summary>Tracking name for what is known of the names of all files, which has to stay equal for them to stay cached.</summary>
+        internal const string FileNamesStepName = "MapToFileNames";
+
         /// <summary>
         ///     The registry front door has no <c>AllowNonPublic</c> equivalent: <c>[MapTo]</c> takes no options, and
         ///     the extension methods it generates are ordinary public code. So its member enumeration is
@@ -48,7 +51,7 @@ namespace DwarfMapper.Generator.Registry
         /// <summary>Every tracked step in this generator, for the cacheability battery.</summary>
         internal static readonly string[] AllStepNames =
         {
-            ExtractStepName
+            ExtractStepName, FileNamesStepName
         };
 
         /// <inheritdoc />
@@ -58,19 +61,23 @@ namespace DwarfMapper.Generator.Registry
                     MapToAttr,
                     static (node, _) => node is TypeDeclarationSyntax,
                     static (ctx, _) => Extract(ctx))
-                .WithTrackingName(ExtractStepName);
+                .WithTrackingName(ExtractStepName)
+                .Where(static model => model is not null)
+                .Select(static (model, _) => model!);
+            var files = models.Collect()
+                .Select(static (all, _) => FileNames.Of(all.Select(static model => model.FileName)))
+                .WithTrackingName(FileNamesStepName);
 
-            context.RegisterSourceOutput(models,
-                static (spc, model) =>
+            context.RegisterSourceOutput(models.Combine(files),
+                static (spc, pair) =>
                 {
+                    var (model, files) = pair;
                     foreach (var d in model.Diagnostics) spc.ReportDiagnostic(d.ToDiagnostic());
 
-                    if (model.HasError || model.Targets.Count == 0)
+                    if (!model.HasError && model.Targets.Count > 0 && files.For(model.FileName) is { } name)
                     {
-                        return;
+                        spc.AddNormalizedSource(name, Emit(model));
                     }
-
-                    spc.AddNormalizedSource(model.HintName, Emit(model));
                 });
         }
 
@@ -89,8 +96,13 @@ namespace DwarfMapper.Generator.Registry
             return false;
         }
 
-        private static Model Extract(GeneratorAttributeSyntaxContext ctx)
+        private static Model? Extract(GeneratorAttributeSyntaxContext ctx)
         {
+            if (!AttributeApplications.IsTheFirstPart(ctx))
+            {
+                return null;
+            }
+
             var source = (INamedTypeSymbol)ctx.TargetSymbol;
             var compilation = ctx.SemanticModel.Compilation;
             var location = LocationInfo.FromFirst(source.Locations);
@@ -120,7 +132,7 @@ namespace DwarfMapper.Generator.Registry
                     TypeFacts.CanBeNull(source),
                     ns,
                     extClassName,
-                    uniqueName + ".g.cs",
+                    uniqueName,
                     false,
                     new EquatableArray<TargetPlan>(Array.Empty<TargetPlan>()),
                     new EquatableArray<SynthesizedMethod>(Array.Empty<SynthesizedMethod>()),
@@ -139,7 +151,7 @@ namespace DwarfMapper.Generator.Registry
             var nullAsNull = MapperExtractor.ReadNullCollections(assemblyOptions) == NullCollectionsBehavior.AsNull;
             var resolver = new Resolver(CodePlace.Beside(ctx.SemanticModel), diags, location, nullAsNull, explicitOnly);
 
-            var targets = TargetsOf(ctx.Attributes);
+            var targets = TargetsOf(MemberDirectives.MapToOn(source));
             var targetCount = targets.Count;
 
             // Per-member directives in source order; each aligns positionally to a [MapTo] target.
@@ -257,7 +269,7 @@ namespace DwarfMapper.Generator.Registry
                 TypeFacts.CanBeNull(source),
                 ns,
                 extClassName,
-                uniqueName + ".g.cs",
+                uniqueName,
                 isPublic,
                 new EquatableArray<TargetPlan>(plans.ToArray()),
                 new EquatableArray<SynthesizedMethod>(helpers),
@@ -531,7 +543,7 @@ namespace DwarfMapper.Generator.Registry
             bool SourceCanBeNull,
             string? Namespace,
             string ExtClassName,
-            string HintName,
+            string FileName,
             bool Public,
             EquatableArray<TargetPlan> Targets,
             EquatableArray<SynthesizedMethod> Helpers,

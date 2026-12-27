@@ -536,7 +536,7 @@ namespace DwarfMapper.Generator.Diagnostics
         // instead of emitted, so the user gets a clear message rather than an opaque downstream failure.
         public static readonly DiagnosticDescriptor CoLocatedMapperNameCollision = new(
             "DWARF057",
-            "Generated mapper name collides with an existing type",
+            "Generated mapper name collides with another type",
             "{0}",
             Category,
             DiagnosticSeverity.Error,

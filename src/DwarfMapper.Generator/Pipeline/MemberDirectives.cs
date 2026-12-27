@@ -83,10 +83,10 @@ namespace DwarfMapper.Generator.Pipeline
             return member;
         }
 
-        /// <summary>The <c>[MapTo]</c> applications on a type. On a member of one that has any, a directive names a destination's member.</summary>
+        /// <summary>The <c>[MapTo]</c> applications on a type, in source order. On a member of one that has any, a directive names a destination's member.</summary>
         public static IEnumerable<AttributeData> MapToOn(INamedTypeSymbol type)
         {
-            return type.GetAttributes().Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapToFqn));
+            return type.GetAttributes().Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapToFqn)).InSourceOrder();
         }
 
         /// <summary>
@@ -112,17 +112,10 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public static List<MemberDirective> Read(ISymbol member)
         {
-            var ordered = new List<(string File, int Pos, MemberDirective Directive)>();
-            foreach (var a in DirectivesOn(SpeakerFor(member)))
+            var read = new List<MemberDirective>();
+            // A partial property (C# 13) can carry directives in two files.
+            foreach (var a in DirectivesOn(SpeakerFor(member)).InSourceOrder())
             {
-                var reference = a.ApplicationSyntaxReference;
-                // Span.Start alone orders attributes only within ONE file. A partial property (C# 13) can carry
-                // directives in two files, where the spans are independent offsets and the ordering — which decides
-                // WHICH target each directive binds to — would depend on GetAttributes()' cross-file order.
-                // Including the file path makes it total and stable across builds.
-                var file = reference?.SyntaxTree.FilePath ?? string.Empty;
-                var pos = reference?.Span.Start ?? 0;
-
                 string? use = null;
                 string? when = null;
                 string? format = null;
@@ -160,7 +153,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                 var count = a.ConstructorArguments.Length;
-                ordered.Add((file, pos, new MemberDirective(
+                read.Add(new MemberDirective(
                     KnownNames.AttributeClassName(a.AttributeClass) == KnownNames.MapIgnoreFqn,
                     count,
                     count == 1 ? a.ConstructorArguments[0].Value as string : null,
@@ -171,15 +164,10 @@ namespace DwarfMapper.Generator.Pipeline
                     format,
                     allowNull,
                     keepDefault,
-                    LocationInfo.FromReference(reference))));
+                    LocationInfo.FromReference(a.ApplicationSyntaxReference)));
             }
 
-            ordered.Sort((x, y) =>
-            {
-                var byFile = string.CompareOrdinal(x.File, y.File);
-                return byFile != 0 ? byFile : x.Pos.CompareTo(y.Pos);
-            });
-            return ordered.ConvertAll(x => x.Directive);
+            return read;
         }
     }
 }

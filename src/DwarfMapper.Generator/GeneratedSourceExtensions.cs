@@ -26,10 +26,10 @@ namespace DwarfMapper.Generator
         /// </summary>
         public const string GeneratedFileSuffix = ".g.cs";
 
-        /// <summary>Adds a generated source file with line endings normalised to LF.</summary>
-        public static void AddNormalizedSource(this SourceProductionContext spc, string hintName, string source)
+        /// <summary>Adds the generated source file called <paramref name="name" />, with line endings normalised to LF.</summary>
+        public static void AddNormalizedSource(this SourceProductionContext spc, string name, string source)
         {
-            spc.AddSource(hintName, source.Replace("\r\n", "\n"));
+            spc.AddSource(name + GeneratedFileSuffix, source.Replace("\r\n", "\n"));
         }
 
         /// <summary>

@@ -84,9 +84,10 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static readonly StringComparer IgnoreNameComparer = StringComparer.Ordinal;
 
-        public static MapperClassModel Extract(GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
+        /// <summary>The mapper of a <c>[DwarfMapper]</c> class, or <see langword="null" /> for a part of it that another speaks for.</summary>
+        public static MapperClassModel? Extract(GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
         {
-            return ExtractCore(ctx, false, ct);
+            return AttributeApplications.IsTheFirstPart(ctx) ? ExtractCore(ctx, false, ct) : null;
         }
 
         /// <summary>
@@ -94,10 +95,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///     the host (e.g. a DTO) declares its mapping co-located. The mapping is emitted into a SEPARATE generated
         ///     mapper type (<c>&lt;Host&gt;Mapper</c>), so the host needs neither <c>partial</c> nor <c>[DwarfMapper]</c>;
         ///     it is consumed via the generated extension methods / DI like any other mapper. Returns <c>null</c> when
-        ///     the class is also a <c>[DwarfMapper]</c> (the primary pipeline owns it). Generic hosts and
+        ///     the class is also a <c>[DwarfMapper]</c> (the primary pipeline owns it), and for a part of a host that another
+        ///     part speaks for. Generic hosts and
         ///     <c>&lt;Host&gt;Mapper</c> name collisions are surfaced as diagnostics (DWARF054/DWARF057) by ExtractCore.
         /// </summary>
-        public static MapperClassModel? ExtractGenerateMapHost(GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
+        public static HostedMapper? ExtractGenerateMapHost(GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
         {
             var classSymbol = (INamedTypeSymbol)ctx.TargetSymbol;
             if (classSymbol.GetAttributes().Any(a =>
@@ -106,9 +108,16 @@ namespace DwarfMapper.Generator.Pipeline
                 return null; // a [DwarfMapper] class — the primary pipeline emits into it directly
             }
 
+            if (!AttributeApplications.IsTheFirstPart(ctx))
+            {
+                return null;
+            }
+
             // Generic hosts (DWARF054) and <Host>Mapper name collisions (DWARF057) are reported loudly inside
             // ExtractCore rather than silently skipped here — see the never-silent design tenet.
-            return ExtractCore(ctx, true, ct);
+            var model = ExtractCore(ctx, true, ct);
+            var takesNoName = classSymbol.IsGenericType || model.Diagnostics.Any(d => ReferenceEquals(d.Descriptor, DiagnosticDescriptors.CoLocatedMapperNameCollision));
+            return new HostedMapper(model, takesNoName ? null : new HostedMapper.Name(model.HintName, classSymbol.ToDisplayString(), LocationInfo.From(((ClassDeclarationSyntax)ctx.TargetNode).Identifier.GetLocation())));
         }
 
         private static MapperClassModel ExtractCore(
@@ -159,9 +168,9 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             // Co-located emit (separateEmit) is the ONLY path that introduces a new type name. If a type named
-            // <Host>Mapper already exists — a hand-written mapper, or a same-named [DwarfMapper] class whose
-            // generated hint name would clash and abort ALL generation — report DWARF057 (blocking) and emit nothing
-            // rather than producing an opaque downstream failure.
+            // <Host>Mapper already exists — a hand-written mapper, or a same-named [DwarfMapper] class — report DWARF057
+            // (blocking) and emit nothing rather than producing an opaque downstream failure. One that is generated for
+            // another host is no type yet: see HostedMapper.TakenTwice.
             if (separateEmit)
             {
                 var fqMapper = mapperNamespace.Length == 0 ? emitClassName : Identifiers.UnescapedPath(mapperNamespace) + "." + emitClassName;

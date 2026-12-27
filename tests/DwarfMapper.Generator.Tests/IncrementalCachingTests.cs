@@ -186,6 +186,26 @@ namespace DwarfMapper.Generator.Tests
                             $"Co-located extract step expected Cached/Unchanged after an unrelated edit, but was {output.Reason}.")));
         }
 
+        /// <summary>
+        ///     Where a host stands is needed for a report about two hosts of one name alone (round 37, M-93). It is read with every
+        ///     host, and an edit above one moves it: its mapper, and everything made of all mappers, has to stay as it is.
+        /// </summary>
+        [Fact]
+        public void An_edit_above_a_host_leaves_every_output_cached()
+        {
+            var compilation = GeneratorTestHarness.BuildCompilation("IncCacheMovedHost", CoLocatedSource);
+            GeneratorDriver driver = NewDriver();
+            driver = driver.RunGenerators(compilation);
+
+            var tree = compilation.SyntaxTrees[0];
+            driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(tree, CSharpSyntaxTree.ParseText("// One line more.\n" + tree)));
+
+            var steps = driver.GetRunResult().Results[0].TrackedSteps;
+            foreach (var name in new[] { DwarfGenerator.CoLocatedExtractStepName, DwarfGenerator.HostsOfOneNameStepName, DwarfGenerator.FileNamesStepName, "SourceOutput" })
+                Assert.All(steps[name], step => Assert.All(step.Outputs, output =>
+                    Assert.True(output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged, $"{name}: {output.Reason}")));
+        }
+
         [Fact]
         public void Identical_compilation_run_twice_is_fully_cached()
         {

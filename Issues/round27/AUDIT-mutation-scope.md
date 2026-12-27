@@ -29,14 +29,19 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 92 | 7 | 41,578 | 2,691 | **6.5 %** | 95.7 % |
+| `DwarfMapper.Generator` | 95 | 7 | 41,578 | 2,691 | **6.5 %** | 95.7 % |
 | `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 591 | 0 | **0 %** | — |
 | `DwarfMapper` (runtime) | 47 | 8 | 4,363 | 1,535 | **35.2 %** | 73.9 %† |
 | `DwarfMapper.DocTooling` | 11 | 5 | 1,301 | 701 | **53.9 %** | 97.4 % |
 | `DwarfMapper.CodeFixes` | 6 | 5 | 1,341 | 693 | **51.7 %** | 96.8 % |
 | `DwarfMapper.Testing` | 9 | 5 | 2,298 | 397 | **17.3 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **168** | **30** | **51,523** | **6,017** | **11.7 %** | |
+| **all** | **171** | **30** | **51,523** | **6,017** | **11.7 %** | |
+
+Re-measured 2026-12-27 (files only, round 37 M-71 and M-93): the generator gains `FileNames.cs`, what the generated files are
+called, `Pipeline/AttributeApplications.cs`, the parts of a type that has its attribute on several, and `Pipeline/HostedMapper.cs`,
+the mapper of a type that hosts its maps and the name it takes (files 92 -> 95), all three outside every `mutate` glob. The other
+columns stand as below.
 
 Re-measured 2026-12-26 again (round 37 S-01): the code fixes gain `AdvisedDirective.cs` (files 5 -> 6, in a leg 4 -> 5), which writes
 the directive that `DWARF001` and `DWARF072` carry. The two providers that held that code twice shrank to what is left of them, so

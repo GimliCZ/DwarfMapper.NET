@@ -61,7 +61,7 @@ severity a project sees.
 | `DWARF054` | Error | Mapping is not supported on a generic class |
 | `DWARF055` | Info | Mapper is very large; consider splitting it |
 | `DWARF056` | Warning | Pair-scoped attribute matches no mapped pair |
-| `DWARF057` | Error | Generated mapper name collides with an existing type |
+| `DWARF057` | Error | Generated mapper name collides with another type |
 | `DWARF058` | Info | Convenience extension method was not generated (ambiguous) |
 | `DWARF059` | Error | Constructor factory method cannot be used |
 | `DWARF060` | Error | Conflicting map methods from the same source type |

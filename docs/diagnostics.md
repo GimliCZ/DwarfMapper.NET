@@ -687,13 +687,15 @@ attribute.
 > diagnostic — make sure the host carries a `[GenerateMap<>]`.
 
 ## dwarf057
-**Generated mapper name collides with an existing type** · Error
+**Generated mapper name collides with another type** · Error
 
 A co-located `[GenerateMap<>]` host would emit a generated mapper named `<Host>Mapper`, but a type with that
-name already exists (a hand-written mapper, or a `[DwarfMapper]` class of the same name). DwarfMapper reports
-this rather than emitting the colliding type (which would be a raw C# error against generated code, a silent
-partial-merge, or — if it clashed with another generated mapper's file — abort all generation). **Fix:** rename
-the existing type, or declare the mapping on a `[DwarfMapper]` mapper class instead of co-locating it.
+name already exists (a hand-written mapper, or a `[DwarfMapper]` class of the same name), or another host in the
+namespace would get one of the same name: the types `One.Order` and `Two.Order`, each nested in a class of its own,
+would both get an `OrderMapper`, and it is reported on each. DwarfMapper reports this rather than emitting the
+colliding type (which would be a raw C# error against generated code or a silent partial-merge). **Fix:** rename
+the existing type or all but one of the hosts, or declare the mapping on a `[DwarfMapper]` mapper class instead of
+co-locating it.
 
 ## dwarf058
 **Convenience extension method was not generated (ambiguous)** · Info
@@ -2113,7 +2115,7 @@ a class using `[GenerateWrapperMap]` needs the `[GenerateMap]` form, because the
 > even harmless, because a co-located host's member directives bind to its declared pairs **positionally**, so
 > a duplicated pair shifts which pair a directive configures. It sits in the gap between two neighbours:
 > [`DWARF060`](#dwarf060) covers the same signature with **different** return types, and
-> [`DWARF057`](#dwarf057) covers the generated mapper **type** colliding with an existing type.
+> [`DWARF057`](#dwarf057) covers the generated mapper **type** colliding with another type.
 
 > **Why an Error.** Unlike [`DWARF090`](#dwarf090)–[`DWARF093`](#dwarf093), the build could not succeed either
 > way — emitting both members is `CS0111` — so suppressing emission costs nothing and makes this the single

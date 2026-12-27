@@ -835,6 +835,13 @@ section must stay under 125,000 characters.
 - **A mapper in a namespace with a keyword in its name is generated.** For `namespace Shop.@event` the generator ended with a
   warning (`CS8785`), and no mapper of the project was generated. A type there that brings its own map now also gets `DWARF057`
   where the name of its mapper is taken.
+- **A generated file that would get the name of another one no longer costs the project all of its maps.** The compiler ends a
+  generator that adds a second file of one name, whatever the case of its letters, with a mere warning (`CS8785`). That happened
+  to code that is in order: to two mappers called `OrderMap` and `Ordermap`, to `[MapTo]` or `[GenerateMap]` on two parts of a
+  partial type, to a mapper called as one of the library's own files. Each of these is generated now, and stacked directives on
+  a member go by the order of the files' names where the parts stand in several files.
+- **Two types of one name that each bring their map, `One.Order` and `Two.Order`, are reported (`DWARF057`).** Both would get
+  an `OrderMapper`; the generator ended the same way, and now everything else is generated.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

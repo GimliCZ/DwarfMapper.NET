@@ -45,6 +45,12 @@ namespace DwarfMapper.Generator
         /// <summary>Tracking name for the co-located ([GenerateMap]-on-plain-class) extraction step.</summary>
         internal const string CoLocatedExtractStepName = "DwarfMapperCoLocatedExtract";
 
+        /// <summary>Tracking name for the names of generated mappers that more than one host takes, which have to stay equal for the others to stay cached.</summary>
+        internal const string HostsOfOneNameStepName = "DwarfMapperHostsOfOneName";
+
+        /// <summary>Tracking name for what is known of the names of all files, which has to stay equal for them to stay cached.</summary>
+        internal const string FileNamesStepName = "DwarfMapperFileNames";
+
         internal const string AggregateStepName = "DwarfMapperAggregate";
         internal const string RequiresManifestStepName = "DwarfMapperRequiresManifest";
         internal const string AmbientRegistrationStepName = "DwarfMapperAmbientRegistration";
@@ -67,8 +73,8 @@ namespace DwarfMapper.Generator
         /// <summary>Every tracked step in this generator, for the cacheability battery.</summary>
         internal static readonly string[] AllStepNames =
         {
-            ExtractStepName, CoLocatedExtractStepName, AggregateStepName, RequiresManifestStepName, AmbientRegistrationStepName, HandWrittenManifestStepName,
-            EfAotProjectionStepName, DwarfCallSiteStepName, InterceptorStepName, RecordDeclarationStepName
+            ExtractStepName, CoLocatedExtractStepName, HostsOfOneNameStepName, FileNamesStepName, AggregateStepName, RequiresManifestStepName, AmbientRegistrationStepName,
+            HandWrittenManifestStepName, EfAotProjectionStepName, DwarfCallSiteStepName, InterceptorStepName, RecordDeclarationStepName
         };
 
         /// <summary>Where a mapper attribute sits on a record: value-equatable, so the DWARF120 node caches.</summary>
@@ -86,23 +92,33 @@ namespace DwarfMapper.Generator
                     MarkerAttributeFullName,
                     static (node, _) => node is ClassDeclarationSyntax,
                     static (ctx, ct) => MapperExtractor.Extract(ctx, ct))
-                .WithTrackingName(ExtractStepName);
-
-            context.RegisterSourceOutput(mappers, static (spc, model) => Execute(spc, model));
+                .WithTrackingName(ExtractStepName)
+                .Where(static m => m is not null)
+                .Select(static (m, _) => m!);
 
             // Co-located pipeline: a class that carries [GenerateMap<>] but is NOT a [DwarfMapper] (e.g. a DTO that
             // declares its own mapping). The mapping is emitted into a SEPARATE generated `<Host>Mapper` type, so the
             // host needs neither `partial` nor [DwarfMapper]. ExtractGenerateMapHost returns null for [DwarfMapper]
-            // classes (handled above) and generic hosts, so those are filtered out before emit/aggregation.
-            var coLocated = context.SyntaxProvider.ForAttributeWithMetadataName(
+            // classes (handled above), so those are filtered out before emit/aggregation.
+            var hosted = context.SyntaxProvider.ForAttributeWithMetadataName(
                     GenerateMapAttributeFullName,
                     static (node, _) => node is ClassDeclarationSyntax,
                     static (ctx, ct) => MapperExtractor.ExtractGenerateMapHost(ctx, ct))
-                .WithTrackingName(CoLocatedExtractStepName)
                 .Where(static m => m is not null)
                 .Select(static (m, _) => m!);
 
-            context.RegisterSourceOutput(coLocated, static (spc, model) => Execute(spc, model));
+            // Settled here, before the first of the outputs below reads the models: a mapper that is refused is left out of each.
+            var coLocated = hosted
+                .Combine(hosted.Collect().Select(static (all, _) => HostedMapper.TakenTwice(all)).WithTrackingName(HostsOfOneNameStepName))
+                .Select(static (pair, _) => pair.Left.Among(pair.Right))
+                .WithTrackingName(CoLocatedExtractStepName);
+
+            var files = mappers.Collect().Combine(coLocated.Collect())
+                .Select(static (pair, _) => FileNames.Of(pair.Left.AddRange(pair.Right).Where(static m => !m.HasBlockingError).Select(static m => m.HintName)))
+                .WithTrackingName(FileNamesStepName);
+
+            context.RegisterSourceOutput(mappers.Combine(files), static (spc, pair) => Execute(spc, pair.Left, pair.Right));
+            context.RegisterSourceOutput(coLocated.Combine(files), static (spc, pair) => Execute(spc, pair.Left, pair.Right));
 
             // DWARF120 (round 35 T22): both pipelines above, and every other one below, read CLASS declarations. A
             // record carrying [DwarfMapper] or [GenerateMap] was therefore passed over without a diagnostic: a
@@ -271,7 +287,7 @@ namespace DwarfMapper.Generator
                     var source = DwarfCallSites.EmitInterceptors(calls, targets, provided);
                     if (source is not null)
                     {
-                        spc.AddNormalizedSource("DwarfMapper.Interceptors.g.cs", source);
+                        spc.AddNormalizedSource(FileNames.Interceptors, source);
                     }
                 });
 
@@ -365,13 +381,13 @@ namespace DwarfMapper.Generator
                     var validate = AmbientValidator.EmitValidateMethod(consumed, root.AutoValidate, own.Count > 0);
                     if (validate.Length != 0)
                     {
-                        spc.AddNormalizedSource("DwarfMapper.Validate.g.cs", validate);
+                        spc.AddNormalizedSource(FileNames.Validate, validate);
 
                         // DI-configurable counterpart: services.AddDwarfMappers().ValidateDwarfMaps() runs the
                         // check synchronously at the call site (chain it after the AddDwarfMappers that load providers).
                         if (root.DiAvailable)
                         {
-                            spc.AddNormalizedSource("DwarfMapper.ValidateDi.g.cs", AmbientValidator.EmitValidateDiExtension());
+                            spc.AddNormalizedSource(FileNames.ValidateDi, AmbientValidator.EmitValidateDiExtension());
                         }
                     }
                 });
@@ -392,7 +408,7 @@ namespace DwarfMapper.Generator
                 sb.Append("[assembly: global::DwarfMapper.DwarfRequiresMap(typeof(")
                     .Append(source).Append("), typeof(").Append(destination).Append("))]\n");
 
-            spc.AddNormalizedSource("DwarfMapper.AmbientRequires.g.cs", sb.ToString());
+            spc.AddNormalizedSource(FileNames.AmbientRequires, sb.ToString());
         }
 
         /// <summary>
@@ -592,7 +608,7 @@ namespace DwarfMapper.Generator
             var (facade, facadeCollisions) = AggregateEmitter.EmitExtensions(usable, publicExtensions);
             if (facade is not null)
             {
-                spc.AddNormalizedSource("DwarfMapper.Extensions.g.cs", facade);
+                spc.AddNormalizedSource(FileNames.Extensions, facade);
             }
 
             foreach (var (sourceType, extName) in facadeCollisions)
@@ -607,7 +623,7 @@ namespace DwarfMapper.Generator
                 var di = AggregateEmitter.EmitServiceCollection(usable, assemblyNamespace);
                 if (di is not null)
                 {
-                    spc.AddNormalizedSource("DwarfMapper.ServiceCollectionExtensions.g.cs", di);
+                    spc.AddNormalizedSource(FileNames.ServiceCollectionExtensions, di);
                 }
             }
 
@@ -616,7 +632,7 @@ namespace DwarfMapper.Generator
             var (ambient, unregisterable, shadowed) = AggregateEmitter.EmitAmbientRegistration(usable);
             if (ambient is not null)
             {
-                spc.AddNormalizedSource("DwarfMapper.AmbientRegistration.g.cs", ambient);
+                spc.AddNormalizedSource(FileNames.AmbientRegistration, ambient);
             }
 
             foreach (var mapper in unregisterable)
@@ -633,7 +649,7 @@ namespace DwarfMapper.Generator
                     message));
         }
 
-        private static void Execute(SourceProductionContext spc, MapperClassModel model)
+        private static void Execute(SourceProductionContext spc, MapperClassModel model, FileNames files)
         {
             // DWARF096 and DWARF097 say "the rest of this mapper WAS generated", and when a CLASS-level error
             // is also present that is false: DWARF078 is about to say nothing was. Both would be reported, and
@@ -664,8 +680,10 @@ namespace DwarfMapper.Generator
                 return;
             }
 
-            var source = MapEmitter.Emit(model);
-            spc.AddNormalizedSource($"{model.HintName}.g.cs", source);
+            if (files.For(model.HintName) is { } name)
+            {
+                spc.AddNormalizedSource(name, MapEmitter.Emit(model));
+            }
         }
 
         /// <summary>

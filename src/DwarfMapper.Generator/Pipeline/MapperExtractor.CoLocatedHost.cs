@@ -184,13 +184,13 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The <c>[GenerateMap&lt;S,T&gt;]</c> pairs a type declares, in declaration order: a mapper's, or those of a type that
+        ///     The <c>[GenerateMap&lt;S,T&gt;]</c> pairs a type declares, in source order: a mapper's, or those of a type that
         ///     hosts its own map.
         /// </summary>
         internal static List<(ITypeSymbol Src, ITypeSymbol Tgt)> DeclaredPairs(INamedTypeSymbol type)
         {
             var pairs = new List<(ITypeSymbol Src, ITypeSymbol Tgt)>();
-            foreach (var attr in type.GetAttributes())
+            foreach (var attr in type.GetAttributes().InSourceOrder())
                 if (attr.AttributeClass is { Name: KnownNames.GenerateMap } ac && ac.TypeArguments.Length == 2 && KnownNames.IsNamespace(ac.ContainingNamespace, KnownNames.Ns) && ac.TypeArguments[1] is INamedTypeSymbol or IArrayTypeSymbol)
                 {
                     pairs.Add((ac.TypeArguments[0], ac.TypeArguments[1]));

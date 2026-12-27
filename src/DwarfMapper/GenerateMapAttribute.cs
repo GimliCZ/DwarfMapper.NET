@@ -38,7 +38,8 @@ namespace DwarfMapper
     ///         <c>&lt;Host&gt;Mapper</c> type (the host stays a plain class) and is consumed via the generated
     ///         convenience extension (<c>src.ToTarget()</c>) or <c>AddDwarfMappers()</c> DI. This lets a mapping
     ///         live next to the type it targets and disappear when that type is deleted. A name clash with an
-    ///         existing <c>&lt;Host&gt;Mapper</c> type is reported as <c>DWARF057</c>. The host's own methods (converters,
+    ///         existing <c>&lt;Host&gt;Mapper</c> type, or with that of another host of the same name in the namespace, is
+    ///         reported as <c>DWARF057</c>. The host's own methods (converters,
     ///         guards, factories, hooks) are called from that type, so they have to be <c>static</c> and at least
     ///         <c>internal</c>; one a map needs and cannot call is <c>DWARF122</c>.
     ///     </para>
