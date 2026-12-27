@@ -152,6 +152,16 @@ namespace DwarfMapper.Generator.Tests
                 Text(Assert.Single(Reports(Calling(call).Replace("namespace Demo;", "[assembly: DwarfMapperValidationRoot]\nnamespace Demo;", StringComparison.Ordinal)))), StringComparison.Ordinal);
         }
 
+        /// <summary>What stands for a type is of one that is known when the call runs, whatever it is said to be: a root has nothing to look for.</summary>
+        [Theory]
+        [InlineData("public static object? Use<S>(S many) where S : class, IEnumerable<Open> => Dwarf.Map<S, List<OpenDto>>(many);")]
+        [InlineData("public static object? Use<S>(S many) where S : List<Open> => DwarfMapperFacade.Instance.Map<List<OpenDto>>(many);")]
+        public void What_stands_for_a_collection_is_not_asked_for(string member)
+        {
+            var source = Types.Replace("ASSEMBLY", "[assembly: DwarfMapperValidationRoot]", StringComparison.Ordinal) + "internal static class User { " + member + " }";
+            Assert.Equal((member, ""), (member, string.Join("; ", Reports(source).Select(Text))));
+        }
+
         /// <summary>
         ///     All that a collection of one's own holds is there through its public base type or interface as well, and that one's map serves
         ///     the call. So it is asked for, and looked for by a root. An object that is made of it has a place for its other members, and a

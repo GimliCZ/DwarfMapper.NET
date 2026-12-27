@@ -218,11 +218,12 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     The type whose map serves an object of <paramref name="source" />: for a collection of the project's own that becomes one of .NET's,
-        ///     its public base type or interface, through which all that it holds is there. The type itself otherwise.
+        ///     the first of its base types and interfaces that is public, which it is itself if it is, and through which all that it holds is
+        ///     there. The type itself otherwise.
         /// </summary>
         private static ITypeSymbol ServedAs(ITypeSymbol source, ITypeSymbol destination)
         {
-            return MapperExtractor.IsEffectivelyPublic(source) || !AmbientValidator.IsCollectionOfDotNet(destination)
+            return !AmbientValidator.IsCollectionOfDotNet(destination)
                 ? source
                 : MemberFacts.TypeAndBasesBelowObject(source).Concat(source.AllInterfaces)
                     .FirstOrDefault(type => MapperExtractor.IsEffectivelyPublic(type) && CollectionConverter.TryGetEnumerableElement(type, out _, out _)) ?? source;
