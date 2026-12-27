@@ -250,7 +250,7 @@ namespace DwarfMapper.Generator.Pipeline
                 .GetSpeculativeTypeInfo(0, SyntaxFactory.ParseTypeName(name), SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
         }
 
-        private static bool IsCollectionOfDotNet(ITypeSymbol? type)
+        internal static bool IsCollectionOfDotNet(ITypeSymbol? type)
         {
             return type is IArrayTypeSymbol ||
                    (type is not null && MapperExtractor.IsUnsupportedCollectionTarget(type) && type.ContainingNamespace.ToDisplayString().Split('.')[0] == "System");

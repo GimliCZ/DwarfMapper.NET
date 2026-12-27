@@ -120,6 +120,71 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     The registry goes by the type that the object has when the call runs. That is never an interface, so of a call by one nothing is
+        ///     known, and the map of the object's own type serves it. A declared use names the pair itself, and there is none of that.
+        /// </summary>
+        [Fact]
+        public void An_object_behind_an_interface_has_a_type_of_its_own()
+        {
+            var source = Types.Replace("ASSEMBLY", "", StringComparison.Ordinal) + """
+                internal interface IHave { string Name { get; } }
+                public class Src : IHave { public string Name { get; set; } = "s"; }
+                [DwarfMapper] [GenerateMap<Src, OpenDto>] public partial class M { }
+                public static class Probe { public static string Run() { IHave one = new Src(); return DwarfMapperFacade.Instance.Map<OpenDto>(one).Name + DwarfMapperFacade.Instance.Map<IHave, OpenDto>(one).Name; } }
+                """;
+            Assert.Empty(Reports(source));
+            Assert.Equal("ss", GeneratorTestHarness.RunProbe(source));
+
+            Assert.Contains("and 'IHave' is not public", Text(Assert.Single(Reports(source + "\n[UsesMap<IHave, OpenDto>] internal static class User { }"))), StringComparison.Ordinal);
+            Assert.Contains("a registered map of 'IHave' to 'LoneDto'",
+                Text(Assert.Single(Reports(source + "\ninternal static class User { public static object Use(IHave one) => DwarfMapperFacade.Instance.Map<LoneDto>(one); }"))), StringComparison.Ordinal);
+            Assert.Contains("and 'Lone' is not public",
+                Text(Assert.Single(Reports(source + "\ninternal static class User { public static object Use(IEnumerable<Lone> many) => DwarfMapperFacade.Instance.Map<List<OpenDto>>(many); }"))), StringComparison.Ordinal);
+        }
+
+        /// <summary>What is public is asked for as it is, an interface and a text as well: a root says so when nothing maps it.</summary>
+        [Theory]
+        [InlineData("DwarfMapperFacade.Instance.Map<OpenDto>((INamed)new Named())", "global::Demo.INamed")]
+        [InlineData("DwarfMapperFacade.Instance.Map<List<char>>(\"text\")", "string")]
+        public void What_is_public_is_asked_for_as_it_is(string call, string asked)
+        {
+            Assert.Contains($"DWARF061: the map '{asked}' -> ",
+                Text(Assert.Single(Reports(Calling(call).Replace("namespace Demo;", "[assembly: DwarfMapperValidationRoot]\nnamespace Demo;", StringComparison.Ordinal)))), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     All that a collection of one's own holds is there through its public base type or interface as well, and that one's map serves
+        ///     the call. So it is asked for, and looked for by a root. An object that is made of it has a place for its other members, and a
+        ///     collection of other elements leaves out what only those have.
+        /// </summary>
+        [Theory]
+        [InlineData("a list", "class Bag : List<Open> { }", "new Bag { new Open() }", "global::System.Collections.Generic.List<global::Demo.Open>")]
+        [InlineData("a list, further up", "class Bag : Sack { } internal class Sack : List<Open> { }", "new Bag { new Open() }", "global::System.Collections.Generic.List<global::Demo.Open>")]
+        [InlineData("what can only be enumerated", "class Bag : IEnumerable<Open> { public IEnumerator<Open> GetEnumerator() { yield return new Open(); } System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator(); }",
+            "new Bag()", "global::System.Collections.Generic.IEnumerable<global::Demo.Open>")]
+        public void A_collection_of_ones_own_is_asked_for_as_the_public_one_it_is(string what, string bag, string made, string asked)
+        {
+            string With(string assembly, string mapper) => Types.Replace("ASSEMBLY", assembly, StringComparison.Ordinal) + $$"""
+                internal {{bag}}
+                {{mapper}}
+                public static class Probe { public static string Run() => DwarfMapperFacade.Instance.Map<List<OpenDto>>({{made}})[0].Name; }
+                """;
+            const string Mapper = "[DwarfMapper] [GenerateMap<Open, OpenDto>] public partial class M { }";
+            foreach (var assembly in new[] { "", "[assembly: DwarfMapperValidationRoot]" })
+            {
+                Assert.Equal((what, assembly, ""), (what, assembly, string.Join("; ", Reports(With(assembly, Mapper)).Select(Text))));
+                Assert.Equal((what, assembly, "n"), (what, assembly, GeneratorTestHarness.RunProbe(With(assembly, Mapper))));
+            }
+
+            Assert.Contains($"DWARF061: the map '{asked}' -> 'global::System.Collections.Generic.List<global::Demo.OpenDto>'",
+                Text(Assert.Single(Reports(With("[assembly: DwarfMapperValidationRoot]", "")))), StringComparison.Ordinal);
+            Assert.Contains("a registered map of 'Bag' to 'OpenDto'", Text(Assert.Single(Reports(With("", Mapper).Replace("Map<List<OpenDto>>", "Map<OpenDto>", StringComparison.Ordinal).Replace(")[0]", ")", StringComparison.Ordinal)))),
+                StringComparison.Ordinal);
+            Assert.Contains("a registered map of 'Bag' to 'List<OpenDto>'",
+                Text(Assert.Single(Reports(With("", Mapper).Replace("<Open>", "<Derived>", StringComparison.Ordinal).Replace("new Open()", "new Derived()", StringComparison.Ordinal)))), StringComparison.Ordinal);
+        }
+
+        /// <summary>
         ///     A map that the project registers by hand is for any types, and serves the call. Which types those are is known when it runs, so
         ///     such a project is told nothing.
         /// </summary>

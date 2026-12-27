@@ -3336,8 +3336,10 @@ class holds for every map of that pair, and the other members keep going by thei
 path reads the source's member of that name and the pair's maps have no value for the renamed member without it. Where they
 have one, the directive would change it in all of them; there the object is mapped whole and the path stays.
 
-Nothing is reported when every member of the object has a path of its own, when the source's member is of a type that would not
-have been mapped there, when a constructor takes it, or under `AutoMatchMembers = false`.
+Nothing is reported when every member of the object has a path of its own, or when nothing of the source's is left: each of its
+members is read by a path, or all of it goes to another member or into a `[Flatten]`. The elements of a collection are left
+whatever the paths read. Nor is it when the source's member is of a type that would not have been mapped there, when a
+constructor takes it, or under `AutoMatchMembers = false`.
 
 ## dwarf125
 **No mapper registers a map of a type that is not public** · Warning
@@ -3363,6 +3365,10 @@ new DraftMapper().Map(draft);        // the mapper itself knows the pair
 **Fix:** call the mapper itself, or make the type public. When the call runs, the map of a public base type or interface
 takes the object, without the members that only its own type has. If there is one and it is the map you mean, ask for it:
 `Dwarf.Map<Document, DocumentDto>(draft)`.
+
+A call by an interface is not reported: the object behind it has a type of its own, which is known when the call runs. Nor is
+one for a collection class of your own that becomes one of .NET's, such as `internal class Drafts : List<Document>`: all that
+it holds is there through its public base type, so the map of that one is asked for, and a validation root looks for it.
 
 `DwarfMapperRegistry.Register` takes any types, and a map you register by hand serves the call. A project that does so is told
 nothing. It is a warning because the project that registers can be another one, which sees the internals of this one.

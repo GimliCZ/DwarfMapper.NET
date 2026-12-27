@@ -39,6 +39,8 @@ namespace DwarfMapper.Generator.Tests
                                      """;
 
         private const string Path = "[MapProperty(\"Town\", \"Address.City\")]";
+        private const string Small = "public class Spot { public string City { get; set; } = \"c\"; }";
+        private const string Spot = "public struct Spot { public Spot() { } public string City { get; set; } = \"c\"; public string Zip { get; set; } = \"z\"; }";
         private const string Second = "[MapProperty(\"Other\", \"Address.Zip\")]";
 
         private const string TooLate =
@@ -552,6 +554,62 @@ namespace DwarfMapper.Generator.Tests
                 public class Whole { public {{member}} }
                 [DwarfMapper({{options}})] public partial class M { {{directives}} public partial Whole Map(Rest f); private static int Count(string s) => s.Length; private static PlaceDto Numbered(int zip) => new(); }
                 """))));
+        }
+
+        /// <summary>
+        ///     What is read somewhere is not left behind: the whole of the source's object, or each member that it has. A member of which only a
+        ///     part is read is, and so is one that the object to be filled has no other place for.
+        /// </summary>
+        [Theory]
+        [InlineData("all that it has goes into the object", Small, "[MapProperty(\"Address.City\", \"Address.City\")]", "", "c,- - -")]
+        [InlineData("one member goes there and one elsewhere", Spot, "[MapProperty(\"Address.City\", \"Address.City\")] [MapProperty(\"Address.Zip\", \"Zip\")]", "", "c,- - z")]
+        [InlineData("all of it goes to another member", Spot, "[MapProperty(\"Town\", \"Address.City\")] [MapProperty(\"Address\", \"Copy\")]", "", "town,- c -")]
+        [InlineData("its members go by their names to the map's own", Spot, "[Flatten(\"Address\")] [MapProperty(\"Town\", \"Address.City\")]", "", "town,- - z")]
+        [InlineData("another object goes by its names", Spot, "[Flatten(\"Other\")] [MapProperty(\"Town\", \"Address.City\")]", "Address", "")]
+        [InlineData("one member goes nowhere", Spot, "[MapProperty(\"Address.City\", \"Address.City\")] [MapProperty(\"Address.City\", \"Zip\")]", "Address", "")]
+        [InlineData("a member of another object goes elsewhere", Spot, "[MapProperty(\"Address.City\", \"Address.City\")] [MapProperty(\"Other.Zip\", \"Zip\")]", "Address", "")]
+        [InlineData("a part of a member goes there", "public class Spot { public Place City { get; set; } = new(); }", "[MapProperty(\"Address.City.Zip\", \"Address.City\")]", "Address", "")]
+        [InlineData("it has no members to read", "public struct Spot { public static implicit operator SpotDto(Spot s) => new(); }", "[MapProperty(\"Town\", \"Address.City\")]", "Address", "")]
+        public void What_is_read_elsewhere_is_not_left_behind(string what, string spot, string directives, string left, string expected)
+        {
+            ArgumentNullException.ThrowIfNull(left);
+            var source = Types + spot + $$"""
+
+                public class SpotDto { public string City { get; set; } = "-"; public string Zip { get; set; } = "-"; }
+                public class Rest { public string Town { get; set; } = "town"; public Spot Address { get; set; } = new(); public Place Other { get; set; } = new(); }
+                public class Whole { public SpotDto Address { get; set; } = new(); public SpotDto Copy { get; set; } = new(); public string Zip { get; set; } = "-"; }
+                [DwarfMapper] [MapIgnore<Whole>("Copy")] [MapIgnore<Whole>("Zip")] public partial class M { {{directives}} public partial Whole Map(Rest f); }
+                public static class Probe { public static string Run() { var t = new M().Map(new Rest()); return t.Address.City + "," + t.Address.Zip + " " + t.Copy.City + " " + t.Zip; } }
+                """;
+            foreach (var given in new[] { "Copy", "Zip" }.Where(member => directives.Contains($", \"{member}\")", StringComparison.Ordinal) || (member == "Zip" && directives.Contains("Flatten", StringComparison.Ordinal))))
+            {
+                source = source.Replace($"[MapIgnore<Whole>(\"{given}\")] ", "", StringComparison.Ordinal);
+            }
+
+            Assert.Equal((what, left.Length > 0 ? $"DWARF124: '{left}' gets what a path gives it and nothing else: the rest of the source's '{left}' is not mapped" : ""),
+                (what, string.Join("; ", Warnings(source)).Split(". ")[0]));
+            if (left.Length == 0)
+            {
+                Assert.Equal((what, expected), (what, Run(source)));
+            }
+        }
+
+        /// <summary>A collection holds its elements besides its members, and no path leads to those. As advised, a converter takes both.</summary>
+        [Fact]
+        public void The_elements_of_a_collection_are_left_behind_too()
+        {
+            string With(string behind) => Types + $$"""
+                public class Tags : System.Collections.ObjectModel.Collection<string> { public string Name { get; set; } = "-"; }
+                public class Rest { public string Town { get; set; } = "town"; public Tags Address { get; set; } = new() { "a", "b" }; }
+                public class Whole { public Tags Address { get; set; } = new(); }
+                [DwarfMapper] public partial class M { [MapProperty("Town", "Address.Name")] {{behind}} public partial Whole Map(Rest f); private static Tags Own(Tags t) { var own = new Tags(); foreach (var one in t) own.Add(one); return own; } }
+                public static class Probe { public static string Run() { var f = new Rest(); var a = new M().Map(f).Address; return a.Name + "," + a.Count + " " + f.Address.Name; } }
+                """;
+            Assert.Equal("DWARF124: 'Address' gets what a path gives it and nothing else: the rest of the source's 'Address' is not mapped. Map it as well, behind the path, " +
+                         "with [MapProperty(\"Address\", \"Address\", Use = …)], or say that the path alone is meant with [MapIgnoreSource(\"Address\")]", Assert.Single(Warnings(With(""))));
+            const string Advised = "[MapProperty(\"Address\", \"Address\", Use = \"Own\")]";
+            Assert.Empty(Warnings(With(Advised)));
+            Assert.Equal("town,2 -", Run(With(Advised)));
         }
 
         /// <summary>

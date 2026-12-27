@@ -347,7 +347,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     DWARF124 for the member <paramref name="into" /> that paths lead into, when the source has one of its name that would have been mapped
-        ///     to it without them: the rest of that one goes nowhere. <see langword="null" /> when it is mapped as well, or no rest is left.
+        ///     to it without them: the rest of that one goes nowhere. <see langword="null" /> when it is mapped as well, here or to another member,
+        ///     or no rest is left.
         /// </summary>
         private static DiagnosticInfo? RestThatIsNotMapped(MemberRequest req, MemberLookups lookups, string into)
         {
@@ -355,13 +356,22 @@ namespace DwarfMapper.Generator.Pipeline
             if (ShadowedSourceMember(req, lookups, into) is not { } source ||
                 req.ConsumedCtorParams?.Contains(into) == true ||
                 req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into)) ||
-                WritableMembers(root, req.Compilation, req.Options.AllowNonPublic)
-                    .All(member => req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into + "." + member.Name))))
+                IsRead(source) || lookups.FlattenInfos.Exists(flattened => StringComparer.Ordinal.Equals(flattened.Root, source)))
             {
                 return null;
             }
 
+            // No path reads the elements of a collection.
             var type = Unwrapped(lookups.SourceGroups[SourceGroupKey(lookups, into)].First(member => StringComparer.Ordinal.Equals(member.Name, source)).Type);
+            var given = ReadableMembers(type, req.Compilation, req.Options.AllowNonPublic).ToList();
+            if (!CollectionConverter.TryGetEnumerableElement(type, out _, out _) &&
+                (WritableMembers(root, req.Compilation, req.Options.AllowNonPublic)
+                     .All(member => req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into + "." + member.Name))) ||
+                 (given.Count > 0 && given.TrueForAll(member => IsRead(source + "." + member.Name)))))
+            {
+                return null;
+            }
+
             var isItself = HasImplicitConversion(req.Compilation, type, root);
             var isMappedByMembers = !isItself && req.Options.AutoNest && IsMappableObjectPair(req.Compilation, type, root);
             var isMappedByAMethod = req.AllMethods.Concat(req.AutoCandidates)
@@ -380,7 +390,7 @@ namespace DwarfMapper.Generator.Pipeline
                 .ToList();
             var renames = isMappedByMembers && !isMappedByAMethod &&
                           paths.All(path => path.Use is null && path.Source.StartsWith(source + ".", StringComparison.Ordinal)) &&
-                          !ReadableMembers(type, req.Compilation, req.Options.AllowNonPublic).Any(member => paths.Exists(path => names.Equals(path.Leaf, member.Name)));
+                          !given.Exists(member => paths.Exists(path => names.Equals(path.Leaf, member.Name)));
             var (from, to) = TypeNames.PairInAMessage(type, root);
             var inside = new DirectiveHome(type, root, false);
             var wayOut = renames
@@ -392,6 +402,11 @@ namespace DwarfMapper.Generator.Pipeline
                 req.Location,
                 $"'{into}' gets what a path gives it and nothing else: the rest of the source's '{source}' is not mapped. {wayOut}" +
                 $"or say that the path alone is meant with [MapIgnoreSource(\"{source}\")]{home.Place}");
+
+            bool IsRead(string path)
+            {
+                return req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Source, path));
+            }
         }
 
         private static string ThePaths(int count)

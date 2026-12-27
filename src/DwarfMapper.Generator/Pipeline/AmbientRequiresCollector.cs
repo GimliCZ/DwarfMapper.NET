@@ -101,6 +101,13 @@ namespace DwarfMapper.Generator.Pipeline
                 destination = method.TypeArguments[1];
             }
 
+            // The registry goes by the object's own type, which is never an interface: of a call by one that is not public nothing is known.
+            if (source is INamedTypeSymbol { TypeKind: TypeKind.Interface } by && !MapperExtractor.IsEffectivelyPublic(by) &&
+                by.TypeArguments.All(MapperExtractor.IsEffectivelyPublic) && destination is not null && MapperExtractor.IsEffectivelyPublic(destination))
+            {
+                return null;
+            }
+
             return ToUse(source, destination, LocationInfo.From((inv.Expression is MemberAccessExpressionSyntax access ? access.Name : inv.Expression).GetLocation()));
         }
 
@@ -195,6 +202,8 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
+            source = ServedAs(source, destination);
+
             // Of a type that is not told, a type parameter or `object`, nothing is known. One that is not public is told, whatever the other is.
             var hidden = MapperExtractor.DeclaredNotPublicIn(source).Concat(MapperExtractor.DeclaredNotPublicIn(destination)).ToList();
             if (hidden.Count > 0)
@@ -205,6 +214,18 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return ToPair(source, destination) is { } pair ? new AmbientUse(pair.Source, pair.Destination, null) : null;
+        }
+
+        /// <summary>
+        ///     The type whose map serves an object of <paramref name="source" />: for a collection of the project's own that becomes one of .NET's,
+        ///     its public base type or interface, through which all that it holds is there. The type itself otherwise.
+        /// </summary>
+        private static ITypeSymbol ServedAs(ITypeSymbol source, ITypeSymbol destination)
+        {
+            return MapperExtractor.IsEffectivelyPublic(source) || !AmbientValidator.IsCollectionOfDotNet(destination)
+                ? source
+                : MemberFacts.TypeAndBasesBelowObject(source).Concat(source.AllInterfaces)
+                    .FirstOrDefault(type => MapperExtractor.IsEffectivelyPublic(type) && CollectionConverter.TryGetEnumerableElement(type, out _, out _)) ?? source;
         }
 
         internal static (string Source, string Destination)? ToPair(ITypeSymbol? source, ITypeSymbol? destination)
