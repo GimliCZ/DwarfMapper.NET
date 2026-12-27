@@ -10,6 +10,7 @@ using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -342,6 +343,48 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 IsTheMethod = req.Map is { } map && ReadExplicitMaps(map.GetAttributes()).Exists(written => written.Target.StartsWith(into + ".", StringComparison.Ordinal))
             };
+        }
+
+        /// <summary>
+        ///     DWARF124 for the member <paramref name="into" /> that paths lead into, when the source has one of its name that would have been mapped
+        ///     to it without them: the rest of that one goes nowhere. <see langword="null" /> when it is mapped as well, or no rest is left.
+        /// </summary>
+        private static DiagnosticInfo? RestThatIsNotMapped(MemberRequest req, MemberLookups lookups, string into)
+        {
+            var root = (INamedTypeSymbol)lookups.WritableByName[into];
+            if (ShadowedSourceMember(req, lookups, into) is not { } source ||
+                req.ConsumedCtorParams?.Contains(into) == true ||
+                req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into)) ||
+                WritableMembers(root, req.Compilation, req.Options.AllowNonPublic)
+                    .All(member => req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into + "." + member.Name))))
+            {
+                return null;
+            }
+
+            var type = Unwrapped(lookups.SourceGroups[SourceGroupKey(lookups, into)].First(member => StringComparer.Ordinal.Equals(member.Name, source)).Type);
+            var isItself = HasImplicitConversion(req.Compilation, type, root);
+            var isMappedByMembers = !isItself && IsMappableObjectPair(req.Compilation, type, root, true);
+            if (!isItself &&
+                !isMappedByMembers &&
+                req.Compilation.ClassifyConversion(type, root) is not { IsUserDefined: true } &&
+                !req.AllMethods.Any(method => HasImplicitConversion(req.Compilation, type, method.ParamType) && HasImplicitConversion(req.Compilation, method.ReturnType, root)))
+            {
+                return null;
+            }
+
+            // A path from the one member into the other renames a member inside. There is a directive for that, and the rest goes by its names with it.
+            var home = HomeOfThePathsInto(req, into);
+            var paths = req.ExplicitMaps.Where(map => map.Target.StartsWith(into + ".", StringComparison.Ordinal)).ToList();
+            var inside = new DirectiveHome(type, root, false);
+            var wayOut = isMappedByMembers && paths.All(map => map.Use is null && map.Source.StartsWith(source + ".", StringComparison.Ordinal))
+                ? "To rename a member inside, write " +
+                  string.Join(" ", paths.Select(map => inside.MapFrom(map.Source.Substring(source.Length + 1), map.Target.Substring(into.Length + 1)).Shown)) +
+                  " on the mapper class instead of the path, "
+                : $"Map it as well, behind the path, with {(isItself ? home.Convert(source, into) : home.MapFrom(source, into).Shown)}, ";
+            return new DiagnosticInfo(DiagnosticDescriptors.RestOfTheObjectNotMapped,
+                req.Location,
+                $"'{into}' gets what a path gives it and nothing else: the rest of the source's '{source}' is not mapped. {wayOut}" +
+                $"or say that the path alone is meant with [MapIgnoreSource(\"{source}\")]{home.Place}");
         }
 
         /// <summary>

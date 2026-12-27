@@ -8,7 +8,7 @@
 > `[DwarfMapper]` option actually does at each endpoint, measured by compiling with and
 > without it). All three are rendered from the code and checked against it, so they cannot drift.
 
-Every DwarfMapper diagnostic (`DWARF001`–`DWARF123`) is listed here with what triggers it and how to
+Every DwarfMapper diagnostic (`DWARF001`–`DWARF124`) is listed here with what triggers it and how to
 fix it. The IDE "learn more" link on each `DWARFnnn` diagnostic points at the matching `#dwarfNNN` anchor below;
 the `[MapTo]` registry's `DWARFRnn` ids carry no link and are described in the
 [registry table](#registry-diagnostics-mapto).
@@ -3297,6 +3297,37 @@ said yourself what makes it.
 An object inside a query goes by the same maps, and by the queries of the mapper. A hook for its own type is reported there as
 well, with the name of the query. A query runs no hook at all: one that fits what is followed is refused
 ([`DWARF028`](#dwarf028)). **Fix:** map at runtime where the hook has to run.
+
+## dwarf124
+**A path writes into a member, and the rest of the source's is not mapped** · Warning
+
+A dotted target writes one member of an object. It also takes the place of the match by name for the whole object: what else
+the source's member of that name holds is mapped nowhere.
+
+<!-- fence-exempt: the sample shows the shape that TRIGGERS the report -->
+```csharp
+public class Person { public string Town { get; set; } = ""; public Address Address { get; set; } = new(); }
+public class PersonDto { public AddressDto Address { get; set; } = new(); }
+
+[DwarfMapper]
+public partial class M
+{
+    [MapProperty("Town", "Address.City")] // DWARF124: Street and Zip of Person.Address go nowhere
+    public partial PersonDto Map(Person person);
+}
+```
+
+**Fix:** map the member as well, behind the path: `[MapProperty("Address", "Address")]`. The object is mapped whole and the
+path is written into it. Where the object would be the source's own, because both members are of one class, name a converter
+that makes one (`Use`). Or say that the path alone is meant: `[MapIgnoreSource("Address")]`.
+
+To rename a member *inside* the object, write no path: `[MapProperty<Address, AddressDto>("Town", "City")]` on the mapper
+class holds for every map of that pair, and the other members keep going by their names. Where each path reads the source's
+member of that name, the report advises that one.
+
+Nothing is reported when every member of the object has a path of its own, when the source's member is of a type that
+would not
+have been mapped there, when a constructor takes it, or under `AutoMatchMembers = false`.
 
 ## Runtime exceptions
 

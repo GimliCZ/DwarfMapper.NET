@@ -295,6 +295,7 @@ namespace DwarfMapper.Generator.Pipeline
             // are allowed (City + Street → Address); only a DIRECT mapping of the root conflicts (DWARF046): one that
             // stands before the leaf, and one behind it that hands over the source's own object.
             var unflattenRoots = new HashSet<string>(StringComparer.Ordinal);
+            var writtenInto = new SortedSet<string>(StringComparer.Ordinal);
             var explicitSeen = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var (srcName, tgtName, useMethod, _) in req.ExplicitMaps)
@@ -358,9 +359,16 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Result);
 
                     // Asked of a path that is one: what is wrong with the path itself is reported alone.
-                    if (acc.Result.Count > before && WhyNotWrittenInto(req, (srcName, tgtName), (INamedTypeSymbol)lookups.WritableByName[into]) is { } refused)
+                    if (acc.Result.Count > before)
                     {
-                        acc.Diagnostics.Add(refused);
+                        if (WhyNotWrittenInto(req, (srcName, tgtName), (INamedTypeSymbol)lookups.WritableByName[into]) is { } refused)
+                        {
+                            acc.Diagnostics.Add(refused);
+                        }
+                        else
+                        {
+                            writtenInto.Add(into);
+                        }
                     }
 
                     continue;
@@ -580,6 +588,12 @@ namespace DwarfMapper.Generator.Pipeline
                                                             acc.Diagnostics)));
                 }
             }
+
+            foreach (var into in writtenInto)
+                if (RestThatIsNotMapped(req, lookups, into) is { } rest)
+                {
+                    acc.Diagnostics.Add(rest);
+                }
         }
 
         /// <summary>

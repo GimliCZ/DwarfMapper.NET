@@ -12,6 +12,7 @@ namespace DwarfMapper.Generator.Tests
     ///     A path into a member, <c>[MapProperty("Town", "Address.City")]</c>, is written into the object that the map makes for the member
     ///     (round 37). M-58: for a member that a constructor sets, the object can be the source's own. M-59: the object can be one that is
     ///     assigned only under a condition. M-57: C# lets some members be set only while their object is built.
+    ///     M-56: the source can have a member of that name, and a path takes its place.
     /// </summary>
     public class PathsIntoMembersTests
     {
@@ -19,6 +20,7 @@ namespace DwarfMapper.Generator.Tests
                                      #nullable enable
                                      using DwarfMapper;
                                      using System;
+                                     using System.Collections.Generic;
                                      namespace Demo;
                                      public class Place { public string City { get; set; } = "-"; public string Zip { get; set; } = "-"; }
                                      public class Villa : Place { }
@@ -295,6 +297,120 @@ namespace DwarfMapper.Generator.Tests
                 "public static class Probe { public static string Run() { var t = new M().Map(new From()); return t.Address.City + \",\" + t.Address.Zip; } }")));
         }
 
+        /// <summary>
+        ///     Without the path the source's member of that name is mapped to the object, all of it. With it, the object gets what the path says and
+        ///     nothing else, and the rest of the source's was left behind without a word (DWARF124). Both ways out are written down: they are applied here.
+        /// </summary>
+        [Theory]
+        [InlineData("the method", "", "[PATH] public partial Whole Map(Rest f);", "m.Map(f)", "")]
+        [InlineData("the class, for the pair of a method", "[PAIR]", "public partial Whole Map(Rest f);", "m.Map(f)", ", on the mapper class")]
+        [InlineData("the class, beside a method that speaks of something else", "[PAIR]", "[MapProperty(\"Town\", \"Note\")] public partial Whole Map(Rest f);", "m.Map(f)", ", on the mapper class")]
+        [InlineData("the class", "[GenerateMap<Rest, Whole>] [PAIR]", "", "m.Map(f)", ", on the mapper class")]
+        [InlineData("the class, for an object inside", "[PAIR]", "public partial List<Whole> Map(List<Rest> f);", "m.Map(new List<Rest> { f })[0]", ", on the mapper class")]
+        [InlineData("a factory", "[GenerateMap<Rest, Whole>] [MapConstructor<Rest, Whole>(nameof(Make))] [PAIR]", "private static Whole Make(Rest f) => new();", "m.Map(f)", ", on the mapper class")]
+        [InlineData("an update", "", "[PATH] public partial void Put(Rest f, Whole into);", "Put(m, f)", "")]
+        public void The_rest_of_an_object_is_not_left_behind_without_a_word(string what, string onClass, string map, string read, string place)
+        {
+            ArgumentNullException.ThrowIfNull(onClass);
+            ArgumentNullException.ThrowIfNull(place);
+            var form = place.Length > 0 ? "[MapProperty<Rest, Whole>(" : "[MapProperty(";
+            var put = what == "an update" ? "private static Whole Put(M m, Rest f) { var t = new Whole(); m.Put(f, t); return t; }" : "";
+            var source = Types + $$"""
+                public class Rest { public string Town { get; set; } = "town"; public string Note { get; set; } = ""; public Place Address { get; set; } = new() { City = "ac", Zip = "az" }; }
+                public class Whole { public string Note { get; set; } = ""; public PlaceDto Address { get; set; } = new(); }
+                [DwarfMapper] {{onClass}} public partial class M { {{map}} }
+                public static class Probe { {{put}} public static string Run() { var m = new M(); var f = new Rest(); var a = {{read}}.Address; return a.City + "," + a.Zip; } }
+                """;
+            string With(string behind) => source.Replace("[PATH]", Path + behind, StringComparison.Ordinal)
+                .Replace("[PAIR]", "[MapProperty<Rest, Whole>(\"Town\", \"Address.City\")]" + behind, StringComparison.Ordinal);
+
+            Assert.Equal((what, $"DWARF124: 'Address' gets what a path gives it and nothing else: the rest of the source's 'Address' is not mapped. Map it as well, behind the path, " +
+                                $"with {form}\"Address\", \"Address\")], or say that the path alone is meant with [MapIgnoreSource(\"Address\")]{place}"),
+                (what, Assert.Single(Warnings(With("")))));
+            foreach (var (advised, expected) in new[] { ($"{form}\"Address\", \"Address\")]", "town,az"), ("[MapIgnoreSource(\"Address\")]", "town,-") })
+            {
+                Assert.Equal((what, advised, ""), (what, advised, string.Join("; ", Warnings(With(advised)))));
+                Assert.Equal((what, advised, expected), (what, advised, Run(With(advised))));
+            }
+        }
+
+        /// <summary>Where the object would be the source's own, the path would be written into it (DWARF046), so the advice names a converter.</summary>
+        [Fact]
+        public void An_object_of_the_source_is_advised_with_a_converter()
+        {
+            const string Same = """
+                public class Rest { public string Town { get; set; } = "town"; public Place Address { get; set; } = new() { City = "ac", Zip = "az" }; }
+                public class Whole { public Place Address { get; set; } = new(); }
+                """;
+            var source = Types + Same + $$"""
+                [DwarfMapper] public partial class M { {{Path}} ADVISED public partial Whole Map(Rest f); {{Own}} }
+                public static class Probe { public static string Run() { var f = new Rest(); var a = new M().Map(f).Address; return a.City + "," + a.Zip + " " + f.Address.City; } }
+                """;
+            Assert.Contains("with [MapProperty(\"Address\", \"Address\", Use = …)], or say", Assert.Single(Warnings(source.Replace("ADVISED", "", StringComparison.Ordinal))), StringComparison.Ordinal);
+            Assert.Equal("town,az ac", Run(source.Replace("ADVISED", "[MapProperty(\"Address\", \"Address\", Use = \"Own\")]", StringComparison.Ordinal)));
+        }
+
+        /// <summary>
+        ///     A path from the one member into the other is how one would rename a member inside. The rest goes by its names with the directive that
+        ///     does, so that one is advised, and applied here. A path with a converter says more than a rename, and is not turned into one.
+        /// </summary>
+        [Fact]
+        public void A_rename_inside_the_object_has_a_directive_of_its_own()
+        {
+            const string Rename = "[MapProperty(\"Address.Town\", \"Address.City\")] [MapProperty(\"Address.Code\", \"Address.Zip\")]";
+            var source = Types + """
+                public class Spot { public string Town { get; set; } = "t"; public string Code { get; set; } = "c"; public string Note { get; set; } = "n"; }
+                public class SpotDto { public string City { get; set; } = "-"; public string Zip { get; set; } = "-"; public string Note { get; set; } = "-"; }
+                public class Rest { public Spot Address { get; set; } = new(); }
+                public class Whole { public SpotDto Address { get; set; } = new(); }
+                [DwarfMapper] ON_THE_CLASS public partial class M { ON_THE_METHOD public partial Whole Map(Rest f); private static string Loud(string s) => s + "!"; }
+                public static class Probe { public static string Run() { var a = new M().Map(new Rest()).Address; return a.City + a.Zip + a.Note; } }
+                """;
+            string With(string onClass, string onMethod) =>
+                source.Replace("ON_THE_CLASS", onClass, StringComparison.Ordinal).Replace("ON_THE_METHOD", onMethod, StringComparison.Ordinal);
+
+            const string Advised = "[MapProperty<Spot, SpotDto>(\"Town\", \"City\")] [MapProperty<Spot, SpotDto>(\"Code\", \"Zip\")]";
+            Assert.Equal("DWARF124: 'Address' gets what a path gives it and nothing else: the rest of the source's 'Address' is not mapped. To rename a member inside, " +
+                         $"write {Advised} on the mapper class instead of the path, or say that the path alone is meant with [MapIgnoreSource(\"Address\")]",
+                Assert.Single(Warnings(With("", Rename))));
+            Assert.Empty(Warnings(With(Advised, "")));
+            Assert.Equal("tcn", Run(With(Advised, "")));
+            Assert.Contains("Map it as well, behind the path, with [MapProperty(\"Address\", \"Address\")], or say",
+                Assert.Single(Warnings(With("", "[MapProperty(\"Address.Town\", \"Address.City\", Use = \"Loud\")]"))), StringComparison.Ordinal);
+        }
+
+        /// <summary>Nothing is said where nothing is left behind, or where the source's member of that name would not have gone there.</summary>
+        [Theory]
+        [InlineData("a path for each member", "Place", "[MapProperty(\"Town\", \"Address.City\")] [MapProperty(\"Address.Zip\", \"Address.Zip\")]", "", "PlaceDto Address { get; set; } = new();")]
+        [InlineData("a text of that name", "string", "[MapProperty(\"Town\", \"Address.City\")] [MapProperty(\"Address\", \"Address.Zip\")]", "", "PlaceDto Address { get; set; } = new();")]
+        [InlineData("a text of that name that no path reads", "string", "[MapProperty(\"Town\", \"Address.City\")]", "", "PlaceDto Address { get; set; } = new();")]
+        [InlineData("no match by name", "Place", "[MapProperty(\"Town\", \"Address.City\")]", "AutoMatchMembers = false", "PlaceDto Address { get; set; } = new();")]
+        [InlineData("a constructor that takes it", "Place", "[MapProperty(\"Town\", \"Address.City\")]", "", "PlaceDto Address { get; set; } public Whole(PlaceDto address) => Address = address;")]
+        public void Nothing_is_said_where_nothing_is_left_behind(string what, string type, string directives, string options, string member)
+        {
+            Assert.Equal((what, ""), (what, string.Join("; ", Warnings(Types + $$"""
+                public class Rest { public string Town { get; set; } = "town"; public {{type}} Address { get; set; } = default!; }
+                public class Whole { public {{member}} }
+                [DwarfMapper({{options}})] public partial class M { {{directives}} public partial Whole Map(Rest f); }
+                """))));
+        }
+
+        /// <summary>A name that only the mapper's own way of comparing finds is named as the source has it; and a method that makes the object maps it as well.</summary>
+        [Fact]
+        public void The_member_is_the_one_that_would_have_been_mapped()
+        {
+            Assert.Contains("the rest of the source's 'address' is not mapped", Assert.Single(Warnings(Types + $$"""
+                public class Rest { public string Town { get; set; } = "town"; public Place address { get; set; } = new(); }
+                public class Whole { public PlaceDto Address { get; set; } = new(); }
+                [DwarfMapper(CaseInsensitive = true)] public partial class M { {{Path}} public partial Whole Map(Rest f); }
+                """)), StringComparison.Ordinal);
+            Assert.Contains("with [MapProperty(\"Address\", \"Address\")], or say", Assert.Single(Warnings(Types + $$"""
+                public class Rest { public string Town { get; set; } = "town"; public string Address { get; set; } = "c,z"; }
+                public class Whole { public PlaceDto Address { get; set; } = new(); }
+                [DwarfMapper] public partial class M { {{Path}} public partial Whole Map(Rest f); private static PlaceDto Read(string text) => new() { Zip = text }; }
+                """)), StringComparison.Ordinal);
+        }
+
         private static string Followed(string advised)
         {
             return advised.Replace("Use = …", "Use = \"Own\"", StringComparison.Ordinal);
@@ -308,7 +424,17 @@ namespace DwarfMapper.Generator.Tests
 
         private static string[] Errors(string source)
         {
-            return [.. GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error && d.Id != "DWARF078")
+            return Reported(source, DiagnosticSeverity.Error);
+        }
+
+        private static string[] Warnings(string source)
+        {
+            return Reported(source, DiagnosticSeverity.Warning);
+        }
+
+        private static string[] Reported(string source, DiagnosticSeverity atLeast)
+        {
+            return [.. GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Severity >= atLeast && d.Id != "DWARF078")
                 .Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture))];
         }
 

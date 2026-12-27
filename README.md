@@ -557,7 +557,9 @@ public partial class OrderMapper
   member one that C# lets be set only while the object is built, as a record's is (else `DWARF045`); a
   direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
   into which the path would write; so does a constructor that is given that object. A target path deeper than one level is also `DWARF045`, and so
-  is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
+  is `When`, `NullSubstitute` or `StringFormat` on a dotted target. The path takes the place of the match by name for the whole
+  member: where the source has an `Address` as well, the rest of that one is not mapped beside it, which is the `DWARF124`
+  warning until you map it too or say that the path alone is meant.
 - Of several methods that could convert a value the one for exactly its types goes first; two that fit equally well are
   `DWARF013`. An invalid `Use` method is `DWARF014`. If no conversion is possible at all, the build still fails: `DWARF005`,
   no implicit conversion between the mapped members.

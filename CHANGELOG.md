@@ -454,6 +454,9 @@ section must stay under 125,000 characters.
 - `DWARF123` (Warning) - a `[BeforeMap]` or `[AfterMap]` method takes the type of an object that a map declared for its base
   type or its interface takes, so it does not run for that object. It never did, and nothing said so. Fix: declare a map for
   exactly the object's types, or let the hook take what the map takes.
+- `DWARF124` (Warning) - a path such as `[MapProperty("Town", "Address.City")]` takes the place of the match by name for the
+  whole `Address`, so the rest of the source's `Address` was not mapped, and nothing said so. What the map does is as before.
+  Fix: map it as well, behind the path, or say that the path alone is meant with `[MapIgnoreSource("Address")]`.
 
 ### Changed
 

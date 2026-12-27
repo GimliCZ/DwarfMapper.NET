@@ -2427,5 +2427,20 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Warning,
             true,
             helpLinkUri: HelpBase + "dwarf123");
+
+        /// <summary>
+        ///     <c>DWARF124</c> (Warning) — a dotted target writes into a member that the source has as well, and nothing maps the rest of that
+        ///     one. <c>[MapProperty("Town", "Address.City")]</c> takes the place of the match by name for the whole of <c>Address</c>, and what
+        ///     else the source's <c>Address</c> holds was left behind with nothing reported (round 37, M-56). Not reported: a member of a type
+        ///     that would not have been mapped there. Args: {0} = the whole message, built by <c>MapperExtractor.RestThatIsNotMapped</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor RestOfTheObjectNotMapped = new(
+            "DWARF124",
+            "A path writes into a member, and the rest of the source's is not mapped",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Warning,
+            true,
+            helpLinkUri: HelpBase + "dwarf124");
     }
 }
