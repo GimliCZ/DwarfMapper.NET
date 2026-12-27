@@ -123,6 +123,55 @@ namespace DwarfMapper.Generator.Tests
             Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
         }
 
+        /// <summary>
+        ///     An operator that gives an <c>int?</c> is called for an <c>int?</c> (round 37, C-22). It was called for an <c>int</c>, with a
+        ///     cast: its null threw, one that is implicit was reported as explicit, and beside it an operator that gives an <c>int</c>
+        ///     was taken instead, which C# would not call.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(Places))]
+        public void One_that_gives_an_optional_value_is_called_for_one(string place)
+        {
+            const string types = """
+                                 public readonly record struct Num(int X) { public static implicit operator int?(Num n) => n.X == 0 ? null : n.X + 100; public static explicit operator int(Num n) => -1; }
+                                 public record Word(int X) { public static implicit operator int?(Word w) => w.X == 0 ? null : w.X + 100; }
+                                 public readonly record struct Plain(int X) { public static implicit operator int(Plain p) => p.X + 100; }
+                                 """;
+            foreach (var options in new[] { "ImplicitConversions = false", "ImplicitConversions = false, ReferenceHandling = ReferenceHandlingStrategy.Preserve" })
+            foreach (var (from, value, expected) in new[]
+                     {
+                         ("Num", "new Num(0)", "null"), ("Num", "new Num(3)", "103"), ("Num?", "null", "null"), ("Num?", "new Num(0)", "null"), ("Num?", "new Num(3)", "103"),
+                         ("Word", "new Word(0)", "null"), ("Word?", "null", "null"), ("Word?", "new Word(3)", "103"), ("Plain", "new Plain(3)", "103"), ("Plain?", "null", "null")
+                     })
+            {
+                var source = ValuePlaces.Program(place, from, "int?", value, "5", types, options);
+                Assert.Equal((from, value, options, expected), (from, value, options, GeneratorTestHarness.RunProbe(source)));
+                Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
+            }
+        }
+
+        public static TheoryData<string> Places()
+        {
+            var places = new TheoryData<string>();
+            foreach (var place in ValuePlaces.InAMapper) places.Add(place);
+            return places;
+        }
+
+        /// <summary>Into a plain value it has none to give, so the one for that is called, and an explicit one is said to be.</summary>
+        [Theory]
+        [InlineData("int", "public static explicit operator int(Num n) => 7;", "7", "Demo.Num → int")]
+        [InlineData("int?", "public static explicit operator int?(Num n) => null;", "null", "Demo.Num → int?")]
+        [InlineData("int?", "public static explicit operator int?(Num n) => null; public static implicit operator int(Num n) => 7;", "7", "")]
+        public void An_explicit_one_is_reported_as_what_it_is(string target, string operators, string expected, string pair)
+        {
+            ArgumentNullException.ThrowIfNull(pair);
+            var source = ValuePlaces.Program("member", "Num", target, "new Num()", "5", "public struct Num { " + operators + " }");
+
+            Assert.Equal(expected, GeneratorTestHarness.RunProbe(source));
+            Assert.Equal(pair.Length == 0 ? "" : "Member 'Value': implicit user-defined explicit conversion operator conversion " + pair,
+                string.Join(" ", GeneratorTestHarness.Run(source, NullableContextOptions.Enable).Diagnostics.Where(d => d.Id == "DWARF038").Select(d => d.GetMessage(CultureInfo.InvariantCulture).Split(" is applied")[0])));
+        }
+
         /// <summary>Only the operator's own annotation is asked. One declared where annotations are off is called as before.</summary>
         [Theory]
         [InlineData("#nullable disable\npublic struct Old { public string Text { get; set; } public static implicit operator string(Old id) => id.Text; }\n#nullable enable\n", "Old", "string")]

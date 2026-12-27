@@ -79,6 +79,12 @@ namespace DwarfMapper.Generator.Pipeline
             return Find(compilation, src, tgt, out _) is not null;
         }
 
+        /// <summary>Whether C# converts the pair with an operator that gives a <c>Nullable&lt;T&gt;</c>: one that can answer with a null.</summary>
+        public static bool GivesAnOptional(Compilation compilation, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return Find(compilation, src, tgt, out _)?.ReturnType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+        }
+
         /// <summary>The operator C# calls to convert the pair, or <see langword="null" /> when it calls none.</summary>
         private static IMethodSymbol? Find(Compilation compilation, ITypeSymbol src, ITypeSymbol tgt, out bool isExplicit)
         {

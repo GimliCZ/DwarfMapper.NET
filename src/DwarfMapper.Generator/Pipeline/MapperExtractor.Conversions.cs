@@ -331,8 +331,10 @@ namespace DwarfMapper.Generator.Pipeline
             // The built-in classifier above excludes user-defined conversions; honor them here, LAST, so nothing
             // else is overridden. Implicit operators convert silently (the author declared them safe); explicit
             // operators are potentially lossy → DWARF038 (or a build error under ImplicitConversions = false).
+            // One that gives a Nullable<T> is asked for that: a cast to what it holds would throw for the null (round 37, C-22).
+            var asWritten = req.WrittenAs is { } written && UserConversionConverter.GivesAnOptional(compilation, srcType, written.TgtType) ? written.TgtType : tgtType;
             var userConv =
-                UserConversionConverter.TryCreate(compilation, srcType, tgtType, synthesized, out var userConvExplicit);
+                UserConversionConverter.TryCreate(compilation, srcType, asWritten, synthesized, out var userConvExplicit);
             if (userConv is not null)
             {
                 converterMethod = userConv;
@@ -343,7 +345,7 @@ namespace DwarfMapper.Generator.Pipeline
                         location,
                         targetName,
                         srcType,
-                        tgtType,
+                        asWritten,
                         "user-defined explicit conversion operator",
                         implicitConversions);
                 }

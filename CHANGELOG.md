@@ -856,6 +856,10 @@ section must stay under 125,000 characters.
 - **What a `[MapTo]` lists and nothing can be made of is reported (`DWARFR01`).** An array, a pointer or a `null` among the
   types was passed over without a word, and the names of a member, one for each type of the list, were counted without it.
   `[MapTo(null)]` ended the generator with a warning (`CS8785`), and no map of the project was generated.
+- **An operator that gives an optional value is called for one.** `implicit operator int?(Number n)` was called with a cast to
+  `int`: its null threw at run time where the member could hold it, the operator was reported as an explicit one (`DWARF038`,
+  an error under `ImplicitConversions = false`), and an `explicit operator int` beside it was called instead. It is the
+  operator now that C# calls for the member's own type, and its null stays one.
 
 ## [1.1.0-rc.1] - 2026-12-06
 
