@@ -56,6 +56,26 @@ namespace DwarfMapper.Generator.Tests
             Assert.NotEmpty(GeneratorAssert.Reports(LossySource, Id));
         }
 
+        /// <summary>An object inside is built by the same factory where a mode maps it in a method of its own, so the factory owns the same members there.</summary>
+        [Theory]
+        [InlineData("ReferenceHandling = ReferenceHandlingStrategy.Preserve")]
+        [InlineData("OnCycle = OnCycleStrategy.SetNull")]
+        public void The_factory_owns_the_member_of_an_object_inside_as_well(string mode)
+        {
+            Assert.Equal("7,name", GeneratorTestHarness.RunProbe($$"""
+                #nullable enable
+                using DwarfMapper;
+                namespace Demo;
+                public class Leaf { public int Number { get; set; } = 1; public string Name { get; set; } = "name"; public Leaf? Next { get; set; } }
+                public class LeafDto { public int Number { get; init; } public string Name { get; set; } = ""; public LeafDto? Next { get; set; } }
+                public class Tree { public Leaf One { get; set; } = new(); }
+                public class TreeDto { public LeafDto One { get; set; } = null!; }
+                [DwarfMapper({{mode}})] [GenerateMap<Leaf, LeafDto>] [MapConstructor<Leaf, LeafDto>(nameof(Make))]
+                public partial class M { public partial TreeDto Map(Tree t); private static LeafDto Make(Leaf l) => new() { Number = 7 }; }
+                public static class Probe { public static string Run() { var one = new M().Map(new Tree()).One; return one.Number + "," + one.Name; } }
+                """));
+        }
+
         [Fact]
         public void The_message_names_the_member_and_the_parameter_binding_alternative()
         {

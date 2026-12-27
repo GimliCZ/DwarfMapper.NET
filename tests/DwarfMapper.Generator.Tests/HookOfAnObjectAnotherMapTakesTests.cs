@@ -75,6 +75,19 @@ namespace DwarfMapper.Generator.Tests
             foreach (var mode in Modes) Assert.Equal([(mode, Said(kind, hook, map, runs))], Reported(members, mode).Select(r => (mode, r)));
         }
 
+        /// <summary>An optional value is an object of its type to the hook, on either side.</summary>
+        [Fact]
+        public void One_for_what_an_optional_value_holds_is_reported_as_well()
+        {
+            const string Values = " } public struct Seat : ITeam { public string Name { get; set; } } public struct SeatDto { public string Name { get; set; } } public class In { public ";
+            Assert.Equal([Said("[AfterMap]", "Mark(Seat, TeamDto)", "Map(ITeam)", "ITeam", "Seat")],
+                Reported("public partial Out Map(In i); [MapIgnore(\"Name\")] public partial TeamDto Map(ITeam t); [AfterMap] private void Mark(Seat t, TeamDto d) { }" +
+                         Values + "Seat? One { get; set; } } public class Out { public TeamDto? One { get; set; }", ""));
+            Assert.Equal([Said("[AfterMap]", "Mark(Team, SeatDto)", "Map(TeamBase)", to: "SeatDto")],
+                Reported("public partial Out Map(In i); public partial SeatDto Map(TeamBase t); [AfterMap] private void Mark(Team t, ref SeatDto d) { }" +
+                         Values + "Team One { get; set; } = new(); } public class Out { public SeatDto? One { get; set; }", ""));
+        }
+
         /// <summary>A hook that runs is not reported, and it runs for each object once.</summary>
         [Theory]
         [InlineData("no other map", InClub + Check + Mark, "n?!")]

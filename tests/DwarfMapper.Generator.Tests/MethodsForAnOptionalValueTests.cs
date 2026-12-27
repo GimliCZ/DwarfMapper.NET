@@ -155,6 +155,8 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("string", "int?", "int? One(string v) => 1; private static int? Two(string v) => 2;", "; disambiguate with [MapProperty(Use = ...)]")]
         [InlineData("string", "int?", "int One(string v) => 1; private static int Two(string v) => 2;", "; disambiguate with [MapProperty(Use = ...)]")]
+        // Where the text can be no null, that one of them takes one makes it no closer.
+        [InlineData("string", "int?", "int? One(string? v) => 1; private static int? Two(string v) => 2;", "; disambiguate with [MapProperty(Use = ...)]")]
         [InlineData("string", "int?", "short? One(string v) => 1; private static byte? Two(string v) => 2;", ", none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]")]
         [InlineData("long?", "int?", "int? One(long v) => 1; private static int? Two(long v) => 2;", "; disambiguate with [MapProperty(Use = ...)]")]
         [InlineData("long?", "int?", "int? One(object? v) => 1; private static int? Two(System.IFormattable? v) => 2;", ", none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]")]
@@ -162,6 +164,36 @@ namespace DwarfMapper.Generator.Tests
         {
             Assert.Equal("Cannot map to 'Value': more than one mapping method converts these types" + wayOut,
                 Assert.Single(GeneratorAssert.Reports(Source("member", (from, to, methods, "default!", "")), "DWARF013")).GetMessage(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>A null that nothing can hold becomes what the strategy says before the method is called.</summary>
+        [Fact]
+        public void The_strategy_answers_for_a_null_that_nothing_takes()
+        {
+            (string, string, string, string, string) pair = ("int?", "string", "string Show(int v) => \"show \" + v;", "null", "");
+            foreach (var place in ValuePlaces.InAMapper)
+            {
+                Assert.Equal((place, "show 0"), (place, GeneratorTestHarness.RunProbe(Source(place, pair, "NullStrategy = NullStrategy.SetDefault"))));
+                Assert.Equal((place, nameof(InvalidOperationException)), (place, GeneratorTestHarness.RunProbe(Source(place, pair))));
+            }
+        }
+
+        /// <summary>Of an object that a query cannot make that is reported, and not the method as well.</summary>
+        [Fact]
+        public void What_a_query_cannot_make_is_reported_once()
+        {
+            Assert.Equal("DWARF001: 'Value.X' of 'SpotDto'", string.Join("; ", GeneratorTestHarness.Run("""
+                #nullable enable
+                using System.Linq;
+                using DwarfMapper;
+                namespace Demo;
+                public class Town { public int Y { get; set; } }
+                public struct SpotDto { public int X { get; set; } }
+                public class Src { public Town Value { get; set; } = new(); }
+                public class Dst { public SpotDto? Value { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<Dst> Map(IQueryable<Src> s); private static SpotDto? Hand(Town t) => null; }
+                """).Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error && d.Id != "DWARF078")
+                .Select(d => d.Id + ": " + string.Join(" ", d.GetMessage(CultureInfo.InvariantCulture).Split(' ').Skip(2).Take(3)))));
         }
 
         /// <summary>
@@ -191,6 +223,24 @@ namespace DwarfMapper.Generator.Tests
                 Assert.Equal((other, value, expected), (other, value, GeneratorTestHarness.RunProbe(source)));
                 Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source));
             }
+        }
+
+        /// <summary>Two maps for what is in an array are two, also where a block copy could do without either.</summary>
+        [Theory]
+        [InlineData("")]
+        [InlineData("(ReferenceHandling = ReferenceHandlingStrategy.Preserve)")]
+        [InlineData("(OnCycle = OnCycleStrategy.SetNull)")]
+        public void Two_maps_are_not_passed_over_by_a_block_copy(string mode)
+        {
+            Assert.Single(GeneratorAssert.Reports($$"""
+                using DwarfMapper;
+                namespace Demo;
+                public struct Dot { public int X { get; set; } }
+                public struct Mark { public int X { get; set; } }
+                public class Src { public Dot[] V { get; set; } = []; }
+                public class Dst { public Mark[] V { get; set; } = []; }
+                [DwarfMapper{{mode}}] public partial class M { public partial Dst Map(Src s); public partial Mark One(Dot d); public partial Mark Two(Dot d); }
+                """, "DWARF013"));
         }
 
         /// <summary>
