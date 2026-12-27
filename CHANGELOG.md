@@ -431,6 +431,17 @@ section must stay under 125,000 characters.
   `private partial IQueryable<TownDto> Towns(IQueryable<Town> source);`, which says that a query makes them member by member. A
   hook or a factory is for every map of its pair: keep it and the query in two mappers, or map at runtime. A hook for a type
   whose objects a query makes as those of a base type is reported at the hook (`DWARF123`).
+- **A method that gives an optional value is called for one, and only what says so is handed a null.** `int? Read(string
+  text)` was passed over for a `string` that becomes an `int?`: the text was parsed. The same went for a number that was
+  checked, and for an enum and a struct that were converted by their members, without a word. Such a method is called now, in
+  the methods, the constructors, the lists and the updates of a mapper; a query, which can call none, is refused
+  (`DWARF028`). For an `int?`, a `string?` or an object that may be null, the method is chosen by one rule: one that you
+  wrote and whose parameter admits a null (`int?`, `long?`, `string?`, `object?`) gets the null; else the value goes to the
+  method that fits it, and a null stays one, or is what the `NullStrategy` says where the member takes none. A method for
+  `object`, or a map for an interface, got the null before as well, although it takes none. What you may see: another result
+  where such a method stands beside the built-in conversion; of `int Conv(string)` and `int? Own(string)` an `int?` goes to
+  the second; two methods that fit equally well are `DWARF013`. Fix: name the method that is meant with `Use`, or let its
+  signature say what it takes and gives.
 
 ### New diagnostics
 

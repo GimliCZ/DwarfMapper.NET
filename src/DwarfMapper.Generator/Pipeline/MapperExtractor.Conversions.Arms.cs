@@ -176,7 +176,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, ConverterParameter? Parameter) converter,
+            ref string? converterMethod,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -197,10 +197,10 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConvT,
                         out _,
                         out _,
-                        out var innerParameter,
+                        out _,
                         req.NestedRegistry))
                 {
-                    converter = (innerConvT, innerParameter); // returns U; assigned to U? field via implicit U→U?
+                    converterMethod = innerConvT; // returns U; assigned to U? field via implicit U→U?
                     // A possibly-null reference source needs the explicit null test; a value-type source
                     // (non-Nullable<>) always yields a value and keeps NullHandling.None. innerConvT is never null
                     // here: the inner call answers true without a converter only through its direct-assignment arm,
@@ -237,7 +237,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, ConverterParameter? Parameter) converter,
+            ref string? converterMethod,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -288,14 +288,14 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConv,
                         out _,
                         out _,
-                        out var innerParameter,
+                        out _,
                         req.NestedRegistry))
                 {
                     nullHandling = req.NullStrategy == NullStrategy.SetDefault
                         ? NullHandling.ValueOrDefault
                         : NullHandling.ThrowIfNull;
-                    // May be null (direct assign after unwrap), a synthesized method, or a declared one.
-                    converter = (innerConv, innerParameter);
+                    // May be null (direct assign after unwrap) or a synthesized method.
+                    converterMethod = innerConv;
                     resolved = true;
                     return true;
                 }
@@ -348,7 +348,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, ConverterParameter? Parameter) converter,
+            ref string? converterMethod,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -376,11 +376,11 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerNonNull,
                         out _,
                         out _,
-                        out var innerParameter,
+                        out _,
                         req.NestedRegistry) &&
                     innerNonNull is not null)
                 {
-                    converter = (innerNonNull, innerParameter);
+                    converterMethod = innerNonNull;
                     nullHandling = NullHandling.NullableProject;
                     resolved = true;
                     return true;
@@ -448,8 +448,8 @@ namespace DwarfMapper.Generator.Pipeline
             // Ambiguity counts as "the user wrote a conversion for this pair": the resolver refuses it with
             // DWARF013, and a block copy that quietly resolved the ambiguity by ignoring both candidates would
             // be the loudest possible bypass.
-            FindUserDeclaredConversion(elemReq, out var found, out var ambiguous);
-            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit)))
+            var (pair, closest, _) = MethodFor(elemReq);
+            if (closest.Count > 1 || closest.Exists(method => !PrefersSynthesizedObjectMap(pair, method)))
             {
                 return true;
             }
@@ -513,10 +513,9 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // Name the thing that is not being called. A declared method is named directly; an operator has
                 // no name a user could grep for, so it is described by the pair it converts between.
-                FindUserDeclaredConversion(probe, out var found, out _);
                 var (from, to) = TypeNames.PairInAMessage(srcElem, tgtElem);
-                bypassed = found is { } hit
-                    ? $"the declared conversion method '{hit.Name}'"
+                bypassed = MethodFor(probe).Closest is { Count: > 0 } called
+                    ? $"the declared conversion method '{called[0].Name}'"
                     : $"the user-defined conversion operator from '{from}' to '{to}'";
                 verb = "calling";
             }
@@ -1105,7 +1104,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // verdict it got back is a DEFAULT converter; this arm cannot resolve first — doing so would
                 // synthesize an unused __DwarfMap_Obj_* for every blitted pair, and under [AutoNest(false)]
                 // would turn a working blit into DWARF005 — so it asks the resolver's own questions instead,
-                // through the resolver's own predicates (FindUserDeclaredConversion / AutoNestWouldClaim /
+                // through the resolver's own predicates (MethodFor / AutoNestWouldClaim /
                 // UserConversionConverter.Exists), and never through a second copy of them.
                 //
                 // What still blits: a pair whose element resolution would land on a SYNTHESIZED object map

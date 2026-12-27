@@ -1482,8 +1482,11 @@ namespace DwarfMapper.Generator.Pipeline
                 // reference source — which, with a VALUE-type target below it, would produce
                 // `x == null ? null : new D1 { … }`: two arms with no best common type (CS0173), nested inside
                 // the guard this branch is about to add anyway. One guard, and it is this one.
-                return Guarded(AroundItsNull(srcType, tgtType, place, req, diagnostics),
+                //
+                // A method that gives the U? itself is one a map calls (round 37, V-08), so that is asked for where the query has a way of its own.
+                var lifted = Guarded(AroundItsNull(srcType, tgtType, place, req, diagnostics),
                     ResolveProjectionExpr(srcType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), liftedUnderlying, place, req, diagnostics));
+                return lifted is null || IsForAMethod(srcType, tgtType, place, req, diagnostics) ? null : lifted;
             }
 
             // ── 2. Enum by-value cast (enum→enum) ─────────────────────────────────
@@ -1592,11 +1595,12 @@ namespace DwarfMapper.Generator.Pipeline
 
             // ── Nullable-value source T? → a target that CAN hold null, or one that cannot ───────────────────────
             // The null is asked about first: where it is refused, nothing is said of the value. A map can hand the null on to a method as well
-            // (round 37, V-01), so that is asked for where the query has a way of its own.
+            // (round 37, V-01), so that is asked for where the query has a way of its own: of the two types as they are written, so of a target that
+            // is a Nullable<U> no more than the U is asked for here.
             if (IsNullableValue(srcType, out var srcUnderlying))
             {
                 return AroundItsNull(srcType, tgtType, place, req, diagnostics) is { } guard &&
-                       ResolveProjectionExpr(srcUnderlying, tgtType, place with { Source = place.Source + ".Value" }, req, diagnostics) is { } value &&
+                       ResolveProjectionExpr(srcUnderlying, Unwrapped(tgtType), place with { Source = place.Source + ".Value" }, req, diagnostics) is { } value &&
                        !IsForAMethod(srcType, tgtType, place, req, diagnostics)
                     ? Guarded(guard, value)
                     : null;

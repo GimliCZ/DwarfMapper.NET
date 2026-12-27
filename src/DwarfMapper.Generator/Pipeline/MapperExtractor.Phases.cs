@@ -3003,7 +3003,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="tgt">The type that is asked for.</param>
         /// <param name="inAQuery">Whether the mapper's queries are asked as well.</param>
         /// <remarks>
-        ///     Such a map is what a member of the pair goes to (<see cref="FindUserDeclaredConversion" />). A query and a flattened
+        ///     Such a map is what a member of the pair goes to (<see cref="MethodFor" />). A query and a flattened
         ///     graph write the object out instead, by its names, and lost what the map says without a word (round 37 M-41). Not a
         ///     <c>[MapDerivedType]</c> dispatch, unless it is for exactly these types: its arms say what it makes of the object.
         /// </remarks>

@@ -238,8 +238,9 @@ disambiguate with `[MapProperty(src, tgt, Use = nameof(M))]`. A method named the
 methods the one that no member names is left for the rest. (Under `ReferenceHandling = Preserve` an object that a `Use` makes
 would lose its identity, which is [DWARF032](#dwarf032); a map declared for exactly the types keeps it.)
 
-A method for the value inside a `Nullable<T>` cannot take its null. Where another method can, that one is called, as C# would:
-of `Show(int)` and `Any(object?)`, an `int?` goes to `Any`. A method for exactly `int?` goes before both.
+A method for the value inside a `Nullable<T>` cannot take its null. Where another method says that it can, that one is called,
+as C# would: of `Show(int)` and `Any(object?)`, an `int?` goes to `Any`. A method for exactly `int?` goes before both. For a
+member that is an `int?`, a method that gives an `int?` goes before one that gives an `int`.
 
 ## dwarf014
 **Conversion method not found** · Error

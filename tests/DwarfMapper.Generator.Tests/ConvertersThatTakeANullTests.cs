@@ -98,8 +98,9 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
-        ///     Only the nullable type itself says that the method was written for it. What takes any object, or a wider number, would
-        ///     otherwise be handed each member that needs no conversion but for its null.
+        ///     Where nothing but the null has to be answered, only the nullable type itself says that the method was written for it.
+        ///     What takes any object, or a wider number, would otherwise be handed each such member. Where the value has to be
+        ///     converted, whatever takes a null is handed it (V-08).
         /// </summary>
         [Theory]
         [InlineData("int", "int Hash(object? v) => 99;", "3", "3")]
@@ -107,14 +108,14 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("long", "long Twice(long? v) => v * 2 ?? -1;", "3", "3")]
         [InlineData("long", "long Twice(long? v) => v * 2 ?? -1;", "null", nameof(InvalidOperationException))]
         [InlineData("string", "string Show(object? v) => \"show \" + (v ?? \"null\");", "3", "show 3")]
-        [InlineData("string", "string Show(object? v) => \"show \" + (v ?? \"null\");", "null", nameof(InvalidOperationException))]
+        [InlineData("string", "string Show(object? v) => \"show \" + (v ?? \"null\");", "null", "show null")]
         // Beside a method for the plain number both fit the value inside, and the one that fits the nullable is called.
         [InlineData("string", "string Plain(int v) => \"plain\"; private static string Show(object? v) => \"show \" + (v ?? \"null\");", "null", "show null")]
         [InlineData("string", "string Plain(int v) => \"plain\"; private static string Wide(long? v) => \"wide \" + v;", "3", "wide 3")]
         [InlineData("string", "string Plain(int v) => \"plain\"; private static string Describe(int? v) => \"some\" + v;", "3", "some3")]
         // Nothing has to be converted.
         [InlineData("int?", "int? Twice(int? v) => v * 2;", "3", "3")]
-        public void A_method_that_is_not_written_for_it_is_called_as_before(string to, string converters, string value, string expected)
+        public void A_method_that_is_not_written_for_it_is_called_where_one_is_needed(string to, string converters, string value, string expected)
         {
             Assert.Equal(expected, GeneratorTestHarness.RunProbe(Source("member", "int?", to, value, "private static " + converters)));
         }

@@ -602,8 +602,10 @@ parameter is `DWARF042`.
 **User methods take precedence over built-in synthesized conversions.** Any non-partial single-parameter method on the
 mapper class that matches a `(srcType → tgtType)` pair is used automatically — at higher priority than `CreateChecked`/
 `Parse`/`ToString` synthesis. This lets you intentionally shadow the built-in with custom logic (e.g. a rounding
-`long→int`). One whose parameter is the member's own nullable type (`string Describe(int? score)`) is handed the null too, and
-says what becomes of it, unless the member's `NullSubstitute` does. Explicit `Use=` still wins first.
+`long→int`). For an `int?` a method that gives an `int?` is as good as one that gives an `int`, and goes first. One whose
+parameter admits a null (`string Describe(int? score)`, `int? Length(string? text)`) is handed the null too, and says what
+becomes of it, unless the member's `NullSubstitute` does; one that takes the plain value never sees a null. Explicit `Use=`
+still wins first.
 
 **Not automatically handled (require `Use=`):** float/double/decimal → integer (silent fractional truncation is never
 emitted automatically). Declare a custom method and reference it with `[MapProperty(Use=nameof(...))]`.
@@ -628,7 +630,7 @@ so this is opt-in and non-breaking.
 
 **Nullable values.** A nullable value-type source mapped to a non-nullable destination (`int? → int`) is unwrapped per
 `NullStrategy`: **throw on null** (default) or `[DwarfMapper(NullStrategy = NullStrategy.SetDefault)]` to use the
-destination default; a method of yours that takes the `int?` is asked instead. A non-nullable source mapped to a
+destination default; a method of yours that takes exactly the `int?` is asked instead. A non-nullable source mapped to a
 nullable-value-type destination (`long → int?`, `string → int?`) is handled automatically — the inner conversion (e.g.
 `CreateChecked`, `Parse`) runs, and the result is implicitly lifted to `T?`; overflow and format errors still propagate.
 Nullable-source + nullable-target (`long?→int?`, `E1?→E2?`) is also handled automatically and is null-preserving: a null

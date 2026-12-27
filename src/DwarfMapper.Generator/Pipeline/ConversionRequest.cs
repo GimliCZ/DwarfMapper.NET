@@ -78,6 +78,9 @@ namespace DwarfMapper.Generator.Pipeline
             /// </summary>
             public ConversionRequest? WrittenAs { get; init; }
 
+            /// <summary>Whether a <c>NullSubstitute</c> has answered for a null of the source, so that no method is asked about one.</summary>
+            public bool NullIsReplaced { get; init; }
+
             /// <summary>
             ///     The settings for what the <c>Nullable&lt;T&gt;</c> of this pair holds: a VALUE-typed pair, so Preserve and SetNull
             ///     are off. What is written there is still this pair.

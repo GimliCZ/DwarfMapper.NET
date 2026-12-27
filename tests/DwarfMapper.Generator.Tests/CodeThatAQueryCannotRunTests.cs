@@ -122,23 +122,45 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
-        ///     One that takes the null as well says what becomes of it, so it is asked before what the value inside is made of. So is one that takes any
-        ///     object, where the value has a map: that map cannot take the null, and C# would call the other.
+        ///     One that takes the null as well says what becomes of it, so it is asked before what the value inside is made of. So is one that takes
+        ///     nothing at all as well as any object, where the value has a map: that map cannot take the null.
         /// </summary>
         [Theory]
         [InlineData("Spot", "SpotDto", "'Hand(Spot?)'", "private static SpotDto? Hand(Spot? spot) => null; ", "")]
         [InlineData("Hue", "Tint", "'Hand(Hue?)'", "private static Tint? Hand(Hue? hue) => null; ", ByValue)]
-        [InlineData("Spot", "SpotDto", "'Hand(object)'", "public partial SpotDto Map(Spot spot); private static SpotDto Hand(object any) => new(); ", "")]
-        [InlineData("Hue", "Tint", "'Hand(object)'", "public partial Tint Map(Hue hue); private static Tint Hand(object any) => default; ", ByValue)]
+        [InlineData("Spot", "SpotDto", "'Hand(object)'", "public partial SpotDto Map(Spot spot); private static SpotDto Hand(object? any) => new(); ", "")]
+        [InlineData("Hue", "Tint", "'Hand(object)'", "public partial Tint Map(Hue hue); private static Tint Hand(object? any) => default; ", ByValue)]
+        [InlineData("int", "Tint", "'Hand(long?)'", "public partial Tint Map(int number); private static Tint? Hand(long? number) => null; ", "")]
         public void One_that_takes_what_need_not_be_there_is_refused(string from, string to, string named, string method, string options)
         {
             var query = Of(Places[0].Query, from + "?", to + "?");
 
-            Assert.Equal(OfAMethod($"{named} converts a '{from}?' to a '{to}?'", "Item", from, to), Reported(Mapper(query + method, "", options)));
+            Assert.Equal(OfAMethod($"{named} converts {(from == "int" ? "an" : "a")} '{from}?' to a '{to}?'", "Item", from, to), Reported(Mapper(query + method, "", options)));
             Assert.Equal("", Reported(Mapper(query + method + $"public partial IQueryable<{to}> Own(IQueryable<{from}> rows); ", "", options)));
 
             // It is not asked for one that is always there.
             Assert.Equal("", Reported(Mapper(Of(Places[0].Query, from, to) + method, "", options)));
+        }
+
+        /// <summary>
+        ///     What a method gives need not be there, as in the member (round 37, V-08): the query made what is there without a word. A query for the types is
+        ///     followed.
+        /// </summary>
+        [Theory]
+        [InlineData("Hue", "Tint", "Tint? Hand(Hue hue) => null; ", ByValue)]
+        [InlineData("int", "Tint", "Tint? Hand(int number) => null; ", "")]
+        [InlineData("Spot", "SpotDto", "SpotDto? Hand(Spot spot) => null; ", "")]
+        [InlineData("Town", "SpotDto", "SpotDto? Hand(Town town) => null; ", "")]
+        public void One_that_gives_what_need_not_be_there_is_refused(string from, string to, string method, string options)
+        {
+            var named = $"'Hand({from})' converts {(from == "int" ? "an" : "a")} '{from}' to a '{to}?'";
+            foreach (var (where, query, path) in Places)
+            foreach (var source in new[] { from, from + "?" })
+            {
+                var members = Of(query, source, to + "?") + "private static " + method;
+                Assert.Equal((where, source, OfAMethod(source == "Town?" ? named : named.Replace($" '{from}' ", $" '{source}' ", StringComparison.Ordinal), path, from, to)), (where, source, Reported(Mapper(members, "", options))));
+                Assert.Equal((where, source, ""), (where, source, Reported(Mapper(members + $"public partial IQueryable<{to}> Own(IQueryable<{from}> rows); ", "", options))));
+            }
         }
 
         // ── The query's own objects ─────────────────────────────────────────────────────────────────────────
@@ -281,8 +303,8 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("a dispatch beside the map of the types", "Town", "TownDto", Dispatch + "public partial TownDto Map(Town town); ", "")]
         [InlineData("a method that fits as the map of a base type does", "City", "TownDto", "private static TownDto Hand(object any) => new(); public partial TownDto Map(Town town); ", "")]
         [InlineData("a dispatch that fits as the map of a base type does", "City", "TownDto", Dispatch + "public partial TownDto Map(Town town); ", "")]
-        [InlineData("a method for a wider number that may be missing", "int?", "Tint?", "private static Tint? Hand(long? number) => null; ", "")]
-        [InlineData("the same beside the map of a wider number", "int?", "Tint?", "public partial Tint Map(long number); private static Tint? Hand(long? number) => null; ", "")]
+        [InlineData("a method for any object beside the map of what may be missing", "Spot?", "SpotDto?", "public partial SpotDto Map(Spot spot); private static SpotDto Hand(object any) => new(); ", "")]
+        [InlineData("a method for a wider number, where none is needed", "int?", "long?", "private static long? Hand(long? number) => null; ", "")]
         [InlineData("a method that a member names", "Town", "TownDto", "[MapProperty(\"Item\", \"Item\", Use = nameof(Hand))] public partial ClubDto<TownDto> Map(Club<Town> club); " + Hand, "")]
         [InlineData("a method for other types", "Town", "TownDto", "private static CityDto Hand(City city) => new(); private static int Number(Town town) => 1; ", "")]
         [InlineData("a hook for other types", "Town", "TownDto", "[AfterMap] private static void Fill(Town town, CityDto made) { } [BeforeMap] private static void Look(City city) { } ", "")]

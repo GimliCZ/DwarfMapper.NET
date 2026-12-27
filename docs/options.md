@@ -146,6 +146,11 @@ attribute. Two consequences follow from it, and both are enforced:
 - **Of several matching methods the one for exactly the two types goes first**, as it does in a call written by hand,
   and wherever it stands in the class. Where none is, or two are, it is a build error (`DWARF013`), never an arbitrary
   choice: picking one would make the mapping depend on declaration order.
+- **A null goes only to a method that says it takes one.** For an `int?`, a `string?` or an object that may be null, that is
+  a method of yours whose parameter is a `Nullable<T>` or a reference with a `?`. Where there is none, the value goes to the
+  method that fits it, and a null stays one where the member can hold it, or is what `NullStrategy` says. Where the value
+  itself needs no conversion (`int?` to `int`) only a method for exactly the `int?` is asked. What a method gives may be
+  optional as well: `int? Read(string)` converts a `string` to an `int?`, and goes before `int Parse(string)` there.
 
 **The method that is chosen is the one that is called.** A converter takes the value and nothing more, and gives something
 back. Another method of its name can be closer to the value in C#'s eyes and still be no converter for it: one that is

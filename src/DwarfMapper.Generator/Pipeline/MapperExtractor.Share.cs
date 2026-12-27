@@ -202,7 +202,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         have called a user conversion or applied a pair-scoped directive. This cannot: it fires only
         ///         when the two member types are IDENTICAL, which makes the element pair identical too, and an
         ///         identical element pair resolves through <c>HasImplicitConversion</c> to a direct assignment
-        ///         before <c>FindUserDeclaredConversion</c> is ever consulted. The helper being replaced is
+        ///         before <c>MethodFor</c> is ever consulted. The helper being replaced is
         ///         therefore already a bulk copy with no per-element mapping in it —
         ///         <c>new List&lt;Badge&gt;(src)</c>, <c>ImmutableList.CreateRange(src)</c> — so there is nothing
         ///         for the share to bypass. Stated rather than assumed, because "a fast path that silently skipped

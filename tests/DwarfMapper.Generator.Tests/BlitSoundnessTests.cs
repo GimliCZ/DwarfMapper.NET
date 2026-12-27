@@ -619,7 +619,7 @@ namespace DwarfMapper.Generator.Tests
         // as matching no pair), so it changes no byte and must NOT cost the fast path — refusing the blit for
         // it would make DWARF056's "matched no pair" untrue. Note the factory itself does not adopt the pair
         // either: a method named by a pair-scoped directive is a RESERVED converter, so
-        // FindUserDeclaredConversion skips it, which is what leaves this row measuring the scoping and nothing
+        // MethodFor skips it, which is what leaves this row measuring the scoping and nothing
         // else.
         [InlineData("[MapConstructor<SrcV, DstV>(nameof(Make))]\n",
             "public static DstV Make(SrcV s) => new DstV { X = s.X, Y = s.Y };")]

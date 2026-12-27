@@ -109,7 +109,7 @@ namespace DwarfMapper.Generator.Pipeline
                 allowInterfaceSrc,
                 isSetNull,
                 implicitConversions,
-                settings.ReservedConverters) { Place = settings.Place, WrittenAs = settings.WrittenAs };
+                settings.ReservedConverters) { Place = settings.Place, WrittenAs = settings.WrittenAs, NullIsReplaced = settings.NullIsReplaced };
 
             if (useMethod is not null)
             {
@@ -173,7 +173,7 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 // There are no elements to map one by one, so a method of the user's is all that can make it. It is asked for
                 // the pair as it is written, before a Nullable<T> is unwrapped: one that takes the null gets it.
-                if (AdoptUserDeclaredConversion(req, diagnostics.Count, diagnostics, out var maker, out nullHandling, out _) is { } made)
+                if (AdoptUserDeclaredConversion(req, diagnostics, out var maker, out nullHandling, out _) is { } made)
                 {
                     (converterMethod, converterParameter) = maker;
                     return made;
@@ -207,18 +207,18 @@ namespace DwarfMapper.Generator.Pipeline
                 return true; // direct assignment
             }
 
-            // A method written for the nullable value itself gets it, null and all: it says what becomes of a null (round 37,
-            // V-01). The arms below take the value out first and answer the null themselves. They called such a method for the
-            // value alone, or not at all where it gives a nullable value too, which is no conversion for the value inside.
-            // Only the type itself says so: a method that takes any object, or a wider number, would be handed every member
-            // that needs no conversion but for its null. A NullSubstitute has answered for the null already.
-            if (!settings.NullIsReplaced && IsNullableValue(srcType, out _) &&
-                WrittenByHandFor(req).Any(m => SymbolEqualityComparer.Default.Equals(m.ParamType, srcType)) &&
-                AdoptUserDeclaredConversion(req, diagnostics.Count, diagnostics, out var forTheNull, out nullHandling, out _) is { } asWritten)
+            // User-provided auto-candidate methods (no Use= annotation, auto-matched by type), for the pair as it is written: before
+            // a Nullable<T> on either side is unwrapped (round 37, V-01 and V-08), and before the built-in synthesized converters
+            // (NumericConverter, ParsableConverter), so that a user method can intentionally shadow the built-in behavior. The search
+            // itself is MethodFor - shared verbatim with the array/list blit gate, which has to ask the same question one arm earlier
+            // (round 29 T0.2c), and with a query, which can call none of them.
+            if (AdoptUserDeclaredConversion(req, diagnostics, out var declared, out nullHandling, out var mapStandsAside) is { } decided)
             {
-                (converterMethod, converterParameter) = forTheNull;
-                return asWritten;
+                (converterMethod, converterParameter) = declared;
+                return decided;
             }
+            // A map that stands aside (PrefersSynthesizedObjectMap) leaves the pair to the auto-nest arm, which
+            // synthesizes the private __DwarfMap_Obj_* form instead.
 
             // Nullable-value source into a target that CAN HOLD NULL: T? → U? (both Nullable<>) or T? → U?
             // (a nullable-annotated reference target) with a non-implicit inner T→U. Null-preserving
@@ -232,25 +232,16 @@ namespace DwarfMapper.Generator.Pipeline
             // NON-nullable target). TASKS.md I7 / round 23 N2. Nullable-capable is deliberately annotation-strict
             // for references: an unannotated or oblivious reference target keeps the documented throw.
             //
-            // The three nullable arms adopt the INNER pair's converter, and hand out the overload it was adopted for
-            // along with it. They used to drop it: a declared struct map reached through a Nullable<T> member then had
-            // no exact key when its name was overloaded, the recursion tables never saw the call as a call to that
-            // overload, and a cycle through it was never cut, in every mode (DeclaredStructMapBehindANullableMemberTests).
-            (string? Method, ConverterParameter? Parameter) inner = default;
-            // The two arms for a Nullable<T> source recurse on the unwrapped pair, and a recursion that fails has said why
-            // (DWARF005, DWARF013, ...) before its arm falls through. Those reports are about a conversion that was not
-            // taken; where they start is kept so the one arm below that can still convert the pair withdraws them.
-            var unwrappedAttempts = diagnostics.Count;
-            if (HandleNullableCapableTarget(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableTargetResolved))
+            // What the three nullable arms take from the INNER pair is a method that is synthesized. A declared one that fits
+            // it fits the pair as it is written too, and was found above, with the overload it is.
+            if (HandleNullableCapableTarget(req, diagnostics, synthesized, ref converterMethod, ref nullHandling, out var nullableTargetResolved))
             {
-                (converterMethod, converterParameter) = inner;
                 return nullableTargetResolved;
             }
 
             // Inner unresolved or has no converter (implicit, already caught above) — fall through.
-            if (HandleNullableValueSource(req, diagnostics, synthesized, ref inner, ref nullHandling, out var nullableSourceResolved))
+            if (HandleNullableValueSource(req, diagnostics, synthesized, ref converterMethod, ref nullHandling, out var nullableSourceResolved))
             {
-                (converterMethod, converterParameter) = inner;
                 return nullableSourceResolved;
             }
 
@@ -266,24 +257,10 @@ namespace DwarfMapper.Generator.Pipeline
             // gate above had. NullableProjectRef makes the CALL SITE test for null first, which is the only
             // place that can: the helper's return type leaves it no way to express the answer.
             // TASKS.md I7 / round 23 N2.
-            if (HandleTargetNullableComposition(req, diagnostics, synthesized, ref inner, ref nullHandling, out var targetNullableResolved))
+            if (HandleTargetNullableComposition(req, diagnostics, synthesized, ref converterMethod, ref nullHandling, out var targetNullableResolved))
             {
-                (converterMethod, converterParameter) = inner;
                 return targetNullableResolved;
             }
-
-            // User-provided auto-candidate methods (no Use= annotation, auto-matched by type).
-            // Checked BEFORE built-in synthesized converters (NumericConverter, ParsableConverter)
-            // so that a user method can intentionally shadow the built-in behavior. The search itself is
-            // FindUserDeclaredConversion — shared verbatim with the array/list blit gate, which has to ask
-            // the same question one arm earlier (round 29 T0.2c); see that method's remarks.
-            if (AdoptUserDeclaredConversion(req, unwrappedAttempts, diagnostics, out var declared, out nullHandling, out var mapStandsAside) is { } decided)
-            {
-                (converterMethod, converterParameter) = declared;
-                return decided;
-            }
-            // A map that stands aside (PrefersSynthesizedObjectMap) leaves the pair to the auto-nest arm, which
-            // synthesizes the private __DwarfMap_Obj_* form instead.
 
             // Integral↔integral narrowing / sign-change: emit CreateChecked (throws on overflow).
             // Must come after the implicit-conversion check (widening uses direct assign, not this)
@@ -379,11 +356,10 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The arm that converts a pair, as it is, with the one method of the user's that fits it: a map of the mapper, or
-        ///     a method written by hand.
+        ///     The arm that converts a pair with the one method of the user's that fits it: a map of the mapper, or a method written
+        ///     by hand.
         /// </summary>
         /// <param name="req">the conversion request.</param>
-        /// <param name="attemptsFrom">where in <paramref name="diagnostics" /> the reports of the attempts it replaces start.</param>
         /// <param name="diagnostics">takes the refusal when more than one fits (DWARF013).</param>
         /// <param name="converter">the call, and the parameter of the method it was found for.</param>
         /// <param name="nullHandling">what the call does about a null.</param>
@@ -391,7 +367,6 @@ namespace DwarfMapper.Generator.Pipeline
         /// <returns>whether the pair is converted, or <see langword="null" /> when this arm does not decide it.</returns>
         private static bool? AdoptUserDeclaredConversion(
             ConversionRequest req,
-            int attemptsFrom,
             List<DiagnosticInfo> diagnostics,
             out (string? Method, ConverterParameter? Parameter) converter,
             out NullHandling nullHandling,
@@ -400,45 +375,40 @@ namespace DwarfMapper.Generator.Pipeline
             converter = default;
             nullHandling = NullHandling.None;
             mapStandsAside = false;
-            FindUserDeclaredConversion(req, out var found, out var ambiguous);
-            if (ambiguous)
+            var (pair, closest, ofANull) = MethodFor(req);
+            if (closest.Count > 1)
             {
                 diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion,
                     req.Location,
                     req.TargetName,
-                    MessageArg2: found is { } first && IsForExactly(req, first.ParamType, first.ReturnType)
+                    MessageArg2: IsForExactly(pair, closest[0])
                         ? "; disambiguate with [MapProperty(Use = ...)]"
                         : ", none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]"));
                 return false;
             }
 
-            if (found is not { } hit)
+            if (closest.Count == 0)
             {
                 return null;
             }
 
-            if (PrefersSynthesizedObjectMap(req, hit))
+            var hit = closest[0];
+            if (PrefersSynthesizedObjectMap(pair, hit))
             {
                 mapStandsAside = true;
                 return null;
             }
 
-            // A converter written for the pair as it is (`U? Conv(T? x)` for a `T? -> U?` member): the unwrapped
-            // pair's refusals withheld the mapper it maps (round 37 C-17). This is the only arm below the unwrapping
-            // ones that converts a pair they gave up on - numeric, parse/format and enum conversions need the bare
-            // type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the unwrapped pair as
-            // well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
-            diagnostics.RemoveRange(attemptsFrom, diagnostics.Count - attemptsFrom);
             if (hit.IsMap)
             {
-                diagnostics.AddRange(req.NestedRegistry.HooksPassedOver(req.SrcType, req.TgtType, (hit.Name, hit.ParamType, hit.ReturnType)).FindAll(d => !diagnostics.Contains(d)));
+                diagnostics.AddRange(req.NestedRegistry.HooksPassedOver(Unwrapped(pair.SrcType), Unwrapped(pair.TgtType), (hit.Name, hit.ParamType, hit.ReturnType)).FindAll(d => !diagnostics.Contains(d)));
             }
 
             // It converts the pair whatever else has its name. C# would call the method closest to the value, and that can be one
             // that is another member's own, one that makes something else or takes something more, or the map the call is in.
             converter = (hit.IsMap ? hit.Name : req.NestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics),
-                new ConverterParameter(TypeNames.Identity(hit.ParamType), req.NestedRegistry.SharesItsName(hit.Name) ? CastFor(req.Compilation, req.SrcType, hit.ParamType) : null));
-            nullHandling = UserConverterNullGuard(req, converter);
+                new ConverterParameter(TypeNames.Identity(hit.ParamType), req.NestedRegistry.SharesItsName(hit.Name) ? CastFor(req.Compilation, pair.SrcType, hit.ParamType) : null));
+            nullHandling = ofANull ?? UserConverterNullGuard(req, converter);
             return true;
         }
 
@@ -512,24 +482,31 @@ namespace DwarfMapper.Generator.Pipeline
         // drift that let the blit bypass a user converter in the first place. Round 29 T0.2c.
 
         /// <summary>
-        ///     Searches the mapper's declared methods for the conversion the auto-candidate arm would adopt for
-        ///     <c>req.SrcType → req.TgtType</c>.
+        ///     The method of the mapper that converts <c>req.SrcType → req.TgtType</c>, a map or one written by hand, asked for before
+        ///     a <c>Nullable&lt;T&gt;</c> on either side is unwrapped.
         /// </summary>
         /// <param name="req">the conversion request describing the source and target types and the candidates.</param>
-        /// <param name="found">
-        ///     the matching method's name, parameter type and return type, and whether it is one of the mapper's maps, or
-        ///     <see langword="null" /> when none matched: the one for exactly the two types, whatever else matches, or the first.
-        ///     One value rather than four <c>out</c>s, so a name never travels without the types it was matched on.
-        /// </param>
-        /// <param name="ambiguous">
-        ///     <see langword="true" /> when more than one matched equally well — the arm's DWARF013 refusal, reported by the
-        ///     caller that owns the decision rather than by this query. One for exactly the two types is the pair's own, and what C#
-        ///     would call: to take it is no choice that depends on the order of the methods. No other is closer than the rest.
-        /// </param>
+        /// <returns>
+        ///     <c>Pair</c> is what is handed over and made: the pair as it is written, or for the value in an optional source.
+        ///     <c>Closest</c> holds none where no method fits, one, or several that fit equally well — the arm's DWARF013 refusal,
+        ///     reported by the caller that owns the decision rather than by this query. <c>OfANull</c> is what the call does about a
+        ///     null, or <see langword="null" /> for a pair without a <c>Nullable&lt;T&gt;</c>, whose annotations say it
+        ///     (<see cref="UserConverterNullGuard" />).
+        /// </returns>
         /// <remarks>
-        ///     Two sources of user candidates: <c>AutoCandidates</c> (partial mapper methods, S → D object-level
-        ///     mappers) and <c>AllMethods</c> (non-partial scalar converter helpers, e.g. <c>int Shrink(long v)</c>);
-        ///     the second skips what the first already offered, so a partial mapper is not counted twice.
+        ///     What says that it takes a null gets it: a method written by hand whose parameter is a <c>Nullable&lt;T&gt;</c>, or a
+        ///     reference with a <c>?</c>. One without an annotation says nothing, and never got one; a map throws for a null, whatever
+        ///     its parameter says. Where none takes it, the value goes, and the null is answered here: it stays one where the target can
+        ///     hold it. A <c>NullSubstitute</c> has answered for it already.
+        ///     <para>
+        ///         Where the value needs no conversion there is nothing but its null to ask about, so only a method for exactly the
+        ///         optional type is asked: one that takes any object, or a wider number, would be handed every such member.
+        ///     </para>
+        ///     <para>
+        ///         Two sources of user candidates: <c>AutoCandidates</c> (partial mapper methods, S → D object-level
+        ///         mappers) and <c>AllMethods</c> (non-partial scalar converter helpers, e.g. <c>int Shrink(long v)</c>);
+        ///         the second skips what the first already offered, so a partial mapper is not counted twice.
+        ///     </para>
         ///     <para>
         ///         A method named by some <c>[MapProperty(Use = …)]</c> is RESERVED: the author dedicated it to
         ///         that one member, which is a statement of intent, not an offer of a general-purpose converter.
@@ -541,29 +518,52 @@ namespace DwarfMapper.Generator.Pipeline
         ///         resolves at the top of the chain and is unaffected — only auto-adoption is blocked.
         ///     </para>
         /// </remarks>
-        private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)? found, out bool ambiguous)
+        private static (ConversionRequest Pair, List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)> Closest, NullHandling? OfANull) MethodFor(ConversionRequest req)
         {
-            found = null;
-            ambiguous = false;
-            var exactly = false;
-            foreach (var method in ThoseThatConvert(req))
+            var isOptional = IsNullableValue(req.SrcType, out var inside);
+            if (!isOptional && !IsNullableValue(req.TgtType, out _))
             {
-                var isExact = IsForExactly(req, method.ParamType, method.ReturnType);
-                if (found is null || (isExact && !exactly))
+                return (req, ClosestOf(req, ThoseThatConvert(req).ToList()), null);
+            }
+
+            var onlyItsNull = isOptional && HasImplicitConversion(req.Compilation, inside, req.TgtType);
+            if (!req.NullIsReplaced && (isOptional || SourceMayBeNullRef(req.SrcType)))
+            {
+                var takingIt = ThoseThatConvert(req).Where(m => onlyItsNull ? SymbolEqualityComparer.Default.Equals(m.ParamType, req.SrcType) : TakesANull(m.ParamType)).ToList();
+                if (ClosestOf(req, takingIt) is { Count: > 0 } closest && !closest.Exists(m => m.IsMap))
                 {
-                    (found, exactly, ambiguous) = (method, isExact, false);
-                }
-                else
-                {
-                    ambiguous |= isExact == exactly;
+                    return (req, closest, NullHandling.None);
                 }
             }
 
-            // One for what a Nullable<T> holds cannot take its null. Another that can is what C# would call, so it is no closer
-            // than that one, which is asked for next: for the pair as it is written (TryResolveConversion).
-            if (exactly && req.WrittenAs is { } written && IsNullableValue(written.SrcType, out _))
-                foreach (var other in ThoseThatConvert(written).Take(1))
-                    (found, ambiguous) = (other, true);
+            // A value, as what it holds is: Preserve and SetNull have nothing to keep of it.
+            var value = req with { SrcType = inside, IsPreserve = false, IsSetNull = false };
+            return (value,
+                onlyItsNull ? [] : ClosestOf(value, ThoseThatConvert(value).ToList()),
+                !isOptional ? SourceMayBeNullRef(req.SrcType) ? NullHandling.NullableProjectRef : NullHandling.None
+                : TryGetNullableCapableTarget(req.TgtType, out _) ? NullHandling.NullableProject
+                : req.NullStrategy == NullStrategy.SetDefault ? NullHandling.ValueOrDefault : NullHandling.ThrowIfNull);
+        }
+
+        /// <summary>Whether a method with a parameter of this type says that it takes a null.</summary>
+        private static bool TakesANull(ITypeSymbol parameter)
+        {
+            return IsNullableValue(parameter, out _) || (parameter.IsReferenceType && parameter.NullableAnnotation == NullableAnnotation.Annotated);
+        }
+
+        /// <summary>
+        ///     Those of <paramref name="fitting" /> that nothing is closer than: the ones for exactly the two types, whatever else fits, or
+        ///     all of them. One for exactly the two types is the pair's own, and what C# would call: to take it is no choice that depends
+        ///     on the order of the methods.
+        /// </summary>
+        private static List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)> ClosestOf(
+            ConversionRequest pair,
+            List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)> fitting)
+        {
+            var own = fitting.FindAll(m => IsForExactly(pair, m));
+            return own.FindAll(m => SymbolEqualityComparer.Default.Equals(m.ReturnType, pair.TgtType)) is { Count: > 0 } asWritten ? asWritten
+                : own.Count > 0 ? own
+                : fitting;
         }
 
         /// <summary>The maps of the mapper and the methods written by hand that convert the pair, in this order.</summary>
@@ -581,10 +581,13 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var m in WrittenByHandFor(req)) yield return (m.Name, m.ParamType, m.ReturnType, false);
         }
 
-        /// <summary>Whether a method with that parameter and that return type takes and makes exactly the two types of the pair.</summary>
-        private static bool IsForExactly(ConversionRequest req, ITypeSymbol parameter, ITypeSymbol made)
+        /// <summary>
+        ///     Whether a method takes and makes exactly the two types of the pair. What gives a <c>U</c> makes a <c>U?</c> as well as
+        ///     anything can that is not declared to.
+        /// </summary>
+        private static bool IsForExactly(ConversionRequest req, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap) method)
         {
-            return SymbolEqualityComparer.Default.Equals(parameter, req.SrcType) && SymbolEqualityComparer.Default.Equals(made, req.TgtType);
+            return SymbolEqualityComparer.Default.Equals(method.ParamType, req.SrcType) && SymbolEqualityComparer.Default.Equals(Unwrapped(method.ReturnType), Unwrapped(req.TgtType));
         }
 
         /// <summary>
@@ -652,7 +655,7 @@ namespace DwarfMapper.Generator.Pipeline
             return (req.IsPreserve || req.IsSetNull) &&
                    req.AutoNest &&
                    found.IsMap &&
-                   IsForExactly(req, found.ParamType, found.ReturnType) &&
+                   IsForExactly(req, found) &&
                    req.TgtType is INamedTypeSymbol namedTgt &&
                    IsMappableObjectPair(req.Compilation, req.SrcType, namedTgt) &&
                    !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, namedTgt) &&

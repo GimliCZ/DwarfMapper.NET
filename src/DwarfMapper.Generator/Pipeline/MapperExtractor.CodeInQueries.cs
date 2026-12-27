@@ -34,24 +34,10 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            // As a map asks (TryResolveConversion): what need not be there goes to a method as it is where one takes exactly that, and where the value
-            // has one of its own, which cannot take the null while another can. Else the value goes, and that is asked for where it is written.
-            var asked = AsAMapAsks(source, target, req);
-            if (IsNullableValue(source, out _) &&
-                !WrittenByHandFor(asked).Any(method => SymbolEqualityComparer.Default.Equals(method.ParamType, source)) &&
-                !HasOneForExactly(AsAMapAsks(read, made, req)))
-            {
-                return false;
-            }
-
-            var fitting = ThoseThatConvert(asked).ToList();
-            var closest = fitting.FindAll(method => IsForExactly(asked, method.ParamType, method.ReturnType));
-            if (closest.Count == 0 && !Queries(req.Decls).Any(query => Fits(req.Compilation, (query.Method.Name, query.Read, query.Made), read, made)))
-            {
-                closest = fitting;
-            }
-
-            if (closest.Count == 0 || closest.Exists(method => method.IsMap && DispatchArms(req.Decls.ClassSymbol, method.Name, method.ParamType).Count == 0))
+            var (asked, closest, _) = MethodFor(AsAMapAsks(source, target, req));
+            if (closest.Count == 0 ||
+                closest.Exists(method => method.IsMap && DispatchArms(req.Decls.ClassSymbol, method.Name, method.ParamType).Count == 0) ||
+                (!IsForExactly(asked, closest[0]) && Queries(req.Decls).Any(query => Fits(req.Compilation, (query.Method.Name, query.Read, query.Made), read, made))))
             {
                 return false;
             }
@@ -133,12 +119,6 @@ namespace DwarfMapper.Generator.Pipeline
                                      $"and a query can call no method; map at runtime, with a map for exactly '{from}' to '{to}', where it has to run"))
                                  .Where(report => !diagnostics.Contains(report))
                                  .ToList());
-        }
-
-        /// <summary>Whether the mapper has a map or a method written by hand for exactly the two types of the pair.</summary>
-        private static bool HasOneForExactly(ConversionRequest asked)
-        {
-            return ThoseThatConvert(asked).Any(method => IsForExactly(asked, method.ParamType, method.ReturnType));
         }
 
         /// <summary>The pair as a map asks the methods of the mapper for it.</summary>
