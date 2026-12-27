@@ -295,7 +295,7 @@ namespace DwarfMapper.Generator.Pipeline
             // are allowed (City + Street → Address); only a DIRECT mapping of the root conflicts (DWARF046): one that
             // stands before the leaf, and one behind it that hands over the source's own object.
             var unflattenRoots = new HashSet<string>(StringComparer.Ordinal);
-            var writtenInto = new SortedSet<string>(StringComparer.Ordinal);
+            var pathsInto = new SortedDictionary<string, List<(string Source, string Target)>>(StringComparer.Ordinal);
             var explicitSeen = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var (srcName, tgtName, useMethod, _) in req.ExplicitMaps)
@@ -361,14 +361,12 @@ namespace DwarfMapper.Generator.Pipeline
                     // Asked of a path that is one: what is wrong with the path itself is reported alone.
                     if (acc.Result.Count > before)
                     {
-                        if (WhyNotWrittenInto(req, (srcName, tgtName), (INamedTypeSymbol)lookups.WritableByName[into]) is { } refused)
+                        if (!pathsInto.TryGetValue(into, out var paths))
                         {
-                            acc.Diagnostics.Add(refused);
+                            pathsInto.Add(into, paths = []);
                         }
-                        else
-                        {
-                            writtenInto.Add(into);
-                        }
+
+                        paths.Add((srcName, tgtName));
                     }
 
                     continue;
@@ -589,8 +587,16 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            foreach (var into in writtenInto)
+            foreach (var member in pathsInto)
             {
+                var into = member.Key;
+                var refused = WhyNotWrittenInto(req, lookups, into, member.Value).ToList();
+                acc.Diagnostics.AddRange(refused);
+                if (refused.Count > 0)
+                {
+                    continue;
+                }
+
                 acc.Diagnostics.AddRange(CouldBeWrittenIntoTheSource(req, lookups, into));
                 if (RestThatIsNotMapped(req, lookups, into) is { } rest)
                 {

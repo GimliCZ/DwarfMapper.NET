@@ -414,7 +414,8 @@ else than `Map` gives:
 - **A method that takes the value**: one written by hand (`TownDto Convert(Town town)`, or `Tint Convert(Hue hue)` where a
   query would cast), or a `[MapDerivedType]` dispatch, which goes by the type that the object has at run time. **Fix:**
   declare a query for the two types, `private partial IQueryable<TownDto> Towns(IQueryable<Town> source);`. It says that a
-  query makes them member by member, and is followed wherever such a value stands. A map that the mapper declares for the two
+  query makes them member by member, and is followed wherever such a value stands. It is the query's own conversion then, not
+  what your method returns: an enum goes by its value. A map that the mapper declares for the two
   types is followed as well: beside it, `Map` has a choice of two (`DWARF013`), and a query has only the one.
 - **A hook or a factory** (`[BeforeMap]`, `[AfterMap]`, `[MapConstructor]`) that fits the two types. Every map of the pair runs
   it, so this is refused for the rows of a query as for an object inside one, whatever else is declared. **Fix:** keep it and
@@ -594,8 +595,11 @@ constructor), or the directive carries a `When`, a `NullSubstitute` or a `String
 A path is written into an object that is there, or into one made with `new` where there is none. So it is an error as well
 where C# lets a member be set only while its object is built: a record's member or another `init`-only one on either side of
 the dot, a `required` member of the target that nothing else gives a value, or a `required` member inside. **Fix:** map the
-member whole, with a converter that makes the object: `[MapProperty("Town", "Address", Use = nameof(ToAddress))]`. The report
-writes the directive down.
+member whole, with a converter that makes the object: `[MapProperty("Town", "Address", Use = nameof(ToAddress))]`. Other paths
+into it can stay where every member they write can be set afterwards and none inside is `required`; they stand before that
+directive. A converter takes one member of the source. Where the paths that cannot stay read more than one, make the outer
+object in a factory (`[MapConstructor<From, To>(nameof(Make))]` beside a `[GenerateMap<From, To>]`), and leave the member out
+with `[MapIgnore]`. The report writes the directives down.
 
 ## dwarf046
 **Conflicting [MapProperty] unflatten target** · Error
@@ -611,8 +615,8 @@ A constructor that sets the member can be given the source's own object as well,
 
 It is a **warning** where the map cannot see whose object it is: a factory (`[MapConstructor]`) builds the target and the source
 has an object that fits, or a constructor is given one for a parameter that no member goes by (`To(Place home)`). **Fix:** set in
-the factory what the paths are for and leave them out, or give the parameter an object of its own. Mapping the member whole
-behind the path, with a converter, does it in both cases.
+the factory what the paths are for and write `[MapIgnore<To>("Address")]` in place of them, or give the parameter an object of its
+own. Mapping the member whole behind the path, with a converter, does it in both cases.
 
 ## dwarf047
 **Additional mapping parameter is unused** · Info
@@ -3328,11 +3332,11 @@ path is written into it. Where the object would be the source's own, because bot
 that makes one (`Use`). Or say that the path alone is meant: `[MapIgnoreSource("Address")]`.
 
 To rename a member *inside* the object, write no path: `[MapProperty<Address, AddressDto>("Town", "City")]` on the mapper
-class holds for every map of that pair, and the other members keep going by their names. Where each path reads the source's
-member of that name, the report advises that one.
+class holds for every map of that pair, and the other members keep going by their names. The report advises that one where each
+path reads the source's member of that name and the pair's maps have no value for the renamed member without it. Where they
+have one, the directive would change it in all of them; there the object is mapped whole and the path stays.
 
-Nothing is reported when every member of the object has a path of its own, when the source's member is of a type that
-would not
+Nothing is reported when every member of the object has a path of its own, when the source's member is of a type that would not
 have been mapped there, when a constructor takes it, or under `AutoMatchMembers = false`.
 
 ## dwarf125
@@ -3357,7 +3361,7 @@ new DraftMapper().Map(draft);        // the mapper itself knows the pair
 ```
 
 **Fix:** call the mapper itself, or make the type public. When the call runs, the map of a public base type or interface
-takes the object, without the members that only its own type has. If that is the map you mean, ask for it:
+takes the object, without the members that only its own type has. If there is one and it is the map you mean, ask for it:
 `Dwarf.Map<Document, DocumentDto>(draft)`.
 
 `DwarfMapperRegistry.Register` takes any types, and a map you register by hand serves the call. A project that does so is told

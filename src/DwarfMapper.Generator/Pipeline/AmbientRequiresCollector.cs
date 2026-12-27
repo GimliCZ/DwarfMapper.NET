@@ -252,7 +252,7 @@ namespace DwarfMapper.Generator.Pipeline
             return $"this asks for a registered map of '{from}' to '{to}', and no mapper registers one: only maps between public types are registered, and {string.Join(" and ", named)} {are} not public. " +
                    (hidden.Exists(type => type.IsAnonymousType) ? "Map from a type of your own that is."
                        : taker is null ? $"Call the mapper itself, or make {them} public."
-                       : $"Call the mapper itself, make {them} public, or ask for the map of '{TypeNames.InAMessage(taker)}', which it is as well.");
+                       : $"Call the mapper itself, make {them} public, or, where one of '{TypeNames.InAMessage(taker)}' is registered, ask for that: it is one as well.");
         }
     }
 }

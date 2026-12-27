@@ -112,7 +112,7 @@ namespace DwarfMapper.Generator.Tests
         public void A_map_of_a_public_base_type_can_be_asked_for(string type, string asked)
         {
             var one = Types.Replace("ASSEMBLY", "", StringComparison.Ordinal) + $"[DwarfMapper] [GenerateMap<{asked}, OpenDto>] public partial class M {{ }}\npublic static class Probe {{ public static string Run() => ";
-            Assert.EndsWith($"and '{type}' is not public. Call the mapper itself, make it public, or ask for the map of '{asked}', which it is as well.",
+            Assert.EndsWith($"and '{type}' is not public. Call the mapper itself, make it public, or, where one of '{asked}' is registered, ask for that: it is one as well.",
                 Text(Assert.Single(Reports(one + $"DwarfMapperFacade.Instance.Map<{type}, OpenDto>(new {type}()).Name; }}"))), StringComparison.Ordinal);
             var followed = one + $"DwarfMapperFacade.Instance.Map<{asked}, OpenDto>(new {type}()).Name; }}";
             Assert.Empty(Reports(followed));

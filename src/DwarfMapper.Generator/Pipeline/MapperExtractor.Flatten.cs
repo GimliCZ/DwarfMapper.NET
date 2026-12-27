@@ -364,22 +364,29 @@ namespace DwarfMapper.Generator.Pipeline
             var type = Unwrapped(lookups.SourceGroups[SourceGroupKey(lookups, into)].First(member => StringComparer.Ordinal.Equals(member.Name, source)).Type);
             var isItself = HasImplicitConversion(req.Compilation, type, root);
             var isMappedByMembers = !isItself && req.Options.AutoNest && IsMappableObjectPair(req.Compilation, type, root);
-            if (!isItself &&
-                !isMappedByMembers &&
-                req.Compilation.ClassifyConversion(type, root) is not { IsUserDefined: true } &&
-                !req.AllMethods.Concat(req.AutoCandidates).Any(method => HasImplicitConversion(req.Compilation, type, method.ParamType) && HasImplicitConversion(req.Compilation, method.ReturnType, root)))
+            var isMappedByAMethod = req.AllMethods.Concat(req.AutoCandidates)
+                .Any(method => HasImplicitConversion(req.Compilation, type, method.ParamType) && HasImplicitConversion(req.Compilation, method.ReturnType, root));
+            if (!isItself && !isMappedByMembers && !isMappedByAMethod && req.Compilation.ClassifyConversion(type, root) is not { IsUserDefined: true })
             {
                 return null;
             }
 
-            // A path from the one member into the other renames a member inside. There is a directive for that, and the rest goes by its names with it.
+            // A path from the one member into the other renames a member inside. There is a directive for that, and the rest goes by its names with it. It
+            // holds for every map of the pair: so it is for a member that has no value without it, and one that a method makes does not read it.
             var home = HomeOfThePathsInto(req, into);
-            var paths = req.ExplicitMaps.Where(map => map.Target.StartsWith(into + ".", StringComparison.Ordinal)).ToList();
+            var names = req.Options.CaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var paths = req.ExplicitMaps.Where(map => map.Target.StartsWith(into + ".", StringComparison.Ordinal))
+                .Select(map => (map.Source, Leaf: map.Target.Substring(into.Length + 1), map.Use))
+                .ToList();
+            var renames = isMappedByMembers && !isMappedByAMethod &&
+                          paths.All(path => path.Use is null && path.Source.StartsWith(source + ".", StringComparison.Ordinal)) &&
+                          !ReadableMembers(type, req.Compilation, req.Options.AllowNonPublic).Any(member => paths.Exists(path => names.Equals(path.Leaf, member.Name)));
+            var (from, to) = TypeNames.PairInAMessage(type, root);
             var inside = new DirectiveHome(type, root, false);
-            var wayOut = isMappedByMembers && paths.All(map => map.Use is null && map.Source.StartsWith(source + ".", StringComparison.Ordinal))
-                ? "To rename a member inside, write " +
-                  string.Join(" ", paths.Select(map => inside.MapFrom(map.Source.Substring(source.Length + 1), map.Target.Substring(into.Length + 1)).Shown)) +
-                  " on the mapper class instead of the path, "
+            var wayOut = renames
+                ? $"To rename a member wherever {TypeNames.One(from)} becomes {TypeNames.One(to)}, write " +
+                  string.Join(" ", paths.Select(path => inside.MapFrom(path.Source.Substring(source.Length + 1), path.Leaf).Shown)) +
+                  $" on the mapper class instead of {ThePaths(paths.Count)}, "
                 : $"Map it as well, behind the path, with {(isItself ? home.Convert(source, into) : home.MapFrom(source, into).Shown)}, ";
             return new DiagnosticInfo(DiagnosticDescriptors.RestOfTheObjectNotMapped,
                 req.Location,
@@ -387,66 +394,108 @@ namespace DwarfMapper.Generator.Pipeline
                 $"or say that the path alone is meant with [MapIgnoreSource(\"{source}\")]{home.Place}");
         }
 
+        private static string ThePaths(int count)
+        {
+            return count == 1 ? "the path" : "the paths";
+        }
+
         /// <summary>
-        ///     Why a <paramref name="path" /> is not written into the object that the map finds in the member it leads into, which is a
-        ///     <paramref name="root" />, or <see langword="null" /> when it is.
+        ///     Why <paramref name="paths" /> are not written into the object that the map finds in the member <paramref name="into" />: one report
+        ///     where the object is to come whole, one for each path that would write into the source, and none where they are.
         /// </summary>
         /// <remarks>
         ///     Round 37. M-57 (DWARF045): C# lets one of the members be set only while its object is built, and the generated file did not compile.
         ///     M-58 (DWARF046): a constructor sets the member, and was given the source's own object.
         /// </remarks>
-        private static DiagnosticInfo? WhyNotWrittenInto(MemberRequest req, (string Source, string Target) path, INamedTypeSymbol root)
+        private static IEnumerable<DiagnosticInfo> WhyNotWrittenInto(MemberRequest req, MemberLookups lookups, string into, List<(string Source, string Target)> paths)
         {
-            var into = path.Target.Substring(0, path.Target.IndexOf('.'));
-            var leaf = path.Target.Substring(into.Length + 1);
+            var root = (INamedTypeSymbol)lookups.WritableByName[into];
             var home = HomeOfThePathsInto(req, into);
-
-            if (IsInitOnly(req, req.TargetType, into))
+            if (WhyItComesWhole(req, home, (into, root), paths) is { } why)
             {
-                return TooLate(into, "init-only",
-                    req.BuiltByFactory ? "the factory builds it, so set the member there, and leave the path out"
-                    : req.ConsumedCtorParams is null ? "an update builds none, so leave the path out"
-                    : GivenWhole());
+                return [why];
             }
 
-            // A required member has its value where a directive behind the path gives it one.
-            if (!req.BuiltByFactory && WhyOnlyInitialized(req, into) is not null && !req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into)))
+            return req.OfTheSource.FirstOrDefault(o => StringComparer.Ordinal.Equals(o.Member, into)) is not { } own ? []
+                : paths.Select(path => own.ByName ? PathIntoTheSource(path.Target, own, home, req.Location) : PathIntoTheSource(path.Target, into, req.Location));
+        }
+
+        /// <summary>
+        ///     DWARF045 when a member on either side of the dot can be set only while its object is built, with what makes that object instead of
+        ///     the <paramref name="paths" />; <see langword="null" /> when none is such a member.
+        /// </summary>
+        private static DiagnosticInfo? WhyItComesWhole(MemberRequest req, DirectiveHome home, (string Name, INamedTypeSymbol Type) into, List<(string Source, string Target)> paths)
+        {
+            if (IsInitOnly(req, req.TargetType, into.Name))
             {
-                return TooLate(into, "required", GivenWhole());
+                return TooLate(paths, into.Name, "init-only",
+                    req.BuiltByFactory ? "the factory builds it, so set the member there, and " + LeftOut()
+                    : req.ConsumedCtorParams is null ? "an update builds none, so " + LeftOut()
+                    : null);
             }
 
-            if (IsInitOnly(req, root, leaf))
+            var late = paths.FindAll(path => IsInitOnly(req, into.Type, LeafOf(path)));
+            if (late.Count > 0)
             {
-                return TooLate(leaf, "init-only", GivenWhole());
+                return TooLate(late, LeafOf(late[0]), "init-only");
             }
 
-            // Where the member holds no object the path makes one, and `new` sets nothing.
-            if (!IsMadeWithItsRequiredMembers(root, req.NestedRegistry.Place) &&
-                MemberFacts.Named(root, req.Compilation, req.Options.AllowNonPublic)
-                    .Where(member => IsRequiredMember(root, member.Name))
+            // Where the member holds no object a path makes one, and `new` sets nothing. So none can stay beside what makes the object.
+            if (!IsMadeWithItsRequiredMembers(into.Type, req.NestedRegistry.Place) &&
+                MemberFacts.Named(into.Type, req.Compilation, req.Options.AllowNonPublic)
+                    .Where(member => IsRequiredMember(into.Type, member.Name))
                     .Select(member => member.Name)
                     .OrderBy(name => name, StringComparer.Ordinal)
                     .FirstOrDefault() is { } required)
             {
-                return TooLate(required, "required", GivenWhole());
+                return TooLate(paths, required, "required");
             }
 
-            return req.OfTheSource.FirstOrDefault(o => StringComparer.Ordinal.Equals(o.Member, into)) is not { } own ? null
-                : own.ByName ? PathIntoTheSource(path.Target, own, home, req.Location)
-                : PathIntoTheSource(path.Target, into, req.Location);
+            // A required member of the target has its value where a directive behind the path gives it one, so the other paths can stay.
+            return !req.BuiltByFactory && WhyOnlyInitialized(req, into.Name) is not null && !req.ExplicitMaps.Any(map => StringComparer.Ordinal.Equals(map.Target, into.Name))
+                ? TooLate(paths.GetRange(0, 1), into.Name, "required")
+                : null;
 
-            string GivenWhole()
+            string LeafOf((string Source, string Target) path) => path.Target.Substring(into.Name.Length + 1);
+
+            string LeftOut() => $"write {home.LeaveOut(into.Name).Shown} in place of {ThePaths(paths.Count)}{home.Place}";
+
+            // A converter is given one member of the source. The paths that are not `tooLate` are written into what it makes.
+            string GivenWhole(List<(string Source, string Target)> tooLate)
             {
-                return $"map '{into}' whole instead, with a converter that makes it: {home.Convert(path.Source, into)}{home.Place}";
+                if (WhatAllRead(tooLate) is { } source)
+                {
+                    return $"map '{into.Name}' whole instead, {(tooLate.Count < paths.Count ? "behind the other paths, " : "")}with a converter that makes it: " +
+                           $"{home.Convert(source, into.Name)}{home.Place}";
+                }
+
+                var ofThePair = home with { IsTheMethod = false };
+                var (from, to) = TypeNames.PairInAnAttribute(req.SourceType, req.TargetType);
+                return $"no converter takes all that the paths read, so make the '{TypeNames.PairInAMessage(req.SourceType, req.TargetType).Target}' in a factory: " +
+                       $"[MapConstructor<{from}, {to}>(…)] beside a [GenerateMap<{from}, {to}>], with {ofThePair.LeaveOut(into.Name).Shown} in place of the paths" +
+                       $"{(req.Map is null ? "" : " and of the method")}{ofThePair.Place}";
             }
 
-            DiagnosticInfo TooLate(string member, string how, string wayOut)
+            DiagnosticInfo TooLate(List<(string Source, string Target)> tooLate, string member, string how, string? wayOut = null)
             {
                 return new DiagnosticInfo(DiagnosticDescriptors.UnflattenInvalid,
                     req.Location,
-                    $"unflatten target '{path.Target}' is written into an object that is there, and '{member}' can be set only while its object is built " +
-                    $"(it is {how}); {wayOut}");
+                    $"unflatten target '{tooLate[0].Target}' is written into an object that is there, and '{member}' can be set only while its object is built " +
+                    $"(it is {how}); {wayOut ?? GivenWhole(tooLate)}");
             }
+        }
+
+        /// <summary>The member of the source that all <paramref name="paths" /> read, or read a member of. <see langword="null" /> when there is none.</summary>
+        private static string? WhatAllRead(List<(string Source, string Target)> paths)
+        {
+            var first = paths[0].Source;
+            if (paths.TrueForAll(path => StringComparer.Ordinal.Equals(path.Source, first)))
+            {
+                return first;
+            }
+
+            var member = first.Split('.')[0];
+            return paths.TrueForAll(path => path.Source.StartsWith(member + ".", StringComparison.Ordinal)) ? member : null;
         }
 
         /// <summary>
@@ -469,7 +518,9 @@ namespace DwarfMapper.Generator.Pipeline
                 .Select(member => member.Name));
             if (req.BuiltByFactory && objects.Length > 0)
             {
-                yield return MightWrite($"{said}factory puts there, and that could be the source's own '{objects}'; set in the factory what they are for, and leave them out");
+                var home = HomeOfThePathsInto(req, into);
+                yield return MightWrite($"{said}factory puts there, and that could be the source's own '{objects}'; set in the factory what they are for, " +
+                                        $"and write {home.LeaveOut(into).Shown} in place of them{home.Place}");
             }
 
             foreach (var given in req.OfTheSource.Where(given => given.Member is null && HasImplicitConversion(req.Compilation, given.Type, root)))
