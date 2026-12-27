@@ -333,6 +333,8 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("Hue", "Tint", "enum by-name mapping is not translatable in projection; use EnumStrategy.ByValue or map at runtime")]
         [InlineData("Hue?", "Tint?", "enum by-name mapping is not translatable in projection; use EnumStrategy.ByValue or map at runtime")]
+        [InlineData("Hue", "string", "enum by-name mapping is not translatable in projection; use EnumStrategy.ByValue or map at runtime")]
+        [InlineData("string", "Hue", "enum by-name mapping is not translatable in projection; use EnumStrategy.ByValue or map at runtime")]
         [InlineData("Spot?", "SpotDto", "a nullable source mapped to a target that cannot hold null needs a null decision, and NullStrategy is not translatable in projection; make the target nullable, or map this member at runtime")]
         [InlineData("long", "int", "narrowing numeric conversion is not SQL-translatable (would need CreateChecked); map at runtime or use a widening target type")]
         [InlineData("string", "int", "string parse/format is not translatable in projection (IParsable/IFormattable); map at runtime")]

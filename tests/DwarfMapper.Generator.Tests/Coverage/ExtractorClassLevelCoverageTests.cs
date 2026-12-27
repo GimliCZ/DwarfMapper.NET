@@ -146,6 +146,10 @@ namespace DwarfMapper.Generator.Tests.Coverage
 
             var generated = GeneratorAssert.CompilesClean(src);
             Assert.Contains("global::GDst", generated, StringComparison.Ordinal);
+
+            // A type that has the mapper's name is found there as well as in a namespace.
+            Assert.Contains("would generate a mapper named 'GHostMapper', but a type with that name already exists",
+                Assert.Single(GeneratorAssert.Reports(src + "\npublic class GHostMapper { }", "DWARF057")).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]

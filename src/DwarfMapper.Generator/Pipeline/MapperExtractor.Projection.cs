@@ -231,7 +231,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             var row = new ProjectionPlace("__s", null, method.Name, 0) { IsOfARow = true };
             var projDiagnosticsStart = acc.Diagnostics.Count;
-            List<ProjectionMemberMap>? projMembers;
+            List<ProjectionMemberMap> projMembers;
             if (made is null)
             {
                 projMembers = Alone(ResolveProjectionExpr(source, target, row, projRequest, acc.Diagnostics));
@@ -239,7 +239,7 @@ namespace DwarfMapper.Generator.Pipeline
             else
             {
                 projRequest.Pairs[PairOf(read, made)] = true;
-                projMembers = ResolveProjectionMembers(
+                var members = ResolveProjectionMembers(
                     read,
                     made,
                     // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
@@ -247,10 +247,9 @@ namespace DwarfMapper.Generator.Pipeline
                     DirectivesOf(decls, method, [], read, made, policy.AllowNonPublic),
                     projRequest,
                     acc.Diagnostics);
-                if (needNotBeThere)
-                {
-                    projMembers = Alone(Guarded(AroundItsNull(source, target, row, projRequest, acc.Diagnostics), projMembers is null ? null : ObjectOf(made, projMembers)));
-                }
+                projMembers = needNotBeThere
+                    ? Alone(Guarded(AroundItsNull(source, target, row, projRequest, acc.Diagnostics), members is null ? null : ObjectOf(made, members)))
+                    : members ?? [];
             }
 
             foreach (var (innerSource, innerTarget, given) in projRequest.Inside)
@@ -312,7 +311,7 @@ namespace DwarfMapper.Generator.Pipeline
                 EquatableArray.From(Array.Empty<HookCall>()),
                 true,
                 needNotBeThere ? TypeNames.Declared(target) : TypeNames.Emitted(target),
-                ProjectionMembers: EquatableArray.From(projMembers ?? []),
+                ProjectionMembers: EquatableArray.From(projMembers),
                 ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method),
@@ -320,9 +319,9 @@ namespace DwarfMapper.Generator.Pipeline
                 ProjectionExpressionName: ProjectionExpressionNameFor(method, location, acc.Diagnostics)));
 
             // One expression for the whole row, or none when it was refused.
-            static List<ProjectionMemberMap>? Alone(string? expression)
+            static List<ProjectionMemberMap> Alone(string? expression)
             {
-                return expression is null ? null : [new ProjectionMemberMap("", expression)];
+                return expression is null ? [] : [new ProjectionMemberMap("", expression)];
             }
         }
 
@@ -458,7 +457,7 @@ namespace DwarfMapper.Generator.Pipeline
             IMethodSymbol? Query)
         {
             /// <summary>
-            ///     The pairs of objects the projection has met (<see cref="PairOf" />), each with whether it is being written still.
+            ///     The pairs of objects the projection has met (<see cref="PairOf(ITypeSymbol, ITypeSymbol)" />), each with whether it is being written still.
             ///     This and the three after it grow, one of each for the whole projection.
             /// </summary>
             public Dictionary<string, bool> Pairs { get; } = new(StringComparer.Ordinal);

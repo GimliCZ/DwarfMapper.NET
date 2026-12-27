@@ -238,6 +238,32 @@ namespace DwarfMapper.Generator.Tests
             Assert.StartsWith("Destination member 'A.A.A.A.A.A.A.A.Absent' of 'D8' has no matching source member", report.GetMessage(null), StringComparison.Ordinal);
         }
 
+        /// <summary>Objects are written out up to 32 inside one another, and no further.</summary>
+        [Theory]
+        [InlineData(32, "")]
+        [InlineData(33, "projection nesting depth exceeded 32; split into a runtime mapper.")]
+        public void Objects_are_written_out_up_to_a_depth(int depth, string refused)
+        {
+            var types = string.Concat(Enumerable.Range(0, depth).Select(i => $"public class T{i} {{ public T{i + 1} In {{ get; set; }} = null!; }} public class D{i} {{ public D{i + 1} In {{ get; set; }} = null!; }}\n"));
+            var errors = Reports(types + $$"""
+                public class T{{depth}} { public int Id { get; set; } } public class D{{depth}} { public int Id { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<D0> Project(IQueryable<T0> q); }
+                """).Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.GetMessage(null).Split(": ").Last());
+
+            Assert.Equal((depth, refused), (depth, string.Join("; ", errors)));
+        }
+
+        /// <summary>A struct that may be missing becomes an object that may be: the null beside it needs no type named.</summary>
+        [Fact]
+        public void An_optional_struct_becomes_an_object_or_none()
+        {
+            Assert.Contains("One = __s.One.HasValue ? new global::Demo.SpotDto { X = __s.One.Value.X } : null,", GeneratorAssert.CompilesClean(Head + """
+                public struct Spot { public int X { get; set; } } public class SpotDto { public int X { get; set; } }
+                public class Row { public Spot? One { get; set; } } public class RowDto { public SpotDto? One { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<RowDto> Project(IQueryable<Row> q); }
+                """), StringComparison.Ordinal);
+        }
+
         /// <summary>A type that grows as it goes comes back to nothing, and still has no end. The depth is what stops it.</summary>
         [Fact]
         public void A_query_over_a_type_that_grows_without_end_is_refused_by_its_depth()

@@ -203,6 +203,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("Register(typeof(Lone), typeof(LoneDto), one => new LoneDto { Name = ((Lone)one).Name + \"!\" })", "n!")]
         [InlineData("DwarfMapperRegistry.RegisterMany([(typeof(Lone), typeof(LoneDto), one => new LoneDto { Name = ((Lone)one).Name + \"!\" })])", "n!")]
         [InlineData("Other.Register(typeof(Lone), typeof(LoneDto), one => new LoneDto())", "reported")]
+        [InlineData("((dynamic)\"\").Register(typeof(Lone), typeof(LoneDto))", "reported")]
         [InlineData("DwarfMapperRegistry.IsProvided(typeof(Lone), typeof(LoneDto)).ToString()", "reported")]
         public void A_map_registered_by_hand_serves_the_call(string registered, string expected)
         {

@@ -550,7 +550,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>Whether a method with a parameter of this type says that it takes a null.</summary>
         private static bool TakesANull(ITypeSymbol parameter)
         {
-            return IsNullableValue(parameter, out _) || (parameter.IsReferenceType && parameter.NullableAnnotation == NullableAnnotation.Annotated);
+            return IsNullableValue(parameter, out _) || IsNullableReferenceType(parameter);
         }
 
         /// <summary>

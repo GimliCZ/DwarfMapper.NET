@@ -59,9 +59,9 @@ namespace DwarfMapper.CodeFixes
         {
             var editor = await DocumentEditor.CreateAsync(document, cancellation).ConfigureAwait(false);
             // By what is declared there and not by the place, since a class can be in several parts.
-            var said = new HashSet<(string? Of, string Written)>();
+            var said = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (place, written) in Advised(editor.OriginalRoot, reports, property))
-                if (said.Add((editor.SemanticModel.GetDeclaredSymbol(place, cancellation)?.ToDisplayString(), written)))
+                if (said.Add($"{editor.SemanticModel.GetDeclaredSymbol(place, cancellation)}: {written}"))
                 {
                     editor.AddAttribute(place, Parsed(written).WithAdditionalAnnotations(Simplifier.Annotation));
                 }
@@ -84,7 +84,7 @@ namespace DwarfMapper.CodeFixes
                 }
 
                 var reported = root?.FindNode(report.Location.SourceSpan);
-                SyntaxNode? place = Parsed(written).Name is QualifiedNameSyntax { Right: GenericNameSyntax }
+                SyntaxNode? place = Parsed(written).Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().Any()
                     ? reported?.FirstAncestorOrSelf<TypeDeclarationSyntax>()
                     : reported?.FirstAncestorOrSelf<MethodDeclarationSyntax>();
                 if (place is not null)

@@ -508,6 +508,27 @@ namespace DwarfMapper.Generator.Tests
                     .Replace("Address.Zip", "Address.Town", StringComparison.Ordinal))), StringComparison.Ordinal);
         }
 
+        /// <summary>The name of a member can begin with the whole name of another one. What leads into the one does not lead into the other.</summary>
+        [Theory]
+        [InlineData("both are renamed inside", "", "[MapProperty(\"Address.Town\", \"Address.City\")] [MapProperty(\"AddressToo.Town\", \"AddressToo.City\")]",
+            "To rename a member wherever a 'Spot' becomes a 'SpotDto', write [MapProperty<Spot, SpotDto>(\"Town\", \"City\")] on the mapper class instead of the path, ", "")]
+        [InlineData("the one gets a part of the other", "", "[MapProperty(\"AddressToo.Town\", \"Address.City\")]", "Map it as well, behind the path, with [MapProperty(\"Address\", \"Address\")], ", "")]
+        [InlineData("the class speaks of the one and the method of the other", "[MapProperty<Rest, Whole>(\"Town\", \"Address.City\")]", "[MapProperty(\"Town\", \"AddressToo.City\")]",
+            "Map it as well, behind the path, with [MapProperty<Rest, Whole>(\"Address\", \"Address\")], ", ", on the mapper class")]
+        public void A_name_that_begins_like_another_is_another_member(string what, string onClass, string onMethod, string advised, string place)
+        {
+            var source = Types + $$"""
+                public class Spot { public string Town { get; set; } = "t"; public string Zip { get; set; } = "z"; }
+                public class SpotDto { public string City { get; set; } = "-"; public string Zip { get; set; } = "-"; }
+                public class Rest { public string Town { get; set; } = "town"; public Spot Address { get; set; } = new(); public Spot AddressToo { get; set; } = new(); }
+                public class Whole { public SpotDto Address { get; set; } = new(); public SpotDto AddressToo { get; set; } = new(); }
+                [DwarfMapper] [MapIgnore<SpotDto>("City")] {{onClass}} public partial class M { {{onMethod}} public partial Whole Map(Rest f); }
+                """;
+
+            Assert.Equal((what, $"DWARF124: 'Address' gets what a path gives it and nothing else: the rest of the source's 'Address' is not mapped. {advised}or say that the path alone is meant with [MapIgnoreSource(\"Address\")]{place}"),
+                (what, Assert.Single(Warnings(source), warning => warning.StartsWith("DWARF124: 'Address' ", StringComparison.Ordinal))));
+        }
+
         /// <summary>
         ///     That directive holds for every map of the pair. Where the member inside has a value without it, the others of the pair would get
         ///     another one than before, and where a method maps the pair it would not be read. There the object is mapped whole, behind the path.
@@ -567,6 +588,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("its members go by their names to the map's own", Spot, "[Flatten(\"Address\")] [MapProperty(\"Town\", \"Address.City\")]", "", "town,- - z")]
         [InlineData("another object goes by its names", Spot, "[Flatten(\"Other\")] [MapProperty(\"Town\", \"Address.City\")]", "Address", "")]
         [InlineData("one member goes nowhere", Spot, "[MapProperty(\"Address.City\", \"Address.City\")] [MapProperty(\"Address.City\", \"Zip\")]", "Address", "")]
+        [InlineData("another object is mapped there", Spot, "[MapProperty(\"Town\", \"Address.City\")] [MapProperty(\"Copied\", \"Address\")]", "", "town,copied - -")]
         [InlineData("a member of another object goes elsewhere", Spot, "[MapProperty(\"Address.City\", \"Address.City\")] [MapProperty(\"Other.Zip\", \"Zip\")]", "Address", "")]
         [InlineData("a part of a member goes there", "public class Spot { public Place City { get; set; } = new(); }", "[MapProperty(\"Address.City.Zip\", \"Address.City\")]", "Address", "")]
         [InlineData("it has no members to read", "public struct Spot { public static implicit operator SpotDto(Spot s) => new(); }", "[MapProperty(\"Town\", \"Address.City\")]", "Address", "")]
@@ -576,7 +598,7 @@ namespace DwarfMapper.Generator.Tests
             var source = Types + spot + $$"""
 
                 public class SpotDto { public string City { get; set; } = "-"; public string Zip { get; set; } = "-"; }
-                public class Rest { public string Town { get; set; } = "town"; public Spot Address { get; set; } = new(); public Place Other { get; set; } = new(); }
+                public class Rest { public string Town { get; set; } = "town"; public Spot Address { get; set; } = new(); public Place Other { get; set; } = new(); public Place Copied { get; set; } = new() { Zip = "copied" }; }
                 public class Whole { public SpotDto Address { get; set; } = new(); public SpotDto Copy { get; set; } = new(); public string Zip { get; set; } = "-"; }
                 [DwarfMapper] [MapIgnore<Whole>("Copy")] [MapIgnore<Whole>("Zip")] public partial class M { {{directives}} public partial Whole Map(Rest f); }
                 public static class Probe { public static string Run() { var t = new M().Map(new Rest()); return t.Address.City + "," + t.Address.Zip + " " + t.Copy.City + " " + t.Zip; } }

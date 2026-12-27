@@ -46,7 +46,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public static bool RegistersByHand(GeneratorSyntaxContext ctx, CancellationToken ct)
         {
-            return ctx.SemanticModel.GetSymbolInfo(ctx.Node, ct).Symbol?.ContainingType?.ToDisplayString() == Registry;
+            return ctx.SemanticModel.GetSymbolInfo(ctx.Node, ct).Symbol is { } called && $"{called.ContainingType}" == Registry;
         }
 
         /// <summary>Cheap syntactic gate: any <c>receiver.Map&lt;...&gt;(...)</c> or bare <c>Map&lt;...&gt;(...)</c> invocation.</summary>

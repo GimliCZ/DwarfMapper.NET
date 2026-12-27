@@ -208,6 +208,12 @@ namespace DwarfMapper.Generator.Tests
                           "'ITeam' to 'TeamDto'; declare a query or a map for exactly these types."],
                 Errors(types + maps.Replace("§", "", StringComparison.Ordinal)));
             Assert.Empty(Errors(types + maps.Replace("§", "public partial TeamDto Map(Team t);", StringComparison.Ordinal)));
+
+            // Two that take the same object and make different ones of it are two as well.
+            const string otherwise = "[DwarfMapper] public partial class M { public partial IQueryable<ClubDto> Project(IQueryable<Club> q); public partial NearDto Near(TeamBase t); public partial FarDto Far(TeamBase t); }";
+            Assert.Equal(["DWARF028: Projection member 'Held' cannot be translated to SQL: 'Team' to 'TeamDto' has no map of its own, and more than one takes it: 'TeamBase' to 'NearDto' and " +
+                          "'TeamBase' to 'FarDto'; declare a query or a map for exactly these types."],
+                Errors(types + "public class NearDto : TeamDto { } public class FarDto : TeamDto { } " + otherwise));
         }
 
         /// <summary>What a map gives its members holds for no node (it is reported), but what it leaves out does.</summary>

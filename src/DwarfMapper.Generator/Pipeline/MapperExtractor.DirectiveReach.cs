@@ -78,7 +78,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>An attribute as its author wrote it, but on one line and without comments: <c>[MapIgnore("Number")]</c>.</summary>
         private static string AsWritten(SyntaxNode attribute)
         {
-            return "[" + attribute.ReplaceTrivia(attribute.DescendantTrivia(), static (_, _) => default).NormalizeWhitespace() + "]";
+            return "[" + attribute.ReplaceTrivia(attribute.DescendantTrivia(), static (_, _) => default).NormalizeWhitespace().ToString() + "]";
         }
 
         // ── Maps that hand objects on ─────────────────────────────────────────────────────────────────────────────
@@ -505,9 +505,8 @@ namespace DwarfMapper.Generator.Pipeline
             var declared = DeclaredMapFollowed(decls, map.Inside, map.Source, map.Target);
             var ofTheMap = declared is null ? null : DirectivesOn(declared, InheritedBy(decls, declared, map.Source, map.Target));
             var query = map.IsInAQuery ? QueriesFor(decls, map.Source, map.Target).FirstOrDefault() : null;
-            var said = map.IsInAQuery
-                ? DirectivesInAQuery(decls, query, declared, map.Source, map.Target, policy.AllowNonPublic)
-                : WithThoseOfTheClass(decls, ofTheMap, map.Source, map.Target, policy.AllowNonPublic);
+            // Without a query, these are the ones that the map itself goes by.
+            var said = DirectivesInAQuery(decls, query, declared, map.Source, map.Target, policy.AllowNonPublic);
             var memberNamed = MemberNamedIn(map.Target, compilation, policy.AllowNonPublic);
             // An argument without a source is the parameter's own default, written where another constructor would take the call without it.
             var mapped = map.Model is { } model
