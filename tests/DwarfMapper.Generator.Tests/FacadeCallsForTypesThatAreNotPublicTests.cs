@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+using System;
+using System.Globalization;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Xunit;
+
+namespace DwarfMapper.Generator.Tests
+{
+    /// <summary>
+    ///     A map is registered where both of its types are public, for other assemblies to ask for. One of an <c>internal</c> type asked
+    ///     for through the facade is never there (round 37, M-69): the call compiled, was left out of what a root checks, and threw when it
+    ///     ran, also beside a map of the very types.
+    /// </summary>
+    public class FacadeCallsForTypesThatAreNotPublicTests
+    {
+        private const string Types = """
+                                     #nullable enable
+                                     using System;
+                                     using System.Collections.Generic;
+                                     using DwarfMapper;
+                                     using static DwarfMapper.Dwarf;
+                                     ASSEMBLY
+                                     namespace Demo;
+                                     public class Open { public string Name { get; set; } = "n"; }
+                                     public class OpenDto { public string Name { get; set; } = ""; }
+                                     internal class Lone { public string Name { get; set; } = "n"; }
+                                     internal class LoneDto { public string Name { get; set; } = ""; }
+                                     internal static class Den { public class Kept { public string Name { get; set; } = "n"; } }
+                                     public interface INamed { string Name { get; } }
+                                     internal class Derived : Open { }
+                                     internal class Named : INamed { public string Name { get; set; } = "n"; }
+
+                                     """;
+
+        private const string NotRegistered = "DWARF125 Warning: this asks for a registered map of 'Lone' to 'LoneDto', and no mapper registers one: only maps between public types are registered, " +
+                                             "and 'Lone' and 'LoneDto' are not public. Call the mapper itself, or make them public.";
+
+        [Theory]
+        [InlineData("the static call", "", "", "Dwarf.Map<Lone, LoneDto>(new Lone())")]
+        [InlineData("the static call without its class", "", "", "Map<Lone, LoneDto>(new Lone())")]
+        [InlineData("the facade, by the target", "", "", "DwarfMapperFacade.Instance.Map<LoneDto>(new Lone())")]
+        [InlineData("the facade, by both", "", "", "DwarfMapperFacade.Instance.Map<Lone, LoneDto>(new Lone())")]
+        [InlineData("a declared use", "", "[UsesMap<Lone, LoneDto>]", "")]
+        [InlineData("a declared use by types", "", "[UsesMap(typeof(Lone), typeof(LoneDto))]", "")]
+        [InlineData("a declared use of the assembly", "[assembly: UsesMap(typeof(Demo.Lone), typeof(Demo.LoneDto))]", "", "")]
+        [InlineData("a declared use of the assembly, generic", "[assembly: UsesMap<Demo.Lone, Demo.LoneDto>]", "", "")]
+        public void Each_way_to_ask_for_one_is_reported_where_it_stands(string what, string onTheAssembly, string onTheClass, string call)
+        {
+            ArgumentNullException.ThrowIfNull(call);
+            ArgumentNullException.ThrowIfNull(onTheClass);
+            ArgumentNullException.ThrowIfNull(onTheAssembly);
+            var source = Types.Replace("ASSEMBLY", onTheAssembly, StringComparison.Ordinal) +
+                         $"[DwarfMapper] [GenerateMap<Lone, LoneDto>] internal partial class M {{ }}\n{onTheClass} internal static class User {{ public static object? Use() => {(call.Length > 0 ? call : "null")}; }}";
+
+            var said = Assert.Single(Reports(source));
+            Assert.Equal((what, NotRegistered), (what, Text(said)));
+            // At the name of the call, or at the attribute.
+            var written = call.Length > 0 ? call[call.IndexOf("Map<", StringComparison.Ordinal)..] : (onTheClass + onTheAssembly).Replace("[assembly: ", "", StringComparison.Ordinal).TrimStart('[');
+            Assert.StartsWith(written, source[said.Location.SourceSpan.Start..], StringComparison.Ordinal);
+        }
+
+        /// <summary>Both ways out are taken: the mapper itself is called, and the types are made public. Then nothing is reported and the map runs.</summary>
+        [Theory]
+        [InlineData("the mapper itself", "internal", "new M().Map(new Lone()).Name")]
+        [InlineData("public types", "public", "DwarfMapperFacade.Instance.Map<LoneDto>(new Lone()).Name")]
+        public void What_the_report_says_helps(string what, string access, string call)
+        {
+            var source = Types.Replace("ASSEMBLY", "", StringComparison.Ordinal).Replace("internal class Lone", access + " class Lone", StringComparison.Ordinal) +
+                         $"[DwarfMapper] [GenerateMap<Lone, LoneDto>] {access} partial class M {{ }}\npublic static class Probe {{ public static string Run() => {call}; }}";
+            Assert.Equal((what, ""), (what, string.Join("; ", Reports(source).Select(Text))));
+            Assert.Equal((what, "n"), (what, GeneratorTestHarness.RunProbe(source)));
+        }
+
+        /// <summary>Whatever is not public is named, once, also deep inside, and whether or not the other type is known.</summary>
+        [Theory]
+        [InlineData("Map<Lone, OpenDto>(new Lone())", "'Lone' to 'OpenDto'", "'Lone' is", "it")]
+        [InlineData("Map<Open, LoneDto>(new Open())", "'Open' to 'LoneDto'", "'LoneDto' is", "it")]
+        [InlineData("Map<Lone, Lone>(new Lone())", "'Lone' to 'Lone'", "'Lone' is", "it")]
+        [InlineData("Map<Den.Kept, OpenDto>(new Den.Kept())", "'Kept' to 'OpenDto'", "'Den' is", "it")]
+        [InlineData("Map<Lone[], List<LoneDto>>(new Lone[0])", "'Lone[]' to 'List<LoneDto>'", "'Lone' and 'LoneDto' are", "them")]
+        [InlineData("Map<Dictionary<string, Lone>, OpenDto>(new())", "'Dictionary<string, Lone>' to 'OpenDto'", "'Lone' is", "it")]
+        [InlineData("DwarfMapperFacade.Instance.Map<LoneDto>((object)new Open())", "'object' to 'LoneDto'", "'LoneDto' is", "it")]
+        public void What_is_not_public_is_named(string call, string pair, string named, string them)
+        {
+            Assert.Equal((call, $"DWARF125 Warning: this asks for a registered map of {pair}, and no mapper registers one: only maps between public types are registered, and {named} not public. " +
+                                $"Call the mapper itself, or make {them} public."),
+                (call, Text(Assert.Single(Reports(Calling(call))))));
+        }
+
+        /// <summary>Of a type that nobody can write down there is another way out.</summary>
+        [Fact]
+        public void An_anonymous_type_cannot_be_made_public()
+        {
+            Assert.EndsWith("'<anonymous type: string Name>' is not public. Map from a type of your own that is.",
+                Text(Assert.Single(Reports(Calling("DwarfMapperFacade.Instance.Map<OpenDto>(new { Name = \"n\" })")))), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     When it runs, the map of a base type or an interface takes the object, without the members that only its own type has. To ask for
+        ///     that map is a way out as well, and what the report writes down is applied.
+        /// </summary>
+        [Theory]
+        [InlineData("Derived", "Open")]
+        [InlineData("Named", "INamed")]
+        public void A_map_of_a_public_base_type_can_be_asked_for(string type, string asked)
+        {
+            var one = Types.Replace("ASSEMBLY", "", StringComparison.Ordinal) + $"[DwarfMapper] [GenerateMap<{asked}, OpenDto>] public partial class M {{ }}\npublic static class Probe {{ public static string Run() => ";
+            Assert.EndsWith($"and '{type}' is not public. Call the mapper itself, make it public, or ask for the map of '{asked}', which it is as well.",
+                Text(Assert.Single(Reports(one + $"DwarfMapperFacade.Instance.Map<{type}, OpenDto>(new {type}()).Name; }}"))), StringComparison.Ordinal);
+            var followed = one + $"DwarfMapperFacade.Instance.Map<{asked}, OpenDto>(new {type}()).Name; }}";
+            Assert.Empty(Reports(followed));
+            Assert.Equal("n", GeneratorTestHarness.RunProbe(followed));
+        }
+
+        /// <summary>
+        ///     A map that the project registers by hand is for any types, and serves the call. Which types those are is known when it runs, so
+        ///     such a project is told nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("DwarfMapperRegistry.Register(typeof(Lone), typeof(LoneDto), one => new LoneDto { Name = ((Lone)one).Name + \"!\" })", "n!")]
+        [InlineData("Register(typeof(Lone), typeof(LoneDto), one => new LoneDto { Name = ((Lone)one).Name + \"!\" })", "n!")]
+        [InlineData("DwarfMapperRegistry.RegisterMany([(typeof(Lone), typeof(LoneDto), one => new LoneDto { Name = ((Lone)one).Name + \"!\" })])", "n!")]
+        [InlineData("Other.Register(typeof(Lone), typeof(LoneDto), one => new LoneDto())", "reported")]
+        [InlineData("DwarfMapperRegistry.IsProvided(typeof(Lone), typeof(LoneDto)).ToString()", "reported")]
+        public void A_map_registered_by_hand_serves_the_call(string registered, string expected)
+        {
+            var source = Types.Replace("ASSEMBLY", "using static DwarfMapper.DwarfMapperRegistry;", StringComparison.Ordinal) +
+                         "internal static class Other { public static void Register(Type s, Type d, Func<object, object> map) { } }\n" +
+                         "public static class Probe { public static string Run() { " + registered + "; return DwarfMapperFacade.Instance.Map<LoneDto>(new Lone()).Name; } }";
+            Assert.Equal((registered, expected == "reported" ? NotRegistered : ""), (registered, string.Join("; ", Reports(source).Select(Text))));
+            if (expected != "reported")
+            {
+                Assert.Equal((registered, expected), (registered, GeneratorTestHarness.RunProbe(source)));
+            }
+        }
+
+        /// <summary>The same for a map that updates an object, which is asked for and registered in ways of its own.</summary>
+        [Theory]
+        [InlineData("DwarfMapperRegistry.RegisterUpdate(typeof(Lone), typeof(LoneDto), (one, into) => ((LoneDto)into).Name = ((Lone)one).Name + \"!\");", "")]
+        [InlineData("", NotRegistered)]
+        public void An_update_is_asked_for_in_the_same_way(string registered, string expected)
+        {
+            var source = Types.Replace("ASSEMBLY", "", StringComparison.Ordinal) + "public static class Probe { public static string Run() { " + registered +
+                         " var into = new LoneDto(); DwarfMapperFacade.Instance.Map<Lone, LoneDto>(new Lone(), into); return into.Name; } }";
+            Assert.Equal(expected, string.Join("; ", Reports(source).Select(Text)));
+            if (string.IsNullOrEmpty(expected))
+            {
+                Assert.Equal("n!", GeneratorTestHarness.RunProbe(source));
+            }
+        }
+
+        /// <summary>Types that are public are looked for by the root, and of one that is not told nothing is known.</summary>
+        [Theory]
+        [InlineData("public static object? Use() => Dwarf.Map<Open, OpenDto>(new Open());")]
+        [InlineData("public static object? Use(object any) => DwarfMapperFacade.Instance.Map<OpenDto>(any);")]
+        [InlineData("public static object? Use(dynamic any) => DwarfMapperFacade.Instance.Map<OpenDto>((object)any);")]
+        [InlineData("public static object? Use<S, D>(S one) where S : class where D : class => Dwarf.Map<S, D>(one);")]
+        [InlineData("public static object? Use<S>(List<S> many) => Dwarf.Map<List<S>, OpenDto>(many);")]
+        [InlineData("public static object? Use() => Other.Map<LoneDto>(new Lone()); private static class Other { public static T? Map<T>(object o) => default; }")]
+        public void Nothing_is_said_of_other_calls(string member)
+        {
+            Assert.Equal((member, ""), (member, string.Join("; ", Reports(Types.Replace("ASSEMBLY", "", StringComparison.Ordinal) + "internal static class User { " + member + " }").Select(Text))));
+        }
+
+        private static string Calling(string call)
+        {
+            return Types.Replace("ASSEMBLY", "", StringComparison.Ordinal) + $"internal static class User {{ public static object? Use() => {call}; }}";
+        }
+
+        private static Diagnostic[] Reports(string source)
+        {
+            return [.. GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning)];
+        }
+
+        private static string Text(Diagnostic said)
+        {
+            return said.Id + " " + said.Severity + ": " + said.GetMessage(CultureInfo.InvariantCulture);
+        }
+    }
+}

@@ -8,7 +8,7 @@
 > `[DwarfMapper]` option actually does at each endpoint, measured by compiling with and
 > without it). All three are rendered from the code and checked against it, so they cannot drift.
 
-Every DwarfMapper diagnostic (`DWARF001`–`DWARF124`) is listed here with what triggers it and how to
+Every DwarfMapper diagnostic (`DWARF001`–`DWARF125`) is listed here with what triggers it and how to
 fix it. The IDE "learn more" link on each `DWARFnnn` diagnostic points at the matching `#dwarfNNN` anchor below;
 the `[MapTo]` registry's `DWARFRnn` ids carry no link and are described in the
 [registry table](#registry-diagnostics-mapto).
@@ -782,7 +782,8 @@ the value as the base type (`mapper.Map<AnimalDto>((Animal)dog)`) to say that th
 
 **Fix:** declare `[GenerateMap<S,T>]` in a referenced assembly (it self-registers into the ambient
 registry via a module initializer), or reference the assembly that already declares it. Only effectively-public
-types participate (internal types have no cross-assembly meaning).
+types participate (internal types have no cross-assembly meaning): a call for another one is
+[`DWARF125`](#dwarf125), in every assembly.
 
 ## dwarf062
 **Mapper not added to the ambient registry** · Info
@@ -3333,6 +3334,34 @@ member of that name, the report advises that one.
 Nothing is reported when every member of the object has a path of its own, when the source's member is of a type that
 would not
 have been mapped there, when a constructor takes it, or under `AutoMatchMembers = false`.
+
+## dwarf125
+**No mapper registers a map of a type that is not public** · Warning
+
+`IDwarfMapper.Map`, `Dwarf.Map` and `[UsesMap]` ask the registry, which serves other assemblies: a map stands in it where
+both of its types are public. A call for a type that is `internal`, `private`, or inside one that is, finds no map of that
+pair, also right beside a `[GenerateMap]` of it. It is reported in every assembly, with a `[DwarfMapperValidationRoot]` or
+without.
+
+<!-- fence-exempt: the sample shows the shape that TRIGGERS the report -->
+```csharp
+internal class Draft { public string Text { get; set; } = ""; }
+internal class DraftDto { public string Text { get; set; } = ""; }
+
+[DwarfMapper]
+[GenerateMap<Draft, DraftDto>]
+internal partial class DraftMapper;
+
+Dwarf.Map<Draft, DraftDto>(draft);   // DWARF125: throws DwarfMapMissingException
+new DraftMapper().Map(draft);        // the mapper itself knows the pair
+```
+
+**Fix:** call the mapper itself, or make the type public. When the call runs, the map of a public base type or interface
+takes the object, without the members that only its own type has. If that is the map you mean, ask for it:
+`Dwarf.Map<Document, DocumentDto>(draft)`.
+
+`DwarfMapperRegistry.Register` takes any types, and a map you register by hand serves the call. A project that does so is told
+nothing. It is a warning because the project that registers can be another one, which sees the internals of this one.
 
 ## Runtime exceptions
 

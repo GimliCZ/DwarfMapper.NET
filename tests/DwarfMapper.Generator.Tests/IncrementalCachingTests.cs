@@ -206,6 +206,39 @@ namespace DwarfMapper.Generator.Tests
                     Assert.True(output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged, $"{name}: {output.Reason}")));
         }
 
+        /// <summary>
+        ///     A call for a type that is not public is reported where it stands (round 37, M-69), and an edit above moves it. The pairs that the
+        ///     assembly asks for have no place, and stay as they are; an edit in another file leaves the report as it is as well.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void An_edit_above_a_facade_call_leaves_the_pairs_asked_for_cached(bool isAbove)
+        {
+            var compilation = GeneratorTestHarness.BuildCompilation("IncCacheMovedCall", """
+                using DwarfMapper;
+                namespace Demo;
+                public class Open { } public class OpenDto { } internal class Lone { }
+                internal static class User
+                {
+                    public static object One(IDwarfMapper m) => m.Map<OpenDto>(new Open());
+                    public static object Two(IDwarfMapper m) => m.Map<OpenDto>(new Lone());
+                }
+                """);
+            GeneratorDriver driver = NewDriver();
+            driver = driver.RunGenerators(compilation);
+
+            var tree = compilation.SyntaxTrees[0];
+            driver = driver.RunGenerators(isAbove
+                ? compilation.ReplaceSyntaxTree(tree, CSharpSyntaxTree.ParseText("// One line more.\n" + tree))
+                : compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other { public class Unrelated { } }")));
+
+            var steps = driver.GetRunResult().Results[0].TrackedSteps;
+            Assert.Contains("DWARF125", driver.GetRunResult().Diagnostics.Select(d => d.Id));
+            foreach (var (name, isCached) in new[] { (DwarfGenerator.RequiresManifestStepName, true), (DwarfGenerator.NoMapIsRegisteredStepName, !isAbove) })
+                Assert.Equal((name, isCached), (name, steps[name].All(step => step.Outputs.All(output => output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged))));
+        }
+
         [Fact]
         public void Identical_compilation_run_twice_is_fully_cached()
         {

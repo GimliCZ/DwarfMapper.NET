@@ -457,6 +457,10 @@ section must stay under 125,000 characters.
 - `DWARF124` (Warning) - a path such as `[MapProperty("Town", "Address.City")]` takes the place of the match by name for the
   whole `Address`, so the rest of the source's `Address` was not mapped, and nothing said so. What the map does is as before.
   Fix: map it as well, behind the path, or say that the path alone is meant with `[MapIgnoreSource("Address")]`.
+- `DWARF125` (Warning) - `IDwarfMapper.Map`, `Dwarf.Map` or `[UsesMap]` asks for a map of a type that is not public. Only maps
+  between public types are registered, so the call threw `DwarfMapMissingException` when it ran, also beside a mapper that
+  declares the pair, and nothing said so. Fix: call the mapper itself, or make the type public. A project that registers maps by
+  hand is told nothing, since such a map is for any types.
 
 ### Changed
 

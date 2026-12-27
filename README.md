@@ -432,7 +432,8 @@ var byDi = provider.GetRequiredService<CallStyles>().Map(order);
   **public** `[GenerateMap<S,T>]` / `[DwarfMapper]` mappers self-register into at load time (via a
   `[ModuleInitializer]`), so it works **across assemblies you don't reference**. Mark one assembly
   `[assembly: DwarfMapperValidationRoot]` and the generator verifies at **build time** that every `Map<TDest>(src)` call
-  site has a provider in the reference graph (`DWARF061`). Registration runs in each provider assembly's
+  site has a provider in the reference graph (`DWARF061`). A call for a type that is not public is reported everywhere, since no
+  mapper registers a map of one (`DWARF125`). Registration runs in each provider assembly's
   `[ModuleInitializer]`, so `DWARF061` proves the *graph*, not runtime *load order* — run the generated
   `DwarfMap.Validate()` (explicitly, via `services.AddDwarfMappers().ValidateDwarfMaps()`, or automatically with
   `[assembly: DwarfMapperValidationRoot(AutoValidate = true)]`) to also fail-fast when a provider hasn't loaded yet (

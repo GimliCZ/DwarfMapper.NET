@@ -127,6 +127,7 @@ severity a project sees.
 | `DWARF122` | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it |
 | `DWARF123` | Warning | A mapping hook does not run for an object that a map of other types takes |
 | `DWARF124` | Warning | A path writes into a member, and the rest of the source's is not mapped |
+| `DWARF125` | Warning | No mapper registers a map of a type that is not public |
 | `DWARFR01` | Error | Invalid [MapTo] target |
 | `DWARFR02` | Error | Destination member is not mapped |
 | `DWARFR03` | Error | Conflicting sources for one destination member |
@@ -146,4 +147,4 @@ severity a project sees.
 | `DWARFR17` | Error | [MapProperty] destination member not found |
 | `DWARFR18` | Error | Destination member is read-only |
 
-136 diagnostics.
+137 diagnostics.

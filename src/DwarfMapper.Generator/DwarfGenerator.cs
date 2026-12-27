@@ -53,6 +53,7 @@ namespace DwarfMapper.Generator
 
         internal const string AggregateStepName = "DwarfMapperAggregate";
         internal const string RequiresManifestStepName = "DwarfMapperRequiresManifest";
+        internal const string NoMapIsRegisteredStepName = "DwarfMapperNoMapIsRegistered";
         internal const string AmbientRegistrationStepName = "DwarfMapperAmbientRegistration";
 
         /// <summary>Tracking name for the DWARF086 scan over hand-written manifest attributes.</summary>
@@ -73,7 +74,7 @@ namespace DwarfMapper.Generator
         /// <summary>Every tracked step in this generator, for the cacheability battery.</summary>
         internal static readonly string[] AllStepNames =
         {
-            ExtractStepName, CoLocatedExtractStepName, HostsOfOneNameStepName, FileNamesStepName, AggregateStepName, RequiresManifestStepName, AmbientRegistrationStepName,
+            ExtractStepName, CoLocatedExtractStepName, HostsOfOneNameStepName, FileNamesStepName, AggregateStepName, RequiresManifestStepName, NoMapIsRegisteredStepName, AmbientRegistrationStepName,
             HandWrittenManifestStepName, EfAotProjectionStepName, DwarfCallSiteStepName, InterceptorStepName, RecordDeclarationStepName
         };
 
@@ -223,29 +224,36 @@ namespace DwarfMapper.Generator
                 static (node, _) => node is ClassDeclarationSyntax,
                 static (ctx, ct) => AmbientRequiresCollector.ReadClassUsesMap(ctx, ct));
 
-            // This assembly's own consumed (required) ambient pairs — sorted + distinct. Reused by both the
-            // Requires manifest emit and the root validation.
-            var ownRequired = facadeRequires.Collect()
+            var ambientUses = facadeRequires.Collect()
                 .Combine(assemblyUsesMap)
                 .Combine(classUsesMap.Collect())
                 .Combine(classUsesMapGeneric.Collect())
                 .Select(static (data, _) =>
                 {
                     var (((facade, assembly), classLevel), classLevelGeneric) = data;
-                    var all = new SortedSet<(string, string)>(AmbientValidator.OrdinalPair);
-                    foreach (var p in facade) all.Add(p);
-                    foreach (var p in assembly) all.Add(p);
-                    foreach (var list in classLevel)
-                    foreach (var p in list)
-                        all.Add(p);
-                    foreach (var list in classLevelGeneric)
-                    foreach (var p in list)
-                        all.Add(p);
                     // EquatableArray (not raw ImmutableArray): this node feeds off assemblyUsesMap (a
                     // CompilationProvider that re-runs every keystroke), so its output must be value-equatable or
                     // every downstream SourceOutput re-emits on unrelated edits. See the caching regression test.
-                    return EquatableArray.From(all);
+                    return EquatableArray.From(facade.Concat(assembly).Concat(classLevel.Concat(classLevelGeneric).SelectMany(static uses => uses)));
                 });
+
+            // DWARF125 has a place, and an edit above moves it: kept apart from the pairs, which have none.
+            var registersByHand = context.SyntaxProvider.CreateSyntaxProvider(AmbientRequiresCollector.IsRegistration, AmbientRequiresCollector.RegistersByHand)
+                .Collect()
+                .Select(static (calls, _) => calls.Contains(true));
+            context.RegisterSourceOutput(
+                ambientUses.Combine(registersByHand)
+                    .Select(static (data, _) => EquatableArray.From(data.Left.Where(_ => !data.Right).Select(static use => use.Refused).OfType<DiagnosticInfo>()))
+                    .WithTrackingName(NoMapIsRegisteredStepName),
+                static (spc, refused) =>
+                {
+                    foreach (var one in refused) spc.ReportDiagnostic(one.ToDiagnostic());
+                });
+
+            // This assembly's own consumed (required) ambient pairs — sorted + distinct. Reused by both the
+            // Requires manifest emit and the root validation.
+            var ownRequired = ambientUses.Select(static (uses, _) =>
+                EquatableArray.From(new SortedSet<(string, string)>(uses.Where(static use => use.Refused is null).Select(static use => (use.Source, use.Destination)), AmbientValidator.OrdinalPair)));
 
             context.RegisterSourceOutput(ownRequired.WithTrackingName(RequiresManifestStepName),
                 static (spc, pairs) => EmitRequiresManifest(spc, pairs));

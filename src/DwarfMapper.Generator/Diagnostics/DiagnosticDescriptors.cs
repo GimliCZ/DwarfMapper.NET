@@ -2442,5 +2442,16 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Warning,
             true,
             helpLinkUri: HelpBase + "dwarf124");
+
+        // Warning: a map can be registered by hand for types that are not public (DwarfMapperRegistry.Register), and serves the call. In the
+        // project of the call that is seen, and nothing is said; in another one, which sees its internals, it is not.
+        public static readonly DiagnosticDescriptor NoMapIsRegistered = new(
+            "DWARF125",
+            "No mapper registers a map of a type that is not public",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Warning,
+            true,
+            helpLinkUri: HelpBase + "dwarf125");
     }
 }

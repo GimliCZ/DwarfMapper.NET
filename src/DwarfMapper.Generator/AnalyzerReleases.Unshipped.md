@@ -130,6 +130,7 @@ DWARF121 | DwarfMapper | Error | An inline array cannot be mapped as an object
 DWARF122 | DwarfMapper | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it
 DWARF123 | DwarfMapper | Warning | A mapping hook does not run for an object that a map of other types takes
 DWARF124 | DwarfMapper | Warning | A path writes into a member, and the rest of the source's is not mapped
+DWARF125 | DwarfMapper | Warning | No mapper registers a map of a type that is not public
 
 ; ── Registry front door ([MapTo]) ──────────────────────────────────────────────
 ; These ship in the same package and surface in the same IDE error list as the DWARF0xx rules, so a

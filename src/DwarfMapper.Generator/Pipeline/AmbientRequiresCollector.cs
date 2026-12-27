@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using DwarfMapper.Generator.Core;
+using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -19,6 +21,33 @@ namespace DwarfMapper.Generator.Pipeline
     internal static class AmbientRequiresCollector
     {
         private const string FacadeInterface = "DwarfMapper.IDwarfMapper";
+        private const string Registry = "DwarfMapper.DwarfMapperRegistry";
+
+        /// <summary>A pair that this compilation asks the registry for.</summary>
+        /// <param name="Source">The source type, as generated code spells it.</param>
+        /// <param name="Destination">The destination type, in the same way.</param>
+        /// <param name="Refused">DWARF125 where no mapper registers such a pair: it is for no root to look for.</param>
+        internal readonly record struct AmbientUse(string Source, string Destination, DiagnosticInfo? Refused);
+
+        /// <summary>Cheap syntactic gate: a call of something named <c>Register</c>, <c>RegisterMany</c> or <c>RegisterUpdate</c>.</summary>
+        public static bool IsRegistration(SyntaxNode node, CancellationToken _)
+        {
+            return node is InvocationExpressionSyntax inv && inv.Expression switch
+            {
+                MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
+                IdentifierNameSyntax name => name.Identifier.Text,
+                _ => ""
+            } is "Register" or "RegisterMany" or "RegisterUpdate";
+        }
+
+        /// <summary>
+        ///     Whether the call registers a map by hand. Such a map is for any types, and for which is known when it runs, so what this
+        ///     compilation asks for can be there (DWARF125). What the generator registers itself is not among the calls that it sees.
+        /// </summary>
+        public static bool RegistersByHand(GeneratorSyntaxContext ctx, CancellationToken ct)
+        {
+            return ctx.SemanticModel.GetSymbolInfo(ctx.Node, ct).Symbol?.ContainingType?.ToDisplayString() == Registry;
+        }
 
         /// <summary>Cheap syntactic gate: any <c>receiver.Map&lt;...&gt;(...)</c> or bare <c>Map&lt;...&gt;(...)</c> invocation.</summary>
         public static bool IsFacadeMapCall(SyntaxNode node, CancellationToken _)
@@ -34,11 +63,11 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Resolves an <c>IDwarfMapper.Map</c> call site to a (source, destination) pair, or <c>null</c> when it
+        ///     Resolves an <c>IDwarfMapper.Map</c> call site to the pair it asks for, or <c>null</c> when it
         ///     is not a facade call or the source type is not a concrete named type (object / type-parameter / no
         ///     argument — left to an explicit <c>[UsesMap]</c>).
         /// </summary>
-        public static (string Source, string Destination)? ExtractFacadeRequire(
+        public static AmbientUse? ExtractFacadeRequire(
             GeneratorSyntaxContext ctx,
             CancellationToken ct)
         {
@@ -72,7 +101,7 @@ namespace DwarfMapper.Generator.Pipeline
                 destination = method.TypeArguments[1];
             }
 
-            return ToPair(source, destination);
+            return ToUse(source, destination, LocationInfo.From((inv.Expression is MemberAccessExpressionSyntax access ? access.Name : inv.Expression).GetLocation()));
         }
 
         /// <summary>
@@ -93,37 +122,29 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>Reads assembly-level <c>[UsesMap]</c> (generic and non-generic) from the compilation.</summary>
-        public static IReadOnlyList<(string Source, string Destination)> ReadAssemblyUsesMap(
+        public static IReadOnlyList<AmbientUse> ReadAssemblyUsesMap(
             Compilation compilation,
             CancellationToken _)
         {
-            var result = new List<(string, string)>();
-            foreach (var attr in compilation.Assembly.GetAttributes())
-            {
-                var pair = ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments);
-                if (pair is not null)
-                {
-                    result.Add(pair.Value);
-                }
-            }
-
-            return result;
+            return ReadUsesMap(compilation.Assembly.GetAttributes());
         }
 
         /// <summary>Reads a <c>[UsesMap]</c> applied to a class (via ForAttributeWithMetadataName).</summary>
-        public static IReadOnlyList<(string Source, string Destination)> ReadClassUsesMap(
+        public static IReadOnlyList<AmbientUse> ReadClassUsesMap(
             GeneratorAttributeSyntaxContext ctx,
             CancellationToken _)
         {
-            var result = new List<(string, string)>();
-            foreach (var attr in ctx.Attributes)
-            {
-                var pair = ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments);
-                if (pair is not null)
+            return ReadUsesMap(ctx.Attributes);
+        }
+
+        private static List<AmbientUse> ReadUsesMap(ImmutableArray<AttributeData> attributes)
+        {
+            var result = new List<AmbientUse>();
+            foreach (var attr in attributes)
+                if (ReadUsesMapAttribute(attr.AttributeClass, attr.ConstructorArguments, LocationInfo.FromReference(attr.ApplicationSyntaxReference)) is { } use)
                 {
-                    result.Add(pair.Value);
+                    result.Add(use);
                 }
-            }
 
             return result;
         }
@@ -137,9 +158,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     nullable, and every attribute a compilation hands the generator carries one, so the "no class" answer is
         ///     reached only through this method's own test.
         /// </remarks>
-        internal static (string Source, string Destination)? ReadUsesMapAttribute(
+        internal static AmbientUse? ReadUsesMapAttribute(
             INamedTypeSymbol? cls,
-            ImmutableArray<TypedConstant> constructorArguments)
+            ImmutableArray<TypedConstant> constructorArguments,
+            LocationInfo? location)
         {
             if (cls is null)
             {
@@ -151,17 +173,38 @@ namespace DwarfMapper.Generator.Pipeline
                 cls.OriginalDefinition.ToDisplayString() ==
                 "DwarfMapper.UsesMapAttribute<TSource, TDestination>")
             {
-                return ToPair(cls.TypeArguments.ElementAtOrDefault(0), cls.TypeArguments.ElementAtOrDefault(1));
+                return ToUse(cls.TypeArguments.ElementAtOrDefault(0), cls.TypeArguments.ElementAtOrDefault(1), location);
             }
 
             // Non-generic: UsesMapAttribute(Type source, Type destination).
             if (cls.ToDisplayString() == KnownNames.UsesMapFqn && constructorArguments.Length == 2)
             {
-                return ToPair(constructorArguments[0].Value as ITypeSymbol,
-                    constructorArguments[1].Value as ITypeSymbol);
+                return ToUse(constructorArguments[0].Value as ITypeSymbol,
+                    constructorArguments[1].Value as ITypeSymbol,
+                    location);
             }
 
             return null;
+        }
+
+        /// <summary>The pair that is asked for, with the reason where no mapper registers it, or <see langword="null" /> where the types are not told.</summary>
+        private static AmbientUse? ToUse(ITypeSymbol? source, ITypeSymbol? destination, LocationInfo? location)
+        {
+            if (source is null || destination is null)
+            {
+                return null;
+            }
+
+            // Of a type that is not told, a type parameter or `object`, nothing is known. One that is not public is told, whatever the other is.
+            var hidden = MapperExtractor.DeclaredNotPublicIn(source).Concat(MapperExtractor.DeclaredNotPublicIn(destination)).ToList();
+            if (hidden.Count > 0)
+            {
+                return new AmbientUse(TypeNames.Identity(source), TypeNames.Identity(destination), new DiagnosticInfo(DiagnosticDescriptors.NoMapIsRegistered,
+                    location,
+                    WhyNoneIsRegistered(source, destination, hidden)));
+            }
+
+            return ToPair(source, destination) is { } pair ? new AmbientUse(pair.Source, pair.Destination, null) : null;
         }
 
         internal static (string Source, string Destination)? ToPair(ITypeSymbol? source, ITypeSymbol? destination)
@@ -186,7 +229,7 @@ namespace DwarfMapper.Generator.Pipeline
             // registration side covers; reject only unnameable/ref-struct-ish shapes above.
             // Only effectively-public pairs are ambient (cross-assembly) — and only such types can appear in the
             // generated [assembly: DwarfRequiresMap(typeof(...))] without an accessibility error. Internal/nested
-            // consumption is in-assembly; use the concrete mapper there.
+            // consumption is in-assembly; use the concrete mapper there (DWARF125).
             // The ONE statement of the rule, shared with facade and ambient-registration gating: a second copy lived here
             // and had already drifted from the registration side's walk once it was rewritten.
             if (!MapperExtractor.IsEffectivelyPublic(source) || !MapperExtractor.IsEffectivelyPublic(destination))
@@ -195,6 +238,21 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return (TypeNames.Identity(source), TypeNames.Identity(destination));
+        }
+
+        private static string WhyNoneIsRegistered(ITypeSymbol source, ITypeSymbol destination, List<ITypeSymbol> hidden)
+        {
+            var (from, to) = TypeNames.PairInAMessage(source, destination);
+            var named = hidden.Select(type => "'" + TypeNames.InAMessage(type) + "'").Distinct(StringComparer.Ordinal).ToList();
+            var (are, them) = named.Count == 1 ? ("is", "it") : ("are", "them");
+            // At run time the map of a base type or an interface takes the object, so that one can be meant.
+            var taker = MapperExtractor.IsEffectivelyPublic(destination) && source is INamedTypeSymbol { IsReferenceType: true, DeclaredAccessibility: not Accessibility.Public }
+                ? MemberFacts.TypeAndBasesBelowObject(source).Skip(1).Concat(source.AllInterfaces).FirstOrDefault(MapperExtractor.IsEffectivelyPublic)
+                : null;
+            return $"this asks for a registered map of '{from}' to '{to}', and no mapper registers one: only maps between public types are registered, and {string.Join(" and ", named)} {are} not public. " +
+                   (hidden.Exists(type => type.IsAnonymousType) ? "Map from a type of your own that is."
+                       : taker is null ? $"Call the mapper itself, or make {them} public."
+                       : $"Call the mapper itself, make {them} public, or ask for the map of '{TypeNames.InAMessage(taker)}', which it is as well.");
         }
     }
 }

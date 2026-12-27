@@ -261,6 +261,15 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     What is declared to be something else than <c>public</c> in <paramref name="t" />. A type parameter, <c>dynamic</c> and a type that
+        ///     does not exist are declared to be nothing.
+        /// </summary>
+        internal static IEnumerable<ITypeSymbol> DeclaredNotPublicIn(ITypeSymbol t)
+        {
+            return NotPublicIn(t).Where(type => type.DeclaredAccessibility != Accessibility.NotApplicable);
+        }
+
+        /// <summary>
         ///     What is not <c>public</c> in <paramref name="t" />: the type, one that contains it, what an array holds, a type
         ///     argument of any of them.
         /// </summary>
@@ -269,6 +278,13 @@ namespace DwarfMapper.Generator.Pipeline
             var type = t;
             while (type is IArrayTypeSymbol array)
                 type = array.ElementType;
+
+            // What a type parameter is contained in declares it, and says nothing of the type that it stands for.
+            if (type is ITypeParameterSymbol)
+            {
+                yield return type;
+                yield break;
+            }
 
             // Containing TYPES are the only symbols whose accessibility decides the question, and the walk over them ends on
             // null for every top-level type.
