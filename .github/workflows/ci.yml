@@ -597,6 +597,8 @@ jobs:
   # Tests tagged [Trait("Category", "Perf")] assert a RATIO measured inside one process — "collection dispatch
   # after 6,000 unrelated registrations costs at most 1.5x what it did before" — which is far steadier than an
   # absolute time, but still a timing oracle, so it never runs per push (every other leg excludes the category).
+  # The generator's allocation budget (GeneratorCompileCostTests, round 37) is in the category as well: it reads no
+  # clock, but a mutation leg's generator, full of switches, is not the one whose bytes it counts.
   # Nightly, dispatch, or a `full-ci` PR, like the rest of the expensive tier.
   #
   # The vacuity guard is the second step: a filter that matches nothing makes `dotnet test` exit 0, and a Perf

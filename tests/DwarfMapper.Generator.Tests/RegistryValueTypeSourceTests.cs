@@ -155,7 +155,7 @@ namespace DwarfMapper.Generator.Tests
         ///     </para>
         /// </summary>
         [Fact]
-        public void A_value_type_collection_member_on_a_class_source_is_mapped_without_a_null_test()
+        public void A_value_type_collection_member_on_a_class_source_is_asked_for_a_null_in_the_nullable_around_it()
         {
             // A user-declared value-type enumerable rather than ImmutableArray<T>, which trips a SEPARATE and
             // pre-existing registry defect on the very next emitted line (the pre-sizing argument binds `s.Count`
@@ -185,8 +185,8 @@ namespace DwarfMapper.Generator.Tests
 
             // Compilability first: the CS0037 IS the defect, the missing text is only its mechanism.
             GeneratorAssert.EmitsCompilableCode(source);
-            Assert.Contains("__DwarfMapColl_", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("s is null", generated, StringComparison.Ordinal);
+            Assert.Contains("(global::Demo.Leaves? src)", generated, StringComparison.Ordinal);
+            Assert.Contains("foreach (var __item in src.GetValueOrDefault())", generated, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -211,7 +211,7 @@ namespace DwarfMapper.Generator.Tests
             var (_, generated) = GeneratorTestHarness.RunMapToWithSource(source);
 
             Assert.Contains("__DwarfMapColl_", generated, StringComparison.Ordinal);
-            Assert.Contains("if (s is null) return", generated, StringComparison.Ordinal);
+            Assert.Contains("if (src is null) return", generated, StringComparison.Ordinal);
             GeneratorAssert.EmitsCompilableCode(source);
         }
 

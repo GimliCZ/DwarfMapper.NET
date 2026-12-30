@@ -207,6 +207,19 @@ namespace DwarfMapper.Generator.Pipeline
                 return true; // direct assignment
             }
 
+            // A method written for the nullable value itself gets it, null and all: it says what becomes of a null (round 37,
+            // V-01). The arms below take the value out first and answer the null themselves. They called such a method for the
+            // value alone, or not at all where it gives a nullable value too, which is no conversion for the value inside.
+            // Only the type itself says so: a method that takes any object, or a wider number, would be handed every member
+            // that needs no conversion but for its null. A NullSubstitute has answered for the null already.
+            if (!settings.NullIsReplaced && IsNullableValue(srcType, out _) &&
+                WrittenByHandFor(req).Any(m => SymbolEqualityComparer.Default.Equals(m.ParamType, srcType)) &&
+                AdoptUserDeclaredConversion(req, diagnostics.Count, diagnostics, out var forTheNull, out nullHandling, out _) is { } asWritten)
+            {
+                (converterMethod, converterParameter) = forTheNull;
+                return asWritten;
+            }
+
             // Nullable-value source into a target that CAN HOLD NULL: T? → U? (both Nullable<>) or T? → U?
             // (a nullable-annotated reference target) with a non-implicit inner T→U. Null-preserving
             // (null → null). Must come before the source-nullable branch so that a nullable source with a
@@ -299,10 +312,11 @@ namespace DwarfMapper.Generator.Pipeline
             // Wired AFTER autoCandidates (explicit Use= and auto-conversion methods still win) and BEFORE
             // EnumConverter (enum↔string routes through EnumConverter's by-name switch; ParsableConverter
             // guards against enum operands explicitly).
-            var parsableMethod = ParsableConverter.TryCreate(compilation, srcType, tgtType, synthesized);
+            var parsableMethod = ParsableConverter.TryCreate(nestedRegistry.Place, srcType, tgtType, synthesized);
             if (parsableMethod is not null)
             {
                 converterMethod = parsableMethod;
+                nullHandling = NullGuardOf(srcType, tgtType);
                 // DWARF038: string↔T parse/format is a non-lossless basic-type conversion → suggestion / error.
                 EmitImplicitConversionDiag(diagnostics,
                     location,
@@ -822,10 +836,14 @@ namespace DwarfMapper.Generator.Pipeline
             return BaseTypesInAssembly(compilation).Contains(namedSrc.OriginalDefinition);
         }
 
-        /// <summary>Every named type declared in this assembly, walking nested types too.</summary>
-        private static IEnumerable<INamedTypeSymbol> AllTypesIn(INamespaceOrTypeSymbol root)
+        /// <summary>Every named type declared under <paramref name="root" />, nested types too. The ONE walk of an assembly.</summary>
+        /// <remarks>
+        ///     A type is asked for its nested types and not for its members, which makes a symbol of everything the type declares,
+        ///     and this asks every type of the assembly, mapped or not (round 37).
+        /// </remarks>
+        internal static IEnumerable<INamedTypeSymbol> AllTypesIn(INamespaceOrTypeSymbol root)
         {
-            foreach (var member in root.GetMembers())
+            foreach (var member in root is INamespaceSymbol space ? space.GetMembers() : root.GetTypeMembers())
                 switch (member)
                 {
                     case INamespaceSymbol ns:
@@ -1356,7 +1374,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     a <c>ref</c> after-hook, and a by-value hook would have run twice inside a union map). The few places a
         ///     value really goes INTO a union slot ask <see cref="HasImplicitOrUnionConversion" />.
         /// </remarks>
-        private static bool HasImplicitConversion(Compilation compilation, ITypeSymbol source, ITypeSymbol target)
+        internal static bool HasImplicitConversion(Compilation compilation, ITypeSymbol source, ITypeSymbol target)
         {
             var conversion = ((CSharpCompilation)compilation).ClassifyConversion(source, target);
             return conversion.IsImplicit && !conversion.IsUserDefined && !IsUnionConversion(conversion);
@@ -1471,7 +1489,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <paramref name="t" /> without a <c>Nullable&lt;T&gt;</c> around it: the type the value-like test above and
         ///     the union refusals (<c>UnionSupport.cs</c>) judge.
         /// </summary>
-        private static ITypeSymbol Unwrapped(ITypeSymbol t)
+        internal static ITypeSymbol Unwrapped(ITypeSymbol t)
         {
             return t is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n
                 ? n.TypeArguments[0]
@@ -1656,6 +1674,19 @@ namespace DwarfMapper.Generator.Pipeline
         ///         <c>#pragma</c>, <c>NoWarn</c> or <c>.editorconfig</c> reaches it.
         ///     </para>
         ///     <para>
+        ///         Gated on the converter's parameter being a NON-nullable reference: a user converter declared to accept
+        ///         null was written to handle it, and keeps receiving the null it asked for.
+        ///     </para>
+        /// </summary>
+        private static NullHandling UserConverterNullGuard(ConversionRequest req, (string? Name, ConverterParameter? Parameter) converter)
+        {
+            return ConverterParamIsNonNullableRef(converter, req.AutoCandidates, req.AllMethods) ? NullGuardOf(req.SrcType, req.TgtType) : NullHandling.None;
+        }
+
+        /// <summary>
+        ///     What the call of a method that takes no null does about one: a converter of the user, or the helper that parses a
+        ///     text or writes one (round 37, V-07: it got the null, and a member that can hold one a NullReferenceException).
+        ///     <para>
         ///         Three arms, and the third is deliberately NOT one:
         ///         <list type="bullet">
         ///             <item>
@@ -1675,35 +1706,34 @@ namespace DwarfMapper.Generator.Pipeline
         ///             </item>
         ///             <item>
         ///                 <description>
-        ///                     Destination cannot, and the source IS nullable-annotated → <see cref="NullHandling.None" />,
-        ///                     UNCHANGED. That is the shape <c>DWARF070</c> already names against the user's own DTO, and
-        ///                     <see cref="ForgiveNestedNullableArg" /> already forgives the argument. Silently lifting it
-        ///                     here would swallow the one case the mapper is supposed to be loud about.
+        ///                     Destination cannot, and the source IS nullable-annotated → <see cref="NullHandling.None" />.
+        ///                     For a converter of the user that is the shape <c>DWARF070</c> already names against the
+        ///                     user's own DTO, and <see cref="ForgiveNestedNullableArg" /> already forgives the argument;
+        ///                     a text helper throws, as it does for a null that is meant for an <c>int</c>. Silently
+        ///                     lifting it here would swallow the one case the mapper is supposed to be loud about.
         ///                 </description>
         ///             </item>
         ///         </list>
         ///     </para>
         ///     <para>
-        ///         Gated on the converter's parameter being a NON-nullable reference: a user converter declared to accept
-        ///         null was written to handle it, and keeps receiving the null it asked for. Value-type sources and
-        ///         destinations are excluded — a value source is never null, and a non-nullable value destination cannot
-        ///         express the lifted null at all (those pairs are already answered by the <c>Nullable&lt;&gt;</c> arms
-        ///         further up the chain).
+        ///         Value-type sources and destinations are excluded — a value source is never null, and a non-nullable value
+        ///         destination cannot express the lifted null at all (those pairs are already answered by the
+        ///         <c>Nullable&lt;&gt;</c> arms further up the chain).
         ///     </para>
         /// </summary>
-        private static NullHandling UserConverterNullGuard(ConversionRequest req, (string? Name, ConverterParameter? Parameter) converter)
+        internal static NullHandling NullGuardOf(ITypeSymbol source, ITypeSymbol target)
         {
-            if (!req.SrcType.IsReferenceType || !req.TgtType.IsReferenceType || !ConverterParamIsNonNullableRef(converter, req.AutoCandidates, req.AllMethods))
+            if (!source.IsReferenceType || !target.IsReferenceType)
             {
                 return NullHandling.None;
             }
 
-            if (req.TgtType.NullableAnnotation == NullableAnnotation.Annotated)
+            if (target.NullableAnnotation == NullableAnnotation.Annotated)
             {
                 return NullHandling.NullableProjectRef;
             }
 
-            return req.SrcType.NullableAnnotation == NullableAnnotation.Annotated
+            return source.NullableAnnotation == NullableAnnotation.Annotated
                 ? NullHandling.None
                 : NullHandling.NullableProjectRefForgiving;
         }

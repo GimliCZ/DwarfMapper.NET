@@ -25,7 +25,8 @@ namespace DwarfMapper.Generator.Tests
             var (_, generated) = GeneratorTestHarness.RunMapToWithSource(s);
 
             // List<T> is an ICollection<T>, so the count is known: the buffer must be constructed with it.
-            Assert.Contains("List<long>(s.Count)", generated, StringComparison.Ordinal);
+            Assert.Contains("var __n = src.Count;", generated, StringComparison.Ordinal);
+            Assert.Contains("List<long>(__n)", generated, StringComparison.Ordinal);
         }
 
         [Fact]

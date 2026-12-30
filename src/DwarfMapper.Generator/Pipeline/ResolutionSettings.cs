@@ -44,6 +44,9 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>The request for the pair as it is written, when this one is for what its <c>Nullable&lt;T&gt;</c> holds.</summary>
             public ConversionRequest? WrittenAs { get; init; }
 
+            /// <summary>Whether the member says itself what becomes of its null (<c>NullSubstitute</c>), so that no method is asked.</summary>
+            public bool NullIsReplaced { get; init; }
+
             /// <summary>
             ///     An ELEMENT resolution at the span-map or async-stream endpoint: the mapper's ImplicitConversions (and
             ///     auto-nest) apply, while NullAsNull, Preserve and SetNull stay off - those loops thread no reference

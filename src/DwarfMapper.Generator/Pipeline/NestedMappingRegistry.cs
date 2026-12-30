@@ -123,6 +123,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         public IMethodSymbol? Inside { get; set; }
 
+        /// <summary>
+        ///     Where the code of the mapper will stand. Travels on the registry for the reason
+        ///     <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public CodePlace Place { get; init; }
+
         /// <summary>What tells the helpers of <see cref="Inside" /> from those of the mapper: the ending of their names.</summary>
         public string Ending => Inside is null ? "" : EndingFor(Inside);
 

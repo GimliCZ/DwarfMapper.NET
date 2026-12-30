@@ -257,32 +257,34 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         internal static bool IsEffectivelyPublic(ITypeSymbol t)
         {
-            if (t is IArrayTypeSymbol arr)
-            {
-                return IsEffectivelyPublic(arr.ElementType);
-            }
+            return !NotPublicIn(t).Any();
+        }
 
-            // The type itself, then each type that contains it. This walked ContainingSymbol up to the namespace,
-            // which also carried a null exit no symbol can take — every symbol in that chain is public inside a
-            // namespace or fails the accessibility check first — so one branch was untestable by construction.
-            // Containing TYPES are the only symbols whose accessibility decides the question, and the walk over them
-            // ends on null for every top-level type.
-            for (ITypeSymbol? s = t; s is not null; s = s.ContainingType)
-                if (s.DeclaredAccessibility != Accessibility.Public)
+        /// <summary>
+        ///     What is not <c>public</c> in <paramref name="t" />: the type, one that contains it, what an array holds, a type
+        ///     argument of any of them.
+        /// </summary>
+        private static IEnumerable<ITypeSymbol> NotPublicIn(ITypeSymbol t)
+        {
+            var type = t;
+            while (type is IArrayTypeSymbol array)
+                type = array.ElementType;
+
+            // Containing TYPES are the only symbols whose accessibility decides the question, and the walk over them ends on
+            // null for every top-level type.
+            for (; type is not null; type = type.ContainingType)
+            {
+                if (type.DeclaredAccessibility != Accessibility.Public)
                 {
-                    return false;
+                    yield return type;
                 }
 
-            if (t is INamedTypeSymbol named)
-            {
-                foreach (var typeArgument in named.TypeArguments)
-                    if (!IsEffectivelyPublic(typeArgument))
-                    {
-                        return false;
-                    }
+                if (type is INamedTypeSymbol named)
+                {
+                    foreach (var hidden in named.TypeArguments.SelectMany(NotPublicIn))
+                        yield return hidden;
+                }
             }
-
-            return true;
         }
 
         /// <summary>
@@ -414,7 +416,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Whether a member is obsolete. C# asks the one that an override overrides (CS0612); the attribute on the override
         ///     itself, which C# passes over (CS0809), says as much to a reader and counts here too.
         /// </summary>
-        private static bool IsObsolete(ISymbol symbol)
+        internal static bool IsObsolete(ISymbol symbol)
         {
             for (ISymbol? member = symbol; member is not null; member = (member as IPropertySymbol)?.OverriddenProperty)
                 foreach (var attribute in member.GetAttributes())
@@ -621,9 +623,10 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Reads <c>[DwarfMapper(NullCollections = ...)]</c>; defaults to <c>AsEmpty</c>.
+        ///     Reads <c>[DwarfMapper(NullCollections = ...)]</c>; defaults to <c>AsEmpty</c>. <c>internal</c> for the reason
+        ///     <see cref="ReadAutoMatchMembers" /> is: the <c>[MapTo]</c> registry reads the assembly's with it.
         /// </summary>
-        private static NullCollectionsBehavior ReadNullCollections(ImmutableArray<AttributeData> attributes)
+        internal static NullCollectionsBehavior ReadNullCollections(ImmutableArray<AttributeData> attributes)
         {
             foreach (var attr in attributes)
             foreach (var named in attr.NamedArguments)

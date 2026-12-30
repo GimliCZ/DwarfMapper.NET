@@ -227,7 +227,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var entities = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
                 var dbSet = compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbSet`1");
 
-                foreach (var type in AllTypesIn(compilation.Assembly.GlobalNamespace))
+                foreach (var type in MapperExtractor.AllTypesIn(compilation.Assembly.GlobalNamespace))
                 {
                     for (var b = type.BaseType; b is not null; b = b.BaseType)
                     {
@@ -276,26 +276,6 @@ namespace DwarfMapper.Generator.Pipeline
             public bool IsEntity(INamedTypeSymbol type)
             {
                 return _entities.Contains(type.OriginalDefinition);
-            }
-
-            /// <summary>Every named type declared in this assembly, walking nested types too.</summary>
-            private static IEnumerable<INamedTypeSymbol> AllTypesIn(INamespaceOrTypeSymbol root)
-            {
-                foreach (var member in root.GetMembers())
-                    switch (member)
-                    {
-                        case INamespaceSymbol ns:
-                            foreach (var nested in AllTypesIn(ns)) yield return nested;
-
-                            break;
-
-                        case INamedTypeSymbol type:
-                            yield return type;
-
-                            foreach (var nested in AllTypesIn(type)) yield return nested;
-
-                            break;
-                    }
             }
         }
 

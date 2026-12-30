@@ -96,7 +96,9 @@ runs through the registry at run time, as it always did.
   interface accepts the object). If only `Base→Dto` is registered and you call `Map<Dto>(derivedInstance)`,
   the **base map runs and members that exist only on the derived type are silently dropped** (the compile-time
   completeness gate can't see this). Register the derived pair, or use `[MapDerivedType]`, when derived-only
-  data must survive.
+  data must survive. A validation root reports such a call as `DWARF061` where the argument's static type is the
+  derived one; pass the value as the base type if the base's map is what you mean. Collections lose nothing by it,
+  so a `List<Src>` counts as provided by the shapes of `Src`.
 
 See also: [diagnostics](../diagnostics.md) `DWARF061`/`DWARF062`/`DWARF063`, and
 [Runtime exceptions](../diagnostics.md#runtime-exceptions) for `DwarfMapMissingException`/`DwarfMapValidationException`.

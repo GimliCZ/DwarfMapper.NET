@@ -60,6 +60,38 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(withoutGenerated, withGenerated);
         }
 
+        [Theory]
+        [InlineData("public partial System.Collections.Generic.List<A> Copy(System.Collections.Generic.List<A> xs);")]
+        [InlineData("public partial A[] Copy(A[] xs);")]
+        [InlineData("public partial System.Collections.Generic.IReadOnlyList<A> Copy(System.Collections.Generic.IReadOnlyList<A> xs);")]
+        [InlineData("public partial System.Collections.Generic.Dictionary<string, A> Copy(System.Collections.Generic.Dictionary<string, A> xs);")]
+        [InlineData("[MapDerivedType<Cat, Dog>] public partial Animal Copy(Animal x);")]
+        public void MapClone_is_read_on_the_map_of_a_whole_collection_and_on_a_dispatch(string map)
+        {
+            // Round 37 (MC-01): the report pointed at no line there, and the statement it asks for was not found.
+            const string animals = "public abstract class Animal { public int Id { get; set; } } public class Dog : Animal { } public class Cat : Animal { }\n";
+            var without = Mapper(map) + animals;
+            var (reported, copied) = Run(without);
+            var d = Assert.Single(reported, x => x.Id == "DWARF076");
+            Assert.Equal("Copy", without.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length));
+
+            var (accepted, accepting) = Run(Mapper("[MapClone] " + map) + animals);
+            Assert.DoesNotContain(accepted, x => x.Id is "DWARF076" or "DWARF116");
+            Assert.False(string.IsNullOrWhiteSpace(accepting));
+            Assert.Equal(copied, accepting);
+        }
+
+        [Fact]
+        public void MapClone_on_the_map_of_a_collection_of_other_objects_is_DWARF116()
+        {
+            var diagnostics = Run(Mapper("[MapClone] public partial System.Collections.Generic.List<B> MapAll(System.Collections.Generic.List<A> xs);")).Diagnostics;
+
+            var d = Assert.Single(diagnostics, x => x.Id == "DWARF116");
+            Assert.Contains("[MapClone] on 'MapAll'", Message(d), StringComparison.Ordinal);
+            Assert.Contains("are different types", Message(d), StringComparison.Ordinal);
+            Assert.DoesNotContain(diagnostics, x => x.Id == "DWARF076");
+        }
+
         [Fact]
         public void MapClone_accepts_only_the_method_it_is_written_on()
         {

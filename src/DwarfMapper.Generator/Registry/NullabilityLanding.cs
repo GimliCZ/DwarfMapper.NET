@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Generator.Pipeline;
 using Microsoft.CodeAnalysis;
@@ -20,8 +21,9 @@ namespace DwarfMapper.Generator.Registry
         None = 0,
 
         /// <summary>
-        ///     No null can land, but an invariant type argument differs - <c>List&lt;string&gt;</c> into
-        ///     <c>List&lt;string?&gt;</c> - so C# still warns (CS8619).
+        ///     No null lands where one is forbidden, but C# warns in the generated file: an invariant type argument differs -
+        ///     <c>List&lt;string&gt;</c> into <c>List&lt;string?&gt;</c> (CS8619) - or a null goes into a <c>string</c> of a file
+        ///     without annotations, which the generated file writes as one that takes none.
         /// </summary>
         WarnsOnly = 1,
 
@@ -52,9 +54,15 @@ namespace DwarfMapper.Generator.Registry
     {
         public static NullLanding Find(ITypeSymbol source, ITypeSymbol destination)
         {
-            return IsNullableRef(source) && IsNonNullableRef(destination)
-                ? NullLanding.Value
-                : Inside(source, destination);
+            return OfANull(source, destination, NullLanding.Value) ?? Inside(source, destination);
+        }
+
+        /// <summary>What becomes of the null that <paramref name="source" /> itself may be, or null where C# does not mind it.</summary>
+        private static NullLanding? OfANull(ITypeSymbol source, ITypeSymbol destination, NullLanding landingHere)
+        {
+            return !IsNullableRef(source) || !IsNonNullableRef(destination) ? null
+                : destination.NullableAnnotation == NullableAnnotation.NotAnnotated ? landingHere
+                : NullLanding.WarnsOnly;
         }
 
         private static NullLanding Inside(ITypeSymbol source, ITypeSymbol destination)
@@ -64,19 +72,19 @@ namespace DwarfMapper.Generator.Registry
                 return Position(sourceArray.ElementType, destinationArray.ElementType, VarianceKind.Out, NullLanding.Element);
             }
 
-            if (destination is not INamedTypeSymbol { IsGenericType: true } named || ViewAs(source, named.OriginalDefinition) is not { } view)
+            // A struct goes into a nullable one of its type as it is.
+            if (MapperExtractor.Unwrapped(destination) is not INamedTypeSymbol { IsGenericType: true } named ||
+                ViewAs(MapperExtractor.Unwrapped(source), named.OriginalDefinition) is not { } view)
             {
                 return NullLanding.None;
             }
 
-            var parameters = named.OriginalDefinition.TypeParameters;
             var result = NullLanding.None;
-            for (var i = 0; i < parameters.Length; i++)
+            foreach (var landing in ArgumentsOf(view).Zip(ArgumentsOf(named), (from, to) => Position(from.Argument,
+                         to.Argument,
+                         to.Parameter.Variance,
+                         to.Parameter.Ordinal == 1 && IsDictionary(named) ? NullLanding.DictionaryValue : NullLanding.Element)))
             {
-                var landing = Position(view.TypeArguments[i],
-                    named.TypeArguments[i],
-                    parameters[i].Variance,
-                    i == 1 && IsDictionary(named) ? NullLanding.DictionaryValue : NullLanding.Element);
                 // The first position a null lands at names the diagnostic; a mere warning never outranks one.
                 if (landing > NullLanding.WarnsOnly)
                 {
@@ -92,6 +100,14 @@ namespace DwarfMapper.Generator.Registry
             return result;
         }
 
+        /// <summary>The type arguments of a type, and those of the types it is nested in: <c>string</c> of an <c>Out&lt;string&gt;.In</c>.</summary>
+        private static IEnumerable<(ITypeSymbol Argument, ITypeParameterSymbol Parameter)> ArgumentsOf(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? t = type; t is not null; t = t.ContainingType)
+                foreach (var parameter in t.OriginalDefinition.TypeParameters)
+                    yield return (t.TypeArguments[parameter.Ordinal], parameter);
+        }
+
         /// <summary>
         ///     One type-argument position under its variance. A null landing anywhere inside it is reported as this
         ///     position (<paramref name="landingHere" />), because this position's declared type is what the consumer
@@ -99,18 +115,17 @@ namespace DwarfMapper.Generator.Registry
         /// </summary>
         private static NullLanding Position(ITypeSymbol source, ITypeSymbol destination, VarianceKind variance, NullLanding landingHere)
         {
-            if (IsNullableRef(source) && IsNonNullableRef(destination))
+            var landing = variance == VarianceKind.In ? NullLanding.None : OfANull(source, destination, landingHere) ?? Inside(source, destination);
+            if (landing > NullLanding.WarnsOnly)
             {
-                return variance == VarianceKind.In ? NullLanding.None : landingHere;
+                return landingHere;
             }
 
-            if (IsNonNullableRef(source) && IsNullableRef(destination) && variance != VarianceKind.Out)
-            {
-                return NullLanding.WarnsOnly;
-            }
-
-            var inner = Inside(source, destination);
-            return inner > NullLanding.WarnsOnly ? landingHere : inner;
+            // A covariant argument goes from the source to the destination, a contravariant one the other way, where no null of it
+            // lands, and an invariant one has to go both ways.
+            return landing == NullLanding.None && variance != VarianceKind.Out
+                ? Position(destination, source, VarianceKind.Out, NullLanding.WarnsOnly)
+                : landing;
         }
 
         private static INamedTypeSymbol? ViewAs(ITypeSymbol source, INamedTypeSymbol definition)
@@ -147,9 +162,10 @@ namespace DwarfMapper.Generator.Registry
             return type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
         }
 
+        /// <summary>Whether the generated file writes the type as one that takes no null, as it does one without an annotation.</summary>
         private static bool IsNonNullableRef(ITypeSymbol type)
         {
-            return type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.NotAnnotated;
+            return type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.Annotated;
         }
     }
 }

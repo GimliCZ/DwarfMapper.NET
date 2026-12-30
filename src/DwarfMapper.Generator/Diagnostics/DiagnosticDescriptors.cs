@@ -56,7 +56,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor ReadOnlyDestinationMember = new(
             "DWARF007",
             "Destination member is read-only",
-            "Destination member '{0}' is read-only; a matching source value cannot be assigned and would be lost (annotate the method with [MapIgnore(\"{0}\")] if intentional)",
+            "Destination member '{0}' {1} (annotate the method with [MapIgnore(\"{0}\")] if intentional)",
             Category,
             DiagnosticSeverity.Error,
             true,

@@ -375,6 +375,8 @@ namespace DwarfMapper.Generator.Pipeline
                     methods.Add(m with
                     {
                         MethodName = GeneratedNames.Depth + m.MethodName,
+                        // Two parameters of its own stand after this one, and the author may have named theirs as one of them.
+                        ParameterName = m.ParameterName is "ctx" or "depth" ? "src" : m.ParameterName,
                         Accessibility = "private",
                         IsPartial = false,
                         IsRecursionCapable = true,
@@ -880,8 +882,8 @@ namespace DwarfMapper.Generator.Pipeline
         //
         // [MapClone] is joined to its model by LOCATION: ProcessDeclaredMethod records publicMethodLocs from the same
         // LocationInfo.FromFirst(method.Locations) computed here. The model carries no symbol, and a flag on it would be
-        // a field the emitter never reads. Only three model sites record a location, so a statement on a method the
-        // others model (update-into, span, stream, projection) is judged from its symbol after the walk.
+        // a field the emitter never reads. The models of an update, a span, a stream and a projection record none, so a
+        // statement on one of those is judged from its symbol after the walk.
         private static void ReportSelfMapWithoutConfiguration(List<MapMethodModel> methods, Dictionary<int, LocationInfo?> publicMethodLocs, List<DiagnosticInfo> diagnostics, INamedTypeSymbol classSymbol)
         {
             var selfMapSuppressed = HasSuppressMessage(classSymbol, "DWARF076");
@@ -1430,6 +1432,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
                 // A dispatch method's arm resolution is not an unscoped-ignore consumer this walk can see,
                 // so the class-site DWARF095 verdict stands down for this class (see the flag's declaration).
                 classIgnoreLivenessBlinded = true;
@@ -1560,6 +1563,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
                 // A top-level collection map's element pair is acc.Synthesized (pair-scoped config only), so
                 // this method consumes no unscoped ignore this walk can see — class-site DWARF095 stands
                 // down for the class rather than guess (see the flag's declaration).
@@ -2224,7 +2228,7 @@ namespace DwarfMapper.Generator.Pipeline
                 foreach (var (name, _) in ReadOnlyMembers(updTgt, comp, policy.AllowNonPublic))
                     if (!ofTheMethod.Contains(name) && said.Named.RemoveAll(map => map.Target == name) > 0)
                     {
-                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember, methodLocation, name));
+                        acc.Diagnostics.Add(NotAssignable(name, updTgt, comp, policy.AllowNonPublic, methodLocation));
                     }
 
                 var updAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
@@ -2333,13 +2337,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // (they would emit CS8852). Treat them as read-only here: drop them and surface DWARF007
                 // so the user adds [MapIgnore], consistent with get-only members. In a CREATE map init-only
                 // is writable via the object initializer, so this is update-into-specific.
-                var updInitOnly = new HashSet<string>(StringComparer.Ordinal);
-                for (var t = updTgt; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
-                    foreach (var tm in t.GetMembers())
-                        if (tm is IPropertySymbol p && p.SetMethod is { IsInitOnly: true })
-                        {
-                            updInitOnly.Add(p.Name);
-                        }
+                var updInitOnly = new HashSet<string>(MemberFacts.Writable(updTgt, comp, policy.AllowNonPublic)
+                    .Where(m => m.Symbol is IPropertySymbol { SetMethod.IsInitOnly: true })
+                    .Select(m => m.Name), StringComparer.Ordinal);
 
                 if (updInitOnly.Count > 0)
                 {
@@ -2349,10 +2349,7 @@ namespace DwarfMapper.Generator.Pipeline
                         if (updInitOnly.Contains(mm.TargetName) && !said.Ignored.Contains(mm.TargetName))
                         {
                             // A matching source value would be lost — loud, actionable (suggests [MapIgnore]).
-                            acc.Diagnostics.Add(new DiagnosticInfo(
-                                DiagnosticDescriptors.ReadOnlyDestinationMember,
-                                methodLocation,
-                                mm.TargetName));
+                            acc.Diagnostics.Add(NotAssignable(mm.TargetName, updTgt, comp, policy.AllowNonPublic, methodLocation));
                             continue; // cannot assign an init-only property post-construction
                         }
 
@@ -2907,7 +2904,7 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         // ── [GenerateMap<TSrc, TTgt>] — low-ceremony attribute-declared mappers ──────
-        // For each [GenerateMap<S,T>] on the mapper class, synthesize a public `T Map(S)` overload
+        // For each [GenerateMap<S,T>] on the mapper class, synthesize a `T Map(S)` overload, seen as far as its types let it be
         // (EmitAsNonPartial → emitted as a full method, not a partial impl) with the SAME completeness
         // gate, conversions, nested/collection handling, constructor mapping, and hooks as a declared
         // partial mapper. Source/target types stay plain POCOs (no attributes on them) — migrating from
@@ -3035,7 +3032,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                     acc.Methods.Add(new MapMethodModel(
                         GeneratedNames.PairMap,
-                        "public",
+                        decls.Own.AccessibilityOfAMap(genSrc, genTgt),
                         TypeNames.Identity(genTgt),
                         TypeNames.Identity(genSrc),
                         "src",
@@ -3134,7 +3131,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // Factory builds the object; only settable members are assigned afterward, so init-only /
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = CollectFactoryExcludedMembers(genTgtNamed);
+                    genConsumed = CollectFactoryExcludedMembers(genTgtNamed, genComp, policy.AllowNonPublic);
                     genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
@@ -3228,7 +3225,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 acc.Methods.Add(new MapMethodModel(
                     GeneratedNames.PairMap,
-                    "public",
+                    decls.Own.AccessibilityOfAMap(genSrc, genTgt),
                     TypeNames.Identity(genTgt),
                     TypeNames.Identity(genSrc),
                     "src",
@@ -3687,7 +3684,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // The factory builds the object; only settable members are assigned afterwards, so init-only
                 // and required members are excluded — the factory owns them. Same shape as the declared path.
                 nestedCtorArgs = Array.Empty<MemberMap>();
-                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
+                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic);
                 nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
             }
             else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,

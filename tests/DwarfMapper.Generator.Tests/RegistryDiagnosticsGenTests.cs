@@ -181,7 +181,8 @@ namespace DwarfMapper.Generator.Tests
                       [MapTo(typeof(Dto))] public class Src { public {{srcType}} V { get; set; } }
                       public class Dto { public {{dstType}} V { get; set; } }
                       """;
-            Assert.Contains(GeneratorTestHarness.RunMapTo(s), d => d.Id == "DWARFR07");
+            var d = Assert.Single(GeneratorTestHarness.RunMapTo(s), d => d.Id == "DWARFR07");
+            Assert.Contains($"'{srcType}' → '{dstType}' for 'V'", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]

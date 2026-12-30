@@ -86,15 +86,77 @@ namespace DwarfMapper.Generator.Tests
                                              public class Dst { public IReadOnlyList<string> Tags { get; set; } = new List<string>(); }
                                              """;
 
-        // No null can land - every source element is non-null - but List<T> is invariant, so C# still warns
+        // No null can land - what the source holds is non-null - but Lazy<T> is invariant, so C# still warns
         // (CS8619) about the annotation mismatch. Forgiven, and NOT reported: there is no risk to report.
         private const string InvariantWidening = """
-                                                 using System.Collections.Generic;
+                                                 using System;
                                                  using DwarfMapper;
                                                  namespace T;
-                                                 [MapTo(typeof(Dst))] public class Src { public List<string> Tags { get; set; } = new(); }
-                                                 public class Dst { public List<string?> Tags { get; set; } = new(); }
+                                                 [MapTo(typeof(Dst))] public class Src { public Lazy<string> Tag { get; set; } = new(""); }
+                                                 public class Dst { public Lazy<string?> Tag { get; set; } = new(); }
                                                  """;
+
+        // Collections that C# would assign, or warn about (CS8619, CS8620), are built again since round 37 (R-04): the
+        // element, the key and the comparer each meet the annotation on their own.
+        private const string WidenedCollections = """
+                                                  using System.Collections.Generic;
+                                                  using System.Collections.Immutable;
+                                                  using DwarfMapper;
+                                                  namespace T;
+                                                  [MapTo(typeof(Dst))]
+                                                  public class Src
+                                                  {
+                                                      public List<string> Tags { get; set; } = new();
+                                                      public HashSet<string> Codes { get; set; } = new();
+                                                      public ImmutableHashSet<string> Marks { get; set; } = ImmutableHashSet<string>.Empty;
+                                                      public ImmutableList<string> Names { get; set; } = ImmutableList<string>.Empty;
+                                                      public ImmutableArray<string> Parts { get; set; }
+                                                      public ImmutableArray<string> Places { get; set; }
+                                                      public KeyValuePair<string, string> Pair { get; set; }
+                                                      public Dictionary<string, string> Lookup { get; set; } = new();
+                                                  }
+                                                  public class Dst
+                                                  {
+                                                      public List<string?> Tags { get; set; } = new();
+                                                      public HashSet<string?> Codes { get; set; } = new();
+                                                      public HashSet<string?> Marks { get; set; } = new();
+                                                      public ImmutableList<string?> Names { get; set; } = ImmutableList<string?>.Empty;
+                                                      public ImmutableArray<string?> Parts { get; set; }
+                                                      public ImmutableArray<string?>? Places { get; set; }
+                                                      public KeyValuePair<string, string?>? Pair { get; set; }
+                                                      public Dictionary<string, string?> Lookup { get; set; } = new();
+                                                  }
+                                                  """;
+
+        // The other way round a null can land in each of them, in the one that is handed over as in the one that is built,
+        // and in a struct that goes into a nullable one of its type.
+        private const string NarrowedCollections = """
+                                                   using System.Collections.Generic;
+                                                   using System.Collections.Immutable;
+                                                   using DwarfMapper;
+                                                   namespace T;
+                                                   [MapTo(typeof(Dst))]
+                                                   public class Src
+                                                   {
+                                                       public HashSet<string?> Codes { get; set; } = new();
+                                                       public ImmutableList<string?> Names { get; set; } = ImmutableList<string?>.Empty;
+                                                       public ImmutableArray<string?> Parts { get; set; }
+                                                       public ImmutableArray<string?> Places { get; set; }
+                                                       public ImmutableArray<string?>? Turns { get; set; }
+                                                       public KeyValuePair<string, string?> Pair { get; set; }
+                                                       public Dictionary<string, List<string?>> Lookup { get; set; } = new();
+                                                   }
+                                                   public class Dst
+                                                   {
+                                                       public HashSet<string> Codes { get; set; } = new();
+                                                       public ImmutableList<string> Names { get; set; } = ImmutableList<string>.Empty;
+                                                       public ImmutableArray<string> Parts { get; set; }
+                                                       public ImmutableArray<string>? Places { get; set; }
+                                                       public ImmutableArray<string>? Turns { get; set; }
+                                                       public KeyValuePair<string, string>? Pair { get; set; }
+                                                       public Dictionary<string, List<string>> Lookup { get; set; } = new();
+                                                   }
+                                                   """;
 
         // A null two type arguments deep lands exactly as one does: reported as the member's element, the position the
         // consumer edits.
@@ -115,6 +177,34 @@ namespace DwarfMapper.Generator.Tests
                                                         public class Dst { public IReadOnlyDictionary<string, string> Lookup { get; set; } = new Dictionary<string, string>(); }
                                                         """;
 
+        // A null collection stays one where the destination can hold it and the assembly wants it to.
+        private const string KeptNulls = """
+                                         using System.Collections.Generic;
+                                         using System.Collections.Immutable;
+                                         using DwarfMapper;
+                                         [assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]
+                                         namespace T;
+                                         [MapTo(typeof(Dst))]
+                                         public class Src
+                                         {
+                                             public List<string>? Tags { get; set; }
+                                             public Dictionary<string, List<string>?>? Lookup { get; set; }
+                                             public ImmutableList<string>? Names { get; set; }
+                                             public ImmutableArray<string> Parts { get; set; }
+                                             public ImmutableArray<string>? Places { get; set; }
+                                             public ImmutableArray<string> Codes { get; set; }
+                                         }
+                                         public class Dst
+                                         {
+                                             public List<string>? Tags { get; set; }
+                                             public Dictionary<string, List<string>?>? Lookup { get; set; }
+                                             public ImmutableList<string>? Names { get; set; }
+                                             public ImmutableArray<string>? Parts { get; set; }
+                                             public ImmutableArray<string>? Places { get; set; }
+                                             public ImmutableArray<string?>? Codes { get; set; }
+                                         }
+                                         """;
+
         // A contravariant (in) argument consumes values instead of holding them: a comparer that accepts null is a
         // comparer of non-null strings, so nothing lands and C# has nothing to say.
         private const string Contravariant = """
@@ -127,11 +217,11 @@ namespace DwarfMapper.Generator.Tests
 
         // Value-type arguments carry no reference annotation at all.
         private const string ValueTypeArguments = """
-                                                  using System.Collections.Generic;
+                                                  using System;
                                                   using DwarfMapper;
                                                   namespace T;
-                                                  [MapTo(typeof(Dst))] public class Src { public Dictionary<int, int?> Counts { get; set; } = new(); }
-                                                  public class Dst { public Dictionary<int, int?> Counts { get; set; } = new(); }
+                                                  [MapTo(typeof(Dst))] public class Src { public Tuple<int, int?> Counts { get; set; } = new(1, null); }
+                                                  public class Dst { public Tuple<int, int?> Counts { get; set; } = new(1, null); }
                                                   """;
 
         public static TheoryData<string, string> LeakingShapes() => new()
@@ -144,6 +234,9 @@ namespace DwarfMapper.Generator.Tests
             { "dictionary value", DictionaryValue },
             { "interface view of a List", InterfaceView },
             { "invariant widening", InvariantWidening },
+            { "widened collections", WidenedCollections },
+            { "narrowed collections", NarrowedCollections },
+            { "null collections that stay null", KeptNulls },
             { "element of an element", NestedElement },
             { "dictionary interface value", DictionaryInterfaceValue },
             { "contravariant argument", Contravariant },
@@ -159,6 +252,79 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(warnings.Length == 0,
                 $"[MapTo] {shape}: the registry's generated file warns, and the consumer cannot edit it:\n  " +
                 string.Join("\n  ", warnings.Select(w => w.Id + " " + w.GetMessage(CultureInfo.InvariantCulture))));
+        }
+
+        /// <summary>
+        ///     A target that is declared in a file without annotations forbids no null, so there is none to report. The helper that
+        ///     builds a collection for it stands in a file with them all the same, where a <c>List&lt;string&gt;</c> takes no null
+        ///     and is no <c>List&lt;string?&gt;</c> either: a source without annotations is the other side of it. And where both have
+        ///     them, a target that takes a null which the source never holds.
+        /// </summary>
+        [Theory]
+        [InlineData("string?", "string", "Dst")]
+        [InlineData("string?", "object", "Dst")]
+        [InlineData("string?", "System.Net.IPAddress", "Dst")]
+        [InlineData("System.Uri?", "string", "Dst")]
+        [InlineData("Doc?", "Doc", "Dst")]
+        [InlineData("Doc?", "DocDto", "Dst")]
+        [InlineData("List<string?>", "List<string>", "Dst")]
+        [InlineData("ImmutableList<string?>", "ImmutableList<string>", "Dst")]
+        [InlineData("IEqualityComparer<string?>", "IEqualityComparer<string>", "Dst")]
+        [InlineData("KeyValuePair<int, string?>", "KeyValuePair<int, string>", "Dst")]
+        [InlineData("ImmutableArray<string?>?", "ImmutableArray<string>?", "Dst")]
+        [InlineData("System.Func<string?[]>", "System.Func<string[]>", "Dst")]
+        [InlineData("Out<string?>.In", "Out<string>.In", "Dst")]
+        [InlineData("string", "string?", "Src")]
+        [InlineData("string", "object?", "Src")]
+        [InlineData("string", "System.Net.IPAddress?", "Src")]
+        [InlineData("System.Uri", "string?", "Src")]
+        [InlineData("Doc", "Doc?", "Src")]
+        [InlineData("Doc", "DocDto?", "Src")]
+        [InlineData("List<string>", "List<string?>", "Src")]
+        [InlineData("ImmutableList<string>", "ImmutableList<string?>", "Src")]
+        [InlineData("IEqualityComparer<string>", "IEqualityComparer<string?>", "Src")]
+        [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "Src")]
+        [InlineData("ImmutableArray<string>?", "ImmutableArray<string?>?", "Src")]
+        [InlineData("System.Func<string[]>", "System.Func<string?[]>", "Src")]
+        [InlineData("Out<string>.In", "Out<string?>.In", "Src")]
+        [InlineData("string", "string?", "")]
+        [InlineData("Doc", "DocDto?", "")]
+        [InlineData("List<string>", "List<string?>", "")]
+        [InlineData("ImmutableList<string>", "ImmutableList<string?>", "")]
+        [InlineData("KeyValuePair<int, string>", "KeyValuePair<int, string?>", "")]
+        [InlineData("Out<string>.In", "Out<string?>.In", "")]
+        public void Where_no_null_is_forbidden_nothing_warns_and_nothing_is_reported(string from, string to, string without)
+        {
+            (string From, string To)[] shapes =
+            [
+                .. new[]
+                {
+                    "@", "@[]", "List<@>", "IEnumerable<@>", "IReadOnlyList<@>", "HashSet<@>", "Queue<@>", "Stack<@>", "ImmutableArray<@>", "ImmutableList<@>", "ImmutableHashSet<@>",
+                    "Dictionary<int, @>", "IReadOnlyDictionary<int, @>", "ImmutableDictionary<int, @>", "List<List<@>>", "ImmutableList<ImmutableList<@>>", "Dictionary<int, @[]>"
+                }.Select(shape => (shape, shape)),
+                ("HashSet<@>", "ImmutableHashSet<@>"), ("ImmutableHashSet<@>", "HashSet<@>"), ("List<@>", "ImmutableHashSet<@>"), ("Dictionary<int, @>", "ImmutableDictionary<int, @>"),
+                ("Dictionary<string, @>", "Dictionary<string, @>"), ("Dictionary<ImmutableList<@>, int>", "Dictionary<ImmutableList<@>, int>")
+            ];
+            var source = $$"""
+                using System.Collections.Generic;
+                using System.Collections.Immutable;
+                using DwarfMapper;
+                namespace T;
+                public class Doc { public int N { get; set; } }
+                public class DocDto { public int N { get; set; } }
+                public class Out<TValue> { public class In { } }
+                {{Without("Src")}}
+                [MapTo(typeof(Dst))] public class Src { {{Members(from, shape => shape.From)}} }
+                {{Without("Dst")}}
+                public class Dst { {{Members(to, shape => shape.To)}} }
+                """;
+
+            Assert.Empty(GeneratorTestHarness.RunMapToWithSource(source, NullableContextOptions.Enable).Item1.Select(d => d.GetMessage(CultureInfo.InvariantCulture)));
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true).Select(w => w.Id + " " + w.Location.SourceTree!.GetText().Lines[w.Location.GetLineSpan().StartLinePosition.Line]));
+
+            string Without(string type) => type == without ? "#nullable disable" : "#nullable enable";
+            string Members(string element, Func<(string From, string To), string> side) =>
+                string.Join(" ", shapes.Select((shape, i) => $"public {side(shape).Replace("@", element, StringComparison.Ordinal)} M{i} {{ get; set; }} = default!;"));
         }
 
         [Fact]
@@ -187,7 +353,33 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(d.GetMessage(CultureInfo.InvariantCulture)
                     .StartsWith("The source element mapped into 'Tags' is a nullable reference", StringComparison.Ordinal),
                 shape + ": " + d.GetMessage(CultureInfo.InvariantCulture));
-            Assert.Contains("Tags = source.Tags!,", generated, StringComparison.Ordinal);
+            // The list is built again in a helper, so it is the element that is forgiven.
+            Assert.Contains("(source.Tags),", generated, StringComparison.Ordinal);
+            Assert.Contains("__item!", generated, StringComparison.Ordinal);
+        }
+
+        /// <summary>What nobody can change, and what is no collection, is assigned whole. The report names the outermost place in it.</summary>
+        [Theory]
+        [InlineData("Lazy<@[]>", "element")]
+        [InlineData("Lazy<FrozenDictionary<string, @>>", "element")]
+        [InlineData("FrozenDictionary<string, @>", "value")]
+        [InlineData("FrozenDictionary<string, ImmutableList<@>>", "value")]
+        [InlineData("Func<int, @>", "element")]
+        [InlineData("ImmutableList<@>.Enumerator", "element")]
+        [InlineData("Lazy<ImmutableList<@>.Builder>", "element")]
+        public void A_null_inside_what_is_assigned_whole_is_reported_where_it_stands(string type, string place)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            var source = "using System;\nusing System.Collections.Frozen;\nusing System.Collections.Immutable;\nusing DwarfMapper;\nnamespace T;\n" +
+                         "[MapTo(typeof(Dst))] public class Src { public " + type.Replace("@", "string?", StringComparison.Ordinal) + " Tag { get; set; } = default!; }\n" +
+                         "public class Dst { public " + type.Replace("@", "string", StringComparison.Ordinal) + " Tag { get; set; } = default!; }\n";
+
+            var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(source, NullableContextOptions.Enable);
+
+            Assert.StartsWith("The source " + place + " mapped into 'Tag' is a nullable reference",
+                Assert.Single(diagnostics).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Contains("source.Tag", generated, StringComparison.Ordinal);
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true));
         }
 
         [Theory]
@@ -201,7 +393,35 @@ namespace DwarfMapper.Generator.Tests
             Assert.StartsWith("The source value mapped into 'Lookup' is a nullable reference",
                 d.GetMessage(CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
-            Assert.Contains("Lookup = source.Lookup!,", generated, StringComparison.Ordinal);
+            Assert.Contains("(source.Lookup),", generated, StringComparison.Ordinal);
+            Assert.Contains("__kv.Value!", generated, StringComparison.Ordinal);
+        }
+
+        /// <summary>An operator of the user's makes a struct of it, which is no null that lands anywhere.</summary>
+        [Fact]
+        public void A_null_that_an_operator_takes_is_handed_to_it()
+        {
+            const string source = """
+                                  using DwarfMapper;
+                                  namespace Demo;
+                                  public struct Name { public string Text { get; set; } public static implicit operator Name(string? text) => new() { Text = text ?? "none" }; }
+                                  [MapTo(typeof(Dst))] public class Src { public string? Tag { get; set; } }
+                                  public class Dst { public Name Tag { get; set; } }
+                                  public static class Probe { public static string Run() => new Src().ToDst().Tag.Text; }
+                                  """;
+
+            Assert.Empty(GeneratorTestHarness.RunMapTo(source, NullableContextOptions.Enable));
+            Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true));
+            Assert.Equal("none", GeneratorTestHarness.RunProbe(source));
+        }
+
+        [Fact]
+        public void Each_collection_a_null_can_land_in_is_reported_once()
+        {
+            var (diagnostics, _) = GeneratorTestHarness.RunMapToWithSource(NarrowedCollections, NullableContextOptions.Enable);
+
+            Assert.Equal(["'Codes'", "'Names'", "'Parts'", "'Places'", "'Turns'", "'Pair'", "'Lookup'"],
+                diagnostics.Where(x => x.Id == "DWARFR15").Select(x => x.GetMessage(CultureInfo.InvariantCulture).Split(' ')[5]));
         }
 
         [Fact]
@@ -210,24 +430,39 @@ namespace DwarfMapper.Generator.Tests
             var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(InvariantWidening, NullableContextOptions.Enable);
 
             Assert.DoesNotContain(diagnostics, x => x.Id == "DWARFR15");
-            Assert.Contains("Tags = source.Tags!,", generated, StringComparison.Ordinal);
+            Assert.Contains("Tag = source.Tag!,", generated, StringComparison.Ordinal);
         }
 
         [Fact]
         public void A_covariant_widening_needs_neither_the_forgiveness_nor_the_report()
         {
-            // string[] into string?[]: arrays are covariant in nullability, so C# has nothing to say and neither do we.
+            // Func<string> into Func<string?>: covariant in nullability, so C# has nothing to say and neither do we. An
+            // array is covariant too, inside another type as well, and what is cloned of it needs nothing either.
             const string source = """
+                                  using System;
                                   using DwarfMapper;
                                   namespace T;
-                                  [MapTo(typeof(Dst))] public class Src { public string[] Tags { get; set; } = System.Array.Empty<string>(); }
-                                  public class Dst { public string?[] Tags { get; set; } = System.Array.Empty<string?>(); }
+                                  [MapTo(typeof(Dst))]
+                                  public class Src
+                                  {
+                                      public Func<string> Tag { get; set; } = () => "";
+                                      public Func<string[]> Names { get; set; } = Array.Empty<string>;
+                                      public string[] Tags { get; set; } = Array.Empty<string>();
+                                  }
+                                  public class Dst
+                                  {
+                                      public Func<string?> Tag { get; set; } = () => "";
+                                      public Func<string?[]> Names { get; set; } = Array.Empty<string?>;
+                                      public string?[] Tags { get; set; } = Array.Empty<string?>();
+                                  }
                                   """;
 
             var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(source, NullableContextOptions.Enable);
 
             Assert.DoesNotContain(diagnostics, x => x.Id == "DWARFR15");
-            Assert.Contains("Tags = source.Tags,", generated, StringComparison.Ordinal);
+            Assert.Contains("Tag = source.Tag,", generated, StringComparison.Ordinal);
+            Assert.Contains("Names = source.Names,", generated, StringComparison.Ordinal);
+            Assert.Contains("(string?[])src.Clone();", generated, StringComparison.Ordinal);
             Assert.Empty(GeneratorTestHarness.GeneratedCodeWarnings(source, includeRegistry: true));
         }
 
@@ -251,6 +486,8 @@ namespace DwarfMapper.Generator.Tests
             Assert.StartsWith("Member 'Name' of nested type 'Child' is a nullable reference",
                 d.GetMessage(CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
+            // The registry reads [MapProperty] on the [MapTo] source alone, so there is none to advise here.
+            Assert.DoesNotContain("AllowNull", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             Assert.Contains("Name = s.Name!", generated, StringComparison.Ordinal);
         }
 

@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace DwarfMapper
 {
@@ -22,10 +24,10 @@ namespace DwarfMapper
     ///     </para>
     ///     <para>
     ///         <b>Reference-identity map (Preserve mode):</b> when <c>preserve: true</c> is passed
-    ///         to the constructor, a <see cref="Dictionary{TKey,TValue}" /> keyed by the source INSTANCE (compared by
-    ///         reference, NOT with its own equality — CRITICAL to prevent value-equal records from collapsing into one
-    ///         target instance) and by the target type its map declares is allocated. Only reference-type source objects
-    ///         are tracked. A source mapped to two target types keeps a target of each.
+    ///         to the constructor, a dictionary keyed by the source INSTANCE (compared by reference, NOT with its own
+    ///         equality — CRITICAL to prevent value-equal records from collapsing into one target instance) and by the
+    ///         target type its map declares is allocated. Only reference-type source objects are tracked. A source mapped
+    ///         to two target types keeps a target of each.
     ///     </para>
     ///     <para>
     ///         When <c>preserve: false</c> (None mode, the default), the dictionary is never allocated —
@@ -58,7 +60,7 @@ namespace DwarfMapper
         public const int AbsoluteMaxDepth = DwarfLimits.AbsoluteMaxDepth;
 
         // ── Identity map for Preserve mode ───────────────────────────────────────────
-        private readonly Dictionary<Registration, object>? _identity;
+        private readonly IdentityMap? _identity;
 
         // ── On-stack guard for OnCycle = SetNull (None mode) ─────────────────────────
         // Tracks the source objects currently being populated on the active mapping stack.
@@ -111,7 +113,7 @@ namespace DwarfMapper
             // instead of a lazy-init branch.
             if (preserve)
             {
-                _identity = new Dictionary<Registration, object>();
+                _identity = new IdentityMap();
             }
             // In SetNull mode, allocate the on-stack guard. Preserve takes precedence (cycles are
             // reconstructed, so OnCycle is ignored) — never allocate both.
@@ -166,7 +168,7 @@ namespace DwarfMapper
         /// </remarks>
         public bool TryGetReference<TTarget>(object src, [MaybeNullWhen(false)] out TTarget existing)
         {
-            if (_identity is not null && _identity.TryGetValue(new Registration(src, typeof(TTarget)), out var found))
+            if (_identity is not null && _identity.TryGet(src, TypeNumber<TTarget>.Value, out var found))
             {
                 existing = (TTarget)found;
                 return true;
@@ -216,7 +218,7 @@ namespace DwarfMapper
                 return;
             }
 
-            _identity[new Registration(src, typeof(TTarget))] = tgt;
+            _identity.Set(src, TypeNumber<TTarget>.Value, tgt);
         }
 
         // ── On-stack guard API (OnCycle = SetNull) ────────────────────────────────────
@@ -260,23 +262,160 @@ namespace DwarfMapper
             _onStack?.Remove(src);
         }
 
-        /// <summary>What a target is registered under: the source instance, and the target type its map declares.</summary>
-        /// <remarks>
-        ///     CRITICAL: the source is compared by REFERENCE, never with its own equality, which would silently merge two
-        ///     distinct-but-value-equal records (e.g. two distinct <c>record Point(int X, int Y)</c> instances with the same
-        ///     values) into a single target instance — topology-corrupting, silent, and very hard to debug. The hash leaves
-        ///     the type out: one source is mapped to few types, and they are told apart by the comparison.
-        /// </remarks>
-        private readonly record struct Registration(object Source, Type Target)
+        // ── The identity map itself ───────────────────────────────────────────────────
+
+        private static int _typeNumbers;
+
+        /// <summary>The number that stands for <typeparamref name="TTarget" /> in the identity map, one for the whole process.</summary>
+        private static class TypeNumber<TTarget>
         {
-            public bool Equals(Registration other)
+            internal static readonly int Value = Interlocked.Increment(ref _typeNumbers);
+        }
+
+        /// <summary>
+        ///     The targets of one call by what they are registered under: the source instance, and the target type its map
+        ///     declares.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         CRITICAL: the source is compared by REFERENCE, never with its own equality, which would silently merge two
+        ///         distinct-but-value-equal records (e.g. two distinct <c>record Point(int X, int Y)</c> instances with the same
+        ///         values) into a single target instance — topology-corrupting, silent, and very hard to debug. The hash leaves
+        ///         the type out: one source is mapped to few types, and they are told apart by the comparison.
+        ///     </para>
+        ///     <para>
+        ///         <b>Why not a <see cref="Dictionary{TKey,TValue}" />.</b> With the type in the key, an entry of one takes 32
+        ///         bytes where it took 24 with the source alone, and every object of a graph pays for that. Here a number
+        ///         stands for the type, in the room a dictionary gives to the hash code, which an object has in its header:
+        ///         24 bytes. And the entries stand in blocks that stay where they are, each as long as all before it together,
+        ///         where a dictionary copies its entries into a longer array each time it grows.
+        ///     </para>
+        /// </remarks>
+        private sealed class IdentityMap
+        {
+            // The first block holds four entries, and a graph that small has no list of further blocks. Those begin at the powers
+            // of two from there on: 4 to 7, 8 to 15, 16 to 31 ...
+            private const int FirstPower = 2;
+            private const int FirstBlock = 1 << FirstPower;
+
+            private readonly Entry[] _first = new Entry[FirstBlock];
+
+            private Entry[][] _further = [];
+
+            // Where a chain of entries begins: a place, counted from one, or zero for none. A power of two of them, and as many as
+            // there is room for entries.
+            private int[] _buckets = new int[FirstBlock];
+
+            private int _count;
+
+            internal bool TryGet(object source, int type, [NotNullWhen(true)] out object? target)
             {
-                return ReferenceEquals(Source, other.Source) && Target == other.Target;
+                Find(source, HashOf(source), type, out target);
+                return target is not null;
             }
 
-            public override int GetHashCode()
+            internal void Set(object source, int type, object target)
             {
-                return RuntimeHelpers.GetHashCode(Source);
+                var hash = HashOf(source);
+                var place = Find(source, hash, type, out _);
+                if (place != 0)
+                {
+                    At(place).Target = target;
+                    return;
+                }
+
+                if (_count == _buckets.Length)
+                {
+                    Grow();
+                }
+
+                ref var bucket = ref Bucket(hash);
+                _count++;
+                At(_count) = new Entry { Source = source, Target = target, Type = type, Next = bucket };
+                bucket = _count;
+            }
+
+            // The place of an entry, or zero; and its target, because going back to the place for it took a tenth of a map's time.
+            private int Find(object source, uint hash, int type, out object? target)
+            {
+                var place = Bucket(hash);
+                while (place != 0)
+                {
+                    ref var entry = ref At(place);
+                    if (ReferenceEquals(entry.Source, source) && entry.Type == type)
+                    {
+                        target = entry.Target;
+                        return place;
+                    }
+
+                    place = entry.Next;
+                }
+
+                target = null;
+                return 0;
+            }
+
+            private ref Entry At(int place)
+            {
+                var index = place - 1;
+                if (index < FirstBlock)
+                {
+                    return ref _first[index];
+                }
+
+                var power = BitOperations.Log2((uint)index);
+                return ref _further[power - FirstPower][index - (1 << power)];
+            }
+
+            // Every block is full. The entries stay in theirs, linked to twice as many buckets, and a block as long as all of them
+            // together is added.
+            private void Grow()
+            {
+                _buckets = new int[_count * 2];
+                var place = 0;
+                Link(_first, ref place);
+                foreach (var block in _further)
+                {
+                    Link(block, ref place);
+                }
+
+                Array.Resize(ref _further, _further.Length + 1);
+                _further[^1] = new Entry[_count];
+            }
+
+            private void Link(Entry[] block, ref int place)
+            {
+                foreach (ref var entry in block.AsSpan())
+                {
+                    ref var bucket = ref Bucket(HashOf(entry.Source));
+                    entry.Next = bucket;
+                    place++;
+                    bucket = place;
+                }
+            }
+
+            private ref int Bucket(uint hash)
+            {
+                return ref _buckets[hash & (uint)(_buckets.Length - 1)];
+            }
+
+            // Four bits go from the lower end to the upper one. CoreCLR draws an identity hash code at random, and any of its bits
+            // would do. Mono computes it from the address, where objects of one size made one after another have the lowest bits
+            // in common: a lookup among objects of fourteen references went through eight entries, and goes through 1.4 this way
+            // (Mono 8.0.0).
+            private static uint HashOf(object source)
+            {
+                return BitOperations.RotateRight((uint)RuntimeHelpers.GetHashCode(source), 4);
+            }
+
+            private struct Entry
+            {
+                public object Source;
+                public object Target;
+                public int Type;
+
+                // The place of the next entry of the same chain, or zero.
+                public int Next;
             }
         }
     }

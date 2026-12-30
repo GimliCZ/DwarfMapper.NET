@@ -374,7 +374,7 @@ namespace DwarfMapper.Generator.Pipeline
             var publicMethodLocs = new Dictionary<int, LocationInfo?>();
 
             // NestedMappingRegistry: local to this Extract call (contains ISymbol — never stored in model).
-            var nestedRegistry = new NestedMappingRegistry();
+            var nestedRegistry = new NestedMappingRegistry { Place = separateEmit ? CodePlace.Beside(ctx.SemanticModel) : CodePlace.In(ctx.SemanticModel, classSyntax) };
 
             // A map of a collection, and one that dispatches, resolves no member itself: its elements and arms go to
             // helpers, and a helper does not answer for its source. So RequiredMapping = Both said nothing at these. They are
@@ -780,6 +780,20 @@ namespace DwarfMapper.Generator.Pipeline
             bool allowNonPublic)
         {
             return MemberFacts.ReadOnly(type, compilation, allowNonPublic).Select(m => (m.Name, m.Type));
+        }
+
+        /// <summary>
+        ///     <c>DWARF007</c> for a member of <paramref name="target" /> that the generated code cannot assign. Of one that an
+        ///     interface inherits twice it says so: that one is read-only in neither, and it is reported without a value for it too.
+        /// </summary>
+        private static DiagnosticInfo NotAssignable(string name, ITypeSymbol target, Compilation compilation, bool allowNonPublic, LocationInfo? location)
+        {
+            return new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
+                location,
+                name,
+                MessageArg2: MemberFacts.InheritedTwice(target, compilation, allowNonPublic).Any(m => StringComparer.Ordinal.Equals(m.Name, name))
+                    ? "is inherited from more than one interface, and C# cannot tell which is meant, so nothing can assign it; declare it on the interface itself"
+                    : "is read-only; a matching source value cannot be assigned and would be lost");
         }
 
         /// <summary>

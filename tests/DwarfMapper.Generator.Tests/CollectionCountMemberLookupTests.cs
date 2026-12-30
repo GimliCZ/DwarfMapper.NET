@@ -117,7 +117,7 @@ namespace DwarfMapper.Generator.Tests
             var line = generated.Split('\n').FirstOrDefault(l => l.Contains("__r = new", StringComparison.Ordinal));
             Assert.True(line is not null,
                 "the registry emitted no buffered collection helper at all — the probe stopped measuring the " + "thing it names:\n" + generated);
-            var open = line.LastIndexOf('(');
+            var open = line.IndexOf('(', StringComparison.Ordinal);
             return line[(open + 1)..line.LastIndexOf(')')];
         }
 
@@ -147,7 +147,7 @@ namespace DwarfMapper.Generator.Tests
             // Not merely compilable: the count IS cheaply available on ImmutableArray<T>, under the name
             // Length, so the buffer must still be pre-sized. Falling back to no capacity would trade a build
             // break for a silent reallocation loop.
-            Assert.Equal("s.Length", CapacityArg(Registry("ImmutableArray<Leaf>")));
+            Assert.Equal("src.GetValueOrDefault().Length", CapacityArg(Registry("ImmutableArray<Leaf>")));
         }
 
         [Fact]
@@ -179,7 +179,7 @@ namespace DwarfMapper.Generator.Tests
         public void A_source_that_really_exposes_Count_still_pre_sizes_from_it(string member)
         {
             AssertCompiles(Registry(member), "registry / " + member);
-            Assert.Equal("s.Count", CapacityArg(Registry(member)));
+            Assert.Equal("src.Count", CapacityArg(Registry(member)));
         }
 
         [Fact]

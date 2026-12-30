@@ -207,6 +207,58 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Theory]
+        [InlineData("Box<string>", true)]
+        [InlineData("Held<string>", true)]
+        [InlineData("Look<string>", true)]
+        [InlineData("Pair<string, string>", true)]
+        [InlineData("Titled", true)]
+        [InlineData("Box<Loose>", false)]
+        [InlineData("Held<Loose>", false)]
+        [InlineData("Look<Loose>", false)]
+        [InlineData("Pair<string, Loose>", false)]
+        [InlineData("Wrapped", false)]
+        [InlineData("Box<Box<Loose>>", false)]
+        public void What_a_type_argument_makes_of_a_member_decides(string element, bool shared)
+        {
+            // The definition alone answers neither: `T V { get; }` is as immutable as what T stands for.
+            var src = Shapes + "\n" +
+                      "public sealed class Box<T> { public Box(T v) { V = v; } public T V { get; } }\n" +
+                      "public sealed class Held<T> { public Held(T v) { V = v; } public readonly T V; }\n" +
+                      "public sealed class Look<T> { public string this[int at] => \"\"; public T this[string name] => default!; }\n" +
+                      "public sealed class Pair<T, U> { public Pair(T one, U other) { One = one; Other = other; } public T One { get; } public U Other { get; } }\n" +
+                      "public class Base<T> { public Base(T v) { V = v; } public T V { get; } }\n" +
+                      "public sealed class Titled : Base<string> { public Titled() : base(\"\") { } }\n" +
+                      "public sealed class Wrapped : Base<Loose> { public Wrapped() : base(new Loose()) { } }\n" +
+                      "public sealed class A { public ImmutableList<" + element + "> Items { get; init; } = null!; }\n" +
+                      "public sealed class B { public ImmutableList<" + element + "> Items { get; init; } = null!; }\n" +
+                      "[DwarfMapper] public partial class M { " + (shared ? "" : "[MapShare(\"Items\")] ") + "public partial B Map(A a); }\n";
+
+            if (shared)
+            {
+                // Without a directive, so that only what is PROVEN is shared.
+                Assert.Contains("Items = a.Items ??", GeneratorAssert.CompilesClean(src), StringComparison.Ordinal);
+                return;
+            }
+
+            var refusal = Assert.Single(GeneratorTestHarness.Run(src).Diagnostics, d => d.Id == "DWARF104");
+            Assert.Contains("'Demo.Loose.Name' has a setter", refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void A_tuple_is_refused_by_the_names_it_is_written_with()
+        {
+            // Its elements are fields that anybody can write, whatever they hold.
+            var src = Shapes + """
+                               public sealed class A { public ImmutableList<(string Name, Badge Text)> Items { get; init; } = null!; }
+                               public sealed class B { public ImmutableList<(string Name, Badge Text)> Items { get; init; } = null!; }
+                               [DwarfMapper] public partial class M { [MapShare("Items")] public partial B Map(A a); }
+                               """;
+
+            var refusal = Assert.Single(GeneratorTestHarness.Run(src).Diagnostics, d => d.Id == "DWARF104");
+            Assert.Contains("'(string Name, Demo.Badge Text).Item1' is a writable field", refusal.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Theory]
         [InlineData("ImmutableList<string?>", "ImmutableList<string>")]
         [InlineData("ImmutableList<string>", "ImmutableList<string?>")]
         [InlineData("ImmutableArray<string?>", "ImmutableArray<string>")]

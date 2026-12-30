@@ -139,13 +139,13 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // Round 37 (item D): what the mapper says of a pair travels as one PairDirectives. ResolveMembers (25 -> 16) and
             // ResolveProjectionMembers (13 -> 7) take it, and the matcher of an object inside a query is the second of the two.
             // ProjectionRequest then took the place of the object as well, which paid off four of the five projection resolvers.
+            // Round 37 (R-04): whoever asks for a collection helper builds its CollectionEmit, which paid off EmitBody (13 -> 6).
             "MapperExtractor.Members.cs::ResolveMembers = 16",
             "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
             "MapperExtractor.Members.cs::ResolveConstructorArguments = 11",
             "DictionaryConverter.cs::Synthesize = 12",
             "DictionaryConverter.cs::SynthesizeInPlace = 12",
-            "CollectionConverter.cs::EmitBody = 13",
             "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 11",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",
             "CollectionConverter.cs::Synthesize = 8",

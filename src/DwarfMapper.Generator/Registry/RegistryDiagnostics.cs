@@ -51,10 +51,12 @@ namespace DwarfMapper.Generator.Registry
             DiagnosticSeverity.Error,
             true);
 
+        // The two members and the object, then the reason: either the two types have nothing in common, or C# would assign the
+        // one to the other and leave one collection in both objects (round 37, R-04).
         public static readonly DiagnosticDescriptor NoConversion = new(
             "DWARFR05",
             "No conversion between mapped members",
-            "No built-in conversion for {0}; the source and destination member types are incompatible (use the [DwarfMapper] class model for a custom converter)",
+            "No built-in conversion for {0}",
             Category,
             DiagnosticSeverity.Error,
             true);

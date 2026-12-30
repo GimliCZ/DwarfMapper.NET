@@ -51,6 +51,24 @@ namespace DwarfMapper.Generator.Tests
                                                        """);
         }
 
+        /// <summary>A method that leaves the refused member out would build as soon as somebody silences the report.</summary>
+        [Theory]
+        [InlineData("DWARFR02", "", "public int A { get; set; }", "public int A { get; set; } public int Sum { get; set; }")]
+        [InlineData("DWARFR03", "", "public int A { get; set; } [MapProperty(\"A\")] public int Other { get; set; }", "public int A { get; set; }")]
+        [InlineData("DWARFR05", "", "public System.Guid A { get; set; }", "public System.DateTime A { get; set; }")]
+        [InlineData("DWARFR10", "[assembly: DwarfMapperDefaults(AutoMatchMembers = false)]", "public int A { get; set; }", "public int A { get; set; }")]
+        [InlineData("DWARFR17", "", "public int A { get; set; } [MapProperty(\"Nowhere\")] public int Other { get; set; }", "public int A { get; set; }")]
+        [InlineData("DWARFR18", "", "public int A { get; set; } public int Sum { get; set; }", "public int A { get; set; } public int Sum => A;")]
+        [InlineData("", "", "public int A { get; set; }", "public int A { get; set; }")]
+        public void A_target_with_a_refused_member_gets_no_method(string id, string defaults, string source, string destination)
+        {
+            var (diagnostics, generated) = GeneratorTestHarness.RunMapToWithSource(
+                "using DwarfMapper;\n" + defaults + "\nnamespace Demo;\n[MapTo(typeof(Dst))] public class Src { " + source + " }\npublic class Dst { " + destination + " }\n");
+
+            Assert.Equal(id, string.Join(" ", diagnostics.Select(d => d.Id)));
+            Assert.Equal(string.IsNullOrEmpty(id), generated.Contains(" ToDst(", StringComparison.Ordinal));
+        }
+
         private static void AssertReported(string ids, string types)
         {
             var (diagnostics, _) = GeneratorTestHarness.RunMapToWithSource("#nullable enable\nusing DwarfMapper;\nnamespace Demo;\n" + types,

@@ -262,8 +262,8 @@ the unmapped member (`Power`). (The squiggle sits on the `[MapTo]` source type. 
 extension method until the map is complete, so the `DWARFR02` is the real cause, not a missing `using`.) You cannot silently ship an incomplete
 map. Don't want a member mapped? Put `[MapIgnore]` on it.
 
-`[MapTo]` carries the full conversion engine — number/string/enum/date conversions, nested objects, and `T[]`/`List<T>`
-collections — and one source can target several DTOs with per-member control (see [No mapper class —
+`[MapTo]` carries the full conversion engine — number/string/enum/date conversions, nested objects, and collections, from
+arrays to dictionaries — and one source can target several DTOs with per-member control (see [No mapper class —
 `[MapTo]`](#no-mapper-class--mapto) below).
 
 ### When you need a mapper class
@@ -387,14 +387,19 @@ public sealed class Gate
 <!-- endsnippet -->
 
 The same completeness gate applies (every destination member must be satisfied, or it's a build error), and the **full
-conversion engine** is reused — numeric widening/narrowing, `string`↔`T` parse/format, enums, nested objects, and `T[]`/
-`List<T>` collections (including collections of nested objects) all work, generating the same helpers as the class
-model. `[MapProperty]` and `[MapIgnore]` are the same attributes the mapper class uses — on a source member they take
-the destination-name (member) form.
+conversion engine** is reused — numeric widening/narrowing, `string`↔`T` parse/format, enums, nested objects, and the
+collections of the class model (arrays, lists, sets, queues, stacks, dictionaries and the immutable ones, of nested
+objects too) all work, generating the same helpers as the class model. A collection that can change, in itself or in one
+it holds, is built again, so the two objects do not share it, and a dictionary or a set keeps the comparer of its source
+where the type of its keys stays; one that nobody can change is handed over. A null collection becomes an empty one, unless
+`[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps it. `[MapProperty]` and
+`[MapIgnore]` are the same attributes the mapper class uses — on a source member they take the destination-name (member)
+form.
 
 What stays on the `[DwarfMapper]` class model (`[MapTo]` emits a diagnostic pointing you there): `Use=` custom
-converters, hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, `Dictionary<,>`, and a
-nullable value C# does not convert by itself (`Kind?` to `KindDto?`). The `[MapTo]` diagnostics are listed under
+converters, a collection type only a method of yours can make (`SortedSet<T>`, `ObservableCollection<T>`, one of your
+own), hooks, projections, `[MapDerivedType]`/`[FlattenGraph]`, reference cycles, and a nullable value C# does not convert
+by itself (`Kind?` to `KindDto?`). The `[MapTo]` diagnostics are listed under
 [Registry diagnostics](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/diagnostics.md#registry-diagnostics-mapto).
 
 ### Four ways to call a mapper
@@ -574,11 +579,11 @@ parameter is `DWARF042`.
 |---------------------------------------------------|---------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Implicit / identity**                           | `byte → int`, `int → int`                                           | direct assignment                                                                                                                                                | Zero-cost; compiler-proven lossless                                                                                                                                                                                                            |
 | **Integral narrowing**                            | `long → int`, `int → uint`, `uint → int`                            | `global::System.Int32.CreateChecked(v)`                                                                                                                          | Throws `OverflowException` if value doesn't fit; never silent truncation                                                                                                                                                                       |
-| **string → T** (`T : IParsable<T>`)               | `string → int`, `string → Guid`, `string → bool`, `string → double` | `global::System.Int32.Parse(v, InvariantCulture)`                                                                                                                | InvariantCulture; throws `FormatException`/`OverflowException` on bad input                                                                                                                                                                    |
+| **string → T** (`T : IParsable<T>`)               | `string → int`, `string → Guid`, `string → bool`, `string → double` | `global::System.Int32.Parse(v, InvariantCulture)`                                                                                                                | InvariantCulture; throws `FormatException`/`OverflowException` on bad input; an explicit implementation is called through the interface                                                                                                        |
 | **string → DateTime / DateTimeOffset**            | `string → DateTime`                                                 | `DateTime.Parse(v, InvariantCulture, DateTimeStyles.RoundtripKind)`                                                                                              | Preserves `DateTimeKind` (UTC, Local, Unspecified) and sub-second precision                                                                                                                                                                    |
-| **T → string** (`T : IFormattable`)               | `int → string`, `Guid → string`, `decimal → string`                 | `v.ToString(null, InvariantCulture)`                                                                                                                             | InvariantCulture (decimal separator is always `.`)                                                                                                                                                                                             |
+| **T → string** (`T : IFormattable`)               | `int → string`, `Guid → string`, `decimal → string`                 | `v.ToString(null, InvariantCulture)`                                                                                                                             | InvariantCulture (decimal separator is always `.`); a type that implements the interface explicitly, as `Uri` and `Version` do, is asked through the interface                                                                                 |
 | **bool / char → string**                          | `bool → string`, `char → string`                                    | `v.ToString()`                                                                                                                                                   | No-arg overload (culture-invariant by nature); `bool` → "True"/"False"; `char` → single-char string                                                                                                                                            |
-| **DateTime / DateTimeOffset → string**            | `DateTime → string`                                                 | `v.ToString("o", InvariantCulture)`                                                                                                                              | ISO-8601 round-trip format ("o"); lossless including sub-second precision and `Kind`/offset                                                                                                                                                    |
+| **dates and times → string**                      | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly` → `string`     | `v.ToString("o", InvariantCulture)`                                                                                                                              | ISO-8601 round-trip format ("o"); lossless including sub-second precision and `Kind`/offset                                                                                                                                                    |
 | **enum ↔ enum** (by name, default)                | `Color.Red → Status.Red`                                            | `switch`                                                                                                                                                         | Missing member → `DWARF015`                                                                                                                                                                                                                    |
 | **enum ↔ enum** (by value)                        | `E1:short → E2:int`                                                 | `(E2)Int32.CreateChecked((short)v)` — via **both** enums' actual underlying types                                                                                | Throws `OverflowException` on overflow                                                                                                                                                                                                         |
 | **enum ↔ string**                                 | `Color.Red ↔ "Red"`                                                 | `switch`                                                                                                                                                         | `string→enum` on an unknown name **throws `ArgumentOutOfRangeException`**; `enum→string` on an undefined value falls back to `ToString()`                                                                                                      |
@@ -590,7 +595,8 @@ parameter is `DWARF042`.
 **User methods take precedence over built-in synthesized conversions.** Any non-partial single-parameter method on the
 mapper class that matches a `(srcType → tgtType)` pair is used automatically — at higher priority than `CreateChecked`/
 `Parse`/`ToString` synthesis. This lets you intentionally shadow the built-in with custom logic (e.g. a rounding
-`long→int`). Explicit `Use=` still wins first.
+`long→int`). One whose parameter is the member's own nullable type (`string Describe(int? score)`) is handed the null too, and
+says what becomes of it, unless the member's `NullSubstitute` does. Explicit `Use=` still wins first.
 
 **Not automatically handled (require `Use=`):** float/double/decimal → integer (silent fractional truncation is never
 emitted automatically). Declare a custom method and reference it with `[MapProperty(Use=nameof(...))]`.
@@ -615,12 +621,13 @@ so this is opt-in and non-breaking.
 
 **Nullable values.** A nullable value-type source mapped to a non-nullable destination (`int? → int`) is unwrapped per
 `NullStrategy`: **throw on null** (default) or `[DwarfMapper(NullStrategy = NullStrategy.SetDefault)]` to use the
-destination default. A non-nullable source mapped to a nullable-value-type destination (`long → int?`, `string → int?`)
-is handled automatically — the inner conversion (e.g. `CreateChecked`, `Parse`) runs, and the result is implicitly
-lifted to `T?`; overflow and format errors still propagate. Nullable-source + nullable-target (`long?→int?`, `E1?→E2?`)
-is also handled automatically and is null-preserving: a null source maps to a null target, and a non-null value runs the
-inner conversion (out-of-range still throws, e.g. `OverflowException`) — see the `T? → U?` row in the conversion table
-above.
+destination default; a method of yours that takes the `int?` is asked instead. A non-nullable source mapped to a
+nullable-value-type destination (`long → int?`, `string → int?`) is handled automatically — the inner conversion (e.g.
+`CreateChecked`, `Parse`) runs, and the result is implicitly lifted to `T?`; overflow and format errors still propagate.
+Nullable-source + nullable-target (`long?→int?`, `E1?→E2?`) is also handled automatically and is null-preserving: a null
+source maps to a null target, and a non-null value runs the inner conversion (out-of-range still throws, e.g.
+`OverflowException`) — see the `T? → U?` row in the conversion table above. The same holds for an object that becomes a
+string or is parsed from one (`Uri? → string?`, `string? → IPAddress?`).
 
 **Collections.** `T[]`, `List<T>`, and `HashSet<T>` members map element-by-element, applying the same conversion rules
 per element (nested objects, converters, enums, nullable unwrap, even nested collections). When the element type is
@@ -672,9 +679,8 @@ signature is `DWARF018`.
 **Dictionaries.** `Dictionary<K,V>` (and `IDictionary<K,V>`/`IReadOnlyDictionary<K,V>` sources) map to a dictionary
 **target** — `Dictionary<K2,V2>`, the `IDictionary`/`IReadOnlyDictionary` interfaces (which resolve to `Dictionary`), or
 `ImmutableDictionary<K2,V2>`/`IImmutableDictionary` — converting **both keys and values** through the same rules as any
-other member (converters, nested mappers, enums, nullable). Mutable/`Dictionary` targets fill via the indexer, so
-post-conversion key collisions overwrite (last wins); an `ImmutableDictionary` target instead throws on a duplicate
-converted key.
+other member (converters, nested mappers, enums, nullable). A target is filled via the indexer, an immutable one
+included, so post-conversion key collisions overwrite (last wins).
 
 ### Constructor & record mapping
 

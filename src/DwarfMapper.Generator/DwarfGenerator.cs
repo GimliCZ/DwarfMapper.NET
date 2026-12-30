@@ -234,17 +234,6 @@ namespace DwarfMapper.Generator
             context.RegisterSourceOutput(ownRequired.WithTrackingName(RequiresManifestStepName),
                 static (spc, pairs) => EmitRequiresManifest(spc, pairs));
 
-            // This assembly's own provided (registered) ambient pairs — exactly what its module initializer registers.
-            var ownProvided = mappers.Collect().Combine(coLocated.Collect())
-                .Select(static (pair, _) =>
-                {
-                    // Same filter as EmitAggregates' registration, so the manifest never claims a pair it did not register.
-                    var usable = pair.Left.AddRange(pair.Right)
-                        .Where(static m => !m.HasBlockingError && m.IsNameableFromAssembly)
-                        .ToList();
-                    return ImmutableArray.CreateRange(AggregateEmitter.CollectProvidedPairs(usable));
-                });
-
             // Round 31 T26: Dwarf.Map calls whose pair this assembly registers are bound at compile time to the
             // registration's own expression. Kept apart from the aggregate output: an interceptor location carries a
             // checksum of its file, so every edit to a calling file changes it, and that must not re-emit the mappers.
@@ -292,8 +281,8 @@ namespace DwarfMapper.Generator
             // the downstream root-validation SourceOutput re-emits Validate.g.cs on every unrelated edit. The bools
             // are value types; the pair sets are wrapped in EquatableArray (raw ImmutableArray has REFERENCE
             // equality on its backing array). Guarded by Unrelated_edit_leaves_the_root_validation_output_cached.
-            var emptyPairs = EquatableArray.From(Array.Empty<(string, string)>());
-            var emptyProviders = EquatableArray.From(Array.Empty<(string, string, string)>());
+            var emptyPairs = EquatableArray.From(Array.Empty<(string Source, string Destination)>());
+            var emptyProviders = EquatableArray.From(Array.Empty<(string Source, string Destination, string Assembly)>());
             var rootInfo = context.CompilationProvider.Select((compilation, _) =>
             {
                 var (isRoot, autoValidate) = AmbientValidator.GetRootConfig(compilation);
@@ -313,30 +302,56 @@ namespace DwarfMapper.Generator
                     OwnAssembly: compilation.AssemblyName ?? string.Empty);
             });
 
+            // What this assembly's own module initializer registers; asked in the validation root alone, which cannot read the
+            // manifest it is about to write.
+            var notRegistered = EquatableArray.From(Array.Empty<(string Source, string Destination, bool IsShape)>());
+            var ownProvided = mappers.Collect().Combine(coLocated.Collect()).Combine(rootInfo.Select(static (root, _) => root.IsRoot))
+                .Select((data, _) =>
+                {
+                    var ((own, hosted), isRoot) = data;
+                    // Same filter as EmitAggregates' registration, so no pair is taken as provided that is not registered.
+                    return isRoot
+                        ? EquatableArray.From(AggregateEmitter.CollectProvidedPairs(
+                            own.AddRange(hosted).Where(static m => !m.HasBlockingError && m.IsNameableFromAssembly).ToList()))
+                        : notRegistered;
+                });
+
+            // Every consumed map, own and referenced, with what serves it. The lookup asks the compiler about the types, so it
+            // runs with every edit as rootInfo does, and what it finds is compared by value.
+            var nothingConsumed = EquatableArray.From(Array.Empty<(string Source, string Destination, string? ServedBy)>());
+            var lookedUp = ownProvided.Combine(ownRequired).Combine(rootInfo).Combine(context.CompilationProvider)
+                .Select((data, _) =>
+                {
+                    var (((own, req), root), compilation) = data;
+                    return root.IsRoot
+                        ? EquatableArray.From(AmbientValidator.LookUp(
+                            own.Select(static p => (p.Source, p.Destination)).Concat(root.Provided.Select(static p => (p.Source, p.Destination))),
+                            req.Concat(root.Required), compilation))
+                        : nothingConsumed;
+                });
+
             context.RegisterSourceOutput(
-                ownProvided.Combine(ownRequired).Combine(rootInfo).WithTrackingName(AmbientRegistrationStepName),
+                ownProvided.Combine(lookedUp).Combine(rootInfo).WithTrackingName(AmbientRegistrationStepName),
                 static (spc, data) =>
                 {
-                    var ((own, req), root) = data;
+                    var ((own, consumed), root) = data;
                     if (!root.IsRoot)
                     {
                         return;
                     }
 
                     // DWARF061: a consumed ambient map that nothing in the graph provides.
-                    foreach (var (source, destination) in AmbientValidator.MissingRequires(own,
-                                 req,
-                                 root.Provided,
-                                 root.Required))
+                    foreach (var (source, destination, _) in consumed.Where(static c => c.ServedBy is null))
                         spc.ReportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.RequiredMapNotProvided,
                             Location.None,
                             source,
                             destination));
 
-                    // DWARF063: a pair provided by more than one assembly (first registration wins).
+                    // DWARF063: a pair provided by more than one assembly (first registration wins). Its collection shapes
+                    // have the same two providers, which the report for the pair says already.
                     foreach (var (source, destination, providers) in AmbientValidator.AmbiguousProviders(
-                                 own, root.Provided, root.OwnAssembly))
+                                 own.Where(static p => !p.IsShape).Select(static p => (p.Source, p.Destination)), root.Provided, root.OwnAssembly))
                         spc.ReportDiagnostic(Diagnostic.Create(
                             DiagnosticDescriptors.AmbiguousAmbientProvider,
                             Location.None,
@@ -347,8 +362,7 @@ namespace DwarfMapper.Generator
                     // Runtime fail-fast fallback: DwarfMap.Validate() over every consumed pair (own + referenced).
                     // The checked set IS the consumed link flow, so round-trip vs one-way is covered automatically.
                     // AutoValidate additionally emits a [ModuleInitializer] that calls it on load.
-                    var consumed = req.Concat(root.Required).ToList();
-                    var validate = AmbientValidator.EmitValidateMethod(consumed, root.AutoValidate, own.Length > 0);
+                    var validate = AmbientValidator.EmitValidateMethod(consumed, root.AutoValidate, own.Count > 0);
                     if (validate.Length != 0)
                     {
                         spc.AddNormalizedSource("DwarfMapper.Validate.g.cs", validate);
@@ -357,11 +371,7 @@ namespace DwarfMapper.Generator
                         // check synchronously at the call site (chain it after the AddDwarfMappers that load providers).
                         if (root.DiAvailable)
                         {
-                            var di = AmbientValidator.EmitValidateDiExtension(consumed);
-                            if (di.Length != 0)
-                            {
-                                spc.AddNormalizedSource("DwarfMapper.ValidateDi.g.cs", di);
-                            }
+                            spc.AddNormalizedSource("DwarfMapper.ValidateDi.g.cs", AmbientValidator.EmitValidateDiExtension());
                         }
                     }
                 });

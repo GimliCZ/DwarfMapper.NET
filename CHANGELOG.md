@@ -336,6 +336,52 @@ section must stay under 125,000 characters.
   have done, or a `required` member was left unset, the generated code did not compile (CS0121, CS9035). The default is
   now written into the call where another constructor could take the call without it. Fix: mark the constructor that is wanted
   with `[DwarfMapperConstructor]`.
+- **A `TimeOnly` and a `DateOnly` are written to a string in full.** A `TimeOnly` became `14:35`, without its seconds, and a
+  `DateOnly` became `12/04/2026`, the month first. They get the round-trip format now, as a `DateTime` and a `DateTimeOffset`
+  did before: `14:35:59.1230000` and `2026-12-04`. Either form is read back. Fix, where the short text is wanted:
+  `[MapProperty(…, StringFormat = "HH:mm")]`, or `"MM/dd/yyyy"` for the date.
+- **A converter that is written for a nullable value gets the null.** With `string Describe(int? score)` on the mapper, the
+  value of an `int?` member was taken out first. A null threw, stayed a null in a `string?` member, or came out as the text of
+  `0` under `NullStrategy.SetDefault`, and the converter was never asked. One that gives a nullable value too,
+  `Spot? Far(Point? point)`, was not called at all: the struct was mapped member by member. A method whose parameter is the
+  member's own nullable type is called for the null now, also for `int?` to `int` or `long`, which asked no method before, and
+  two such methods for one pair are `DWARF013`. A member with a `NullSubstitute` has its answer and asks none of them. Fix:
+  where the old answer is wanted, let the method take the value that is not nullable, or name it in the `Use` of the member it
+  is meant for.
+- **An object that is null although its type does not say so becomes a null string.** A class that implements `IFormattable`,
+  mapped to a `string`, threw a `NullReferenceException` out of the generated code when it was null at run time. The null is
+  stored now, as it is for a nested object and for a converter of the mapper, and the same goes for a string that is parsed into
+  an object. Declared nullable, such a source still throws where the destination is not. Fix: declare it so where a null has to
+  be noticed.
+- **A member that an interface inherits has to be mapped or ignored.** With `interface IOrder : IEntity`, an update-into of an
+  `IOrder` said nothing of a member of `IEntity` for which the source has no value, and nor did a map whose `[MapConstructor]`
+  factory gives an `IOrder`. It is `DWARF001` (Error), as it is for a member that `IOrder` declares itself. A member that the
+  interface inherits from two others, of which neither inherits the other, is `DWARF007` (Error): C# cannot tell which is meant
+  (`CS0229`), so nothing can write it. Fix: map the member, or put a `[MapIgnore("Id")]` on the method. A member that is
+  inherited twice can be written once `IOrder` declares it itself (`new int Id { get; set; }`).
+- **An array of two dimensions is not taken for a list of its elements.** `int[,]` into a `List<int>` gave code that does not
+  compile, into an `int[]` an `InvalidCastException` for each object mapped, and `[MapTo]` wrote the rows one after another,
+  which leaves out how many there are. It is refused as a source now, as it was as a destination: DWARF005, DWARF027, DWARF028
+  in a query, DWARFR05 in the registry. Give the mapper a method that converts it, which a `[MapTo]` type needs the class model
+  for; a query can take it into the same type only.
+- **`[MapTo]` builds a collection again instead of handing over the source's own.** Where both sides had one type, or C# assigns
+  the one to the other, the two objects held the same list, and what was added to the one stood in the other. An array, a list,
+  a set, a queue, a stack or a dictionary is a new one now, as a mapper has always made it, and so is each collection that is an
+  element or a value of it. One that nobody can change, nor what it holds (`ImmutableList<int>`), is still handed over. So is an
+  object of the destination's own type, in a list as beside it, with the collections it holds; a tuple and a `KeyValuePair` are
+  such objects too.
+- **`[MapTo]` makes an empty collection of a null one**, and of an `ImmutableArray<T>` nobody has set. It handed them on as they
+  were. `[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps the null where the member can
+  hold it. `AllowNull = true` on such a member has nothing left to accept (DWARF116).
+- **`[MapTo]` refuses a collection it cannot build** (DWARFR05) where it handed over the source's own: the sorted ones,
+  `LinkedList<T>`, `ObservableCollection<T>`, `Collection<T>`, `ReadOnlyCollection<T>`, `ReadOnlyDictionary<K, V>`, the
+  concurrent ones, `ArraySegment<T>`, `T[,]`, `ILookup<K, V>`, `IGrouping<K, V>`, `IQueryable<T>`, those that are not generic,
+  and your own. A frozen collection, and an immutable queue, stack or sorted one, is refused only where what it holds can change
+  (`FrozenDictionary<string, int[]>`). Two different ones of your own that implement only the `IEnumerable` that is not generic
+  were mapped by their members, and what they held was lost. Make the destination a type it builds, or use the class model with
+  a method that copies it.
+- **`[MapTo]` does not take a `string` for a list of its characters.** `"red"` became `["r", "e", "d"]` in a `string[]` without
+  a word. It is DWARFR05 now, as the class model refuses it.
 
 ### New diagnostics
 
@@ -363,6 +409,15 @@ section must stay under 125,000 characters.
   the signature of a converter, and a method for one value is used by its signature. A collection is mapped element by
   element all the same, which nothing said. The hint names the method and, where a `[MapProperty]` can name a converter, the
   way to have it called. What is mapped does not change.
+- **A list or an array made from an `ImmutableArray<T>` is allocated at its size.** A struct that is a collection was taken for
+  one that does not say how many it holds, so a list grew as it was filled, and the struct was boxed to be asked for an array.
+- **`[MapTo]` maps dictionaries, sets, queues, stacks and immutable collections**, and any of them inside another, as the class
+  model does; it knew arrays and lists. A dictionary or a set tells its keys apart as the source's does
+  (`StringComparer.OrdinalIgnoreCase`), where they are of one type and the type of the source shows how: an interface and a
+  sorted collection do not. An array of converted elements is allocated once; it was a list that was copied.
+- **A map under `ReferenceHandling = Preserve` allocates less.** What it keeps of the objects that are mapped already is a table
+  of its own now, not a `Dictionary`, and takes 0.6 of the memory on average over the sizes of a graph. Right behind a power of
+  two it can take more, 1.4 times as much for 17 objects. The time is the same.
 
 ### Fixed
 
@@ -589,6 +644,55 @@ section must stay under 125,000 characters.
 - **`DWARF090` no longer says that a `[MapIgnore]` on the mapper does not reach the elements of a span or stream map when it
   does.** Where the mapper declares a map of the element pair, the ignore holds for the elements too. The warning denied it,
   and advised a `[MapIgnore<Dst>]` for what had been done.
+- **A text in an attribute may hold a line break.** `StringFormat = "HH:mm\ndd.MM."`, and the `[Description]` or
+  `[EnumMember(Value = …)]` of an enum member, was written into the generated file with only a backslash and a quote escaped. A
+  line break in it did not compile (CS1010).
+- **A type that implements `IFormattable` or `IParsable<T>` explicitly converts to and from a string.** The generated code
+  called the public method of that name, which such a type does not have, so mapping a `Uri`, a `Version`, a `Rune` or an
+  `IPAddress` to a string did not compile (`CS1501`), and neither did parsing into such a type (`CS0117`). Where C# finds no
+  method for the call, the interface is asked now. The same holds where the method it finds gives something else (`CS0029`) or
+  is retired (`CS0618`), and where two are equally close (`CS0121`).
+- **`StringFormat` on an enum no longer gives `CS0618` in the generated file, and on a `char` it is `DWARF073`.** A `char` takes
+  no notice of a format; the generated code did not compile (`CS1501`).
+- **A null object that becomes a string stays null, and so does a null string that is parsed into an object.** With a class that
+  implements `IFormattable`, or `IParsable<T>`, the null went into the generated conversion and came out as a
+  `NullReferenceException`, although the member could hold it. That goes for members, elements, dictionary values and
+  constructor arguments, with a `StringFormat` too. The null is kept now, as `string?` to `int?` and a nested object keep it.
+  A nullable source whose destination is not nullable still throws. At the `[MapTo]` registry every nullable source of such a
+  conversion, `string?` to `int` included, was `CS8604` in the generated file.
+- **A map writes the members that an interface inherits.** Where a map writes through an interface, the target of an
+  update-into or what a `[MapConstructor]` factory gives, only the members were seen that the interface declares itself. With
+  `interface IOrder : IEntity`, the `Id` of `IEntity` was called read-only (`DWARF007`). A `[MapProperty]` for it found no
+  target (`DWARF008`), a `[MapValue]` neither (`DWARF042`), and a list there could not be merged with `[MapCollectionKey]`
+  (`DWARF074`).
+- **A property with a public `set` or `init` counts where it hides one of a base class, and the hidden one does not.** With
+  `public new int Id { get; set; }` over an `init`-only `Id`, an update said that the member is read-only (`DWARF007`), and a
+  map with a factory left it out. With a settable `Id` hidden by an `init`-only one, the generated file did not compile under
+  `SkipNullSourceMembers` (`CS8852`).
+- **A null is skipped for a `required` member too, where nothing has to set it.** Under `SkipNullSourceMembers` or
+  `[MapNullSkip]`, an update-into wrote a null over the value of a `required string?` member, and threw for a `required int`
+  whose source is an `int?`. So did a map whose constructor has `[SetsRequiredMembers]`. The member keeps its value now, as
+  any other does. Where an object initializer has to set it, the null is still written.
+- **`[MapClone]` was not read on a map of a whole collection or on a `[MapDerivedType]` method.** `DWARF076` told the reader to
+  state the clone on the method, and stating it there changed nothing. It is read now, and the report points at the method,
+  where it pointed at no line.
+- **A `[GenerateMap]` pair of `internal` types on a `public` mapper did not compile.** Its `Map` was `public` whatever the
+  types were (CS0050 and CS0051 in the generated file). It is now as visible as the types let it be: `internal`, or `private`
+  where they are private or protected in the class around the mapper, and those get no `ToTarget()` extension. Everything that
+  compiled stays `public`.
+- **A map whose parameter is named `ctx` or `depth` did not compile when its types lead back to it** (CS0100 in the generated
+  file). The private copy that counts the depth has two parameters of its own by those names.
+- **Two `[MapTo]` sources of one simple name left the whole project without `[MapTo]` extensions.** The same entity in two
+  namespaces, or an `Item` in each of two classes, asked for two generated files of one name, and the compiler ended the
+  generator with a warning (CS8785). Every file has a name of its own now, and so has the class generated for a nested source.
+- **A validation root reported calls of the facade that work, and refused to start for them.** In an assembly marked
+  `[DwarfMapperValidationRoot]`, the documented `mapper.Map<ICollection<Dst>>(list)` was `DWARF061` and `DwarfMap.Validate()`
+  threw for it, because the types of the call were compared with the provided pairs word for word. A collection is now looked
+  up the way the registry does it at run time, a nullable value as the value it holds, and a root knows the collection shapes
+  and the `[ProvidesMap]` methods of its own assembly, so a pair that such a method and another assembly both provide is a
+  `DWARF063` too. An object that only the map of its base class or of an interface would take is still reported: that map
+  leaves out what only the object's own type has. A class of your own that can be enumerated is such an object as well,
+  unless an array or a collection of .NET's is asked for.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

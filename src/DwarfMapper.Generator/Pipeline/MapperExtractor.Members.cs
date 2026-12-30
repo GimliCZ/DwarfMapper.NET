@@ -233,6 +233,10 @@ namespace DwarfMapper.Generator.Pipeline
             // AUTO: remaining writable targets matched by name under the comparer.
             ResolveAutoMatchedMembers(req, lookups, acc);
 
+            // A name that an interface inherits twice can be set, by a name that the generated code does not have. It is reported
+            // without a matching source too, as every member is that a map would have to assign.
+            var inheritedTwice = new HashSet<string>(MemberFacts.InheritedTwice(targetType, compilation, options.AllowNonPublic).Select(m => m.Name), StringComparer.Ordinal);
+
             // READ-ONLY destinations with a matching source (silent-loss guard).
             // A read-only member satisfied via a constructor parameter is already mapped — no diagnostic. One that a factory
             // has set is not: nothing hands the factory the source's value, so it is lost as an init-only member's is (DWARF080).
@@ -255,13 +259,14 @@ namespace DwarfMapper.Generator.Pipeline
                 // normalize too — every other sourceGroups lookup does (mvTgt, auto-match). Without this the read-only
                 // silent-loss guard NEVER fires under flexible, dropping source data into a get-only destination with
                 // no diagnostic (a "never silent" violation). Audit R7.
-                if (sourceGroups.ContainsKey(flexible ? NormalizeName(readOnly.Name) : readOnly.Name))
+                var lost = sourceGroups.ContainsKey(flexible ? NormalizeName(readOnly.Name) : readOnly.Name);
+                if (setWhileBuilding && lost)
                 {
-                    diagnostics.Add(setWhileBuilding
-                        ? FactoryOwns(readOnly.Name, "the matching source value", null, location)
-                        : new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember,
-                            location,
-                            readOnly.Name));
+                    diagnostics.Add(FactoryOwns(readOnly.Name, "the matching source value", null, location));
+                }
+                else if (!setWhileBuilding && (lost || inheritedTwice.Contains(readOnly.Name)))
+                {
+                    diagnostics.Add(NotAssignable(readOnly.Name, targetType, compilation, options.AllowNonPublic, location));
                 }
             }
 
@@ -282,7 +287,8 @@ namespace DwarfMapper.Generator.Pipeline
             // [DwarfMapper(SkipNullSourceMembers = true)]: a null source member must keep the destination's
             // default rather than overwrite it. Mark each simple, nullable-source, post-construction-settable
             // member so the emitter guards it with `if (src.X is not null) dst.X = …;`. Non-nullable value-type
-            // sources (never null) and required/init-only/read-only targets (cannot be deferred) are left as-is.
+            // sources (never null) and init-only/read-only targets (cannot be deferred) are left as-is, and so is a
+            // required one where the object initializer has to set it.
             ApplySkipNullSourceMembers(req, lookups, acc);
 
             // A converter-argument DWARF070 (ForgiveNestedNullableArg) is reported where the conversion is chosen -
@@ -633,7 +639,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    if (TryResolveConversion(settings,
+                    if (TryResolveConversion(settings with { NullIsReplaced = extras.HasNullSub },
                             srcType,
                             param.Type,
                             explicitInfo.Use,
@@ -650,7 +656,7 @@ namespace DwarfMapper.Generator.Pipeline
                             nestedRegistry))
                     {
                         var converter = (Method: eConv, Parameter: eConvParameter);
-                        if (!TryApplyModifiers(value, ref converter, out var substitute, synthesized, compilation, diagnostics))
+                        if (!TryApplyModifiers(value, ref converter, out var substitute, synthesized, nestedRegistry.Place, diagnostics))
                         {
                             allOk = false;
                             continue;
@@ -819,7 +825,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(StaleAllowNull(a, location));
                 }
 
-            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args, compilation) : [];
+            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args, nestedRegistry.Place) : [];
             return allOk;
 
             // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
@@ -858,7 +864,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     its parameters decide whether another could: a default that is written means the same as one that is left out. One that
         ///     does not (<see cref="DiffersWhenItIsWritten" />) is written only where another would be called for the rest.
         /// </remarks>
-        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given, Compilation compilation)
+        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given, CodePlace place)
         {
             var others = ctor.ContainingType.InstanceConstructors.Where(other => !SymbolEqualityComparer.Default.Equals(other, ctor)).ToList();
             if (!others.Exists(other => Takes(other, given)))
@@ -886,12 +892,12 @@ namespace DwarfMapper.Generator.Pipeline
             // Of two parameters that take the same value, C# prefers the one whose type converts to the other's.
             bool IsAsClose(IMethodSymbol other, List<MemberMap> arguments)
             {
-                return compilation.IsSymbolAccessibleWithin(other, compilation.Assembly) &&
+                return place.Reaches(other) &&
                        arguments.TrueForAll(argument =>
                        {
                            var parameter = other.Parameters.First(p => IsFor(argument, p));
                            return parameter.RefKind is not (RefKind.Ref or RefKind.Out) &&
-                                  HasImplicitConversion(compilation, parameter.Type, ctor.Parameters.First(p => IsFor(argument, p)).Type);
+                                  HasImplicitConversion(place.File.Compilation, parameter.Type, ctor.Parameters.First(p => IsFor(argument, p)).Type);
                        });
             }
 
@@ -1093,7 +1099,7 @@ namespace DwarfMapper.Generator.Pipeline
             ref (string? Method, ConverterParameter? Parameter) converter,
             out string? substitute,
             Dictionary<string, SynthesizedMethod> synthesized,
-            Compilation compilation,
+            CodePlace place,
             List<DiagnosticInfo> diagnostics)
         {
             var fits = true;
@@ -1110,7 +1116,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // B17: the helpers the resolution made for this value are taken back, because the format has replaced them and
                     // nothing would call them. Only what it ADDED: a helper an earlier member needed stays, and a later member
                     // that needs one of these makes it again.
-                    var format = ParsableConverter.AddFormattedToString(synthesized, value.SourceType, formatted.Format);
+                    var format = ParsableConverter.AddFormattedToString(place, synthesized, value.SourceType, formatted.Format);
                     converter = (format, null);
                     foreach (var orphan in synthesized.Keys.Except(formatted.HelpersBefore.Append(format), StringComparer.Ordinal).ToList())
                         synthesized.Remove(orphan);
@@ -1133,7 +1139,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     substitute = value.Extras.NullSubLiteral;
                 }
-                else if (TryFormatConstant(value.Extras.NullSub, value.TargetType, compilation, out var literal, out var why))
+                else if (TryFormatConstant(value.Extras.NullSub, value.TargetType, place.File.Compilation, out var literal, out var why))
                 {
                     substitute = literal;
                 }
@@ -1172,7 +1178,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             return ParsableConverter.SupportsStringFormat(value.SourceType)
                 ? null
-                : $"[MapProperty(StringFormat=…)] for '{value.Target}' needs a source implementing IFormattable; '{value.SourceType.ToDisplayString()}' does not";
+                : $"[MapProperty(StringFormat=…)] for '{value.Target}' needs a source that takes a format (IFormattable); '{value.SourceType.ToDisplayString()}' does not";
         }
 
         /// <summary>

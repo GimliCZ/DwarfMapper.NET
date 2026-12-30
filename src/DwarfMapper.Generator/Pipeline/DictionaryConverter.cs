@@ -10,6 +10,12 @@ namespace DwarfMapper.Generator.Pipeline
 {
     internal static class DictionaryConverter
     {
+        /// <summary>What a helper calls the key of the entry at hand.</summary>
+        internal const string EntryKey = "__kv.Key";
+
+        /// <summary>What a helper calls the value of the entry at hand.</summary>
+        internal const string EntryValue = "__kv.Value";
+
         // Shared preserve-mode signature suffix.
         private const string CtxDepthParams = ", global::DwarfMapper.DwarfRefContext ctx, int depth";
 
@@ -144,86 +150,67 @@ namespace DwarfMapper.Generator.Pipeline
             var preserveTag = isPreserve && threadCtx ? "_p"
                 : entryNeedsCtx ? "_c" : "";
 
-            string retTypeFq;
-            switch (targetKind)
-            {
-                case DictTargetKind.ImmutableDictionary:
-                case DictTargetKind.IImmutableDictionary:
-                    retTypeFq = "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">";
-                    break;
-
-                default:
-                    retTypeFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
-                    break;
-            }
+            var arguments = "<" + keyFq + ", " + valFq + ">";
+            var retTypeFq = Built(targetKind) + arguments;
 
             // Keyed on the source's inner annotations too, as the collection helpers are: `Dictionary<string, string?>` and
             // `Dictionary<string, string>` print alike in the plain format but need two bodies and two parameter types
             // (round 37, C-01). And apart from the others when what maps its keys or its values is one declared map's own.
             var ending = GeneratedNames.EndingOf(valConverter?.Method);
-            var name = GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + retTypeFq + nullTag + preserveTag) +
-                       (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter?.Method));
+            var name = HelperName(srcType, retTypeFq + nullTag + preserveTag) + (ending.Length > 0 ? ending : GeneratedNames.EndingOf(keyConverter?.Method));
             if (synth.ContainsKey(name))
             {
                 return name;
             }
 
-            // Nullable-aware param type: strips outer nullable, preserves inner nullable type arguments,
-            // then adds ? for the outer — avoids CS8620 when source has nullable value/element types.
-            var srcParam = TypeNames.AdmittingNull(srcType);
-            var srcCount = srcHasCount ? CollectionConverter.ValueOfSource(srcType.IsValueType) + ".Count" : "";
-            var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
             // declared converter was emitted with neither the argument nor the result forgiven.
-            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
-            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, srcValIsNullableRef);
-            var emptyDict = nullAsNull ? "null" : "new " + retTypeFq + "()";
-            var ctxParams = threadCtx ? CtxDepthParams : "";
-
-            var w = new CodeWriter(1);
-            using (w.Block("private " + retAnnot + " " + name + "(" + srcParam + " src" + ctxParams + ")"))
+            var keyExpr = Expr(EntryKey, keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
+            var valExpr = Expr(EntryValue, valConverter, valNull, valFq, srcValIsNullableRef);
+            var code = Body(new DictionaryEmit(name, srcType, targetKind, arguments, keyExpr, valExpr)
             {
-                if (targetKind == DictTargetKind.ImmutableDictionary || targetKind == DictTargetKind.IImmutableDictionary)
+                SrcHasCount = srcHasCount,
+                NullAsNull = nullAsNull,
+                ThreadCtx = threadCtx,
+                RegisterBeforeFill = effectivePreserve
+            });
+
+            synth[name] = new SynthesizedMethod(name, code) { RegistersBeforeFill = effectivePreserve };
+            return name;
+        }
+
+        /// <summary>
+        ///     The same helper for the <c>[MapTo]</c> registry (round 37, R-04), which writes it into a static class, and which
+        ///     has decided what becomes of a key and of a value: an expression of the <c>__kv</c> in the body each.
+        /// </summary>
+        public static string SynthesizeStatic(
+            Dictionary<string, SynthesizedMethod> synth,
+            ITypeSymbol srcType,
+            DictTargetKind targetKind,
+            CollectionConverter.Converted key,
+            CollectionConverter.Converted value,
+            bool nullAsNull)
+        {
+            var arguments = "<" + TypeNames.Declared(key.To) + ", " + TypeNames.Declared(value.To) + ">";
+            var name = HelperName(srcType, Built(targetKind) + arguments + (nullAsNull ? "_nn" : ""));
+            if (!synth.ContainsKey(name))
+            {
+                synth[name] = new SynthesizedMethod(name, Body(new DictionaryEmit(name, srcType, targetKind, arguments, key.Expr, value.Expr)
                 {
-                    var emptyImm = nullAsNull
-                        ? "null"
-                        : "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">.Empty";
-
-                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyImm + ";");
-                    // Build through ImmutableDictionary.CreateBuilder and assign by INDEXER — deliberately NOT
-                    // CreateRange (audit ISSUE-005), matching the mutable path exactly. CreateRange THROWS on a
-                    // duplicate key, so the two dictionary paths disagreed on the same input: when the key CONVERSION
-                    // collapses two source keys onto one target key (enum->string by name, a case change, a narrowing),
-                    // a mutable target silently kept the last value while an immutable target threw ArgumentException.
-                    // Same mapping, same data, opposite outcome decided only by the destination type. Last-write-wins
-                    // matches Dictionary's own indexer and the majority path. (Also drops the intermediate List<KVP>.)
-                    w.Line("var __b = global::System.Collections.Immutable.ImmutableDictionary.CreateBuilder<" + keyFq + ", " + valFq + ">();");
-                    w.Line("foreach (var __kv in src) { __b[" + keyExpr + "] = " + valExpr + "; }");
-                    w.Line("return __b.ToImmutable();");
-                }
-                else
-                {
-                    var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
-                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyDict + ";");
-                    if (effectivePreserve)
-                    {
-                        w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
-                    }
-
-                    w.Line("var __r = new " + dictFq + "(" + srcCount + ");");
-                    if (effectivePreserve)
-                    {
-                        w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");
-                    }
-
-                    w.Line("foreach (var __kv in src) { __r[" + keyExpr + "] = " + valExpr + "; }");
-                    w.Line("return __r;");
-                }
+                    SrcHasCount = CollectionConverter.CountOf(srcType) == CollectionConverter.CountKind.Count,
+                    NullAsNull = nullAsNull,
+                    Static = true,
+                    Comparer = CollectionConverter.ComparerOf(srcType, key)
+                }));
             }
 
-            synth[name] = new SynthesizedMethod(name, w.ToString()) { RegistersBeforeFill = effectivePreserve };
             return name;
+        }
+
+        private static string HelperName(ITypeSymbol srcType, string target)
+        {
+            return GeneratedNames.Dictionary + StableHash.Fnv1a(TypeNames.Emitted(srcType) + "=>" + target);
         }
 
         /// <summary>
@@ -254,64 +241,110 @@ namespace DwarfMapper.Generator.Pipeline
             var valFq = TypeNames.Declared(tgtVal);
             var srcValIsNullableRef = SourceValueIsNullableRef(srcType);
             var srcKeyIsNullableRef = SourceKeyIsNullableRef(srcType);
-            var isImmutable = targetKind == DictTargetKind.ImmutableDictionary || targetKind == DictTargetKind.IImmutableDictionary;
-            var retTypeFq = isImmutable
-                ? "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">"
-                : "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
-
-            var srcParam = TypeNames.AdmittingNull(srcType);
-            var srcCount = srcHasCount ? CollectionConverter.ValueOfSource(srcType.IsValueType) + ".Count" : "";
-            var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
             // declared converter was emitted with neither the argument nor the result forgiven.
-            var keyExpr = Expr("__kv.Key", keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
-            var valExpr = Expr("__kv.Value", valConverter, valNull, valFq, srcValIsNullableRef);
+            var keyExpr = Expr(EntryKey, keyConverter, keyNull, keyFq, srcKeyIsNullableRef);
+            var valExpr = Expr(EntryValue, valConverter, valNull, valFq, srcValIsNullableRef);
             // Everything but the code is kept: the helper it replaces may register before filling (see the summary).
             var existing = synth[existingName];
-            var registerBeforeFill = existing.RegistersBeforeFill;
-
-            var w = new CodeWriter(1);
-            using (w.Block("private " + retAnnot + " " + existingName + "(" + srcParam + " src" + CtxDepthParams + ")"))
+            var code = Body(new DictionaryEmit(existingName, srcType, targetKind, "<" + keyFq + ", " + valFq + ">", keyExpr, valExpr)
             {
-                if (isImmutable)
+                SrcHasCount = srcHasCount,
+                NullAsNull = nullAsNull,
+                ThreadCtx = true,
+                RegisterBeforeFill = existing.RegistersBeforeFill
+            });
+
+            synth[existingName] = existing with { Code = code };
+        }
+
+        /// <summary>The class a helper for <paramref name="targetKind" /> builds: one for each family, assignable to its interfaces.</summary>
+        private static string Built(DictTargetKind targetKind)
+        {
+            return IsImmutable(targetKind)
+                ? "global::System.Collections.Immutable.ImmutableDictionary"
+                : "global::System.Collections.Generic.Dictionary";
+        }
+
+        private static bool IsImmutable(DictTargetKind targetKind)
+        {
+            return targetKind is DictTargetKind.ImmutableDictionary or DictTargetKind.IImmutableDictionary;
+        }
+
+        /// <summary>
+        ///     What one dictionary helper is written from: its name, its source, what it builds with which type
+        ///     <paramref name="Arguments" /> (<c>&lt;K, V&gt;</c>), and what becomes of a key and of a value.
+        /// </summary>
+        private readonly record struct DictionaryEmit(
+            string HelperName,
+            ITypeSymbol SrcType,
+            DictTargetKind Kind,
+            string Arguments,
+            string KeyExpr,
+            string ValExpr)
+        {
+            public bool SrcHasCount { get; init; }
+
+            public bool NullAsNull { get; init; }
+
+            public bool ThreadCtx { get; init; }
+
+            public bool RegisterBeforeFill { get; init; }
+
+            /// <summary>Whether the helper goes into a static class, which the registry's is.</summary>
+            public bool Static { get; init; }
+
+            /// <summary>What tells the keys apart, or null for the default comparer. Only the registry says it.</summary>
+            public string? Comparer { get; init; }
+        }
+
+        /// <summary>Writes one dictionary helper. Shared by Synthesize / SynthesizeInPlace.</summary>
+        private static string Body(DictionaryEmit e)
+        {
+            var w = new CodeWriter(1);
+            var built = Built(e.Kind) + e.Arguments;
+            var none = "if (src " + CollectionConverter.IsNone(e.SrcType) + ") return ";
+            // The parameter admits the null the body answers and keeps the annotations inside its type: without them a source
+            // with a nullable value is CS8620.
+            using (w.Block((e.Static ? "private static " : "private ") + built + (e.NullAsNull ? "? " : " ") + e.HelperName +
+                           "(" + TypeNames.AdmittingNull(e.SrcType) + " src" + (e.ThreadCtx ? CtxDepthParams : "") + ")"))
+            {
+                if (IsImmutable(e.Kind))
                 {
-                    var emptyImm = nullAsNull
-                        ? "null"
-                        : "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">.Empty";
-                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyImm + ";");
-                    // Builder with INDEXER semantics, matching the mutable path exactly. CreateRange THROWS on a
+                    w.Line(none + (e.NullAsNull ? "null" : built + ".Empty") + ";");
+                    // Build through ImmutableDictionary.CreateBuilder and assign by INDEXER — deliberately NOT
+                    // CreateRange (audit ISSUE-005), matching the mutable path exactly. CreateRange THROWS on a
                     // duplicate key, so the two dictionary paths disagreed on the same input: when the key CONVERSION
                     // collapses two source keys onto one target key (enum->string by name, a case change, a narrowing),
                     // a mutable target silently kept the last value while an immutable target threw ArgumentException.
                     // Same mapping, same data, opposite outcome decided only by the destination type. Last-write-wins
                     // matches Dictionary's own indexer and the majority path. (Also drops the intermediate List<KVP>.)
-                    w.Line("var __b = global::System.Collections.Immutable.ImmutableDictionary.CreateBuilder<" + keyFq + ", " + valFq + ">();");
-                    w.Line("foreach (var __kv in src) { __b[" + keyExpr + "] = " + valExpr + "; }");
+                    w.Line("var __b = " + Built(e.Kind) + ".CreateBuilder" + e.Arguments + "(" + e.Comparer + ");");
+                    w.Line("foreach (var __kv in src) { __b[" + e.KeyExpr + "] = " + e.ValExpr + "; }");
                     w.Line("return __b.ToImmutable();");
                 }
                 else
                 {
-                    var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
-                    var emptyDict = nullAsNull ? "null" : "new " + retTypeFq + "()";
-                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyDict + ";");
-                    if (registerBeforeFill)
+                    w.Line(none + (e.NullAsNull ? "null" : "new " + built + "()") + ";");
+                    if (e.RegisterBeforeFill)
                     {
-                        w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
+                        w.Line("if (ctx.TryGetReference<" + built + ">(src, out var __cc)) return __cc;");
                     }
 
-                    w.Line("var __r = new " + dictFq + "(" + srcCount + ");");
-                    if (registerBeforeFill)
+                    var count = e.SrcHasCount ? CollectionConverter.ValueOfSource(e.SrcType.IsValueType) + ".Count" : "";
+                    w.Line("var __r = new " + built + "(" + CollectionConverter.Arguments(count, e.Comparer) + ");");
+                    if (e.RegisterBeforeFill)
                     {
-                        w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");
+                        w.Line("ctx.SetReferenceAs<" + built + ">(src, __r);");
                     }
 
-                    w.Line("foreach (var __kv in src) { __r[" + keyExpr + "] = " + valExpr + "; }");
+                    w.Line("foreach (var __kv in src) { __r[" + e.KeyExpr + "] = " + e.ValExpr + "; }");
                     w.Line("return __r;");
                 }
             }
 
-            synth[existingName] = existing with { Code = w.ToString() };
+            return w.ToString();
         }
 
         // ─── Helpers ──────────────────────────────────────────────────────────────

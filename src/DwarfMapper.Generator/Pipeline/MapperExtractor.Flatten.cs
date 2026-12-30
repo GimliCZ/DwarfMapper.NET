@@ -464,14 +464,14 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static ITypeSymbol? MemberTypeByName(ITypeSymbol type, string name)
         {
-            for (var t = type; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
-                foreach (var m in t.GetMembers(name))
-                    switch (m)
-                    {
-                        case IPropertySymbol p: return p.Type;
+            foreach (var t in MemberFacts.TypeAndBasesBelowObject(type))
+            foreach (var m in t.GetMembers(name))
+                switch (m)
+                {
+                    case IPropertySymbol p: return p.Type;
 
-                        case IFieldSymbol f: return f.Type;
-                    }
+                    case IFieldSymbol f: return f.Type;
+                }
 
             return null;
         }

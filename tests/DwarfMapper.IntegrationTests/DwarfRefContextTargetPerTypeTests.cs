@@ -158,12 +158,14 @@ namespace DwarfMapper.IntegrationTests
         public void A_registration_allocates_nothing_beyond_the_map_itself()
         {
             // Every node of a graph under Preserve is registered once, and a dispatch registers what its arm made a moment
-            // before. The map holds three entries from its first insert, so what is measured fits without a resize.
+            // before. The map has room for four entries from the start: with the four registered here it is full, and the one
+            // that is registered again must not ask for a fifth.
             var dto = new Dto();
             var reference = new Ref();
             Register(new DwarfRefContext(10, true), new object(), new object(), dto, reference); // JIT first
 
             var ctx = new DwarfRefContext(10, true);
+            ctx.SetReferenceAs(new object(), dto);
             ctx.SetReferenceAs(new object(), dto);
             var source = new object();
             var before = GC.GetAllocatedBytesForCurrentThread();

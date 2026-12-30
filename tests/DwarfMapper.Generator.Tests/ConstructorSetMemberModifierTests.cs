@@ -63,6 +63,8 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("maybe", Run(Source(form, Shape(shape), Substitute(form, "Maybe"))));
             // Nothing is left to report of the null: DWARF070 advised the substitute that stood there.
             Assert.Empty(Reports(missing, "DWARF070"));
+            // And nothing says that a factory has given the member its value.
+            Assert.Empty(Reports(missing, "DWARF080"));
         }
 
         [Theory]
