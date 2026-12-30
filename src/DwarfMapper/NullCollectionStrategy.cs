@@ -5,14 +5,15 @@ using System;
 namespace DwarfMapper
 {
     /// <summary>
-    ///     Controls how a null source collection/dictionary is mapped.
+    ///     Controls how a null source collection/dictionary is mapped, and an <c>ImmutableArray&lt;T&gt;</c> nobody has set
+    ///     (<c>default</c>), which counts as null.
     /// </summary>
     public enum NullCollectionStrategy
     {
         /// <summary>
         ///     A null source collection produces an empty target collection (the default).
         ///     The mapper never throws a <see cref="NullReferenceException" /> for
-        ///     a null collection source.
+        ///     a null collection source. A target written <c>ImmutableArray&lt;T&gt;?</c> keeps the null all the same.
         /// </summary>
         AsEmpty = 0,
 

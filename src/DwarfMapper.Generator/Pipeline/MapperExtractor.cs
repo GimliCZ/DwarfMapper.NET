@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using DwarfMapper.Generator.Collections;
@@ -30,9 +31,20 @@ namespace DwarfMapper.Generator.Pipeline
     {
         private const string SetsRequiredMembersAttribute = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
 
+        /// <summary>The attributes of a parameter that the compiler gives a value of the place that calls, when the call has none.</summary>
+        private static readonly string[] CallerInfoAttributes =
+        [
+            "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute",
+            "System.Runtime.CompilerServices.CallerFilePathAttribute",
+            "System.Runtime.CompilerServices.CallerLineNumberAttribute",
+            "System.Runtime.CompilerServices.CallerMemberNameAttribute"
+        ];
+
         // ── Plan 19D: max depth for projection recursion ─────────────────────────
         // Beyond this depth, DWARF028 is emitted instead of recursing further.
         // Keeps generated lambda bodies finite and prevents stack-overflow in the generator.
+        // A type that leads back to itself is refused before (ResolveProjectionNestedObjectExpr); what gets here
+        // grows as it goes, as a Node<T> that holds a Node<List<T>>.
         private const int ProjectionMaxDepth = 32;
 
         /// <summary>
@@ -901,23 +913,18 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The directives of a map as its target's constructor reads them. Of the ignores, those that name one of
         ///     <paramref name="members" /> (<see cref="IgnorableMembers" />): any other excludes nothing, and is reported
         ///     for it (<c>DWARF095</c>). A copy, because <c>[FlattenGraph]</c> later adds the members it fills to
-        ///     <paramref name="ignores" />, and a parameter that sets one of those is given its value as ever. Of the
+        ///     them, and a parameter that sets one of those is given its value as ever. Of the
         ///     <paramref name="retired" /> members (<see cref="RetiredMembers" />) as well: a private field can bear a parameter's name.
         /// </summary>
-        private static ConstructorDirectives DirectivesForTheConstructor(
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
-            HashSet<string> ignores,
-            Dictionary<string, ISymbol> members,
-            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? extras,
-            IReadOnlyDictionary<string, string>? formats,
-            List<string> retired)
+        private static ConstructorDirectives DirectivesForTheConstructor(PairDirectives said, Dictionary<string, ISymbol> members, List<string> retired)
         {
             return new ConstructorDirectives(members,
-                explicitMaps,
-                ignores.Where(members.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToList(),
-                ExtrasByTarget(extras),
-                formats,
-                retired.Where(members.ContainsKey).ToList());
+                said.Named,
+                said.Ignored.Where(members.ContainsKey).OrderBy(name => name, StringComparer.Ordinal).ToList(),
+                ExtrasByTarget(said.Extras),
+                said.Formats,
+                retired.Where(members.ContainsKey).ToList())
+                .Copying(said.Reinterpreted, said.Shared, said.Dense);
         }
 
         /// <summary>
@@ -1023,7 +1030,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </summary>
         /// <param name="method">The span or async-stream mapping method.</param>
-        /// <param name="classSymbol">Its mapper class, whose class-scoped directives are dropped here too.</param>
+        /// <param name="decls">What its mapper class declares, and says of a pair that it declares no map of.</param>
         /// <param name="srcElement">The element pair's source type, named in the remedy.</param>
         /// <param name="tgtElement">
         ///     The element pair's target type. Named in the remedy, and — for the CLASS site — the type whose
@@ -1050,7 +1057,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </returns>
         private static bool ReportElementWiseDirectiveGaps(
             IMethodSymbol method,
-            INamedTypeSymbol classSymbol,
+            MapperDeclarations decls,
             ITypeSymbol srcElement,
             ITypeSymbol tgtElement,
             MapperPolicy policy,
@@ -1077,10 +1084,17 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var (symbol, site) in new[]
                      {
-                         ((ISymbol)method, "mapping method"), (classSymbol, "mapper class")
+                         ((ISymbol)method, "mapping method"), (decls.ClassSymbol, "mapper class")
                      })
             {
                 var isClassSite = !ReferenceEquals(symbol, method);
+
+                // What the class leaves out of a pair that it declares is left out of the elements as well.
+                if (isClassSite && ClassIgnoresSpeakOf(decls, srcElement, tgtElement))
+                {
+                    continue;
+                }
+
                 foreach (var ignored in ReadIgnores(symbol))
                 {
                     // A class-level [MapIgnore] is class-WIDE, and being tolerated where it matches nothing is how
@@ -1755,22 +1769,43 @@ namespace DwarfMapper.Generator.Pipeline
                 return "null";
             }
 
-            // Roslyn 5.0 annotated SymbolDisplay.FormatPrimitive as returning string? — it answers null for a
-            // value it does not recognise as a primitive. `value is null` is already handled above, so reaching
-            // null here means "not a constant this renderer can spell". Falling back to the `null` literal keeps
-            // the emitted code compilable and matches the early return; callers that can FAIL on assignability
-            // validate before calling (see the summary), so this is the non-failing path by construction.
             if (valueType is { TypeKind: TypeKind.Enum })
             {
-                var enumFqn = TypeNames.Identity(valueType);
-                var enumValue = SymbolDisplay.FormatPrimitive(value, false, false) ?? "null";
-                return $"({enumFqn})({enumValue})";
+                return $"({TypeNames.Identity(valueType)})({Literal(value)})";
             }
 
-            var formatted = SymbolDisplay.FormatPrimitive(value, true, false) ?? "null";
             return targetType.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal
-                ? $"({TypeNames.Identity(targetType)})({formatted})"
-                : formatted;
+                ? $"({TypeNames.Identity(targetType)})({Literal(value)})"
+                : Literal(value);
+        }
+
+        /// <summary>
+        ///     A constant as C# writes it. Its type need not be the constant's own: a <c>byte</c> is written like an <c>int</c>, an
+        ///     enum's value as the number behind it.
+        /// </summary>
+        private static string Literal(object value)
+        {
+            // Roslyn 5.0 annotated SymbolDisplay.FormatPrimitive as returning string? - it answers null for a value it does not
+            // recognise as a primitive, and there is none left. Falling back to the `null` literal keeps the emitted code compilable;
+            // callers that can FAIL on assignability validate before they ask for a literal.
+            return value switch
+            {
+                // These have a name and no digits.
+                double.NaN => "double.NaN",
+                double.PositiveInfinity => "double.PositiveInfinity",
+                double.NegativeInfinity => "double.NegativeInfinity",
+                float.NaN => "float.NaN",
+                float.PositiveInfinity => "float.PositiveInfinity",
+                float.NegativeInfinity => "float.NegativeInfinity",
+                // Written like an int, a zero has no sign.
+                double number when number == 0 && 1 / number < 0 => "-0.0",
+                float number when number == 0 && 1 / number < 0 => "-0f",
+                // Without its suffix it would be a double, which has fewer digits.
+                decimal number => number.ToString(CultureInfo.InvariantCulture) + "m",
+                // A parameter can have one, by [DateTimeConstant].
+                DateTime time => $"new global::System.DateTime({time.Ticks.ToString(CultureInfo.InvariantCulture)})",
+                _ => SymbolDisplay.FormatPrimitive(value, true, false) ?? "null"
+            };
         }
 
         /// <summary>

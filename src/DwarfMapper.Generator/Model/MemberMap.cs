@@ -139,11 +139,13 @@ namespace DwarfMapper.Generator.Model
     ///         worst case is the copy it replaced.
     ///     </para>
     /// </param>
-    /// <param name="ShareGuardsDefault">
-    ///     Which guard <see cref="ShareEmptyFallback" /> is written with: <c>true</c> emits
-    ///     <c>s.M.IsDefault ? Empty : s.M</c>, <c>false</c> emits <c>s.M ?? Empty</c>. The <c>true</c> case is
-    ///     <c>ImmutableArray&lt;T&gt;</c>, a struct that is never null and can still wrap a null array — <c>is
-    ///     null</c> against it is CS0037, so the two forms are not interchangeable.
+    /// <param name="SourceGuardsOnDefault">
+    ///     Set where the assignment is guarded and the source is an <c>ImmutableArray&lt;T&gt;</c>, with or without a <c>?</c>: a
+    ///     struct that can be there and still wrap no array, so that its guard has to ask for that too. A shared member's
+    ///     (<see cref="ShareEmptyFallback" />) is then <c>s.M.IsDefault ? Empty : s.M</c> and not <c>s.M ?? Empty</c>, and the
+    ///     null skip's (<see cref="SkipIfSourceNull" />) is <c>if (s.M is { IsDefault: false })</c> and not
+    ///     <c>if (s.M is not null)</c>. The two forms are not interchangeable: neither <c>??</c> nor <c>is null</c> can be
+    ///     asked of the struct (CS0019, CS0037).
     /// </param>
     /// <param name="ConverterParameter">
     ///     When <see cref="ConverterMethod" /> is a USER-declared method adopted by name (auto-matched, or
@@ -193,7 +195,7 @@ namespace DwarfMapper.Generator.Model
         string? SourceAccessExpression = null,
         bool ConverterReturnIsNullableRef = false,
         string? ShareEmptyFallback = null,
-        bool ShareGuardsDefault = false,
+        bool SourceGuardsOnDefault = false,
         ConverterParameter? ConverterParameter = null,
         bool SourceReachesSourceType = false,
         bool MustInitialize = false,

@@ -323,8 +323,12 @@ the build error `DWARF060` — declare those as named `partial` methods instead.
 
 `[MapProperty<TSource, TTarget>(...)]`, `[MapIgnore<TTarget>(...)]` and `[MapValue<TTarget>(...)]` declared on the
 class configure a `[GenerateMap]` pair — or an auto-synthesized nested or collection-element pair — wherever that pair
-is mapped, so a fully configured mapper, nested renames included, needs no `partial` method at all. An attribute that
-matches no mapped pair is `DWARF056`.
+is mapped, so a fully configured mapper, nested renames included, needs no `partial` method at all. An update-into of
+the pair and a query over it follow them too, and a node of a `[FlattenGraph]` follows a `[MapIgnore<TTarget>]`, though not
+the other two. An attribute that matches no mapped pair is `DWARF056`.
+
+A `[MapIgnore<TTarget>]` names no source, so it leaves the member out of every map into `TTarget`, also where the source has it.
+An ignore that is meant for one source goes on the `partial` method that maps that source.
 
 <!-- snippet: nested-list-config-ergonomic -->
 ```csharp
@@ -539,7 +543,8 @@ public partial class OrderMapper
   `[MapProperty(nameof(Src.City), "Address.City")]` assigns `City` through an intermediate `Address`, which is
   instantiated once if null (`if (t.Address is null) t.Address = new …();`). Multiple leaves into the same intermediate
   share one instance. The intermediate must be a **class with a public parameterless constructor** (else `DWARF045`); a
-  direct mapping of the same root conflicts (`DWARF046`). A target path deeper than one level is also `DWARF045`, and so
+  direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
+  into which the path would write. A target path deeper than one level is also `DWARF045`, and so
   is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
 - An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
   all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
@@ -624,10 +629,12 @@ Read-only / interface shapes (`IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCo
 `ICollection<T>`, …) are accepted as **both source and target**, and immutable collections are supported targets. A
 **null source collection** never throws: by default (`[DwarfMapper(NullCollections = NullCollectionStrategy.AsEmpty)]`)
 it produces an empty target collection; set `NullCollections = NullCollectionStrategy.AsNull` to propagate null
-instead (with a non-nullable target member you'll get a nullable-annotation warning). A method of yours that converts the
-**whole** collection is called where a `[MapProperty]` names it with `Use`; everywhere else the elements are mapped, and
-`DWARF106` (Info) names the method. An unsupported collection/dictionary target type is `DWARF027`, unless a method on the
-mapper makes it from the source.
+instead where the target member can hold it (a non-nullable one still gets an empty collection). A target written
+`ImmutableArray<T>?` keeps the null in either mode. A source collection that is a struct, `ImmutableArray<T>` or one of
+your own, is mapped like any other, with a `?` and without; an `ImmutableArray<T>` nobody has set counts as null. A method of yours that converts the **whole** collection is
+called where a `[MapProperty]` names it with `Use`; everywhere else the elements are mapped, and `DWARF106` (Info) names
+the method. An unsupported collection/dictionary target type is `DWARF027`, unless a method on the mapper makes it from the
+source.
 
 **Flattening.** `[Flatten("Address")]` pulls a complex source member's sub-members up to top-level destination members
 of the same name (`Address.City → City`). The flattened leaf goes through the same conversion rules (converters, enums,
@@ -638,8 +645,9 @@ roots → `DWARF017`.
 `Entity FromDto(Dto d)` for a forward `Dto ToDto(Entity e)`) — the inverse **inherits the inverted
 simple `[MapProperty]` renames** (`A → B` becomes `B → A`), so you don't restate them. Only single-member renames invert
 automatically; non-invertible forward config (`Use=` converters, dotted paths, `NullSubstitute`/`When`) is `DWARF051` (
-declare those reverse renames explicitly), and a `[ReverseMap]` with no inverse method is `DWARF052`. An inverse
-method's own `[MapProperty]` takes precedence over an inherited one.
+declare those reverse renames explicitly), and a `[ReverseMap]` with no inverse method is `DWARF052`. A rename is inherited
+for a member that nothing else speaks of: a directive of the inverse method, or of the mapper class for the pair, takes
+precedence, a `[MapIgnore]` and a `[MapValue]` included.
 
 **Additional mapping parameters.** A map method may declare **extra parameters after the source** —
 `public partial Dto Map(Entity e, string tenant)` — each matched to a destination member **by name** (
@@ -690,10 +698,11 @@ public partial class Mapper
 
 Every **mandatory** constructor parameter must be satisfied — if DwarfMapper cannot find a matching source member for a
 non-optional, non-`params` parameter, it emits `DWARF024 ConstructorParameterUnmapped` (a build error). Optional
-parameters and `params` arrays with no matching source are omitted and take their declared default. Positional record
-members that are satisfied by a constructor parameter are not double-assigned in the object initializer. A parameter
-satisfies the member that is spelled as it is or, where the type has none, the one that differs from it in case alone:
-`text` satisfies `Text`. Beside a property `text` of its own, `Text` is a member like any other and has to be mapped.
+parameters and `params` arrays with no matching source take their declared default. The call omits them, or names the default
+where another constructor could take the call without it. Positional record members that are satisfied by a constructor parameter
+are not double-assigned in the object initializer. A parameter satisfies the member that is spelled as it is or, where the type
+has none, the one that differs from it in case alone: `text` satisfies `Text`. Beside a property `text` of its own, `Text` is a
+member like any other and has to be mapped.
 
 **Constructor selection policy** (deterministic, in order):
 
@@ -713,8 +722,8 @@ sets `Text`) can be named by that member as well: `[MapProperty(nameof(Src.Other
 `NullSubstitute`, `StringFormat` and `AllowNull` apply to the argument as they do to a member. `When` does not: an argument
 is always passed, so a guard on one is `DWARF050`.
 
-**So does `[MapIgnore]`.** An ignored member has no source, so its parameter is left out of the call and takes its
-default, and a constructor that can do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.
+**So does `[MapIgnore]`.** An ignored member has no source, so its parameter takes its default, and a constructor that can
+do without it is preferred. A mandatory one cannot be left out: that is `DWARF079`.
 
 **All conversions apply to constructor parameters.** `CreateChecked` narrowing, `IParsable<T>` string parsing, enum
 conversions, nullable unwrap, and `T?→U?` null-preserving mapping all work identically on constructor parameters.
@@ -730,7 +739,15 @@ expression tree your ORM translates to SQL. **Projection is provably translatabl
 collections (`.Select(…).ToList()/.ToArray()`), and dotted-path source flattening (`[MapProperty("A.B", …)]`) are all
 inlined into the expression tree. Only members needing a runtime conversion — narrowing, string-parse, enum-by-name, a
 custom `Use=`, a non-translatable collection/dictionary target (`HashSet`/`ISet`/immutable/`Dictionary`), or reference
-handling — are rejected as `DWARF028` (with a reason); do those with a runtime mapper instead.
+handling — and those that lead back to a type already being built are rejected as `DWARF028` (with a reason); do those with
+a runtime mapper instead.
+
+**What the mapper says of a pair holds in a query.** The projected object goes by the attributes of its own method, then by
+those of the class. An object inside it goes, member by member, by a query for its pair
+(`partial IQueryable<TInnerDto> Inner(IQueryable<TInner> q)`), then by the pair's map, then by the class. So where a map
+uses something that a query cannot, such as `Use =`, a query for the pair can name another source for that one member, and
+the rest of what the map says still holds. Two maps of one pair that say different things about it, or two queries, are
+`DWARF028`.
 
 The tree is built once per process, and every projection also exposes it as a static `{Method}Expression`
 (`OrderMapper.ProjectExpression`), so you can compose it into your own query:
@@ -772,7 +789,7 @@ public partial class Mapper
 <!-- endsnippet -->
 
 Settable members are assigned from the source; the same completeness gate (`DWARF001`), conversions, `[MapProperty]`/
-`[MapIgnore]`, and hooks apply. Both parameters are null-guarded (loud `ArgumentNullException`). Nested members and
+`[MapIgnore]` (on the method, or for the pair on the class), and hooks apply. Both parameters are null-guarded (loud `ArgumentNullException`). Nested members and
 collections are **replaced** (mapped fresh / assigned), not merged, unless `[MapCollectionKey]` opts a `List<T>` member
 into a merge by key. The target must be a reference type (a struct passed
 by value couldn't observe the mutation). Recursion-capable nested members are depth-guarded as usual.

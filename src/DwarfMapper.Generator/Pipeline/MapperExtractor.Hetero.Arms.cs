@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Linq;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
-using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Pipeline
@@ -28,8 +26,7 @@ namespace DwarfMapper.Generator.Pipeline
             FlattenNavShape nav,
             IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> effectiveDerivedPairs,
             List<(INamedTypeSymbol NodeDerived, INamedTypeSymbol DtoDerived, string FlatNodeHelperName,
-                List<(string Name, bool IsCollection, bool IsDictValue)> EdgeMembers,
-                List<(string Name, ITypeSymbol Type)> LeafMembers)> heteroArms,
+                List<(string Name, bool IsCollection, bool IsDictValue)> EdgeMembers)> heteroArms,
             HashSet<string> seenSrcFqns,
             ref bool anyArmError)
         {
@@ -91,7 +88,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var derivedEdgeMembers = new List<(string Name, bool IsCollection, bool IsDictValue)>();
                 var derivedLeafMembers = new List<(string Name, ITypeSymbol Type)>();
 
-                foreach (var nm in ReadableMembers(derivedSrc, req.Compilation, req.AllowNonPublic))
+                foreach (var nm in ReadableMembers(derivedSrc, req.Compilation, req.Policy.AllowNonPublic))
                 {
                     var memberTypeNoAnnot = nm.Type.WithNullableAnnotation(NullableAnnotation.None);
 
@@ -151,106 +148,15 @@ namespace DwarfMapper.Generator.Pipeline
                 var typeName = derivedSrc.Name;
                 var perTypeHelperName = GeneratedNames.FlatNode + typeName + "_" + armHash;
 
-                if (!acc.Synthesized.ContainsKey(perTypeHelperName))
-                {
-                    var nodeFqDerived = TypeNames.Identity(derivedSrc);
-                    var dtoFqDerived = TypeNames.Identity(derivedTgt);
-                    var dtoWritableDerived = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
-                    foreach (var wm in WritableMembers(derivedTgt, req.Compilation, req.AllowNonPublic))
-                        dtoWritableDerived[wm.Name] = wm.Type;
+                WriteFlatNode(req, acc, new FlatNode(perTypeHelperName, derivedSrc, derivedTgt, false, derivedLeafMembers, derivedEdgeMembers.Select(edge => edge.Name)));
 
-                    var sbArm = new StringBuilder();
-                    sbArm.Append("    private ").Append(dtoFqDerived).Append(' ').Append(perTypeHelperName)
-                        .Append('(').Append(nodeFqDerived).AppendLine(" n)");
-                    sbArm.AppendLine("    {");
-                    sbArm.Append("        return new ").Append(dtoFqDerived).AppendLine();
-                    sbArm.AppendLine("        {");
-
-                    // Leaf members: map with conversion where available.
-                    // MF-D fix: use a throw-away synth dict; complex converters are skipped only under Preserve.
-                    // SF-LEAFDIAG fix: propagate unmappable-leaf errors to real acc.Diagnostics.
-                    foreach (var leaf in derivedLeafMembers)
-                    {
-                        if (!dtoWritableDerived.TryGetValue(leaf.Name, out var dtoMemberType))
-                        {
-                            continue;
-                        }
-
-                        var leafThrowAwaySynth = new Dictionary<string, SynthesizedMethod>(StringComparer.Ordinal);
-                        var leafTestDiags = new List<DiagnosticInfo>();
-                        var leafResolved = TryResolveConversion(req.LeafSettings,
-                            leaf.Type,
-                            dtoMemberType,
-                            null,
-                            req.AllMethods,
-                            req.AutoCandidates,
-                            leafThrowAwaySynth,
-                            req.Location,
-                            leaf.Name,
-                            leafTestDiags,
-                            out var leafConv,
-                            out var leafNull,
-                            out _,
-                            out var leafParameter,
-                            req.NestedRegistry);
-                        // Both outcomes, as in the homogeneous loop: a RESOLVED leaf's diagnostics (a DWARF038
-                        // suggestion, a strict-mode refusal) used to be discarded with the throw-away list (round 31).
-                        acc.Diagnostics.AddRange(leafTestDiags);
-                        if (!leafResolved)
-                        {
-                            continue;
-                        }
-
-                        // MF-D / ISSUE-001: the same decision as the homogeneous loop. This used to skip every
-                        // complex leaf in every mode, silently; now only Preserve skips it, and says so (DWARF075).
-                        if (FlatLeafBlockedUnderPreserve(req, acc, leaf.Name, leaf.Type, leafConv))
-                        {
-                            continue;
-                        }
-
-                        req.NestedRegistry.RecordFlattenLeafCall(perTypeHelperName, leaf.Name, leafConv, leafParameter?.TypeFqn);
-                        foreach (var kv in leafThrowAwaySynth)
-                            if (!acc.Synthesized.ContainsKey(kv.Key))
-                            {
-                                acc.Synthesized[kv.Key] = kv.Value;
-                            }
-
-                        var needsBang = FlatLeafNeedsBang((leafConv, leafParameter), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
-                        var resultNeedsBang = FlatLeafResultNeedsBang((leafConv, leafParameter), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
-                        sbArm.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
-                        AppendFlatNodeMemberExpr(sbArm,
-                            leaf.Name,
-                            ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
-                            leafNull,
-                            LiftTarget(dtoMemberType),
-                            needsBang);
-                        sbArm.AppendLine(",");
-                    }
-
-                    // Edge members on derived DTO: null them (topology degradation)
-                    foreach (var edge in derivedEdgeMembers)
-                    {
-                        if (!dtoWritableDerived.ContainsKey(edge.Name))
-                        {
-                            continue;
-                        }
-
-                        sbArm.Append("            ").Append(Identifiers.Escape(edge.Name)).AppendLine(" = null,");
-                    }
-
-                    sbArm.AppendLine("        };");
-                    sbArm.AppendLine("    }");
-                    acc.Synthesized[perTypeHelperName] = new SynthesizedMethod(perTypeHelperName, sbArm.ToString());
-                }
-
-                heteroArms.Add((derivedSrc, derivedTgt, perTypeHelperName, derivedEdgeMembers, derivedLeafMembers));
+                heteroArms.Add((derivedSrc, derivedTgt, perTypeHelperName, derivedEdgeMembers));
             }
         }
 
         /// <summary>
         ///     Whether a flat-node data leaf resolved to <paramref name="leafConv" /> must be left out of the helper —
-        ///     and when it must, reports <c>DWARF075</c> so it is not left out in silence. The ONE decision for both
-        ///     leaf loops: the homogeneous flat-node helper and the helper built for each <c>[MapDerivedType]</c> arm.
+        ///     and when it must, reports <c>DWARF075</c> so it is not left out in silence.
         /// </summary>
         /// <remarks>
         ///     <para>
@@ -262,21 +168,21 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         ///     <para>
         ///         3ade4ee (ISSUE-001) made that split in the homogeneous loop and did not touch the derived-arm loop,
-        ///         which went on skipping every complex leaf in every mode with no diagnostic. One helper, so a third
-        ///         leaf loop cannot repeat that.
+        ///         which went on skipping every complex leaf in every mode with no diagnostic. There is one loop for both
+        ///         now (<see cref="WriteFlatNode" />).
         ///     </para>
         /// </remarks>
         private static bool FlatLeafBlockedUnderPreserve(
             FlattenGraphRequest req,
             FlattenGraphAccumulators acc,
-            string leafName,
-            ITypeSymbol leafType,
+            ITypeSymbol nodeDto,
+            (string Name, ITypeSymbol Type) leaf,
             string? leafConv)
         {
             // Round 35: a block-copied or widened collection too. Its helper would compile - it is never
             // force-marked - but it copies without tracking, so two nodes sharing one source collection would each
             // get their own, where this mapper's plain map keeps them one. Not in silence.
-            if (!req.IsPreserve || !(GeneratedNames.IsComplexHelper(leafConv) || GeneratedNames.CopiesACollection(leafConv)))
+            if (!req.Policy.IsPreserveMode || !(GeneratedNames.IsComplexHelper(leafConv) || GeneratedNames.CopiesACollection(leafConv)))
             {
                 return false;
             }
@@ -284,7 +190,10 @@ namespace DwarfMapper.Generator.Pipeline
             acc.Diagnostics.Add(new DiagnosticInfo(
                 DiagnosticDescriptors.FlattenGraphLeafNotFlattened,
                 req.Location,
-                $"[FlattenGraph] cannot flatten member '{leafName}' of type " + $"'{leafType.ToDisplayString()}' under ReferenceHandling = Preserve; it is left " + "at the destination's default. Map the member explicitly, or use " + "ReferenceHandling = None for this mapper."));
+                $"[FlattenGraph] cannot flatten member '{leaf.Name}' of type '{leaf.Type.ToDisplayString()}' under ReferenceHandling = Preserve; it is left " +
+                "at the destination's default. Leave it out on purpose with " +
+                $"[MapIgnore<{nodeDto.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}>(\"{leaf.Name}\")] " +
+                "(an [AfterMap] hook can fill it), or use ReferenceHandling = None for this mapper."));
             return true;
         }
     }

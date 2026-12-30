@@ -41,6 +41,9 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("ImmutableArray<SrcV>", "ImmutableArray<DstV>")]
         [InlineData("ImmutableArray<SrcV>", "DstV[]")]
         [InlineData("ImmutableArray<SrcV>", "List<DstV>")]
+        [InlineData("ImmutableArray<SrcV>?", "ImmutableArray<DstV>")]
+        [InlineData("ImmutableArray<SrcV>?", "DstV[]")]
+        [InlineData("ImmutableArray<SrcV>?", "List<DstV>")]
         public void ImmutableArray_participates_in_the_blit_in_both_directions(string srcProp, string dstProp)
         {
             var gen = GeneratorAssert.CompilesClean(Mapper(srcProp, dstProp));
@@ -62,8 +65,9 @@ namespace DwarfMapper.Generator.Tests
             var before = gen.Substring(0, wrap);
             Assert.Contains("new global::Demo.DstV[", before, StringComparison.Ordinal);
 
-            // And nothing hands the SOURCE array straight through.
+            // And nothing hands the SOURCE array straight through, which the body reads as __a.
             Assert.DoesNotContain("AsImmutableArray(src", gen, StringComparison.Ordinal);
+            Assert.DoesNotContain("AsImmutableArray(__a", gen, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -74,7 +78,7 @@ namespace DwarfMapper.Generator.Tests
             var gen = GeneratorAssert.CompilesClean(Mapper("ImmutableArray<SrcV>", "DstV[]"));
 
             var guard = gen.IndexOf("IsDefaultOrEmpty", StringComparison.Ordinal);
-            var span = gen.IndexOf("src.AsSpan()", StringComparison.Ordinal);
+            var span = gen.IndexOf("__a.AsSpan()", StringComparison.Ordinal);
             Assert.True(guard > 0, "expected an IsDefaultOrEmpty guard on the ImmutableArray source");
             Assert.True(span > guard, "the span must only be taken after the default guard");
         }

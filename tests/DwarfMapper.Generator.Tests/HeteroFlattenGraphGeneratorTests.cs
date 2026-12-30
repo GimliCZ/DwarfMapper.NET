@@ -524,8 +524,8 @@ namespace DwarfMapper.Generator.Tests
             var dwarf075 = Assert.Single(diags, d => d.Id == "DWARF075");
             Assert.Equal(
                 "[FlattenGraph] cannot flatten member 'Addr' of type 'Demo.Address' under ReferenceHandling = Preserve; " +
-                "it is left at the destination's default. Map the member explicitly, or use ReferenceHandling = None " +
-                "for this mapper.",
+                "it is left at the destination's default. Leave it out on purpose with [MapIgnore<FileDto>(\"Addr\")] " +
+                "(an [AfterMap] hook can fill it), or use ReferenceHandling = None for this mapper.",
                 dwarf075.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
             Assert.DoesNotContain("Addr = ", generated, StringComparison.Ordinal);
             GeneratorAssert.EmitsCompilableCode(src);

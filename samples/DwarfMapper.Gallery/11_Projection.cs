@@ -10,6 +10,9 @@ using System.Linq;
 // translates direct members, renames, [MapIgnore], nested objects, List/array collections, enum→int casts
 // and dotted [MapProperty] flattening; a member needing a *runtime* conversion (narrowing, parse, enum-by-name,
 // custom Use=) is DWARF028, by design — do that with a runtime Map method instead.
+//
+// An object inside the projected one has no method of its own in the query. It goes by what the mapper says of its pair: a query
+// for the pair first, then the pair's map, then the class.
 
 namespace DwarfMapper.Gallery.Ex11
 {
@@ -32,6 +35,45 @@ namespace DwarfMapper.Gallery.Ex11
     public partial class Mapper
     {
         public partial IQueryable<OrderDto> Project(IQueryable<Order> src);
+    }
+// </snippet>
+
+    public sealed class Customer
+    {
+        public string Name { get; set; } = "";
+
+        public List<Order> Orders { get; set; } = [];
+    }
+
+    public sealed class CustomerDto
+    {
+        public string Name { get; set; } = "";
+
+        public List<OrderLineDto> Orders { get; set; } = [];
+    }
+
+    public sealed class OrderLineDto
+    {
+        public string Label { get; set; } = "";
+    }
+
+// <snippet: projection-inside>
+    [DwarfMapper]
+    public partial class CustomerMapper
+    {
+        [MapProperty(nameof(Order.Code), nameof(OrderLineDto.Label), Use = nameof(InBrackets))]
+        public partial OrderLineDto ToLine(Order order);
+
+        // A query cannot call InBrackets. This says what to take instead, here and for the orders of a customer.
+        [MapProperty(nameof(Order.Code), nameof(OrderLineDto.Label))]
+        public partial IQueryable<OrderLineDto> Lines(IQueryable<Order> orders);
+
+        public partial IQueryable<CustomerDto> Customers(IQueryable<Customer> customers);
+
+        private static string InBrackets(string code)
+        {
+            return $"[{code}]";
+        }
     }
 // </snippet>
 
@@ -60,6 +102,17 @@ namespace DwarfMapper.Gallery.Ex11
             var projected = new Mapper().Project(orders).ToList();
             Console.WriteLine(
                 $"11 Projection         -> {projected.Count} rows: {string.Join(", ", projected.Select(o => $"{o.Id}:{o.Code}"))}");
+
+            var mapper = new CustomerMapper();
+            var customers = new List<Customer>
+            {
+                new()
+                {
+                    Name = "Durin",
+                    Orders = [.. orders]
+                }
+            }.AsQueryable();
+            Console.WriteLine($"   inside a query     -> {string.Join(", ", mapper.Customers(customers).Single().Orders.Select(o => o.Label))}, by the map {mapper.ToLine(orders.First()).Label}");
         }
     }
 }

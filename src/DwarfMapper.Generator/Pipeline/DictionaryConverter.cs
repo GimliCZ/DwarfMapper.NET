@@ -171,6 +171,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Nullable-aware param type: strips outer nullable, preserves inner nullable type arguments,
             // then adds ? for the outer — avoids CS8620 when source has nullable value/element types.
             var srcParam = TypeNames.AdmittingNull(srcType);
+            var srcCount = srcHasCount ? CollectionConverter.ValueOfSource(srcType.IsValueType) + ".Count" : "";
             var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
@@ -189,7 +190,7 @@ namespace DwarfMapper.Generator.Pipeline
                         ? "null"
                         : "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">.Empty";
 
-                    w.Line("if (src is null) return " + emptyImm + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyImm + ";");
                     // Build through ImmutableDictionary.CreateBuilder and assign by INDEXER — deliberately NOT
                     // CreateRange (audit ISSUE-005), matching the mutable path exactly. CreateRange THROWS on a
                     // duplicate key, so the two dictionary paths disagreed on the same input: when the key CONVERSION
@@ -204,13 +205,13 @@ namespace DwarfMapper.Generator.Pipeline
                 else
                 {
                     var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
-                    w.Line("if (src is null) return " + emptyDict + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyDict + ";");
                     if (effectivePreserve)
                     {
                         w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
                     }
 
-                    w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
+                    w.Line("var __r = new " + dictFq + "(" + srcCount + ");");
                     if (effectivePreserve)
                     {
                         w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");
@@ -259,6 +260,7 @@ namespace DwarfMapper.Generator.Pipeline
                 : "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
 
             var srcParam = TypeNames.AdmittingNull(srcType);
+            var srcCount = srcHasCount ? CollectionConverter.ValueOfSource(srcType.IsValueType) + ".Count" : "";
             var retAnnot = nullAsNull ? retTypeFq + "?" : retTypeFq;
             // Round 29 T2.9: the key edge asks the same three questions the value edge asks. It used to ask
             // none of them — every nullability argument was left at its default — so a key routed through a
@@ -277,7 +279,7 @@ namespace DwarfMapper.Generator.Pipeline
                     var emptyImm = nullAsNull
                         ? "null"
                         : "global::System.Collections.Immutable.ImmutableDictionary<" + keyFq + ", " + valFq + ">.Empty";
-                    w.Line("if (src is null) return " + emptyImm + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyImm + ";");
                     // Builder with INDEXER semantics, matching the mutable path exactly. CreateRange THROWS on a
                     // duplicate key, so the two dictionary paths disagreed on the same input: when the key CONVERSION
                     // collapses two source keys onto one target key (enum->string by name, a case change, a narrowing),
@@ -292,13 +294,13 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var dictFq = "global::System.Collections.Generic.Dictionary<" + keyFq + ", " + valFq + ">";
                     var emptyDict = nullAsNull ? "null" : "new " + retTypeFq + "()";
-                    w.Line("if (src is null) return " + emptyDict + ";");
+                    w.Line("if (src " + CollectionConverter.IsNone(srcType) + ") return " + emptyDict + ";");
                     if (registerBeforeFill)
                     {
                         w.Line("if (ctx.TryGetReference<" + dictFq + ">(src, out var __cc)) return __cc;");
                     }
 
-                    w.Line("var __r = new " + dictFq + "(" + (srcHasCount ? "src.Count" : "") + ");");
+                    w.Line("var __r = new " + dictFq + "(" + srcCount + ");");
                     if (registerBeforeFill)
                     {
                         w.Line("ctx.SetReferenceAs<" + dictFq + ">(src, __r);");

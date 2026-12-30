@@ -38,16 +38,17 @@ namespace DwarfMapper.Generator.Pipeline
         ///         members the argument positions have to be checked too.
         ///     </para>
         ///     <para>
-        ///         Two of <c>ResolveMembers</c>' parameters are deliberately absent: <c>flattenRoots</c> and
-        ///         <c>mapPropertyExtras</c> are consumed by the prologue to build <see cref="MemberLookups" /> and no
+        ///         What is said of the pair comes as one value (<see cref="PairDirectives" />) and stands here in the parts that a
+        ///         pass reads. Two are deliberately absent: <see cref="PairDirectives.FlattenRoots" /> and
+        ///         <see cref="PairDirectives.Extras" /> are consumed by the prologue to build <see cref="MemberLookups" /> and no
         ///         pass reads them again. A bundle that carries fields nobody reads teaches a reader the wrong thing
         ///         about what resolution depends on.
         ///     </para>
         ///     <para>
-        ///         This is NOT <c>ResolveMembers</c>' own signature refactored -- that method still takes its
-        ///         parameters one by one, and every caller is untouched. This record is built from them in the
-        ///         prologue, purely so a pass can be lifted out without acquiring twenty parameters. Collapsing the
-        ///         signature itself is a separate change with a much wider blast radius; see
+        ///         This is NOT <c>ResolveMembers</c>' own signature refactored -- that method still takes the rest of its
+        ///         parameters one by one. This record is built from them in the
+        ///         prologue, purely so a pass can be lifted out without acquiring twenty parameters. Collapsing what is left
+        ///         of the signature is a separate change with a much wider blast radius; see
         ///         <c>Issues/round27/SEAM-STAGE.md</c>.
         ///     </para>
         /// </remarks>
@@ -77,7 +78,7 @@ namespace DwarfMapper.Generator.Pipeline
             HashSet<string>? ConsumedCtorParams,
             HashSet<string>? RequiredMustInitialize,
             NestedMappingRegistry NestedRegistry,
-            // Never null: ResolveMembers settles "no list" as "an empty list" before this is built.
+            // Never null: a pair that has none has an empty list.
             IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)>
                 MapValues,
             IReadOnlyList<(string Name, ITypeSymbol ReturnType)> ValueProviders,

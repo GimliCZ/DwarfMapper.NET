@@ -234,11 +234,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Returns the pair-scoped explicit renames and NullSubstitute/When extras for the <c>(src → tgt)</c> pair,
-        ///     marking each matching attribute as consumed (for the DWARF056 "matched nothing" check). Round 29 T0.2
-        ///     fix-round-2: callers that only need to ASK whether a pair-scoped rename applies — without deciding
-        ///     resolution, and so without owning the right to mark it consumed — use the non-mutating
-        ///     <see cref="AnyPairProp" /> instead, which shares this method's <see cref="IsPairPropMatch" /> rule.
+        ///     Returns the pair-scoped explicit renames and NullSubstitute/When extras for the <c>(src → tgt)</c> pair. Who maps
+        ///     by them marks them as followed (<see cref="MarkFollowed" />); to read them does not.
         /// </summary>
         private static (List<(string Source, string Target, string? Use, bool AllowNull)> Explicit,
             List<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras)
@@ -253,7 +250,6 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                p.Consumed = true;
                 ex.Add((p.SrcMember, p.TgtMember, p.Use, p.AllowNull));
                 if (p.HasNullSub || p.When is not null || p.KeepDefault)
                 {
@@ -265,12 +261,10 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when some pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c> —
-        ///     the QUERY form of <see cref="MatchPairProps" />, sharing its <see cref="IsPairPropMatch" /> rule
-        ///     but never marking <c>Consumed</c>. For a caller deciding whether to REFUSE a fast path because a
-        ///     directive customizes the pair (round 29 T0.2 fix-round-2): marking it consumed there would be
-        ///     wrong when nothing else ever applies it — that pair-scoped attribute would then silently vanish
-        ///     from the DWARF056 "matched no pair" sweep instead of correctly flagging a directive nothing reads.
+        ///     True when some pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>, by the rule of
+        ///     <see cref="MatchPairProps" />. For a caller deciding whether to REFUSE a fast path because a directive customizes
+        ///     the pair (round 29 T0.2 fix-round-2). It follows nothing, and must not say so: a directive that nothing else
+        ///     applies would vanish from the DWARF056 "matched no pair" sweep instead of being flagged.
         /// </summary>
         private static bool AnyPairProp(List<PairProp> all, ITypeSymbol src, ITypeSymbol tgt)
         {
@@ -289,14 +283,13 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var ig in all)
                 if (IsPairTargetMatch(ig.Target, tgt))
                 {
-                    ig.Consumed = true;
                     set.Add(ig.Member);
                 }
 
             return set;
         }
 
-        /// <summary>Non-mutating query form of <see cref="MatchPairIgnores" /> — see <see cref="AnyPairProp" />'s remarks.</summary>
+        /// <summary>Whether <see cref="MatchPairIgnores" /> would find one — see <see cref="AnyPairProp" />.</summary>
         private static bool AnyPairIgnore(List<PairIgnore> all, ITypeSymbol tgt)
         {
             foreach (var ig in all)
@@ -354,14 +347,13 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var v in all)
                 if (IsPairTargetMatch(v.Target, tgt))
                 {
-                    v.Consumed = true;
                     result.Add((v.Member, v.IsConstant, v.Value, v.Use, v.ConstLiteral));
                 }
 
             return result;
         }
 
-        /// <summary>Non-mutating query form of <see cref="MatchPairValues" /> — see <see cref="AnyPairProp" />'s remarks.</summary>
+        /// <summary>Whether <see cref="MatchPairValues" /> would find one — see <see cref="AnyPairProp" />.</summary>
         private static bool AnyPairValue(List<PairValue> all, ITypeSymbol tgt)
         {
             foreach (var v in all)
@@ -372,6 +364,242 @@ namespace DwarfMapper.Generator.Pipeline
 
             return false;
         }
+
+        /// <summary>
+        ///     What the mapper says about <paramref name="source" /> → <paramref name="target" />, for the map of the pair that
+        ///     follows <paramref name="method" />: what that method says, then what the class says of the pair where the method is
+        ///     silent about a member, and the class's own <c>[MapIgnore]</c>s when it declares the pair.
+        /// </summary>
+        /// <param name="decls">What the class declares.</param>
+        /// <param name="method">The method, or <see langword="null" /> for a pair none is declared for.</param>
+        /// <param name="inherited">The renames that a <c>[ReverseMap]</c> brings to the method.</param>
+        /// <param name="source">The pair's source.</param>
+        /// <param name="target">The pair's destination.</param>
+        /// <param name="allowNonPublic">Whether a directive can name a member that is not public.</param>
+        /// <remarks>
+        ///     Every kind of map asks here. Each collected these by itself, and a directive that one of them did not read was lost
+        ///     there without a word (round 37, item D).
+        /// </remarks>
+        private static PairDirectives DirectivesOf(
+            MapperDeclarations decls,
+            IMethodSymbol? method,
+            List<(string Source, string Target, string? Use, bool AllowNull)> inherited,
+            ITypeSymbol source,
+            ITypeSymbol target,
+            bool allowNonPublic)
+        {
+            MarkFollowed(decls, source, target);
+            return WithThoseOfTheClass(decls, method is null ? null : DirectivesOn(method, inherited), source, target, allowNonPublic);
+        }
+
+        /// <summary>
+        ///     Marks what the class says of the pair as followed. What nothing follows is reported as matching no pair (DWARF056).
+        /// </summary>
+        /// <remarks>
+        ///     Apart from reading it, since not everything that reads follows: a node of a flattened graph leaves out what is
+        ///     ignored for its pair (<see cref="MarkIgnoresFollowed" />), and takes nothing else of what is said of it.
+        /// </remarks>
+        private static void MarkFollowed(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            foreach (var p in decls.PairProps)
+                p.Consumed |= IsPairPropMatch(p, source, target);
+            foreach (var v in decls.PairValues)
+                v.Consumed |= IsPairTargetMatch(v.Target, target);
+            MarkIgnoresFollowed(decls, target);
+        }
+
+        /// <summary>Marks the <c>[MapIgnore&lt;TTarget&gt;]</c>s about <paramref name="target" /> as followed.</summary>
+        private static void MarkIgnoresFollowed(MapperDeclarations decls, ITypeSymbol target)
+        {
+            foreach (var ig in decls.PairIgnores)
+                ig.Consumed |= IsPairTargetMatch(ig.Target, target);
+        }
+
+        /// <summary>
+        ///     The same for an object of the pair inside a query: what a query for the pair says of a member, else what the pair's map says
+        ///     of it, else the class.
+        /// </summary>
+        /// <param name="decls">What the class declares.</param>
+        /// <param name="query">A query for the pair, or <see langword="null" /> when the mapper has none.</param>
+        /// <param name="map">The pair's map, or <see langword="null" /> when none is declared.</param>
+        /// <param name="source">The pair's source.</param>
+        /// <param name="target">The pair's destination.</param>
+        /// <param name="allowNonPublic">Whether a directive can name a member that is not public.</param>
+        /// <remarks>
+        ///     Member by member. What a query cannot do is refused, and the way out is to say on a query for the pair what holds in one.
+        ///     Were that said in place of everything the map says, a directive about one member would fill another that the map leaves out.
+        /// </remarks>
+        private static PairDirectives DirectivesInAQuery(
+            MapperDeclarations decls,
+            IMethodSymbol? query,
+            IMethodSymbol? map,
+            ITypeSymbol source,
+            ITypeSymbol target,
+            bool allowNonPublic)
+        {
+            var own = map is null ? null : DirectivesOn(map, InheritedBy(decls, map, source, target));
+            if (query is not null)
+            {
+                var first = DirectivesOn(query, []);
+                own = own is null
+                    ? first
+                    : Over(first, own, LeftBy(first, MemberNamedIn(target, decls.Own.Compilation, allowNonPublic))) with
+                    {
+                        // For a member that both could give, the object the first one flattens is asked, and the other is no second candidate.
+                        FlattenRoots = first.FlattenRoots.Count > 0 ? first.FlattenRoots : own.FlattenRoots,
+                        Inherited = own.Inherited
+                    };
+            }
+
+            MarkFollowed(decls, source, target);
+            return WithThoseOfTheClass(decls, own, source, target, allowNonPublic);
+        }
+
+        /// <summary>
+        ///     What <paramref name="upper" /> says, and what <paramref name="lower" /> says of the members that are left to it. A guard and a
+        ///     substitute go with the directive they stand in.
+        /// </summary>
+        private static PairDirectives Over(PairDirectives upper, PairDirectives lower, Func<string, bool> isLeft)
+        {
+            return upper with
+            {
+                Named = [.. upper.Named, .. lower.Named.Where(map => isLeft(map.Target))],
+                Extras = [.. upper.Extras, .. lower.Extras.Where(extra => isLeft(extra.Target))],
+                Ignored = new HashSet<string>(upper.Ignored.Concat(lower.Ignored.Where(isLeft)), IgnoreNameComparer),
+                Values = [.. upper.Values, .. lower.Values.Where(value => isLeft(value.Target))],
+                IgnoredSources = new HashSet<string>(upper.IgnoredSources.Concat(lower.IgnoredSources), StringComparer.Ordinal)
+            };
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="said" /> leaves to others the member that a directive names: it says nothing of it, whatever the directive,
+        ///     and nothing of the object that a path leads into. To speak of one thing inside an object is not to speak of another, nor of the
+        ///     whole.
+        /// </summary>
+        private static Func<string, bool> LeftBy(PairDirectives said, Func<string, string> memberNamed)
+        {
+            var spokenOf = new Lazy<HashSet<string>>(() => new HashSet<string>(said.Named.Select(map => map.Target)
+                .Concat(said.Values.Select(value => value.Target))
+                .Concat(said.Ignored)
+                .Select(memberNamed), StringComparer.Ordinal));
+            return target => !spokenOf.Value.Contains(target) && !spokenOf.Value.Contains(memberNamed(target.Split('.')[0]));
+        }
+
+        /// <summary>
+        ///     The member that a directive's name is for: the one of <paramref name="target" /> that is spelled so, or else the one that a
+        ///     constructor's parameter of that name sets. A name that is neither stays as it is written.
+        /// </summary>
+        private static Func<string, string> MemberNamedIn(ITypeSymbol target, Compilation compilation, bool allowNonPublic)
+        {
+            var members = new Lazy<Dictionary<string, ISymbol>>(() =>
+                IgnorableMembers(target, compilation, allowNonPublic, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)));
+            return name => members.Value.ContainsKey(name) || target is not INamedTypeSymbol { InstanceConstructors: var constructors } || !constructors.Any(ctor => ctor.Parameters.Any(p => p.Name == name))
+                ? name
+                : members.Value.Keys.FirstOrDefault(member => StringComparer.OrdinalIgnoreCase.Equals(member, name)) ?? name;
+        }
+
+        /// <summary>
+        ///     What is <paramref name="said" /> of a pair, for an update of it. A directive of the class is for every map of the pair, so it
+        ///     can name the parameter of a constructor. An update calls none, and there it is for the member that the parameter sets.
+        /// </summary>
+        /// <param name="said">What is said of the pair.</param>
+        /// <param name="own">The names that stand on the update itself. A parameter's is that of no member there.</param>
+        /// <param name="memberNamed">The member that a name is for (<see cref="MemberNamedIn" />).</param>
+        private static PairDirectives ForAnUpdate(PairDirectives said, HashSet<string> own, Func<string, string> memberNamed)
+        {
+            string Member(string name) => own.Contains(name) ? name : memberNamed(name);
+            return said with
+            {
+                Named = [.. said.Named.Select(map => map with { Target = Member(map.Target) })],
+                Extras = [.. said.Extras.Select(extra => extra with { Target = Member(extra.Target) })],
+                Values = [.. said.Values.Select(value => value with { Target = Member(value.Target) })]
+            };
+        }
+
+        /// <summary>The renames that a <c>[ReverseMap]</c> brings to a declared map. What these have to report is reported at the method.</summary>
+        private static List<(string Source, string Target, string? Use, bool AllowNull)> InheritedBy(MapperDeclarations decls, IMethodSymbol map, ITypeSymbol source, ITypeSymbol target)
+        {
+            return CollectReverseRenames(decls.ClassSymbol, map, source, target, new List<DiagnosticInfo>(), null);
+        }
+
+        /// <summary>What stands on a method, and the renames it has <paramref name="inherited" />.</summary>
+        private static PairDirectives DirectivesOn(IMethodSymbol method, List<(string Source, string Target, string? Use, bool AllowNull)> inherited)
+        {
+            return new PairDirectives(ReadExplicitMaps(method),
+                ReadMapPropertyExtras(method),
+                ReadStringFormats(method),
+                new HashSet<string>(ReadIgnores(method), IgnoreNameComparer),
+                ReadMapValues(method),
+                ReadFlattenRoots(method),
+                ReadReinterpretMembers(method),
+                ReadShareMembers(method),
+                ReadDenseEnumKeys(method),
+                new HashSet<string>(ReadIgnoreSources(method), StringComparer.Ordinal),
+                inherited);
+        }
+
+        /// <summary>
+        ///     What the methods of a pair say (<paramref name="own" />, <see langword="null" /> when it has none), what the class says of
+        ///     the pair where they are silent about a member, and the renames they inherit where the class is as well.
+        /// </summary>
+        /// <remarks>
+        ///     An ignore of the class holds for every map, so a method that maps the member all the same is refused where the directive is
+        ///     followed. Nothing else would say that the class is not.
+        /// </remarks>
+        private static PairDirectives WithThoseOfTheClass(MapperDeclarations decls, PairDirectives? own, ITypeSymbol source, ITypeSymbol target, bool allowNonPublic)
+        {
+            var (pairNamed, pairExtras) = MatchPairProps(decls.PairProps, source, target);
+            var ignored = MatchPairIgnores(decls.PairIgnores, target);
+            if (ClassIgnoresSpeakOf(decls, source, target))
+            {
+                ignored.UnionWith(decls.ClassIgnores);
+            }
+
+            var ofTheClass = new PairDirectives(pairNamed, pairExtras, null, ignored, MatchPairValues(decls.PairValues, target), [], [], [], [],
+                new HashSet<string>(decls.ClassIgnoreSources, StringComparer.Ordinal), []);
+            if (own is null)
+            {
+                return ofTheClass;
+            }
+
+            var memberNamed = MemberNamedIn(target, decls.Own.Compilation, allowNonPublic);
+            var said = Over(own, ofTheClass, LeftBy(own, memberNamed));
+            said.Ignored.UnionWith(ignored);
+
+            var isLeft = LeftBy(said, memberNamed);
+            return said with { Named = [.. said.Named, .. own.Inherited.Where(map => isLeft(map.Target))] };
+        }
+
+        /// <summary>What the mapper says about one pair of types, for one map of it (<see cref="DirectivesOf" />).</summary>
+        /// <param name="Named">The <c>[MapProperty]</c> directives.</param>
+        /// <param name="Extras">What they say about a null and a guard, by the name each gives its target.</param>
+        /// <param name="Formats">Their <c>StringFormat</c>s, by the same name; <see langword="null" /> where no method or member could state one.</param>
+        /// <param name="Ignored">The destination's members that are left out.</param>
+        /// <param name="Values">The <c>[MapValue]</c> directives.</param>
+        /// <param name="FlattenRoots">The source members a <c>[Flatten]</c> names.</param>
+        /// <param name="Reinterpreted">The members a <c>[Reinterpret]</c> names.</param>
+        /// <param name="Shared">The members a <c>[MapShare]</c> names.</param>
+        /// <param name="Dense">The members a <c>[MapDenseEnumKeys]</c> names, each with the offset it states.</param>
+        /// <param name="IgnoredSources">
+        ///     The source members a <c>[MapIgnoreSource]</c> disowns. One rule reads them: DWARF064, whose message offers that
+        ///     attribute as the way to say that a value shadows a source member on purpose.
+        /// </param>
+        /// <param name="Inherited">
+        ///     The renames that a <c>[ReverseMap]</c> brings to the method. Those for a member that nothing speaks of are among
+        ///     <paramref name="Named" /> once everything that is said is put together (<see cref="WithThoseOfTheClass" />).
+        /// </param>
+        private sealed record PairDirectives(
+            List<(string Source, string Target, string? Use, bool AllowNull)> Named,
+            List<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras,
+            Dictionary<string, string>? Formats,
+            HashSet<string> Ignored,
+            List<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> Values,
+            List<string> FlattenRoots,
+            List<string> Reinterpreted,
+            List<string> Shared,
+            List<(string Member, int Offset)> Dense,
+            HashSet<string> IgnoredSources,
+            List<(string Source, string Target, string? Use, bool AllowNull)> Inherited);
 
         // ── Pair-scoped member config: [MapProperty<S,T>] / [MapIgnore<T>] declared on the class ──────────────
         // These give a [GenerateMap] pair (or an auto-synthesized nested pair) member config without a partial

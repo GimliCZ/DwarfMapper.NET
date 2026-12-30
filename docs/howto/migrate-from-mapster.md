@@ -126,7 +126,7 @@ Mapster's global `TypeAdapterConfig.GlobalSettings` knobs map to class-level `[D
 
 ## Known divergences & non-goals (Mapster-specific)
 
-- **`.IgnoreNullValues(true)`** → **`[DwarfMapper(SkipNullSourceMembers = true)]`** — a null source member never overwrites the destination (emits `if (src.X is not null) dest.X = …`). Not `[MapIgnore]`, which would drop the member *unconditionally*. (Non-nullable value-type sources and `required`/`init` members are always assigned.)
+- **`.IgnoreNullValues(true)`** → **`[DwarfMapper(SkipNullSourceMembers = true)]`** — a null source member never overwrites the destination (emits `if (src.X is not null) dest.X = …`). Not `[MapIgnore]`, which would drop the member *unconditionally*. (Non-nullable value-type sources, except an `ImmutableArray<T>` nobody has set, and `required`/`init` members are always assigned.)
 - **`.ConstructUsing`** → **`[MapConstructor<S, D>(nameof(Factory))]`** (a `D Factory(S)` on the mapper — the compile-time equivalent); the generator otherwise selects/emits the constructor itself.
 - **Runtime polymorphism** — Mapster maps each element by its *actual runtime subtype* (`Dog` → `DogDto`'s extra members). DwarfMapper maps the *statically-declared* type unless you declare each arm with `[MapDerivedType<Derived, DerivedDto>]` on the base-type method; **without it, only base-type members are mapped and derived-only data is dropped**. DwarfMapper reports it:
 `DWARF071` (Info, in the IDE) for a source member declared as a class that something in your compilation derives

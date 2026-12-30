@@ -71,7 +71,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // non-nullable nestedRegistry after it could no longer carry a default. What remains is the converters
             // and the constructor-argument resolver.
             "CollectionConverter.cs::Synthesize::isPreserve",
-            "CollectionConverter.cs::TryResolve::nullAsNull",
             "DictionaryConverter.cs::Synthesize::isPreserve",
             "DictionaryConverter.cs::Synthesize::nullAsNull",
             "MapperExtractor.Members.cs::ResolveMembers::requiredMembersAlreadySatisfied"
@@ -126,7 +125,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// </summary>
         private static readonly HashSet<string> ParameterAllowance = new(StringComparer.Ordinal)
         {
-            // 48 rows. Round 31 T08 deleted ResolveFlattenGraphDirectives (17 -> 5: its caller now builds the
+            // 44 rows. Round 31 T08 deleted ResolveFlattenGraphDirectives (17 -> 5: its caller now builds the
             // FlattenGraphRequest) and lowered the three recursive projection resolvers (15/13/13 -> 9/7/7) by moving
             // their seven pass-through parameters into ProjectionRequest; ResolveMembers (29 -> 26) and ResolveProjectionMembers (15 -> 13)
             // now take ResolutionSettings in place of the compilation, the enum and null policies and MapperOptions; the
@@ -137,18 +136,18 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // TryResolveConversion (17 -> 16) lost the parameter for them, which was optional and left out at four sites.
             // Round 37 (C-29): a converter travels as one ConverterCall in place of its name and three bools, which took two
             // rows off the list and 20 parameters off the five that stay.
-            "MapperExtractor.Members.cs::ResolveMembers = 25",
+            // Round 37 (item D): what the mapper says of a pair travels as one PairDirectives. ResolveMembers (25 -> 16) and
+            // ResolveProjectionMembers (13 -> 7) take it, and the matcher of an object inside a query is the second of the two.
+            // ProjectionRequest then took the place of the object as well, which paid off four of the five projection resolvers.
+            "MapperExtractor.Members.cs::ResolveMembers = 16",
             "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
             "MapperExtractor.Members.cs::ResolveConstructorArguments = 11",
             "DictionaryConverter.cs::Synthesize = 12",
             "DictionaryConverter.cs::SynthesizeInPlace = 12",
-            "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",
-            "MapperExtractor.Projection.cs::ResolveProjectionMembers = 13",
-            "CollectionConverter.cs::EmitBody = 14",
+            "CollectionConverter.cs::EmitBody = 13",
             "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 11",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",
-            "MapperExtractor.Projection.cs::ResolveProjectionNestedObjectExpr = 7",
             "CollectionConverter.cs::Synthesize = 8",
             "CollectionConverter.cs::ElementExpr = 7",
             "CollectionConverter.cs::SynthesizeInPlace = 8",
@@ -174,7 +173,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "DictionaryConverter.cs::TryResolve = 7",
             "EnumConverter.cs::TryCreate = 7",
             "MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph = 7",
-            "MapperExtractor.Flatten.cs::CollectReverseRenames = 7",
             "MapperExtractor.Flatten.cs::FlatLeafResultNeedsBang = 7",
             "MapperExtractor.Flatten.cs::TryResolveSourcePath = 7",
             "MapperExtractor.Hetero.Arms.cs::ResolveDerivedTypeArms = 7",
@@ -182,7 +180,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Phases.cs::TryHandleAsyncStreamMap = 7",
             "MapperExtractor.Phases.cs::TryHandleSpanMap = 7",
             "MapperExtractor.Phases.cs::TryHandleUpdateIntoMap = 7",
-            "MapperExtractor.Projection.cs::ChooseProjectionConstructor = 7",
             "MapperExtractor.cs::ReportUnconsumed = 7",
             "MemberFacts.cs::TryResolvePath = 7"
         };

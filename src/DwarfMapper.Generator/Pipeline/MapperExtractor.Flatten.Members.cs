@@ -1,12 +1,209 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using DwarfMapper.Generator.Core;
+using DwarfMapper.Generator.Diagnostics;
+using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Pipeline
 {
     internal static partial class MapperExtractor
     {
+        /// <summary>One kind of node that a walk meets, and the helper that makes its DTO (<see cref="WriteFlatNode" />).</summary>
+        /// <param name="Helper">The helper's name.</param>
+        /// <param name="Source">The node's type.</param>
+        /// <param name="Target">The DTO's type.</param>
+        /// <param name="TakesNull">Whether the helper's parameter may be null, as it may where no <c>[MapDerivedType]</c> arm chooses the helper.</param>
+        /// <param name="Leaves">The node's members that hold values.</param>
+        /// <param name="Edges">The names of those that lead to other nodes.</param>
+        private sealed record FlatNode(string Helper, ITypeSymbol Source, ITypeSymbol Target, bool TakesNull, List<(string Name, ITypeSymbol Type)> Leaves, IEnumerable<string> Edges);
+
+        /// <summary>
+        ///     Writes the helper that makes one node, unless another walk has: each value that the DTO has a member for, converted, and
+        ///     <see langword="null" /> for what leads to other nodes, which is what <c>[FlattenGraph]</c> gives up. A member that is
+        ///     left out is neither: the DTO keeps what it starts out with. The walk goes on through it all the same.
+        /// </summary>
+        /// <remarks>
+        ///     For a walk over one type and for each <c>[MapDerivedType]</c> arm. Each had a writer of its own until round 37, and what was
+        ///     put right in one of them stayed wrong in the other (ISSUE-001).
+        /// </remarks>
+        private static void WriteFlatNode(FlattenGraphRequest req, FlattenGraphAccumulators acc, FlatNode node)
+        {
+            // Asked first: the helper can be there from a walk that stands on a map of the pair, and has no other to follow.
+            var members = WritableMembers(node.Target, req.Compilation, req.Policy.AllowNonPublic).ToList();
+            var leftOut = LeftOutOfTheNode(req, acc.Diagnostics, node, members);
+            if (acc.Synthesized.ContainsKey(node.Helper))
+            {
+                return;
+            }
+
+            var writable = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
+            foreach (var m in members)
+                if (!leftOut.Contains(m.Name))
+                {
+                    writable[m.Name] = m.Type;
+                }
+                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) && !IsMadeWithItsRequiredMembers(named, req.Compilation))
+                {
+                    acc.Diagnostics.Add(IgnoredRequired(m.Name, false, req.Location));
+                }
+
+            var dto = TypeNames.Identity(node.Target);
+            var sb = new StringBuilder();
+            sb.Append("    private ").Append(dto).Append(' ').Append(node.Helper).Append('(').Append(TypeNames.Identity(node.Source))
+                .AppendLine(node.TakesNull ? "? n)" : " n)");
+            sb.AppendLine("    {");
+            if (node.TakesNull)
+            {
+                // A struct node DTO cannot be null, and DWARF034 accepts one. The traversal only ever passes a
+                // dequeued non-null node, so the guard's answer is never observed — it only has to compile.
+                sb.AppendLine(node.Target.IsValueType
+                    ? "        if (n is null) return default;"
+                    : "        if (n is null) return null!;");
+            }
+
+            sb.Append("        return new ").Append(dto).AppendLine();
+            sb.AppendLine("        {");
+
+            foreach (var leaf in node.Leaves)
+            {
+                if (!writable.TryGetValue(leaf.Name, out var dtoMemberType))
+                {
+                    continue;
+                }
+
+                // Into helpers of its own: those of a leaf that is left out after all must not be registered, since Preserve could mark
+                // them recursion-capable later, with three parameters (MF-D). What there is to say of the leaf is said either way: why it
+                // cannot be converted, or what its conversion loses (round 31).
+                var leafHelpers = new Dictionary<string, SynthesizedMethod>(StringComparer.Ordinal);
+                if (!TryResolveConversion(req.LeafSettings,
+                        leaf.Type,
+                        dtoMemberType,
+                        null,
+                        req.Decls.AllMethods,
+                        req.Decls.MapperMethods,
+                        leafHelpers,
+                        req.Location,
+                        leaf.Name,
+                        acc.Diagnostics,
+                        out var leafConv,
+                        out var leafNull,
+                        out _,
+                        out var leafParameter,
+                        req.NestedRegistry) ||
+                    FlatLeafBlockedUnderPreserve(req, acc, node.Target, leaf, leafConv))
+                {
+                    continue;
+                }
+
+                req.NestedRegistry.RecordFlattenLeafCall(node.Helper, leaf.Name, leafConv, leafParameter?.TypeFqn);
+                foreach (var helper in leafHelpers)
+                    if (!acc.Synthesized.ContainsKey(helper.Key))
+                    {
+                        acc.Synthesized[helper.Key] = helper.Value;
+                    }
+
+                var converter = (leafConv, leafParameter);
+                var needsBang = FlatLeafNeedsBang(converter, leaf.Type, dtoMemberType, req.Decls.MapperMethods, req.Decls.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                var resultNeedsBang = FlatLeafResultNeedsBang(converter, dtoMemberType, req.Decls.MapperMethods, req.Decls.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                sb.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
+                AppendFlatNodeMemberExpr(sb,
+                    leaf.Name,
+                    ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
+                    leafNull,
+                    LiftTarget(dtoMemberType),
+                    needsBang);
+                sb.AppendLine(",");
+            }
+
+            foreach (var edge in node.Edges)
+                if (writable.ContainsKey(edge))
+                {
+                    sb.Append("            ").Append(Identifiers.Escape(edge)).AppendLine(" = null,");
+                }
+
+            sb.AppendLine("        };");
+            sb.AppendLine("    }");
+            acc.Synthesized[node.Helper] = new SynthesizedMethod(node.Helper, sb.ToString());
+        }
+
+        /// <summary>
+        ///     The members a node of a flattened graph leaves out, by name: those that an object of its pair leaves out anywhere else,
+        ///     by what the pair's map and the class say, and by <c>IgnoreObsoleteMembers</c>.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         Nothing else that is said of the pair reaches a node, so nothing else is marked as followed: a <c>[MapProperty]</c> or a
+        ///         <c>[MapValue]</c> that only a node could follow stays reported.
+        ///     </para>
+        ///     <para>
+        ///         A walk that stands on a map of the pair goes by that map. For any other the pair can have two, and where one gives a value
+        ///         that the other leaves out, a node cannot follow both (DWARF034). What leads to other nodes neither of them gives to a
+        ///         node, so there one ignore is enough.
+        ///     </para>
+        /// </remarks>
+        private static HashSet<string> LeftOutOfTheNode(FlattenGraphRequest req, List<DiagnosticInfo> diagnostics, FlatNode node, List<(string Name, ITypeSymbol Type)> members)
+        {
+            MarkIgnoresFollowed(req.Decls, node.Target);
+            var maps = (SymbolEqualityComparer.Default.Equals(req.SourceType, node.Source) && SymbolEqualityComparer.Default.Equals(req.TargetType, node.Target) &&
+                        DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target) is { } itself
+                    ? [itself]
+                    : DeclaredMapsFor(req.Decls, node.Source, node.Target))
+                .Select(map => (map.Name, LeavesOut: LeftOutBy(req, map, node)))
+                .ToList();
+            if (maps.Count == 0)
+            {
+                return LeftOutBy(req, null, node);
+            }
+
+            var start = diagnostics.Count;
+            foreach (var (name, _) in node.Leaves.Where(leaf => members.Exists(member => member.Name == leaf.Name)))
+                if (maps.Find(map => map.LeavesOut.Contains(name)).Name is { } without && maps.Find(map => !map.LeavesOut.Contains(name)).Name is { } with)
+                {
+                    var (source, target) = (Written(node.Source), Written(node.Target));
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
+                        req.Location,
+                        $"[FlattenGraph] makes a '{target}' of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
+                        $"let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<{target}>(\"{name}\")] if its nodes are to leave it out"));
+                }
+
+            DiagnosticInfo.DropRepeats(diagnostics, start);
+            return new HashSet<string>(maps.SelectMany(map => map.LeavesOut), IgnoreNameComparer);
+
+            static string Written(ITypeSymbol type) => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        }
+
+        /// <summary>The members that <paramref name="map" /> leaves out, or the class for a pair that has no map (<see langword="null" />).</summary>
+        private static HashSet<string> LeftOutBy(FlattenGraphRequest req, IMethodSymbol? map, FlatNode node)
+        {
+            var said = WithThoseOfTheClass(req.Decls,
+                map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, node.Source, node.Target)),
+                node.Source,
+                node.Target,
+                req.Policy.AllowNonPublic);
+            said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
+            return said.Ignored;
+        }
+
+        /// <summary>
+        ///     Whether the constructor that <c>new T { … }</c> calls says that it sets the <c>required</c> members of
+        ///     <paramref name="type" />. C# calls the one without parameters. Where there is none that it could call from here, it calls
+        ///     one that has a default for each, and after that one that takes any number of values (<c>params</c>).
+        /// </summary>
+        private static bool IsMadeWithItsRequiredMembers(INamedTypeSymbol type, Compilation compilation)
+        {
+            return type.InstanceConstructors
+                .Where(ctor => ctor.Parameters.All(p => p.IsOptional || p.IsParams) && compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
+                .OrderBy(ctor => ctor.Parameters.Any(p => p.IsParams))
+                .ThenBy(ctor => ctor.Parameters.Length)
+                .Take(1)
+                .Any(CtorSetsRequiredMembers);
+        }
+
         /// <summary>
         ///     Splits a node type's readable members into EDGES -- the ones that walk further into the graph --
         ///     and LEAVES, the scalar values copied straight across.

@@ -18,9 +18,9 @@ namespace DwarfMapper
     /// </code>
     ///     <para>
     ///         The linkage applies <b>wherever</b> the <c>(TSource → TTarget)</c> pair is mapped — a top-level
-    ///         <c>[GenerateMap]</c> pair <b>or</b> an auto-synthesized nested/collection-element pair — unless a declared
-    ///         <c>partial</c> method for that pair overrides it. A pair-scoped attribute that matches no mapped pair is
-    ///         <c>DWARF056</c>.
+    ///         <c>[GenerateMap]</c> pair, an auto-synthesized nested/collection-element pair, an update-into of the pair,
+    ///         <b>or</b> a query over it — unless a declared <c>partial</c> method for that pair overrides it. A pair-scoped
+    ///         attribute that matches no mapped pair is <c>DWARF056</c>.
     ///     </para>
     /// </summary>
     /// <typeparam name="TSource">The source type of the pair this linkage configures.</typeparam>
@@ -83,8 +83,10 @@ namespace DwarfMapper
     ///     Ignores a destination member of <typeparamref name="TTarget" /> <b>from the class</b>, for any pair that maps
     ///     to <typeparamref name="TTarget" /> — the pair-scoped counterpart of the method-level
     ///     <see cref="MapIgnoreAttribute" />. Use it to suppress the completeness error (<c>DWARF001</c>) for a member
-    ///     of a <c>[GenerateMap]</c> or nested pair without writing a <c>partial</c> method. A pair-scoped attribute
-    ///     that matches no mapped pair is <c>DWARF056</c>.
+    ///     of a <c>[GenerateMap]</c> or nested pair without writing a <c>partial</c> method. A node of a
+    ///     <c>[FlattenGraph]</c> follows it too. A pair-scoped attribute that matches no mapped pair is <c>DWARF056</c>.
+    ///     It is for every source, also where an update-into or a query could take the member from its own. For the maps of
+    ///     one source alone, put <c>[MapIgnore]</c> on the <c>partial</c> method that maps it.
     /// </summary>
     /// <typeparam name="TTarget">The destination type whose member is ignored.</typeparam>
     [DwarfSurface(SurfaceCategory.ConsumerDirective)]

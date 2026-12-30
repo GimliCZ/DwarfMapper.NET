@@ -76,7 +76,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
                            """);
 
             var message = SingleMessage(src, "DWARF028");
-            Assert.Contains("'start'", message, StringComparison.Ordinal);
+            Assert.Contains("'I.start'", message, StringComparison.Ordinal);
             Assert.Contains("string parse/format", message, StringComparison.Ordinal);
         }
 

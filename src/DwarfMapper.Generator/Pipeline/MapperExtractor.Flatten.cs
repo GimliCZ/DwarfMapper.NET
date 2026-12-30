@@ -170,7 +170,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     the leaf must be a writable member of that type. On success appends a <see cref="MemberMap" /> whose
         ///     <see cref="MemberMap.UnflattenIntermediateFqn" /> drives post-construction instantiation, and marks
         ///     the root handled (suppressing DWARF001 and blocking auto-match). Emits DWARF045 (invalid path /
-        ///     non-constructible intermediate / deeper-than-one-level) or DWARF046 (root already mapped directly).
+        ///     non-constructible intermediate / deeper-than-one-level) or DWARF046 (root already mapped directly). A root that
+        ///     is mapped after the path is judged there (<see cref="PathIntoTheSource" />).
         /// </summary>
         private static void ResolveUnflattenTarget(
             ITypeSymbol sourceType,
@@ -328,6 +329,18 @@ namespace DwarfMapper.Generator.Pipeline
                 handledTargets.Add(rootName);
                 unflattenRoots.Add(rootName);
             }
+        }
+
+        /// <summary>
+        ///     A path into a member that is assigned the source's own object (DWARF046): what the path writes would be written into the
+        ///     source. Into an object that the map makes for the member it is followed.
+        /// </summary>
+        private static DiagnosticInfo PathIntoTheSource(string path, string member, LocationInfo? location)
+        {
+            return new DiagnosticInfo(DiagnosticDescriptors.UnflattenConflict,
+                location,
+                $"unflatten target '{path}' would write into the source, whose own object is assigned to '{member}'; keep one of the two, " +
+                $"or give '{member}' an object of its own with a converter (Use)");
         }
 
         /// <summary>
@@ -510,15 +523,14 @@ namespace DwarfMapper.Generator.Pipeline
         ///     (forward source == this target, forward target == this source), returns the inverted simple renames
         ///     (<c>A→B</c> ⇒ <c>B→A</c>) to inherit. Forward renames that cannot be auto-inverted — a <c>Use=</c>
         ///     converter, a dotted path, or a <c>NullSubstitute</c>/<c>When</c> — are reported as DWARF051 and
-        ///     skipped (declare those reverse renames explicitly). A rename whose inverse target the inverse method
-        ///     already maps itself is also skipped (the explicit one wins).
+        ///     skipped (declare those reverse renames explicitly). Which of them the method follows is settled with everything else that is
+        ///     said of its pair (<see cref="WithThoseOfTheClass" />).
         /// </summary>
         private static List<(string Source, string Target, string? Use, bool AllowNull)> CollectReverseRenames(
             INamedTypeSymbol classSymbol,
             IMethodSymbol method,
             ITypeSymbol sourceType,
             ITypeSymbol targetType,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> ownExplicit,
             List<DiagnosticInfo> diagnostics,
             LocationInfo? location)
         {
@@ -543,7 +555,6 @@ namespace DwarfMapper.Generator.Pipeline
                 return added;
             }
 
-            var ownTargets = new HashSet<string>(ownExplicit.Select(e => e.Target), StringComparer.Ordinal);
             var fwdExtraTargets =
                 new HashSet<string>(ReadMapPropertyExtras(forward).Select(e => e.Target), StringComparer.Ordinal);
             foreach (var (a, b, use, _) in ReadExplicitMaps(forward))
@@ -559,10 +570,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // AllowNull is never inverted: the forward's statement is about the FORWARD destination accepting
                 // a null, and says nothing about whether the reverse one may - that is the reverse's own decision.
-                if (!ownTargets.Contains(a))
-                {
-                    added.Add((b, a, null, false));
-                }
+                added.Add((b, a, null, false));
             }
 
             return added;
@@ -681,7 +689,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static bool FlatNodeIsAlwaysDefault(ITypeSymbol nodeDtoType, FlattenGraphRequest req)
         {
-            return IsValueLikeDestination(nodeDtoType) || MemberFacts.IsUnwritableStruct(nodeDtoType, req.Compilation, req.AllowNonPublic);
+            return IsValueLikeDestination(nodeDtoType) || MemberFacts.IsUnwritableStruct(nodeDtoType, req.Compilation, req.Policy.AllowNonPublic);
         }
 
         /// <summary>

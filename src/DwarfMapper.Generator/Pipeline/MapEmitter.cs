@@ -544,7 +544,7 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         sb.Append(indent).Append("    if (").Append(method.EmitParameterName).Append('.')
                             .Append(member.EmitSourceName)
-                            .Append(" is not null) __dwarf_target.").Append(member.EmitTargetName).Append(" = ");
+                            .Append(IsThere(member)).Append(") __dwarf_target.").Append(member.EmitTargetName).Append(" = ");
                         nullTested = true;
                     }
                     else
@@ -1556,6 +1556,15 @@ namespace DwarfMapper.Generator.Pipeline
             // UnionEmptyArm.None: no tail - the switch is exhaustive over the union's case types.
         }
 
+        /// <summary>
+        ///     What the null skip asks before it takes a member over. An <c>ImmutableArray&lt;T&gt;</c> nobody has set is as
+        ///     little a value as a null is (<see cref="CollectionConverter.IsNone" />).
+        /// </summary>
+        private static string IsThere(MemberMap member)
+        {
+            return member.SourceGuardsOnDefault ? " is " + CollectionConverter.ArrayThatIsSet : " is not null";
+        }
+
         /// <summary>True when any member is deferred to post-construction (unflatten or When-guarded).</summary>
         private static bool HasDeferredMembers(MapMethodModel method)
         {
@@ -1655,7 +1664,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 sb.Append(indent).Append("if (").Append(paramName).Append('.').Append(member.EmitSourceName)
-                    .Append(" is not null) ").Append(targetVar).Append('.').Append(member.EmitTargetName).Append(" = ");
+                    .Append(IsThere(member)).Append(") ").Append(targetVar).Append('.').Append(member.EmitTargetName).Append(" = ");
                 AppendValueExpression(sb, member, paramName, ctxVarName, depthArg, sourceProvenNonNull: true);
                 sb.AppendLine(";");
             }
@@ -1722,15 +1731,15 @@ namespace DwarfMapper.Generator.Pipeline
             // MemberMap.ShareEmptyFallback for why the guard is not optional and why the two forms differ.
             if (member.ShareEmptyFallback is not null && member.ConverterMethod is null)
             {
-                if (member.ShareGuardsDefault)
+                if (sourceProvenNonNull)
+                {
+                    // Inside the null-skip guard there is a collection, so the fallback could never be taken.
+                    sb.Append(srcAccess);
+                }
+                else if (member.SourceGuardsOnDefault)
                 {
                     sb.Append(srcAccess).Append(".IsDefault ? ").Append(member.ShareEmptyFallback)
                         .Append(" : ").Append(srcAccess);
-                }
-                else if (sourceProvenNonNull)
-                {
-                    // Inside the null-skip guard the reference is not null, so the fallback could never be taken.
-                    sb.Append(srcAccess);
                 }
                 else
                 {

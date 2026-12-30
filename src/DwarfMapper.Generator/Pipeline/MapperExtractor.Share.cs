@@ -16,12 +16,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="EmptyFallback">
         ///     The allocation-free empty value the share's guard falls back to; see
-        ///     <see cref="Model.MemberMap.ShareEmptyFallback" />.
+        ///     <see cref="Model.MemberMap.ShareEmptyFallback" />. Null where there is no guard, because the destination keeps the null.
         /// </param>
         /// <param name="GuardsDefault">
         ///     Whether the guard is written as <c>.IsDefault ? … : …</c> rather than <c>?? …</c>.
         /// </param>
-        private readonly record struct SharePlan(string EmptyFallback, bool GuardsDefault);
+        private readonly record struct SharePlan(string? EmptyFallback, bool GuardsDefault);
 
         /// <summary>
         ///     Settles a value whose directive says how it is copied: as the bytes of an array (<c>[Reinterpret]</c>), into the slots
@@ -106,7 +106,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            copied = member with { ShareEmptyFallback = share.EmptyFallback, ShareGuardsDefault = share.GuardsDefault };
+            copied = member with { ShareEmptyFallback = share.EmptyFallback, SourceGuardsOnDefault = share.GuardsDefault };
             return true;
         }
 
@@ -246,6 +246,11 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
+            // An ImmutableArray<T>? is judged by the array in it (round 37 C-38).
+            var keepsItsNull = IsNullableValue(tgtType, out _);
+            srcType = Unwrapped(srcType);
+            tgtType = Unwrapped(tgtType);
+
             // Not a collection or dictionary member: the resolver already assigns it directly (an identity
             // conversion is implicit, and HasImplicitConversion is consulted before the auto-nest arm), so
             // there is no helper to remove and no guard to write. A [MapShare] here is honoured by the code
@@ -255,7 +260,7 @@ namespace DwarfMapper.Generator.Pipeline
             // [MapShare("Child")] on a same-type MUTABLE class reported "sharing would alias mutable state" —
             // about a member the generator raw-assigns by default, and goes on raw-assigning the moment the
             // attribute is deleted. The refusal was true of nothing: there was no copy to refuse.
-            if (!CollectionConverter.TryResolve(srcType, tgtType, out _, out _, out _, nullAsNull) &&
+            if (!CollectionConverter.TryResolve(srcType, tgtType, out _, out _, out _) &&
                 !DictionaryConverter.TryResolve(srcType, tgtType, out _, out _, out _, out _, out _))
             {
                 return false;
@@ -301,6 +306,12 @@ namespace DwarfMapper.Generator.Pipeline
             if (!forced && verdict != ImmutabilityVerdict.Proven)
             {
                 return false;
+            }
+
+            // Its null is an answer in either mode, and no guard is written to turn it into another.
+            if (keepsItsNull)
+            {
+                return true;
             }
 
             // AsNull hands a null source through to the destination; the share's guard turns it into an empty

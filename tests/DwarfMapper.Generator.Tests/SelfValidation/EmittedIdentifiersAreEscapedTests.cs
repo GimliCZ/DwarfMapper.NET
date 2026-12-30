@@ -79,8 +79,8 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             Path.Combine("Pipeline", "MapperExtractor.Diagnostics.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Flatten.Directive.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Flatten.Hetero.cs"),
+            Path.Combine("Pipeline", "MapperExtractor.Flatten.Members.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Flatten.cs"),
-            Path.Combine("Pipeline", "MapperExtractor.Hetero.Arms.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Hooks.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Members.Phases.cs"),
             Path.Combine("Pipeline", "MapperExtractor.Members.cs"),
@@ -148,12 +148,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 "A STRING LITERAL of the enum member's runtime name, which Enum.ToString produces unescaped. " +
                 "The identifier on the same line IS escaped; escaping the literal too would make the flags " +
                 "parser fail to recognise its own output."),
-
-            ("targetMemberName + \".\" + tgtMember.Name));",
-                "A projection DIAGNOSTIC's path label (DWARF's untranslatable-member message), not an expression."),
-
-            ("targetMemberName + \".\" + tgtMember.Name);",
-                "The same label, passed to the same diagnostic on the sibling branch."),
 
             ("var emitClassName = separateEmit ? classSymbol.Name + \"Mapper\" : classSymbol.Name;",
                 "COMPOSES a new type name for the co-located form. A composed name cannot itself be a keyword, " +

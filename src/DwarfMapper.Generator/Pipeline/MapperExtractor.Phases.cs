@@ -1116,30 +1116,6 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     The source members this mapper disowns for <paramref name="method" /> — class-level
-        ///     <c>[MapIgnoreSource]</c> plus the method's own, by their REAL source spelling. Read by the DWARF064
-        ///     shadow rule, whose message names <c>[MapIgnoreSource]</c> as the way to declare a shadow
-        ///     intentional; until it was threaded through, that remedy was inert. Same construction as the
-        ///     source-coverage set in <c>EmitSourceCoverage</c>, so the two rules agree on what "disowned" means.
-        /// </summary>
-        private static HashSet<string> IgnoredSourcesFor(MapperDeclarations decls, IMethodSymbol method)
-        {
-            var set = new HashSet<string>(decls.ClassIgnoreSources, StringComparer.Ordinal);
-            foreach (var s in ReadIgnoreSources(method))
-                set.Add(s);
-            return set;
-        }
-
-        /// <summary>
-        ///     Class-level <c>[MapIgnoreSource]</c> only — for synthesized pairs, which have no declared method
-        ///     to read a method-level set from.
-        /// </summary>
-        private static HashSet<string> ClassIgnoredSources(MapperDeclarations decls)
-        {
-            return new HashSet<string>(decls.ClassIgnoreSources, StringComparer.Ordinal);
-        }
-
-        /// <summary>
         ///     Everything <c>ExtractCore</c> does for ONE declared method of the mapper — the body of its
         ///     per-method loop, which was 1,386 lines inline.
         /// </summary>
@@ -1611,40 +1587,13 @@ namespace DwarfMapper.Generator.Pipeline
             // (ISSUE-016 audit regression). The [GenerateMap] path already passes its full genExplicit to
             // Select; this makes the declared-method path consistent. The golden fingerprint sorts acc.Diagnostics
             // by Id, so moving CollectReverseRenames' emission earlier cannot move the manifest.
-            var explicitMaps = ReadExplicitMaps(method);
             // [ReverseMap]: inherit the inverted simple renames (A→B becomes B→A). Non-invertible → DWARF051.
-            var reverseAdds = CollectReverseRenames(decls.ClassSymbol,
+            var inherited = CollectReverseRenames(decls.ClassSymbol,
                 method,
                 sourceType,
                 targetType,
-                explicitMaps,
                 acc.Diagnostics,
                 methodLocation);
-            if (reverseAdds.Count > 0)
-            {
-                explicitMaps.AddRange(reverseAdds);
-            }
-
-            // Pair-scoped class-level config ([MapProperty<S,T>]) also applies to a DECLARED partial method for
-            // the same pair; method-level config wins, pair-scoped fills the gaps, and MatchPairProps marks them
-            // consumed so DWARF056 does not fire for a pair this method already maps.
-            var (pairExplicit, pairExtras) = MatchPairProps(decls.PairProps, sourceType, targetType);
-            var methodExplicitTargets = new HashSet<string>(explicitMaps.Select(m => m.Target), StringComparer.Ordinal);
-            foreach (var pe in pairExplicit)
-                if (methodExplicitTargets.Add(pe.Target))
-                {
-                    explicitMaps.Add(pe);
-                }
-
-            // What those directives say beyond their two names: the constructor's arguments need it as the members do.
-            var mapPropExtras = ReadMapPropertyExtras(method);
-            var stringFormats = ReadStringFormats(method);
-            var methodExtraTargets = new HashSet<string>(mapPropExtras.Select(e => e.Target), StringComparer.Ordinal);
-            foreach (var pe in pairExtras)
-                if (methodExtraTargets.Add(pe.Target))
-                {
-                    mapPropExtras.Add(pe);
-                }
 
             // Before constructor selection, so the liveness marking (and a dead method-site name's report)
             // happens even when selection refuses the target.
@@ -1658,30 +1607,14 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Diagnostics,
                 acc.IgnorableMembersMemo);
 
-            // Every ignore of the pair, for the same reason: a parameter whose member is ignored has no source.
-            var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-            foreach (var i in ReadIgnores(method)) ignores.Add(i);
-            foreach (var pim in MatchPairIgnores(decls.PairIgnores, targetType)) ignores.Add(pim);
-
-            // And the values: one names a retired member as a [MapProperty] does, which keeps it in the map.
-            var mapValues = ReadMapValues(method);
-            var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
-            foreach (var pv in MatchPairValues(decls.PairValues, targetType))
-                if (methodValueTargets.Add(pv.Target))
-                {
-                    mapValues.Add(pv);
-                }
+            // Everything that is said of the pair, for the same reason: a parameter whose member is ignored has no source, and a
+            // value names a retired member as a [MapProperty] does, which keeps it in the map.
+            var said = DirectivesOf(decls, method, inherited, sourceType, targetType, policy.AllowNonPublic);
 
             // Choose construction strategy for the target type, now with the full rename set visible.
-            var reinterpretMembers = ReadReinterpretMembers(method);
-            var shareMembers = ReadShareMembers(method);
-            var denseEnumMembers = ReadDenseEnumKeys(method);
-            var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
-                ignores,
+            var ctorDirectives = DirectivesForTheConstructor(said,
                 IgnorableMembers(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
-                mapPropExtras,
-                stringFormats,
-                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), said.Named, said.Values));
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -1717,8 +1650,6 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            var flattenRoots = ReadFlattenRoots(method);
-
             // ── Plan 20 / 22: [FlattenGraph] ─────────────────────────────────
             // Read and resolve [FlattenGraph] directives BEFORE ResolveMembers so that
             // target collection members can be added to ignores and skipped from normal mapping.
@@ -1735,25 +1666,24 @@ namespace DwarfMapper.Generator.Pipeline
                         namedTargetType,
                         ctx.SemanticModel.Compilation,
                         methodLocation,
-                        decls.AllMethods,
-                        decls.MapperMethods,
-                        policy.EnumPolicy,
-                        policy.NullStrategy,
+                        decls,
+                        policy,
                         methodAutoNest,
                         acc.NestedRegistry,
-                        policy.IsPreserveMode,
-                        policy.ImplicitConversions,
-                        policy.AllowNonPublic,
-                        rawDerivedPairs,
-                        decls.MapperReservedConverters),
+                        rawDerivedPairs),
                     acc.Diagnostics,
                     acc.Synthesized,
                     flattenGraphConsumed);
 
+                foreach (var (_, into) in flattenGraphRaw)
+                    if (said.Ignored.Contains(into))
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict, methodLocation, into, MessageArg2: "[FlattenGraph]"));
+                    }
+
                 // Add consumed targets to ignores so ResolveMembers skips them and
                 // does not emit DWARF001 (unmapped) for them.
-                foreach (var consumed in flattenGraphConsumed)
-                    ignores.Add(consumed);
+                said.Ignored.UnionWith(flattenGraphConsumed);
             }
             else
             {
@@ -1800,7 +1730,7 @@ namespace DwarfMapper.Generator.Pipeline
             var members = ResolveMembers(
                 sourceType,
                 namedTargetType,
-                ignores,
+                said,
                 new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                     CaseInsensitive: policy.CaseInsensitive,
                     AutoNest: methodAutoNest,
@@ -1815,27 +1745,18 @@ namespace DwarfMapper.Generator.Pipeline
                     IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 methodLocation,
                 acc.Diagnostics,
-                explicitMaps,
                 decls.AllMethods,
                 decls.MapperMethods,
                 acc.Synthesized,
-                flattenRoots,
-                reinterpretMembers,
                 consumedParams,
                 requiredMustInitialize,
                 acc.NestedRegistry,
-                mapValues,
                 decls.ValueProviders,
-                IgnoredSourcesFor(decls, method),
                 extraParams,
-                mapPropExtras,
-                stringFormats,
                 // NOT gated on objInitOnly: a parameterless constructor can still carry
                 // [SetsRequiredMembers], and it satisfies the required members exactly as a parameterized one
                 // would. Gating here produced a false DWARF079 on that shape.
-                CtorSetsRequiredMembers(ctor),
-                shareMembers: shareMembers,
-                denseEnumMembers: denseEnumMembers);
+                CtorSetsRequiredMembers(ctor));
 
             // Append FlattenGraph-injected member maps (traversal helper calls).
             // These come AFTER normal members so the object initializer order is:
@@ -1899,7 +1820,7 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics);
                 if (ReportElementWiseDirectiveGaps(method,
-                        decls.ClassSymbol,
+                        decls,
                         asSrcElem,
                         asDstElem,
                         policy,
@@ -2016,7 +1937,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            if (method.Parameters.Length == 1 && IsQueryable(method.ReturnType, out var projTarget) && IsQueryable(method.Parameters[0].Type, out var projSource) && projTarget is INamedTypeSymbol projTargetNamed)
+            if (IsQuery(method, out var projSource, out var projTarget) && projTarget is INamedTypeSymbol projTargetNamed)
             {
                 // Everything this projection method reports lands at or after this index, and that is what
                 // makes a refusal ATTRIBUTABLE to one method rather than to the class (TASKS.md I14 — see
@@ -2033,8 +1954,6 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics);
 
-                var projIgnores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-                foreach (var i in ReadIgnores(method)) projIgnores.Add(i);
                 JudgeUnscopedIgnores(decls.ClassIgnores,
                     acc.LiveClassIgnores,
                     method,
@@ -2088,13 +2007,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // the option entirely before this.
                 var projAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
                 var projConsumedSources = new HashSet<string>(StringComparer.Ordinal);
-                var projExplicitMaps = ReadExplicitMaps(method);
-                var projDiagnosticsStart = acc.Diagnostics.Count;
-                var projMembers = ResolveProjectionMembers(
-                    projSource,
-                    projTargetNamed,
-                    projIgnores,
-                    new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
+                // What the class says of the pair as well: a query read what stands on its own method and nothing else (round 37,
+                // item D). What a provider cannot take of it is refused member by member, never dropped.
+                var said = DirectivesOf(decls, method, [], projSource, projTargetNamed, policy.AllowNonPublic);
+                var projRequest = new ProjectionRequest(new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                         CaseInsensitive: policy.CaseInsensitive,
                         AutoNest: projAutoNest,
                         // I19: the FIFTH reader of NullCollections, and the endpoint that never read it.
@@ -2132,31 +2048,25 @@ namespace DwarfMapper.Generator.Pipeline
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
                         IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
+                    decls,
+                    policy.SkipNullSrc,
                     methodLocation,
-                    acc.Diagnostics,
-                    projExplicitMaps,
-                    "__s",
-                    ReadMapPropertyExtras(method),
+                    projDiagStart,
+                    new ProjectionPlace("__s", "", 0),
+                    method);
+                projRequest.Pairs[PairOf(projSource, projTargetNamed)] = true;
+                var projDiagnosticsStart = acc.Diagnostics.Count;
+                var projMembers = ResolveProjectionMembers(
+                    projSource,
+                    projTargetNamed,
+                    said,
+                    projRequest,
                     projConsumedSources,
-                    // Both [Flatten] and [MapValue] are threaded now, and they arrive from opposite
-                    // directions worth keeping distinct. A flattened leaf is `__s.Root.Leaf`, the navigation
-                    // access every query provider translates (D10). A [MapValue] constant becomes a literal
-                    // in the SELECT, and the object-initializer argument that makes SkipNullSourceMembers
-                    // untranslatable one parameter up does NOT reach it: a constant assignment reads nothing
-                    // from the destination, so there is no "current value" it could need. Its Use= form is
-                    // the one part a provider cannot take, and that is refused rather than dropped.
-                    //
-                    // [MapValue] was built, measured and reverted once (A8) for the reason [MapNullSkip] was:
-                    // DWARF042 and DWARF041 are Errors, a blocking error suppresses emission, and before R4
-                    // the resulting CS8795 read as NotCompilable — so three of the four cells closed by
-                    // moving into the population the parity theory judges by nothing. R4 is fixed.
-                    ReadFlattenRoots(method),
-                    ReadMapValues(method),
-                    IgnoredSourcesFor(decls, method));
+                    acc.Diagnostics);
 
                 // Here rather than inside the resolver, which has several exits: every one of them leaves its DWARF070
                 // reports in this window, and this is the one place they all pass through.
-                SettleProjectionNullReports(projExplicitMaps, acc.Diagnostics, projDiagnosticsStart, methodLocation);
+                SettleProjectionNullReports(ReadExplicitMaps(method), projRequest.AllowedNulls, acc.Diagnostics, projDiagnosticsStart, methodLocation);
 
                 // Source-side completeness for projection. The resolver already knows which source members it
                 // read, so this needed tracking rather than new analysis — it was simply never asked.
@@ -2196,7 +2106,7 @@ namespace DwarfMapper.Generator.Pipeline
                     EquatableArray.From(Array.Empty<HookCall>()),
                     true,
                     TypeNames.Identity(projTargetNamed),
-                    ProjectionMembers: EquatableArray.From(projMembers.ToArray()),
+                    ProjectionMembers: EquatableArray.From(projMembers ?? []),
                     ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),
@@ -2220,8 +2130,7 @@ namespace DwarfMapper.Generator.Pipeline
             string? reason = null;
             var projectionsOfThisName = 0;
             foreach (var m in method.ContainingType.GetMembers(method.Name))
-                if (m is IMethodSymbol candidate && candidate.Parameters.Length == 1 &&
-                    IsQueryable(candidate.ReturnType, out _) && IsQueryable(candidate.Parameters[0].Type, out _))
+                if (m is IMethodSymbol candidate && IsQuery(candidate, out _, out _))
                 {
                     projectionsOfThisName++;
                 }
@@ -2296,8 +2205,6 @@ namespace DwarfMapper.Generator.Pipeline
                     MapEndpointKind.UpdateInto,
                     methodLocation,
                     acc.Diagnostics);
-                var updIgnores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-                foreach (var ig in ReadIgnores(method)) updIgnores.Add(ig);
                 JudgeUnscopedIgnores(decls.ClassIgnores,
                     acc.LiveClassIgnores,
                     method,
@@ -2307,29 +2214,38 @@ namespace DwarfMapper.Generator.Pipeline
                     methodLocation,
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
-                var updExplicit = ReadExplicitMaps(method);
-                var updMapValues = ReadMapValues(method);
-                var updMapPropExtras = ReadMapPropertyExtras(method);
-                var updFlatten = ReadFlattenRoots(method);
-                var updReinterpret = ReadReinterpretMembers(method);
-                var updShare = ReadShareMembers(method);
-                var updDense = ReadDenseEnumKeys(method);
+                var ofTheMethod = new HashSet<string>(ReadExplicitMaps(method).Select(map => map.Target), StringComparer.Ordinal);
+                var said = ForAnUpdate(DirectivesOf(decls, method, [], updSrc, updTgt, policy.AllowNonPublic),
+                    ofTheMethod,
+                    MemberNamedIn(updTgt, comp, policy.AllowNonPublic));
+
+                // What the class says of a member that only a constructor sets is for the other maps of the pair, and this one says that it
+                // cannot follow it, with the way out. A directive of its own for such a member is a mistake in the directive (DWARF008).
+                foreach (var (name, _) in ReadOnlyMembers(updTgt, comp, policy.AllowNonPublic))
+                    if (!ofTheMethod.Contains(name) && said.Named.RemoveAll(map => map.Target == name) > 0)
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReadOnlyDestinationMember, methodLocation, name));
+                    }
+
                 var updAutoNest = ReadMethodAutoNest(method, policy.ClassAutoNest);
 
                 // KeepDefault accepts DWARF066, and an update-into never reports DWARF066 (taken back below: a false
                 // guard keeps the CURRENT value here, not a default). So the statement accepts nothing on this endpoint
                 // - reported once, here, and cleared before resolution, where it would otherwise read as accepting the
-                // very report this site then drops.
-                for (var i = 0; i < updMapPropExtras.Count; i++)
-                    if (updMapPropExtras[i].KeepDefault)
+                // very report this site then drops. Of the class's directives for the pair it is cleared alone: they are for every
+                // map of the pair, and one that creates the object may need it.
+                for (var i = 0; i < said.Extras.Count; i++)
+                    if (said.Extras[i].KeepDefault)
                     {
-                        acc.Diagnostics.Add(KeepDefaultMatchesNothing(updMapPropExtras[i].Target,
-                            "this is an update-into, where a false When guard keeps the member's current value rather " +
-                            "than a default",
-                            methodLocation));
-                        var cleared = updMapPropExtras[i];
-                        cleared.KeepDefault = false;
-                        updMapPropExtras[i] = cleared;
+                        if (ofTheMethod.Contains(said.Extras[i].Target))
+                        {
+                            acc.Diagnostics.Add(KeepDefaultMatchesNothing(said.Extras[i].Target,
+                                "this is an update-into, where a false When guard keeps the member's current value rather " +
+                                "than a default",
+                                methodLocation));
+                        }
+
+                        said.Extras[i] = said.Extras[i] with { KeepDefault = false };
                     }
 
                 // DWARF121: the target is a class, so only the source can be an [InlineArray] struct, whose members this
@@ -2344,7 +2260,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var updMembers = ResolveMembers(
                     updSrc,
                     updTgt,
-                    updIgnores,
+                    said,
                     new ResolutionSettings(comp, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                         CaseInsensitive: policy.CaseInsensitive,
                         AutoNest: updAutoNest,
@@ -2367,27 +2283,21 @@ namespace DwarfMapper.Generator.Pipeline
                         IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     methodLocation,
                     acc.Diagnostics,
-                    updExplicit,
                     decls.AllMethods,
                     decls.MapperMethods,
                     acc.Synthesized,
-                    updFlatten,
-                    updReinterpret,
                     null,
                     null,
                     acc.NestedRegistry,
-                    updMapValues,
                     decls.ValueProviders,
-                    mapPropertyExtras: updMapPropExtras,
-                    stringFormats: ReadStringFormats(method),
                     // Update-into writes into an instance the CALLER already constructed, so there is no
                     // object initializer to omit a member from and `required` cannot be violated here.
                     // Without this, ignoring a required member on an update-into method reported a false
                     // DWARF079 — caught by NonTrivialShapeRuntimeTests, which does exactly that legitimately.
-                    requiredMembersAlreadySatisfied: true,
-                    ignoredSourceMembers: IgnoredSourcesFor(decls, method),
-                    shareMembers: updShare,
-                    denseEnumMembers: updDense);
+                    requiredMembersAlreadySatisfied: true);
+
+                // A read-only member that the source has under the same name is reported there as well.
+                DiagnosticInfo.DropRepeats(acc.Diagnostics, updDiagnosticsStart);
 
                 // DWARF066 says a When guard leaves a member at its DEFAULT when the predicate is false - a statement
                 // about a new destination. Here the caller hands over an instance it already holds, so a false guard
@@ -2436,7 +2346,7 @@ namespace DwarfMapper.Generator.Pipeline
                     var keptUpd = new List<MemberMap>(updMembers.Count);
                     foreach (var mm in updMembers)
                     {
-                        if (updInitOnly.Contains(mm.TargetName) && !updIgnores.Contains(mm.TargetName))
+                        if (updInitOnly.Contains(mm.TargetName) && !said.Ignored.Contains(mm.TargetName))
                         {
                             // A matching source value would be lost — loud, actionable (suggests [MapIgnore]).
                             acc.Diagnostics.Add(new DiagnosticInfo(
@@ -2519,7 +2429,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     UpdateTargetTypeSignature: TypeNames.Declared(updTgt),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),
-                    IgnoredMembers: EquatableArray.From(updIgnores.OrderBy(name => name, StringComparer.Ordinal))));
+                    IgnoredMembers: EquatableArray.From(said.Ignored.OrderBy(name => name, StringComparer.Ordinal))));
                 return true;
             }
 
@@ -2540,11 +2450,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <remarks>
         ///     Round 29 T0.2 fix-round-2 (Important #2): a QUERY, not a decision — <see cref="AnyPairIgnore" />/
-        ///     <see cref="AnyPairProp" />/<see cref="AnyPairValue" /> are the non-mutating siblings of
-        ///     <see cref="MatchPairIgnores" />/<see cref="MatchPairProps" />/<see cref="MatchPairValues" />
-        ///     (same match rule, factored into <see cref="IsPairTargetMatch" />/<see cref="IsPairPropMatch" /> so
-        ///     there is exactly one definition of "matches" for both the mutating builder and this query). Calling
-        ///     the MUTATING form here marked a pair-scoped attribute <c>Consumed</c> merely because THIS gate
+        ///     <see cref="AnyPairProp" />/<see cref="AnyPairValue" /> share the match rule of what the maps read
+        ///     (<see cref="IsPairTargetMatch" />/<see cref="IsPairPropMatch" />) and mark nothing as followed. This gate
+        ///     once marked a pair-scoped attribute <c>Consumed</c> merely because it
         ///     asked about it — even on a pair where nothing else ever applies it (e.g. a plain
         ///     <c>int → long</c> span map beside a stray <c>[MapIgnore&lt;long&gt;("X")]</c>, or a customized
         ///     pair whose blit this gate refuses because a user converter already owns construction and never
@@ -2712,7 +2620,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
                 if (ReportElementWiseDirectiveGaps(method,
-                        decls.ClassSymbol,
+                        decls,
                         spanSrcElem,
                         spanDstElem,
                         policy,
@@ -3030,10 +2938,6 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 var (genSrc, genTgt) = genPairs[genIndex];
 
-                // Pair-scoped [MapProperty<S,T>] / [MapIgnore<T>] config for this declared pair.
-                var (genExplicit, genExtras) = MatchPairProps(decls.PairProps, genSrc, genTgt);
-                var genIgnores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-                foreach (var im in MatchPairIgnores(decls.PairIgnores, genTgt)) genIgnores.Add(im);
                 // Class-site liveness against this pair's target ([GenerateMap] pairs have no method site).
                 JudgeUnscopedIgnores(decls.ClassIgnores,
                     acc.LiveClassIgnores,
@@ -3044,19 +2948,6 @@ namespace DwarfMapper.Generator.Pipeline
                     genLoc,
                     acc.Diagnostics,
                     acc.IgnorableMembersMemo);
-
-                // Member-level [MapProperty("SourceMember")] / [MapIgnore] written on the co-located host itself.
-                // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
-                // placements of the same intent and a host may reasonably carry both. Empty for every other
-                // shape, so nothing below this line behaves differently for a [DwarfMapper] class.
-                Dictionary<string, string>? genFormats = null;
-                if (hostDirectives.TryGetValue(genIndex, out var hostConfig))
-                {
-                    genExplicit.AddRange(hostConfig.Explicit);
-                    genExtras.AddRange(hostConfig.Extras);
-                    foreach (var hm in hostConfig.Ignores) genIgnores.Add(hm);
-                    genFormats = hostConfig.StringFormats;
-                }
 
                 // Top-level collection/dictionary [GenerateMap<Coll, Coll>]: route through the collection/dict
                 // converter (as a declared partial method does, see "Fix 1" above) instead of object-mapping the
@@ -3182,6 +3073,22 @@ namespace DwarfMapper.Generator.Pipeline
                 // Every array target was claimed by the conversion route above.
                 var genTgtNamed = (INamedTypeSymbol)genTgt;
 
+                // The pair's directives on the class ([MapProperty<S,T>], [MapIgnore<T>], [MapValue<T>]). Not before the route above, as
+                // for a declared method: a collection or a value has no members for them, and they count as followed once they are read.
+                var said = DirectivesOf(decls, null, [], genSrc, genTgt, policy.AllowNonPublic);
+
+                // Member-level [MapProperty("SourceMember")] / [MapIgnore] written on the co-located host itself.
+                // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
+                // placements of the same intent and a host may reasonably carry both. Empty for every other
+                // shape, so nothing below this line behaves differently for a [DwarfMapper] class.
+                if (hostDirectives.TryGetValue(genIndex, out var hostConfig))
+                {
+                    said.Named.AddRange(hostConfig.Explicit);
+                    said.Extras.AddRange(hostConfig.Extras);
+                    said.Ignored.UnionWith(hostConfig.Ignores);
+                    said = said with { Formats = hostConfig.StringFormats };
+                }
+
                 // Pair-scoped [MapConstructor<S,T>(factory)] override: delegate construction to a user factory
                 // method and only populate settable members afterward (AutoMapper ConstructUsing semantics).
                 string? genFactory = null;
@@ -3218,13 +3125,9 @@ namespace DwarfMapper.Generator.Pipeline
                 // from genRequiredInit because the selected ctor is scoped to the pattern below and DWARF079 asks
                 // a different question of it — see CtorSetsRequiredMembers.
                 var genCtorSetsRequired = false;
-                var genValues = MatchPairValues(decls.PairValues, genTgt);
-                var genDirectives = DirectivesForTheConstructor(genExplicit,
-                    genIgnores,
+                var genDirectives = DirectivesForTheConstructor(said,
                     IgnorableMembers(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableMembersMemo),
-                    genExtras,
-                    genFormats,
-                    RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(genTgt, genComp, policy.AllowNonPublic), genExplicit, genValues));
+                    RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(genTgt, genComp, policy.AllowNonPublic), said.Named, said.Values));
 
                 if (genFactory is not null)
                 {
@@ -3277,7 +3180,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var genMembers = ResolveMembers(
                     genSrc,
                     genTgtNamed,
-                    genIgnores,
+                    said,
                     new ResolutionSettings(genComp, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                         CaseInsensitive: policy.CaseInsensitive,
                         AutoNest: policy.ClassAutoNest,
@@ -3294,24 +3197,15 @@ namespace DwarfMapper.Generator.Pipeline
                         IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     genLoc,
                     acc.Diagnostics,
-                    genExplicit,
                     decls.AllMethods,
                     decls.MapperMethods,
                     acc.Synthesized,
-                    Array.Empty<string>(),
-                    new List<string>(),
                     genConsumed,
                     genRequiredInit,
                     acc.NestedRegistry,
-                    genValues,
                     decls.ValueProviders,
-                    mapPropertyExtras: genExtras,
-                    // StringFormat rides on the SAME [MapProperty] the rename does, so a path that reads the
-                    // directive and does not thread this drops the format in silence — D20 in miniature.
-                    stringFormats: genFormats,
                     requiredMembersAlreadySatisfied: genCtorSetsRequired,
-                    builtByFactory: genFactory is not null,
-                    ignoredSourceMembers: ClassIgnoredSources(decls));
+                    builtByFactory: genFactory is not null);
 
                 if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
                 {
@@ -3374,12 +3268,50 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static IMethodSymbol? DeclaredPartialFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
         {
+            return DeclaredMapsFor(decls, src, tgt).FirstOrDefault();
+        }
+
+        /// <summary>Every declared map that can be the pair's (<see cref="DeclaredPartialFor" />), in the order of the declarations.</summary>
+        private static IEnumerable<IMethodSymbol> DeclaredMapsFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
             return decls.ClassSymbol.GetMembers()
                         .OfType<IMethodSymbol>()
-                        .FirstOrDefault(m => decls.Own.IsMap(m) && m.Parameters.Length == 1 &&
-                                             SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
-                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
-                                             !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
+                        .Where(m => decls.Own.IsMap(m) && m.Parameters.Length == 1 &&
+                                    SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
+                                    SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
+                                    !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
+        }
+
+        /// <summary>The mapper's queries over the pair, in the order of the declarations.</summary>
+        private static IEnumerable<IMethodSymbol> QueriesFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return decls.ClassSymbol.GetMembers()
+                        .OfType<IMethodSymbol>()
+                        .Where(m => decls.Own.IsMap(m) && IsQuery(m, out var read, out var made) &&
+                                    SymbolEqualityComparer.Default.Equals(read, src) && SymbolEqualityComparer.Default.Equals(made, tgt));
+        }
+
+        /// <summary>
+        ///     Why none of <paramref name="methods" />, which map one pair, speaks for it: two of them say different things about its
+        ///     members, and to take one would be to drop what the other says. <see langword="null" /> when they agree.
+        /// </summary>
+        private static string? WhyNoneSpeaksForThePair(List<IMethodSymbol> methods, string mapped)
+        {
+            var other = methods.Find(method => !StringComparer.Ordinal.Equals(SaidOfMembers(method), SaidOfMembers(methods[0])));
+            return other is null
+                ? null
+                : $"{mapped} by '{methods[0].Name}' and '{other.Name}', which say different things about its members; give them the same " +
+                  "directives, or move one to another mapper";
+
+            // What an expression tree could follow, or has to refuse. The order the directives are written in says nothing.
+            static string SaidOfMembers(IMethodSymbol method)
+            {
+                return string.Join("\n", method.GetAttributes()
+                    .Where(attribute => KnownNames.AttributeClassName(attribute.AttributeClass) is
+                        KnownNames.MapPropertyFqn or KnownNames.MapIgnoreFqn or KnownNames.MapValueFqn or KnownNames.FlattenFqn or KnownNames.Ns + "." + KnownNames.MapNullSkip)
+                    .Select(attribute => attribute.ToString())
+                    .OrderBy(text => text, StringComparer.Ordinal));
+            }
         }
 
         /// <summary>
@@ -3412,7 +3344,7 @@ namespace DwarfMapper.Generator.Pipeline
                    IsMappableObjectPair(decls.Own.Compilation, source, target, true) &&
                    !SymbolEqualityComparer.Default.Equals(DeclaredPartialFor(decls, source, target), method) &&
                    (HasDirectives(method) ||
-                    CollectReverseRenames(decls.ClassSymbol, method, source, target, [], new List<DiagnosticInfo>(), null).Count > 0);
+                    InheritedBy(decls, method, source, target).Count > 0);
         }
 
         /// <summary>Whether an attribute of ours stands on <paramref name="method" />, whichever.</summary>
@@ -3497,6 +3429,15 @@ namespace DwarfMapper.Generator.Pipeline
                        Same(UpdatedTarget(method) ?? method.ReturnType, target));
 
             static bool Same(ITypeSymbol a, ITypeSymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
+        }
+
+        /// <summary>
+        ///     Whether a <c>[MapIgnore]</c> on the class speaks of this pair wherever it is met: the class declares a map of it
+        ///     (<see cref="Declares" />), or a query over it.
+        /// </summary>
+        private static bool ClassIgnoresSpeakOf(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            return Declares(decls, source, target) || QueriesFor(decls, source, target).Any();
         }
 
         // ── Drain the NestedMappingRegistry queue ────────────────────────────────
@@ -3667,79 +3608,20 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var (nestedSrc, nestedTgt, nestedName, pairAutoNest, nestedOrigin) = pending;
 
-            // Pair-scoped member config for this acc.Synthesized pair (empty when none declared on the class), so a
-            // [MapProperty<S,T>] rename applies even when S -> T is mapped as a nested/collection element.
-            var (nestedExplicit, nestedExtras) = MatchPairProps(decls.PairProps, nestedSrc, nestedTgt);
-            var nestedIgnores = MatchPairIgnores(decls.PairIgnores, nestedTgt);
-            var nestedValues = MatchPairValues(decls.PairValues, nestedTgt);
-
             // Round 35 T2. A helper synthesized for a pair the class DECLARES AS A PARTIAL must map it the way that
             // partial does - with the directives written on the method, not only the class's pair-scoped ones.
             // Under Preserve/SetNull a nested use of the pair is REQUIRED to go through this helper (the public
             // method cannot take the shared context; PrefersSynthesizedObjectMap), so the method's own
             // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
-            // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
-            // pair-scoped ones fill the gaps.
+            // mapped, with no diagnostic.
             var declaredPartial = DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, nestedSrc, nestedTgt);
             var isGeneratedPair = IsGeneratedPair(decls, nestedSrc, nestedTgt);
-
-            // An unscoped class-level ignore is about every pair the class declares, by a method or by a [GenerateMap], and
-            // applies here as it does to that pair's own map.
-            if (Declares(decls, nestedSrc, nestedTgt))
-            {
-                nestedIgnores.UnionWith(decls.ClassIgnores);
-            }
-
-            Dictionary<string, string>? nestedStringFormats = null;
-            var nestedFlattenRoots = new List<string>();
-            var nestedReinterpret = new List<string>();
-            var nestedShare = new List<string>();
-            var nestedDense = new List<(string Member, int Offset)>();
-            var nestedIgnoredSources = ClassIgnoredSources(decls);
-            if (declaredPartial is not null)
-            {
-                var methodExplicit = ReadExplicitMaps(declaredPartial);
-                // Inherited [ReverseMap] renames too; what they have to report was reported at the method.
-                methodExplicit.AddRange(CollectReverseRenames(decls.ClassSymbol, declaredPartial, nestedSrc, nestedTgt,
-                    methodExplicit, new List<DiagnosticInfo>(), nestedOrigin));
-                var explicitTargets = new HashSet<string>(methodExplicit.Select(m => m.Target), StringComparer.Ordinal);
-                foreach (var pe in nestedExplicit)
-                    if (explicitTargets.Add(pe.Target))
-                    {
-                        methodExplicit.Add(pe);
-                    }
-
-                nestedExplicit = methodExplicit;
-
-                var methodExtras = ReadMapPropertyExtras(declaredPartial);
-                var extraTargets = new HashSet<string>(methodExtras.Select(e => e.Target), StringComparer.Ordinal);
-                foreach (var pe in nestedExtras)
-                    if (extraTargets.Add(pe.Target))
-                    {
-                        methodExtras.Add(pe);
-                    }
-
-                nestedExtras = methodExtras;
-
-                nestedIgnores.UnionWith(ReadIgnores(declaredPartial));
-
-                var methodValues = ReadMapValues(declaredPartial);
-                var valueTargets = new HashSet<string>(methodValues.Select(v => v.Target), StringComparer.Ordinal);
-                foreach (var pv in nestedValues)
-                    if (valueTargets.Add(pv.Target))
-                    {
-                        methodValues.Add(pv);
-                    }
-
-                nestedValues = methodValues;
-
-                nestedStringFormats = ReadStringFormats(declaredPartial);
-                nestedFlattenRoots = ReadFlattenRoots(declaredPartial);
-                nestedReinterpret = ReadReinterpretMembers(declaredPartial);
-                nestedShare = ReadShareMembers(declaredPartial);
-                nestedDense = ReadDenseEnumKeys(declaredPartial);
-                nestedIgnoredSources = IgnoredSourcesFor(decls, declaredPartial);
-            }
+            var said = DirectivesOf(decls,
+                declaredPartial,
+                declaredPartial is null ? [] : InheritedBy(decls, declaredPartial, nestedSrc, nestedTgt),
+                nestedSrc,
+                nestedTgt,
+                policy.AllowNonPublic);
 
             // Inform the registry that we are now building this pair's body,
             // so subsequent GetOrReserve calls record edges in the dependency graph.
@@ -3796,12 +3678,9 @@ namespace DwarfMapper.Generator.Pipeline
             MemberMap[] nestedCtorArgs;
             HashSet<string> nestedConsumed;
             HashSet<string> nestedRequiredMustInit;
-            var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
-                nestedIgnores,
+            var nestedDirectives = DirectivesForTheConstructor(said,
                 IgnorableMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
-                nestedExtras,
-                nestedStringFormats,
-                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense);
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), said.Named, said.Values));
 
             if (nestedFactory is not null)
             {
@@ -3859,7 +3738,7 @@ namespace DwarfMapper.Generator.Pipeline
             var nestedMembers = ResolveMembers(
                 nestedSrc,
                 nestedTgt,
-                nestedIgnores,
+                said,
                 new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
                     CaseInsensitive: policy.CaseInsensitive,
                     AutoNest: pairAutoNest,
@@ -3888,26 +3767,15 @@ namespace DwarfMapper.Generator.Pipeline
                     IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 nestedLocation,
                 acc.Diagnostics,
-                nestedExplicit, // pair-scoped [MapProperty<S,T>] (empty when none declared)
                 decls.AllMethods,
                 decls.MapperMethods,
                 acc.Synthesized,
-                nestedFlattenRoots,
-                nestedReinterpret, // empty unless the pair's declared partial names some
-                // A synthesized nested mapper must not adopt a dedicated converter either — the author never wrote
-                // this pair, so they certainly did not offer it one.
                 nestedConsumed,
                 nestedRequiredMustInit,
                 acc.NestedRegistry,
-                nestedValues,
                 decls.ValueProviders,
-                mapPropertyExtras: nestedExtras,
-                stringFormats: nestedStringFormats,
                 requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
-                builtByFactory: nestedFactory is not null,
-                ignoredSourceMembers: nestedIgnoredSources,
-                shareMembers: nestedShare,
-                denseEnumMembers: nestedDense);
+                builtByFactory: nestedFactory is not null);
 
             acc.NestedRegistry.ClearCurrentPair();
 

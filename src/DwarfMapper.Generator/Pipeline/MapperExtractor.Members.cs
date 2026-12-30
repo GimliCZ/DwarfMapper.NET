@@ -88,36 +88,23 @@ namespace DwarfMapper.Generator.Pipeline
         private static List<MemberMap> ResolveMembers(
             ITypeSymbol sourceType,
             INamedTypeSymbol targetType,
-            HashSet<string> ignores,
+            // One value for everything that is said of the pair, so that a kind of map cannot leave a part of it out unnoticed.
+            PairDirectives said,
             ResolutionSettings settings,
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> allMethods,
             IReadOnlyList<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> autoCandidates,
             Dictionary<string, SynthesizedMethod> synthesized,
-            IReadOnlyList<string> flattenRoots,
-            List<string> reinterpretMembers,
-            // REQUIRED, like mapValues below, because every caller has one to pass and always did: as optional
+            // REQUIRED, because every caller has one to pass and always did: as optional
             // parameters their `null` defaults were never taken, and each carried a null branch no input reached
             // (ISSUE-044's reason, the other way round — a default nobody uses is a guard nobody tests).
             HashSet<string>? consumedCtorParams,
             HashSet<string>? requiredMustInitialize,
             NestedMappingRegistry nestedRegistry,
-            IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> mapValues,
-            // REQUIRED for mapValues' reason: every caller passes the mapper's parameterless providers, never null.
+            // REQUIRED for the same reason: every caller passes the mapper's parameterless providers, never null.
             IReadOnlyList<(string Name, ITypeSymbol ReturnType)> valueProviders,
-            // SOURCE members the mapper explicitly disowns via [MapIgnoreSource]. Read by exactly one rule:
-            // DWARF064, whose message tells the reader to write [MapIgnoreSource("X")] "if the shadow is
-            // intentional". Until this was threaded through, that remedy did nothing — the check consulted
-            // only whether a same-named source member existed, never whether the mapper had disowned it — so
-            // a consumer who followed the message watched the diagnostic survive. Distinct from `ignores`,
-            // which is the DESTINATION set. REQUIRED and never null, for mapValues' reason: every caller passes
-            // a set (IgnoredSourcesFor or ClassIgnoredSources), empty when nothing is disowned.
-            HashSet<string> ignoredSourceMembers,
             IReadOnlyList<(string Name, ITypeSymbol Type)>? extraParams = null,
-            IReadOnlyList<(string Target, bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>? mapPropertyExtras = null,
-            Dictionary<string, string>? stringFormats = null,
             // True when every `required` destination member is already satisfied without the object initializer
             // having to assign it, so omitting one cannot produce CS9035. Two distinct situations qualify:
             //
@@ -132,16 +119,7 @@ namespace DwarfMapper.Generator.Pipeline
             // the factory owns, which the generator does not assign. A constructor PARAMETER carries a mapped source
             // value, whereas such a member carries whatever the factory chose and drops the source value silently.
             // Only the second is a data-loss hazard, so only the second raises DWARF080.
-            bool builtByFactory = false,
-            // Destination members the caller asked to SHARE with [MapShare], read by TryPlanShare. Optional, and
-            // an absent list means "the caller forced nothing" rather than "no share at all": the AUTOMATIC share
-            // is a property of the TYPES and needs no directive, exactly as the blit needs no [Reinterpret].
-            List<string>? shareMembers = null,
-            // Destination members the caller asked to fill densely with [MapDenseEnumKeys], each with its
-            // Offset, read by TryPlanDense. Optional, and an absent list means "the caller asked for nothing":
-            // unlike the share there is NO automatic path here, because whether a member should BE an inline
-            // array is a declaration the consumer writes, not a fact the generator can prove.
-            List<(string Member, int Offset)>? denseEnumMembers = null)
+            bool builtByFactory = false)
         {
             // The settings' values under the names this body has always used (round 31 T08).
             var compilation = settings.Compilation;
@@ -154,10 +132,10 @@ namespace DwarfMapper.Generator.Pipeline
             // honours `ignores`, so this one addition covers them all. An obsolete member that IS explicitly
             // targeted (by [MapProperty]/[MapValue]) is left OUT of the ignore set, so the developer can opt a
             // specific one back in without tripping the ignore-vs-explicit conflict (DWARF012).
-            ignores = new HashSet<string>(ignores, IgnoreNameComparer);
-            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, NamedOrHidden(targetType, compilation, options.AllowNonPublic), explicitMaps, mapValues));
+            var ignores = new HashSet<string>(said.Ignored, IgnoreNameComparer);
+            ignores.UnionWith(RetiredMembers(options.IgnoreObsolete, NamedOrHidden(targetType, compilation, options.AllowNonPublic), said.Named, said.Values));
 
-            var extrasByTarget = ExtrasByTarget(mapPropertyExtras);
+            var extrasByTarget = ExtrasByTarget(said.Extras);
 
             var comparer = options.CaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             // NameConvention.Flexible: match on a normalized key (strip '_', lowercase) so PascalCase/camelCase/
@@ -182,7 +160,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // Shared with the projection resolver — see ResolveFlattenInfos for why the two must not each keep
             // their own copy of this walk.
-            var flattenInfos = ResolveFlattenInfos(flattenRoots,
+            var flattenInfos = ResolveFlattenInfos(said.FlattenRoots,
                 sourceType,
                 comparer,
                 compilation,
@@ -200,7 +178,7 @@ namespace DwarfMapper.Generator.Pipeline
             // not see another method's entries. A member named on two methods is two independent questions.
             var diagnosticsStart = diagnostics.Count;
 
-            var denseEnumDirectives = DenseOffsets(denseEnumMembers ?? [], location, diagnostics);
+            var denseEnumDirectives = DenseOffsets(said.Dense, location, diagnostics);
 
             // Three bundles over the parameters and locals above -- NOT copies of them: every field below is the
             // same instance this method keeps using, so a pass that mutates through a bundle is doing exactly what
@@ -212,24 +190,24 @@ namespace DwarfMapper.Generator.Pipeline
                 compilation,
                 location,
                 options,
-                explicitMaps,
+                said.Named,
                 allMethods,
                 autoCandidates,
                 enumPolicy,
                 nullStrategy,
-                new HashSet<string>(reinterpretMembers, StringComparer.Ordinal),
-                new HashSet<string>(shareMembers ?? [], StringComparer.Ordinal),
+                new HashSet<string>(said.Reinterpreted, StringComparer.Ordinal),
+                new HashSet<string>(said.Shared, StringComparer.Ordinal),
                 denseEnumDirectives,
                 consumedCtorParams,
                 requiredMustInitialize,
                 nestedRegistry,
-                mapValues,
+                said.Values,
                 valueProviders,
                 extraParams,
-                stringFormats,
+                said.Formats,
                 requiredMembersAlreadySatisfied,
                 builtByFactory,
-                ignoredSourceMembers,
+                said.IgnoredSources,
                 settings.ReservedConverters);
             var lookups = new MemberLookups(comparer,
                 flexible,
@@ -326,7 +304,7 @@ namespace DwarfMapper.Generator.Pipeline
             // A member whose [MapProperty] says AllowNull = true has its null DECLARED rather than overlooked: the
             // report is dropped and nothing else is - the emitter's '!' is driven by NullRefIntoNonNullable, left
             // exactly as resolved, so the generated assignment is the same with or without the statement.
-            var allowNull = AllowNullTargets(explicitMaps);
+            var allowNull = AllowNullTargets(said.Named);
             // MemberName names the destination the report is about - the one AllowNull would be written for - on this
             // endpoint, the constructor's and the projection's alike.
             foreach (var m in result.Where(m => m.NullRefIntoNonNullable && !allowNull.Contains(m.TargetName))
@@ -743,7 +721,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    diagnostics.Add(ignored is not null ? IgnoredParameter(param, ignored, location)
+                    diagnostics.Add(ignored is not null ? IgnoredParameter(param, ignored, location, "Give the parameter a default, map it")
                         : retired is not null ? RetiredParameter(param, retired, location, "Give the parameter a default, name the member in a [MapProperty] to map it all the same")
                         : new DiagnosticInfo(DiagnosticDescriptors.ConstructorParameterUnmapped, location, param.Name));
                     allOk = false;
@@ -841,7 +819,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics.Add(StaleAllowNull(a, location));
                 }
 
-            ctorArgs = args.ToArray();
+            ctorArgs = allOk ? ArgumentsOfTheCall(ctor, args, compilation) : [];
             return allOk;
 
             // Whether what an argument reads can hold the source again. Only an object that one call keeps can come back (DWARF030).
@@ -868,6 +846,80 @@ namespace DwarfMapper.Generator.Pipeline
                 });
                 return true;
             }
+        }
+
+        /// <summary>
+        ///     What the call of <paramref name="ctor" /> is written with: the arguments that are <paramref name="given" />, and the
+        ///     defaults of the other parameters where another constructor could take the call without them.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37 (C-40). C# chooses a constructor for the call that is left, and one that takes no more than what is given comes
+        ///     before the one that the map has chosen; beside one that would do as well there is no choice at all (CS0121). The names of
+        ///     its parameters decide whether another could: a default that is written means the same as one that is left out. One that
+        ///     does not (<see cref="DiffersWhenItIsWritten" />) is written only where another would be called for the rest.
+        /// </remarks>
+        private static MemberMap[] ArgumentsOfTheCall(IMethodSymbol ctor, List<MemberMap> given, Compilation compilation)
+        {
+            var others = ctor.ContainingType.InstanceConstructors.Where(other => !SymbolEqualityComparer.Default.Equals(other, ctor)).ToList();
+            if (!others.Exists(other => Takes(other, given)))
+            {
+                return given.ToArray();
+            }
+
+            var call = CallWith(p => !DiffersWhenItIsWritten(p));
+            return (others.Exists(other => Takes(other, call) && IsAsClose(other, call)) ? CallWith(_ => true) : call).ToArray();
+
+            List<MemberMap> CallWith(Func<IParameterSymbol, bool> isWritten)
+            {
+                return ctor.Parameters
+                    .Where(p => ArgumentFor(p, given) is not null || isWritten(p))
+                    .Select(p => ArgumentFor(p, given) ?? new MemberMap(p.Name, "", ValueExpression: DefaultOf(p)))
+                    .ToList();
+            }
+
+            static bool Takes(IMethodSymbol other, List<MemberMap> arguments)
+            {
+                return arguments.TrueForAll(argument => other.Parameters.Any(p => IsFor(argument, p))) &&
+                       other.Parameters.All(p => p.IsOptional || p.IsParams || ArgumentFor(p, arguments) is not null);
+            }
+
+            // Of two parameters that take the same value, C# prefers the one whose type converts to the other's.
+            bool IsAsClose(IMethodSymbol other, List<MemberMap> arguments)
+            {
+                return compilation.IsSymbolAccessibleWithin(other, compilation.Assembly) &&
+                       arguments.TrueForAll(argument =>
+                       {
+                           var parameter = other.Parameters.First(p => IsFor(argument, p));
+                           return parameter.RefKind is not (RefKind.Ref or RefKind.Out) &&
+                                  HasImplicitConversion(compilation, parameter.Type, ctor.Parameters.First(p => IsFor(argument, p)).Type);
+                       });
+            }
+
+            static MemberMap? ArgumentFor(IParameterSymbol parameter, List<MemberMap> arguments) => arguments.Find(argument => IsFor(argument, parameter));
+
+            static bool IsFor(MemberMap argument, IParameterSymbol parameter) => StringComparer.Ordinal.Equals(argument.TargetName, parameter.Name);
+        }
+
+        /// <summary>
+        ///     Whether the default of <paramref name="parameter" /> is not the same when it is written: the compiler fills in one that
+        ///     tells who calls, and wants a variable for a <c>ref readonly</c> one (CS9193).
+        /// </summary>
+        private static bool DiffersWhenItIsWritten(IParameterSymbol parameter)
+        {
+            return parameter.RefKind == RefKind.RefReadOnlyParameter ||
+                   parameter.GetAttributes().Any(a => CallerInfoAttributes.Contains(KnownNames.AttributeClassName(a.AttributeClass), StringComparer.Ordinal));
+        }
+
+        /// <summary>The default of a parameter that has one, or is an array of its own (<c>params</c>), as an expression of the parameter's type.</summary>
+        private static string DefaultOf(IParameterSymbol parameter)
+        {
+            if (parameter.IsParams)
+            {
+                return parameter.Type is IArrayTypeSymbol array ? $"global::System.Array.Empty<{TypeNames.Declared(array.ElementType)}>()" : "[]";
+            }
+
+            var type = TypeNames.Emitted(parameter.Type);
+            return parameter.ExplicitDefaultValue is { } value ? $"({type})({Literal(value)})" : $"default({type})!";
         }
 
         /// <summary>
@@ -922,37 +974,36 @@ namespace DwarfMapper.Generator.Pipeline
             return targets;
         }
 
-        /// <summary>DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.</summary>
-        private static DiagnosticInfo IgnoredRequired(string member, LocationInfo? location)
-        {
-            return RequiredLeftOut(member, location, $"Supply a placeholder with [MapValue(\"{member}\", …)], map it");
-        }
-
-        /// <summary>The same for any member that is left out, with the <paramref name="ways" /> out where it is.</summary>
-        private static DiagnosticInfo RequiredLeftOut(string member, LocationInfo? location, string ways)
+        /// <summary>
+        ///     DWARF079 for an ignored member that is <c>required</c> and that the constructor leaves to the initializer.
+        ///     <paramref name="takesAValue" /> says whether a <c>[MapValue]</c> could fill it instead.
+        /// </summary>
+        private static DiagnosticInfo IgnoredRequired(string member, bool takesAValue, LocationInfo? location)
         {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
                 location,
                 member,
                 MemberName: member,
-                MessageArg2: $"it is `required`, so an object initializer that omits it does not compile (CS9035). {ways}, or drop `required` " +
-                             "from the member");
+                MessageArg2: "it is `required`, so an object initializer that omits it does not compile (CS9035). " +
+                             (takesAValue ? $"Supply a placeholder with [MapValue(\"{member}\", …)], map it" : "Map it") +
+                             ", or drop `required` from the member");
         }
 
         /// <summary>
         ///     DWARF079 for an ignored member that a constructor's <paramref name="parameter" /> sets. C# has no call that leaves
-        ///     out a parameter without a default, and a value made up for it would be a mapping nobody wrote.
+        ///     out a parameter without a default, and a value made up for it would be a mapping nobody wrote. The other ways out differ
+        ///     by where the call stands (<paramref name="ways" />).
         /// </summary>
-        private static DiagnosticInfo IgnoredParameter(IParameterSymbol parameter, string member, LocationInfo? location)
+        private static DiagnosticInfo IgnoredParameter(IParameterSymbol parameter, string member, LocationInfo? location, string ways)
         {
             return new DiagnosticInfo(
                 DiagnosticDescriptors.IgnoredRequiredMember,
                 location,
                 member,
                 MemberName: member,
-                MessageArg2: $"the constructor of '{parameter.ContainingType.ToDisplayString()}' has to be given its parameter '{parameter.Name}'. Give the " +
-                             "parameter a default, map it from another source member with [MapProperty], or mark a constructor without it " +
+                MessageArg2: $"the constructor of '{parameter.ContainingType.ToDisplayString()}' has to be given its parameter '{parameter.Name}'. {ways} " +
+                             "from another source member with [MapProperty], or mark a constructor without it " +
                              "[DwarfMapperConstructor]; an ignore meant for another map belongs on the method of that map, or in " +
                              $"[MapIgnore<TTarget>(\"{member}\")]");
         }

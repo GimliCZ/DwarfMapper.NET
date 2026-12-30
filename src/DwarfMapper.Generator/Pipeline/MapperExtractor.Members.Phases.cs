@@ -77,7 +77,8 @@ namespace DwarfMapper.Generator.Pipeline
         // [DwarfMapper(SkipNullSourceMembers = true)]: a null source member must keep the destination's
         // default rather than overwrite it. Mark each simple, nullable-source, post-construction-settable
         // member so the emitter guards it with `if (src.X is not null) dst.X = …;`. Non-nullable value-type
-        // sources (never null) and required/init-only/read-only targets (cannot be deferred) are left as-is, and so
+        // sources (never null; but an ImmutableArray<T> may be unset, which is no value either) and
+        // required/init-only/read-only targets (cannot be deferred) are left as-is, and so
         // is a member whose own NullSubstitute already says what a null becomes.
         /// <remarks>
         ///     Certified separable before it moved: bracing the span in place and building reported no escaping
@@ -134,6 +135,7 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Result[i] = m with
                         {
                             SkipIfSourceNull = true,
+                            SourceGuardsOnDefault = ImmutabilityProof.GuardsOnDefault(Unwrapped(srcTypeByName[m.SourceName])),
                             NullRefIntoNonNullable = false
                         };
                     }
@@ -280,7 +282,8 @@ namespace DwarfMapper.Generator.Pipeline
             MemberAccumulators acc)
         {
             // Intermediate roots already opened by an unflatten leaf — additional leaves into the same root
-            // are allowed (City + Street → Address); only a DIRECT mapping of the root conflicts (DWARF046).
+            // are allowed (City + Street → Address); only a DIRECT mapping of the root conflicts (DWARF046): one that
+            // stands before the leaf, and one behind it that hands over the source's own object.
             var unflattenRoots = new HashSet<string>(StringComparer.Ordinal);
             var explicitSeen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -299,6 +302,17 @@ namespace DwarfMapper.Generator.Pipeline
                 lookups.ExtrasByTarget.TryGetValue(tgtName, out var extras);
                 if (tgtName.IndexOf('.') > 0)
                 {
+                    // A path into a member names that member, so it contradicts an ignore as a direct mapping does (round 37, M-47).
+                    var into = tgtName.Substring(0, tgtName.IndexOf('.'));
+                    if (req.Ignores.Contains(into))
+                    {
+                        acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.IgnoreExplicitConflict,
+                            req.Location,
+                            into,
+                            MessageArg2: $"[MapProperty(\"{srcName}\", \"{tgtName}\")]"));
+                        continue;
+                    }
+
                     // When / NullSubstitute / StringFormat are not supported on an unflatten (dotted) target — the unflatten
                     // path does not read these extras, so catch the unsupported combination loudly rather than
                     // silently dropping the annotation.
@@ -447,6 +461,14 @@ namespace DwarfMapper.Generator.Pipeline
                         req.NestedRegistry))
                 {
                     var converter = (Method: conv, Parameter: convParameter);
+                    if (conv is null)
+                    {
+                        // Assigned as it is, so the member holds the source's own object.
+                        acc.Diagnostics.AddRange(acc.Result
+                            .Where(map => map.TargetName.StartsWith(tgtName + ".", StringComparison.Ordinal))
+                            .Select(map => PathIntoTheSource(map.TargetName, tgtName, req.Location)));
+                    }
+
                     // StringFormat and NullSubstitute. One that does not fit is reported there and the member is added all the same: no
                     // map is generated, and a member left out would be reported a second time.
                     TryApplyModifiers(value, ref converter, out var nullSubLit, acc.Synthesized, req.Compilation, acc.Diagnostics);
@@ -617,7 +639,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // no DWARF079 — found as pipeline mutant 11484, whose "is not null" flip reported correctly.
                     if (!req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target.Name))
                     {
-                        acc.Diagnostics.Add(IgnoredRequired(target.Name, req.Location));
+                        acc.Diagnostics.Add(IgnoredRequired(target.Name, true, req.Location));
                     }
 
                     continue;

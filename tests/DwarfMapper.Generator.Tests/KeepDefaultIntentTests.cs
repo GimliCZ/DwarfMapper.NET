@@ -141,6 +141,35 @@ namespace DwarfMapper.Generator.Tests
             Assert.DoesNotContain(diagnostics, x => x.Id == "DWARF066");
         }
 
+        /// <summary>
+        ///     The update says why the statement accepts nothing THERE. That the member has no null default to leave either is the
+        ///     create map's to say, for a statement on the class once, beside whatever maps the pair as well.
+        /// </summary>
+        [Theory]
+        [InlineData("[MapProperty(\"Note\", \"Note\", When = \"IsReady\", KeepDefault = true)]", "", "", "this is an update-into")]
+        [InlineData("", "[MapProperty<A, B>(\"Note\", \"Note\", When = \"IsReady\", KeepDefault = true)]", "public partial B Map(A a);", "it has its own non-null default")]
+        public void A_KeepDefault_beside_an_update_into_is_judged_once(string onMethod, string onClass, string beside, string reason)
+        {
+            var diagnostics = Run(Mapper(onMethod, "public partial void Patch(A a, B b); " + beside, Types.Replace("null!", "\"\"", StringComparison.Ordinal))
+                .Replace("[DwarfMapper]", "[DwarfMapper] " + onClass, StringComparison.Ordinal)).Diagnostics;
+
+            Assert.Contains(reason, Message(Assert.Single(diagnostics, d => d.Id == "DWARF116")), StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     What stands on the class is for every map of the pair. The update follows the guard and says nothing of the statement:
+        ///     the map beside it, which makes the object, has the default to leave.
+        /// </summary>
+        [Fact]
+        public void KeepDefault_for_a_pair_is_left_to_the_map_that_makes_the_object()
+        {
+            var (diagnostics, generated) = Run(Mapper("", "public partial B Map(A a); public partial void Patch(A a, B b);")
+                .Replace("[DwarfMapper]", "[DwarfMapper] [MapProperty<A, B>(\"Note\", \"Note\", When = \"IsReady\", KeepDefault = true)]", StringComparison.Ordinal));
+
+            Assert.DoesNotContain(diagnostics, d => d.Id is "DWARF066" or "DWARF116" or "DWARF056");
+            Assert.Equal(2, generated.Split("if (IsReady(a))").Length - 1);
+        }
+
         [Fact]
         public void A_lone_KeepDefault_on_a_projected_member_is_DWARF116()
         {

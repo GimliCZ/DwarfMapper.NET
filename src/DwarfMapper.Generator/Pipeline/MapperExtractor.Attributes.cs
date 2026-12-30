@@ -111,8 +111,9 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Whether <paramref name="sourceName" /> is a readable source member that can hold null: the members
-        ///     SkipNullSourceMembers defers behind a null test. False for a name the source does not declare.
+        ///     Whether <paramref name="sourceName" /> is a readable source member that can hold null, or an
+        ///     <c>ImmutableArray&lt;T&gt;</c>, which can be there and hold no array: the members SkipNullSourceMembers defers
+        ///     behind a test for it. False for a name the source does not declare.
         /// </summary>
         /// <remarks>
         ///     Every member that reaches this question was resolved from a readable source member, so through a mapper
@@ -122,7 +123,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         internal static bool IsNullCapableSourceMember(IReadOnlyDictionary<string, ITypeSymbol> sourceTypeByName, string sourceName)
         {
-            return sourceTypeByName.TryGetValue(sourceName, out var type) && (type.IsReferenceType || IsNullableValue(type, out _));
+            return sourceTypeByName.TryGetValue(sourceName, out var type) && (type.IsReferenceType || IsNullableValue(type, out _) || ImmutabilityProof.GuardsOnDefault(type));
         }
 
         /// <summary>
@@ -395,8 +396,8 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     Those of a target's <paramref name="members" /> that a map leaves out under <c>IgnoreObsoleteMembers</c>, by name: the
-        ///     <c>[Obsolete]</c> ones, save those a <c>[MapProperty]</c> or <c>[MapValue]</c> of the map names, which is how a
-        ///     single one is mapped all the same. None without the option.
+        ///     <c>[Obsolete]</c> ones, save those a <c>[MapProperty]</c> or <c>[MapValue]</c> of the map names, be it as the start of
+        ///     a path, which is how a single one is mapped all the same. None without the option.
         /// </summary>
         private static List<string> RetiredMembers(
             bool ignoreObsolete,
@@ -405,7 +406,7 @@ namespace DwarfMapper.Generator.Pipeline
             IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> mapValues)
         {
             return ignoreObsolete
-                ? members.Where(IsObsolete).Select(m => m.Name).Except(explicitMaps.Select(m => m.Target).Concat(mapValues.Select(v => v.Target)), StringComparer.Ordinal).ToList()
+                ? members.Where(IsObsolete).Select(m => m.Name).Except(explicitMaps.Select(m => m.Target.Split('.')[0]).Concat(mapValues.Select(v => v.Target)), StringComparer.Ordinal).ToList()
                 : [];
         }
 

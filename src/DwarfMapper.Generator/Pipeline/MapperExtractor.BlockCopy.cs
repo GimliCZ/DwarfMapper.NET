@@ -88,12 +88,12 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             var declared = DeclaredPartialFor(decls, s, t);
-            if (Declares(decls, s, t))
+            if (ClassIgnoresSpeakOf(decls, s, t))
             {
                 ignored.UnionWith(decls.ClassIgnores);
             }
 
-            if (declared is not null && CollectReverseRenames(decls.ClassSymbol, declared, s, t, [], new List<DiagnosticInfo>(), null).Count > 0)
+            if (declared is not null && InheritedBy(decls, declared, s, t).Count > 0)
             {
                 return false;
             }

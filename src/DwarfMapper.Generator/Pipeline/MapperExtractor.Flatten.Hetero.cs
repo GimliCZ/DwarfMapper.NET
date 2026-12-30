@@ -52,8 +52,7 @@ namespace DwarfMapper.Generator.Pipeline
             // Validate arms and collect resolved arms
             var heteroArms =new List<(INamedTypeSymbol NodeDerived, INamedTypeSymbol DtoDerived,
                 string FlatNodeHelperName,
-                List<(string Name, bool IsCollection, bool IsDictValue)> EdgeMembers,
-                List<(string Name, ITypeSymbol Type)> LeafMembers)>();
+                List<(string Name, bool IsCollection, bool IsDictValue)> EdgeMembers)>();
             var seenSrcFqns = new HashSet<string>(StringComparer.Ordinal);
             var anyArmError = false;
 

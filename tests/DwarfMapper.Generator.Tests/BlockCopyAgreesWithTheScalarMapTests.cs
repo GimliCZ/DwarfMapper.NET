@@ -115,6 +115,19 @@ namespace DwarfMapper.Generator.Tests
                 "new SrcV { In = new SrcI { A = 1, Old = 7 } }",
                 "d.In.A + \",\" + d.In.Old",
                 "1,0"),
+            // The class speaks of every pair it declares, and a query declares its pair (round 37, item D).
+            ["a member the mapper ignores, of a pair only a query declares"] = new(
+                """
+                public struct SrcI { public int A; public int Dropped; }
+                public struct DstI { public int A; public int Dropped; }
+                public struct SrcV { public SrcI In; }
+                public struct DstV { public DstI In; }
+                """,
+                "[DwarfMapper] [MapIgnore(\"Dropped\")]",
+                "public partial System.Linq.IQueryable<DstI> Inner(System.Linq.IQueryable<SrcI> q);",
+                "new SrcV { In = new SrcI { A = 1, Dropped = 7 } }",
+                "d.In.A + \",\" + d.In.Dropped",
+                "1,0"),
             ["a getter written with the field keyword"] = new(
                 """
                 public struct SrcV { public int X { get => field * 2; set; } }
