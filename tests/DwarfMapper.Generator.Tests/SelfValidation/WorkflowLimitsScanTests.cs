@@ -89,22 +89,23 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         }
 
         /// <summary>
-        ///     The two vstest.console processes behind a mutation leg grow from under 1 GB to 4-7 GB each in its last minutes, because
-        ///     the GC gives little back while less than 90 % of the machine's memory is in use. With 27,372 tests 0.7 of 16 GB were
-        ///     left, and on 2026-12-30 a leg with more lost its machine. So the GC starts to collect in full earlier there.
+        ///     The two vstest.console processes behind a mutation leg grow from under 1 GB to 4-7 GB each in its last minutes, when the
+        ///     mutants with the longest lists of tests run: each list is one text of 100 million characters, and what is freed of it
+        ///     stays with the process as gaps. With 27,372 tests 0.7 of 16 GB were left, and on 2026-12-30 a leg with more lost its
+        ///     machine. So the GC closes the gaps there. To collect earlier (DOTNET_GCHighMemPercent) did not help.
         /// </summary>
         [Fact]
-        public void A_mutation_leg_gives_memory_back_before_the_machine_is_full()
+        public void A_mutation_leg_gives_the_memory_back_that_it_has_freed()
         {
             var steps = Workflows().SelectMany(w => w.Text.Split("\n      - ").Where(step => step.Contains("dotnet stryker ", StringComparison.Ordinal))).ToList();
 
             Assert.NotEmpty(steps);
             Assert.All(steps, step =>
             {
-                // The runtime reads the number of an environment variable as a hexadecimal one: '60' would be 96 %.
-                var stated = Regex.Match(step, @"(?m)^          DOTNET_GCHighMemPercent: '0x(?<percent>[0-9A-Fa-f]{2})'$", RegexOptions.ExplicitCapture);
-                Assert.True(stated.Success, "a step that runs Stryker does not state DOTNET_GCHighMemPercent as '0x..':\n" + step);
-                Assert.InRange(int.Parse(stated.Groups["percent"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture), 40, 75);
+                // From 0, never, to 9, whenever a tenth of the heap is gaps.
+                var stated = Regex.Match(step, @"(?m)^          DOTNET_GCConserveMemory: '(?<level>\d+)'$", RegexOptions.ExplicitCapture);
+                Assert.True(stated.Success, "a step that runs Stryker does not state DOTNET_GCConserveMemory:\n" + step);
+                Assert.Equal("9", stated.Groups["level"].Value);
             });
         }
 
