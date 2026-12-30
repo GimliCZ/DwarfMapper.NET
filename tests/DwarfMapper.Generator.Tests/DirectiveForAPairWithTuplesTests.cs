@@ -75,6 +75,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("another element", "Crate<(int A, string B)>", "CrateDto<ValueTuple<int, int>>")]
         [InlineData("another rank", "Crate<(int A, int B)[]>", "CrateDto<ValueTuple<int, int>[,]>")]
         [InlineData("another element of an array", "Crate<(int A, int B)[]>", "CrateDto<ValueTuple<int, string>[]>")]
+        [InlineData("an array", "Crate<(int A, int B)[]>", "CrateDto<ValueTuple<int, int>>")]
         [InlineData("no array", "Crate<(int A, int B)>", "CrateDto<int[]>")]
         [InlineData("another type of as many arguments", "Crate<(int A, int B)>", "ChestDto<ValueTuple<int, int>>")]
         [InlineData("in another type", "Room<(int A, int B)>.Crate", "Room<int>.CrateDto")]
