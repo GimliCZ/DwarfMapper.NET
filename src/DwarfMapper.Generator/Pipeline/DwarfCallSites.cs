@@ -49,7 +49,7 @@ namespace DwarfMapper.Generator.Pipeline
         internal const string DwarfClass = "DwarfMapper.Dwarf";
 
         /// <summary>
-        ///     The namespace the interceptors are emitted into - the one the package's <c>build/DwarfMapper.props</c>
+        ///     The namespace the interceptors are emitted into - the one the package's <c>build/DwarfMapper.targets</c>
         ///     adds to <c>InterceptorsNamespaces</c>. The compiler refuses an interceptor anywhere else.
         /// </summary>
         internal const string InterceptorsNamespace = "DwarfMapper.Generated";
