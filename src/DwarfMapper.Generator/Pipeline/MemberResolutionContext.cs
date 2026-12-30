@@ -98,12 +98,12 @@ namespace DwarfMapper.Generator.Pipeline
 
             /// <summary>
             ///     What <paramref name="member" /> can be told instead of what it is mapped from. One that a parameter of the constructor sets as well takes
-            ///     no <c>[MapValue]</c>.
+            ///     no <c>[MapValue]</c>. An update calls no constructor, and there any member can be left as it is.
             /// </summary>
             public InsteadOfAMap Instead(string member)
             {
-                return RequiredMembersAlreadySatisfied || !IsRequiredMember(TargetType, member) ? InsteadOfAMap.AnIgnore
-                    : ConsumedCtorParams?.Contains(member) is true ? InsteadOfAMap.Nothing
+                return ConsumedCtorParams is not { } given || RequiredMembersAlreadySatisfied || !IsRequiredMember(TargetType, member) ? InsteadOfAMap.AnIgnore
+                    : given.Contains(member) ? InsteadOfAMap.Nothing
                     : InsteadOfAMap.AValue;
             }
 

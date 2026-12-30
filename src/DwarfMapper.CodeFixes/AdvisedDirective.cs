@@ -59,9 +59,9 @@ namespace DwarfMapper.CodeFixes
         {
             var editor = await DocumentEditor.CreateAsync(document, cancellation).ConfigureAwait(false);
             // By what is declared there and not by the place, since a class can be in several parts.
-            var said = new HashSet<(string? Of, string Written)>();
+            var said = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (place, written) in Advised(editor.OriginalRoot, reports, property))
-                if (said.Add((editor.SemanticModel.GetDeclaredSymbol(place, cancellation)?.ToDisplayString(), written)))
+                if (said.Add($"{editor.SemanticModel.GetDeclaredSymbol(place, cancellation)}: {written}"))
                 {
                     editor.AddAttribute(place, Parsed(written).WithAdditionalAnnotations(Simplifier.Annotation));
                 }
@@ -78,15 +78,14 @@ namespace DwarfMapper.CodeFixes
             foreach (var report in reports)
             {
                 var written = report.Properties.FirstOrDefault(p => string.Equals(p.Key, property, StringComparison.Ordinal)).Value;
-                if (written is null)
+                if (written is null || root?.FindNode(report.Location.SourceSpan) is not { } reported)
                 {
                     continue;
                 }
 
-                var reported = root?.FindNode(report.Location.SourceSpan);
-                SyntaxNode? place = Parsed(written).Name is QualifiedNameSyntax { Right: GenericNameSyntax }
-                    ? reported?.FirstAncestorOrSelf<TypeDeclarationSyntax>()
-                    : reported?.FirstAncestorOrSelf<MethodDeclarationSyntax>();
+                SyntaxNode? place = Parsed(written).Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().Any()
+                    ? reported.FirstAncestorOrSelf<TypeDeclarationSyntax>()
+                    : reported.FirstAncestorOrSelf<MethodDeclarationSyntax>();
                 if (place is not null)
                 {
                     yield return (place, written);

@@ -527,7 +527,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static IEnumerable<IParameterSymbol> ConstructorParametersOf(ITypeSymbol target)
         {
-            return target is INamedTypeSymbol named ? named.InstanceConstructors.SelectMany(ctor => ctor.Parameters) : [];
+            return target.GetMembers(WellKnownMemberNames.InstanceConstructorName).OfType<IMethodSymbol>().SelectMany(ctor => ctor.Parameters);
         }
 
         /// <summary>

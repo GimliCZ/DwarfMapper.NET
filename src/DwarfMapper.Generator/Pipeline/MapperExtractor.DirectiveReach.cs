@@ -66,7 +66,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>An attribute as its author wrote it, but on one line and without comments: <c>[MapIgnore("Number")]</c>.</summary>
         private static string AsWritten(SyntaxNode attribute)
         {
-            return "[" + attribute.ReplaceTrivia(attribute.DescendantTrivia(), static (_, _) => default).NormalizeWhitespace() + "]";
+            return "[" + attribute.ReplaceTrivia(attribute.DescendantTrivia(), static (_, _) => default).NormalizeWhitespace().ToString() + "]";
         }
 
         // ── Maps that hand objects on ─────────────────────────────────────────────────────────────────────────────

@@ -163,19 +163,22 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>Where the arm has nothing for the member, there is nothing that could be said to be meant.</summary>
-        [Fact]
-        public void An_arm_that_has_nothing_to_share_is_sent_to_a_declared_map_alone()
+        [Theory]
+        [InlineData("MapShare", "IReadOnlyList<Badge>", "IReadOnlyList<Badge>")]
+        [InlineData("Reinterpret", "uint[]", "int[]")]
+        public void An_arm_that_has_nothing_to_copy_is_sent_to_a_declared_map_alone(string directive, string from, string to)
         {
-            const string types = "public class Crate { public IReadOnlyList<Badge> Items { get; set; } = new List<Badge> { new(1) }; } public class Chest : Crate { } " +
-                                 "public class CrateDto { public IReadOnlyList<Badge> Badges { get; set; } = new List<Badge>(); } public class ChestDto : CrateDto { } ";
-            const string map = "[MapShare(\"Badges\")] [MapProperty(\"Items\", \"Badges\")] [MapDerivedType<Chest, ChestDto>] [MapDerivedType<Crate, CrateDto>] public partial CrateDto Map(Crate c); ";
+            var types = "public class Crate { public " + from + " Items { get; set; } = null!; } public class Chest : Crate { } " +
+                        "public class CrateDto { public " + to + " Badges { get; set; } = null!; } public class ChestDto : CrateDto { } ";
+            var map = "[" + directive + "(\"Badges\")] [MapProperty(\"Items\", \"Badges\")] [MapDerivedType<Chest, ChestDto>] [MapDerivedType<Crate, CrateDto>] public partial CrateDto Map(Crate c); ";
 
             Assert.Equal([
                     Said("[MapProperty(\"Items\", \"Badges\")]", "Chest", "ChestDto", "nothing is said of 'Badges'", "Write [MapProperty<Chest, ChestDto>(\"Items\", \"Badges\")] on the mapper class for it to hold there too."),
-                    Said("[MapShare(\"Badges\")]", "Chest", "ChestDto", "nothing is said of 'Badges'", "[MapShare] cannot name a pair: put it on a declared map of the pair, 'partial ChestDto <Name>(Chest source)', as well.")
+                    Said("[" + directive + "(\"Badges\")]", "Chest", "ChestDto", "nothing is said of 'Badges'",
+                        "[" + directive + "] cannot name a pair: put it on a declared map of the pair, 'partial ChestDto <Name>(Chest source)', as well.")
                 ],
                 Reported(map, "", types: types).Split('\n').Where(r => r.StartsWith("DWARF090", StringComparison.Ordinal)));
-            Assert.Equal("", Reported(map + "[MapShare(\"Badges\")] [MapProperty(\"Items\", \"Badges\")] public partial ChestDto Own(Chest c); ", "", types: types));
+            Assert.Equal("", Reported(map + "[" + directive + "(\"Badges\")] [MapProperty(\"Items\", \"Badges\")] public partial ChestDto Own(Chest c); ", "", types: types));
         }
 
         /// <summary>The form for a pair has no format, so with one the directive goes to a declared map as well.</summary>
