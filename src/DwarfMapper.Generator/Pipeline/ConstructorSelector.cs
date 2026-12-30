@@ -10,6 +10,145 @@ using Microsoft.CodeAnalysis;
 namespace DwarfMapper.Generator.Pipeline
 {
     /// <summary>
+    ///     What the directives of a map say about the parameters of its target's constructor: one value, read by the choice of
+    ///     the constructor and by the resolution of its arguments, so that the two cannot disagree about it.
+    /// </summary>
+    /// <param name="Members">The members of the target that a directive can name (<c>IgnorableMembers</c>), by name.</param>
+    /// <param name="Maps">The <c>[MapProperty]</c> directives of the map, those for its other members included.</param>
+    /// <param name="Ignored">The members of the target a <c>[MapIgnore]</c> names.</param>
+    /// <param name="Extras">What the directives say about a null and a guard, by the name each gives its target.</param>
+    /// <param name="Formats">Their <c>StringFormat</c>s, by the same name.</param>
+    /// <param name="Retired">The <c>[Obsolete]</c> members that <c>IgnoreObsoleteMembers</c> leaves out and no directive names.</param>
+    internal sealed record ConstructorDirectives(
+        IReadOnlyDictionary<string, ISymbol> Members,
+        IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> Maps,
+        IReadOnlyList<string> Ignored,
+        IReadOnlyDictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)> Extras,
+        IReadOnlyDictionary<string, string>? Formats,
+        IReadOnlyList<string> Retired)
+    {
+        /// <summary>
+        ///     How the map compares names, where it follows that to a parameter: a projection does, with its <c>NameConvention</c>.
+        ///     Every map compares them without regard to case.
+        /// </summary>
+        public StringComparer Convention { get; init; } = StringComparer.OrdinalIgnoreCase;
+
+        /// <summary>The members of the target a <c>[Reinterpret]</c> names, and that are not left out.</summary>
+        public HashSet<string> Reinterpreted { get; private init; } = new(StringComparer.Ordinal);
+
+        /// <summary>The same for <c>[MapShare]</c>.</summary>
+        public HashSet<string> Shared { get; private init; } = new(StringComparer.Ordinal);
+
+        /// <summary>The same for <c>[MapDenseEnumKeys]</c>, each with the offset the first one for it states.</summary>
+        public Dictionary<string, int> Dense { get; private init; } = new(StringComparer.Ordinal);
+
+        /// <summary>
+        ///     These directives with those that say how a member is copied. Only what names one of <see cref="Members" /> is kept: a
+        ///     parameter can bear another name than its member, and a directive has to give the member's.
+        /// </summary>
+        public ConstructorDirectives Copying(
+            IEnumerable<string> reinterpreted,
+            IEnumerable<string> shared,
+            IEnumerable<(string Member, int Offset)> dense)
+        {
+            return this with
+            {
+                Reinterpreted = new HashSet<string>(reinterpreted.Where(IsSet), StringComparer.Ordinal),
+                Shared = new HashSet<string>(shared.Where(IsSet), StringComparer.Ordinal),
+                Dense = dense.Where(d => IsSet(d.Member)).GroupBy(d => d.Member, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Offset, StringComparer.Ordinal)
+            };
+
+            bool IsSet(string name) => Members.ContainsKey(name) && !Ignored.Contains(name, StringComparer.Ordinal) && !Retired.Contains(name, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        ///     The ignored member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. Such a
+        ///     parameter has no source, whatever the source object holds under its name.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37 (M-15): the member pass leaves a member that a constructor sets to the constructor, and the constructor
+        ///     never heard of the ignore, so the value was mapped all the same.
+        /// </remarks>
+        public string? IgnoredMember(IParameterSymbol parameter)
+        {
+            return SetBy(parameter, Ignored);
+        }
+
+        /// <summary>
+        ///     The retired member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. It has no
+        ///     source either, unless a <c>[MapProperty]</c> names the parameter: that maps a retired member all the same, and is
+        ///     no contradiction, as it is beside a <c>[MapIgnore]</c>.
+        /// </summary>
+        public string? RetiredMember(IParameterSymbol parameter)
+        {
+            return SetBy(parameter, Retired);
+        }
+
+        /// <summary>The member that a constructor's <paramref name="parameter" /> sets, when a directive says how it is copied.</summary>
+        public string? CopiedMember(IParameterSymbol parameter)
+        {
+            return SetBy(parameter, Reinterpreted.Union(Shared, StringComparer.Ordinal).Union(Dense.Keys, StringComparer.Ordinal));
+        }
+
+        private string? SetBy(IParameterSymbol parameter, IEnumerable<string> members)
+        {
+            var ctor = (IMethodSymbol)parameter.ContainingSymbol;
+            return members.FirstOrDefault(name => ParameterNamed(ctor, name)?.Ordinal == parameter.Ordinal);
+        }
+
+        /// <summary>
+        ///     The parameter of <paramref name="ctor" /> that <paramref name="name" /> is for: the one spelled so, or else the one
+        ///     that sets the member of that name. A parameter is matched to its member without regard to case (<c>text</c> sets
+        ///     <c>Text</c>) and by the <see cref="Convention" />, but where the target has a member whose name is closer to its own
+        ///     it sets that one, and <c>Text</c> is a member like any other. <see langword="null" /> when there is none.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37. M-14: the arguments looked for the exact spelling alone, while the member pass left the directive to the
+        ///     constructor because IT compared without regard to case. Neither applied it, and nothing was reported. M-46: with
+        ///     both comparing so, a directive for <c>Text</c> went to the parameter that sets <c>text</c>.
+        /// </remarks>
+        public IParameterSymbol? ParameterNamed(IMethodSymbol ctor, string name)
+        {
+            var spelledSo = ctor.Parameters.FirstOrDefault(p => StringComparer.Ordinal.Equals(p.Name, name));
+            if (spelledSo is not null || !Members.TryGetValue(name, out var member))
+            {
+                return spelledSo;
+            }
+
+            return ctor.Parameters.FirstOrDefault(p => Sets(p, member, StringComparer.OrdinalIgnoreCase, StringComparer.Ordinal)) ??
+                   ctor.Parameters.FirstOrDefault(p => Sets(p, member, Convention, StringComparer.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="parameter" /> sets <paramref name="member" />, because their names are the same for
+        ///     <paramref name="alike" /> and no other member's is the same as the parameter's for <paramref name="closer" />. A field is
+        ///     no other member than a property: it may be where the property keeps its value, as a private one is that no directive
+        ///     can name.
+        /// </summary>
+        private bool Sets(IParameterSymbol parameter, ISymbol member, StringComparer alike, StringComparer closer)
+        {
+            return alike.Equals(parameter.Name, member.Name) &&
+                   !Members.Values.Any(other => closer.Equals(parameter.Name, other.Name) && (other is IPropertySymbol || member is IFieldSymbol));
+        }
+
+        /// <summary>
+        ///     The names that the parameters of <paramref name="ctor" /> go by: their own, and those of the members they set. A map
+        ///     leaves what they name to the constructor.
+        /// </summary>
+        public HashSet<string> NamesOf(IMethodSymbol ctor)
+        {
+            return NamesOf(ctor, static _ => true);
+        }
+
+        /// <summary>Of the names that <see cref="NamesOf(IMethodSymbol)" /> gives, those of the parameters that <paramref name="which" /> picks.</summary>
+        public HashSet<string> NamesOf(IMethodSymbol ctor, Func<IParameterSymbol, bool> which)
+        {
+            return new HashSet<string>(ctor.Parameters.Where(which).Select(p => p.Name)
+                .Concat(Members.Keys.Where(name => ParameterNamed(ctor, name) is { } parameter && which(parameter))), StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>
     ///     Deterministic policy for choosing a destination constructor to use for mapping.
     /// </summary>
     internal static class ConstructorSelector
@@ -40,9 +179,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     present, Policy 5 first narrows the field to constructors every parameter of which has a source, so a
         ///     wide-but-unbindable constructor no longer outranks a fully mappable one.
         /// </param>
-        /// <param name="explicitMaps">
-        ///     The <c>[MapProperty]</c> renames, so that same narrowing counts a parameter fed only by a rename as
-        ///     having a source.
+        /// <param name="directives">
+        ///     What the map's directives say about parameters, so that same narrowing counts one fed only by a rename as
+        ///     having a source, and one whose member is ignored as having none.
         /// </param>
         /// <returns>
         ///     The selected <see cref="IMethodSymbol" />, or <see langword="null" /> when a blocking
@@ -56,7 +195,7 @@ namespace DwarfMapper.Generator.Pipeline
             out bool useObjectInitializerOnly,
             bool allowNonPublicConstructors = false,
             ITypeSymbol? sourceType = null,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)>? explicitMaps = null)
+            ConstructorDirectives? directives = null)
         {
             useObjectInitializerOnly = false;
 
@@ -174,7 +313,7 @@ namespace DwarfMapper.Generator.Pipeline
                 var satisfiable = candidates
                     .Where(c => AllParametersHaveASource(c,
                         sourceType,
-                        explicitMaps,
+                        directives,
                         compilation,
                         allowNonPublicConstructors))
                     .ToList();
@@ -226,8 +365,9 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     True when every parameter of <paramref name="ctor" /> has somewhere to come from: an author-declared
-        ///     default (or <c>params</c>), an explicit <c>[MapProperty(src, paramName)]</c> naming a real source
-        ///     member, or a readable source member matching the parameter name.
+        ///     default (or <c>params</c>), an explicit <c>[MapProperty]</c> for it (<see cref="ConstructorDirectives.ParameterNamed" />) naming a
+        ///     real source member, or a readable source member matching the parameter name - unless the member it sets is
+        ///     ignored or retired.
         ///     <para>
         ///         This deliberately mirrors the NAME-binding rules of <c>ResolveConstructorArguments</c> — same
         ///         <see cref="MemberFacts.Readable" /> enumeration, same ordinal-ignore-case parameter matching, same
@@ -242,7 +382,7 @@ namespace DwarfMapper.Generator.Pipeline
         private static bool AllParametersHaveASource(
             IMethodSymbol ctor,
             ITypeSymbol sourceType,
-            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)>? explicitMaps,
+            ConstructorDirectives? directives,
             Compilation compilation,
             bool allowNonPublic)
         {
@@ -268,14 +408,14 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                // An explicit [MapProperty(src, paramName)] wins, but only when `src` names a real source member —
+                // An explicit [MapProperty] for the parameter wins, but only when `src` names a real source member —
                 // otherwise resolution reports DWARF012 and this ctor is not actually satisfiable.
                 //
                 // R18-31: `src` may be a dotted PATH ("Window.Start"), which resolution accepts and a flat set
                 // lookup does not. Scoring it unsatisfiable here would make selection prefer a different ctor —
                 // or report DWARF024/DWARF026 — for a parameter that has a source, which is the same shape as
                 // ISSUE-044 above. The path walk is the one MemberFacts owns, so the two cannot drift.
-                var mapped = explicitMaps?.FirstOrDefault(m => StringComparer.Ordinal.Equals(m.Target, param.Name));
+                var mapped = directives?.Maps.FirstOrDefault(m => directives.ParameterNamed(ctor, m.Target)?.Ordinal == param.Ordinal);
                 if (mapped is { Target: not null })
                 {
                     var src = mapped.Value.Source;
@@ -303,7 +443,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (!byName.Contains(param.Name))
+                if (!byName.Contains(param.Name) || directives?.IgnoredMember(param) is not null || directives?.RetiredMember(param) is not null)
                 {
                     return false;
                 }

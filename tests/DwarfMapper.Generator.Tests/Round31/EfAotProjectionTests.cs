@@ -48,7 +48,7 @@ namespace DwarfMapper.Generator.Tests.Round31
         [InlineData("true", false, false)]
         public void DWARF115_fires_only_for_NativeAOT_with_EF_Core(string? publishAot, bool referencesEf, bool expected)
         {
-            var hits = Run(publishAot, referencesEf).Where(d => string.Equals(d.Id, "DWARF115", StringComparison.Ordinal)).ToList();
+            var hits = Run(Src, publishAot, referencesEf).Where(d => string.Equals(d.Id, "DWARF115", StringComparison.Ordinal)).ToList();
             if (!expected)
             {
                 Assert.Empty(hits);
@@ -63,9 +63,20 @@ namespace DwarfMapper.Generator.Tests.Round31
             Assert.Equal(DiagnosticSeverity.Warning, hit.Severity);
         }
 
-        private static ImmutableArray<Diagnostic> Run(string? publishAot, bool referencesEf)
+        /// <summary>Its Select is the author's, in the author's own source, and so is what the compiler can make of it.</summary>
+        [Fact]
+        public void A_projection_its_author_implements_is_not_reported()
         {
-            var compilation = GeneratorTestHarness.BuildCompilation("T17", Src, NullableContextOptions.Enable);
+            const string Declaration = "public partial IQueryable<D> Project(IQueryable<S> q);";
+            var source = Src.Replace(Declaration, Declaration + " public partial IQueryable<D> Project(IQueryable<S> q) => q.Select(s => new D { Id = s.Id });", StringComparison.Ordinal);
+
+            Assert.DoesNotContain(Run(source, "true", true), d => d.Id == "DWARF115");
+            Assert.Single(Run(Src, "true", true), d => d.Id == "DWARF115");
+        }
+
+        private static ImmutableArray<Diagnostic> Run(string source, string? publishAot, bool referencesEf)
+        {
+            var compilation = GeneratorTestHarness.BuildCompilation("T17", source, NullableContextOptions.Enable);
             if (referencesEf)
             {
                 compilation = compilation.AddReferences(FakeEfCore);

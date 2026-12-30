@@ -27,6 +27,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Auto-synthesized nested object mapper -- the last arm that can still resolve a pair, so everything
         ///     before it has already declined. Falling through from here reaches DWARF005.
         /// </summary>
+        /// <param name="isDeclared">
+        ///     Whether a declared map converts the pair and stands aside (<c>PrefersSynthesizedObjectMap</c>).
+        /// </param>
         /// <returns>
         ///     <c>true</c> when this arm CLAIMED the pair, in which case <paramref name="resolved" /> carries the
         ///     verdict it reached; <c>false</c> when the pair is not this arm's to answer and the chain continues.
@@ -36,6 +39,7 @@ namespace DwarfMapper.Generator.Pipeline
         // Gate: autoNest=true AND both types are mappable named object types.
         private static bool HandleAutoNestedObjectMap(
             ConversionRequest req,
+            bool isDeclared,
             List<DiagnosticInfo> diagnostics,
             ref string? converterMethod,
             out bool resolved)
@@ -48,6 +52,15 @@ namespace DwarfMapper.Generator.Pipeline
                 // are one method so they cannot drift apart (round 29 T0.2c).
                 if (AutoNestWouldClaim(req))
                 {
+                    // Claimed and refused: the map this arm would synthesize for an [InlineArray] struct reaches element 0
+                    // at most (round 37 P-03). A conversion the user declared was adopted by an earlier arm, and an array,
+                    // list or span of two inline arrays that line up was block-copied before its elements were resolved.
+                    if (InlineArrayRefusal(req.SrcType, namedTgt, req.TargetName, InlineArrayRemedy) is { } inlineArrayMessage)
+                    {
+                        diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, req.Location, inlineArrayMessage));
+                        return true;
+                    }
+
                     // DWARF071: the source is a CONCRETE class that other types derive from. It maps fine, but only
                     // the declared members are mapped — a derived instance at run time loses everything declared
                     // below the base. DWARF033 catches the abstract/interface form of this; the concrete form is
@@ -63,7 +76,7 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     // C1: pass the effective req.AutoNest value so the drain loop uses it for the pair's body.
-                    var synthName = req.NestedRegistry.GetOrReserve(req.SrcType, namedTgt, req.Location, req.AutoNest);
+                    var synthName = req.NestedRegistry.GetOrReserve(req.SrcType, namedTgt, req.Location, req.AutoNest, isDeclared);
                     if (synthName is not null)
                     {
                         converterMethod = synthName;
@@ -73,7 +86,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // GetOrReserve returned null → cap exceeded; DWARF031 will be reported after drain.
                     // Fall through to DWARF005.
                 }
-                else if (!req.AllowInterfaceSrc && IsAbstractOrInterfaceAutoNestSource(req.Compilation, req.SrcType, namedTgt))
+                else if (!req.AllowInterfaceSrc &&
+                         IsAbstractOrInterfaceAutoNestSource(req.Compilation, req.SrcType, namedTgt) &&
+                         !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, namedTgt))
                 {
                     // C2: abstract/interface source — emit DWARF033 (loud, never silent).
                     // Suppressed when req.AllowInterfaceSrc=true (e.g. [MapDerivedType] arms where the caller
@@ -86,6 +101,54 @@ namespace DwarfMapper.Generator.Pipeline
             }
 
             return false;
+        }
+
+        /// <summary>What the class model's DWARF121 tells the author to do instead.</summary>
+        private const string InlineArrayRemedy =
+            "Convert it yourself - a method of the mapper that takes the one type and returns the other is used wherever " +
+            "the pair appears, and [MapProperty(Use = nameof(...))] names one for a single member - or keep one inline " +
+            "array type on both sides of a member, which is copied as-is";
+
+        /// <summary>The projection's form of the remedy: an expression tree cannot call a method of the mapper.</summary>
+        private const string InlineArrayProjectionRemedy =
+            "Keep one inline array type on both sides of the member, which is projected as-is, or project the source " +
+            "type and convert it after the query with a method of the mapper that takes the one type and returns the other";
+
+        /// <summary>The <c>[MapTo]</c> registry's form of the remedy: it reads no conversion method.</summary>
+        internal const string InlineArrayRegistryRemedy =
+            "Map the pair in a [DwarfMapper] class, where a method you write for it converts it, or keep one inline array " +
+            "type on both sides of the member, which is copied as-is";
+
+        /// <summary>
+        ///     The DWARF121 message when <paramref name="srcType" /> into <paramref name="tgtType" /> has an
+        ///     <c>[InlineArray]</c> struct on either side, else <see langword="null" />. Asked only where the pair is about
+        ///     to be mapped as an object, member by member, so a map of one inline array type to itself is refused too: a
+        ///     member of that type is assigned long before this question, and a map that BUILDS one is an object map like
+        ///     any other. <paramref name="what" /> names the member or method; <paramref name="remedy" /> is the site's
+        ///     advice.
+        /// </summary>
+        /// <remarks>
+        ///     Round 37, P-03. An inline array declares one field, and that field is its first element: the runtime repeats
+        ///     it <c>n</c> times, the symbols do not. So every object map read the struct as one member. Through the usual
+        ///     private <c>_e0</c> it reached nothing and returned a zeroed struct; through a public field it copied element
+        ///     0. Either way the build was clean. Refused rather than given an element-by-element body: a silently lost
+        ///     value is reported, as at the nearest rule (DWARF113, the union), and the one copy that does move every
+        ///     element - the block copy of an array, list or span of two inline arrays that line up - is already taken
+        ///     wherever it applies.
+        /// </remarks>
+        internal static string? InlineArrayRefusal(ITypeSymbol srcType, ITypeSymbol tgtType, string what, string remedy)
+        {
+            var inline = BlittableProof.InlineArrayLength(srcType) > 0 ? srcType : tgtType;
+            var length = BlittableProof.InlineArrayLength(inline);
+            if (length == 0)
+            {
+                return null;
+            }
+
+            return "'" + what + "' maps '" + srcType.ToDisplayString() + "' to '" + tgtType.ToDisplayString() + "', and '" +
+                   inline.ToDisplayString() + "' is an [InlineArray(" + length.ToString(CultureInfo.InvariantCulture) +
+                   ")] struct: its one declared field is its first element, so an object map would reach element 0 at most " +
+                   "(none at all when that field is private) and never the rest. " + remedy;
         }
 
         /// <summary>
@@ -112,7 +175,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, string? ParamTypeFqn) converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -120,7 +183,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             if (!IsNullableValue(req.SrcType, out _) && IsNullableValue(req.TgtType, out var tgtUnderlying))
             {
-                if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
+                if (TryResolveConversion(req.UnwrappedSettings,
                         req.SrcType,
                         tgtUnderlying,
                         req.UseMethod,
@@ -133,11 +196,10 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConvT,
                         out _,
                         out _,
-                        out var innerParamTypeFqn,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        out var innerParameter,
+                        req.NestedRegistry))
                 {
-                    converter = (innerConvT, innerParamTypeFqn); // returns U; assigned to U? field via implicit U→U?
+                    converter = (innerConvT, innerParameter); // returns U; assigned to U? field via implicit U→U?
                     // A possibly-null reference source needs the explicit null test; a value-type source
                     // (non-Nullable<>) always yields a value and keeps NullHandling.None. innerConvT is never null
                     // here: the inner call answers true without a converter only through its direct-assignment arm,
@@ -174,7 +236,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, string? ParamTypeFqn) converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -211,7 +273,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // Recurse: try to resolve a conversion from the underlying (non-nullable) type to req.TgtType.
                 // This handles cases like E1? → E2 where E1 → E2 requires a synthesized conversion.
                 // Guard: 'underlying' is not itself nullable (Nullable<Nullable<T>> is illegal in C#).
-                if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
+                var innerStart = diagnostics.Count;
+                if (TryResolveConversion(req.UnwrappedSettings,
                         underlying,
                         req.TgtType,
                         req.UseMethod,
@@ -224,21 +287,39 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerConv,
                         out _,
                         out _,
-                        out var innerParamTypeFqn,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        out var innerParameter,
+                        req.NestedRegistry))
                 {
                     nullHandling = req.NullStrategy == NullStrategy.SetDefault
                         ? NullHandling.ValueOrDefault
                         : NullHandling.ThrowIfNull;
                     // May be null (direct assign after unwrap), a synthesized method, or a declared one.
-                    converter = (innerConv, innerParamTypeFqn);
+                    converter = (innerConv, innerParameter);
                     resolved = true;
                     return true;
                 }
 
-                // Fall through — let the rest of TryResolveConversion attempt further resolutions.
+                // Claimed, unresolved, when the inner pair was refused as an inline array (DWARF121); otherwise fall
+                // through — let the rest of TryResolveConversion attempt further resolutions.
+                return InlineArrayRefusedSince(diagnostics, innerStart);
             }
+
+            return false;
+        }
+
+        /// <summary>
+        ///     True when a DWARF121 was reported from <paramref name="start" /> on: the pair a nullable arm unwrapped holds
+        ///     an inline array the auto-nest arm refused (round 37 P-03). The arm then claims the pair, unresolved, as
+        ///     <see cref="HandleTargetNullableComposition" /> claims every pair it unwraps - otherwise the next arm unwraps
+        ///     it again, refuses it again, and the chain's end adds a DWARF005 for a pair that is already refused.
+        /// </summary>
+        private static bool InlineArrayRefusedSince(List<DiagnosticInfo> diagnostics, int start)
+        {
+            for (var i = start; i < diagnostics.Count; i++)
+                if (ReferenceEquals(diagnostics[i].Descriptor, DiagnosticDescriptors.InlineArrayNotMapped))
+                {
+                    return true;
+                }
 
             return false;
         }
@@ -266,7 +347,7 @@ namespace DwarfMapper.Generator.Pipeline
             ConversionRequest req,
             List<DiagnosticInfo> diagnostics,
             Dictionary<string, SynthesizedMethod> synthesized,
-            ref (string? Method, string? ParamTypeFqn) converter,
+            ref (string? Method, ConverterParameter? Parameter) converter,
             ref NullHandling nullHandling,
             out bool resolved)
         {
@@ -280,7 +361,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // silently off for the whole nullable half of the type space. The collection-element and
                 // dictionary key/value recursions above always passed it; these three did not. (TASKS.md I20.)
             {
-                if (TryResolveConversion(req.Settings.WithoutReferenceTracking(),
+                var innerStart = diagnostics.Count;
+                if (TryResolveConversion(req.UnwrappedSettings,
                         bothSrcU,
                         bothTgtU,
                         req.UseMethod,
@@ -293,16 +375,18 @@ namespace DwarfMapper.Generator.Pipeline
                         out var innerNonNull,
                         out _,
                         out _,
-                        out var innerParamTypeFqn,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters) &&
+                        out var innerParameter,
+                        req.NestedRegistry) &&
                     innerNonNull is not null)
                 {
-                    converter = (innerNonNull, innerParamTypeFqn);
+                    converter = (innerNonNull, innerParameter);
                     nullHandling = NullHandling.NullableProject;
                     resolved = true;
                     return true;
                 }
+
+                // An inline array refused inside is final; anything else is the unwrapping arm's to try next.
+                return InlineArrayRefusedSince(diagnostics, innerStart);
             }
 
             return false;
@@ -364,7 +448,7 @@ namespace DwarfMapper.Generator.Pipeline
             // DWARF013, and a block copy that quietly resolved the ambiguity by ignoring both candidates would
             // be the loudest possible bypass.
             FindUserDeclaredConversion(elemReq, out var found, out var ambiguous);
-            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit.Name, hit.ParamType)))
+            if (ambiguous || (found is { } hit && !PrefersSynthesizedObjectMap(elemReq, hit)))
             {
                 return true;
             }
@@ -397,31 +481,30 @@ namespace DwarfMapper.Generator.Pipeline
         ///     </para>
         /// </remarks>
         private static void ReportReinterpretBypass(
-            MemberRequest req,
-            MemberLookups lookups,
-            MemberAccumulators acc,
+            CopyRequest copies,
             string memberName,
             ITypeSymbol srcElem,
             ITypeSymbol tgtElem)
         {
-            var probe = new ConversionRequest(req.Compilation,
+            var settings = copies.Settings;
+            var probe = new ConversionRequest(settings.Compilation,
                 srcElem,
                 tgtElem,
                 null,
-                req.AllMethods,
-                req.AutoCandidates,
-                req.EnumPolicy,
-                req.NullStrategy,
-                req.Location,
+                copies.AllMethods,
+                copies.AutoCandidates,
+                settings.EnumPolicy,
+                settings.NullStrategy,
+                copies.Location,
                 memberName,
-                req.Options.AutoNest,
-                req.NestedRegistry,
-                req.Options.NullAsNull,
-                req.Options.IsPreserve,
+                settings.Options.AutoNest,
+                copies.NestedRegistry,
+                settings.Options.NullAsNull,
+                settings.Options.IsPreserve,
                 false,
-                req.Options.IsSetNull,
-                req.Options.ImplicitConversions,
-                lookups.ReservedConverters);
+                settings.Options.IsSetNull,
+                settings.Options.ImplicitConversions,
+                settings.ReservedConverters);
 
             string bypassed;
             string verb;
@@ -441,7 +524,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // phrase comes from the customization rule itself — the only place that knows which kind matched
                 // and therefore whether it was DECLARED FOR this pair (an attribute) or MATCHED TO it by
                 // implicit conversion (a hook), and which verb reads correctly for it.
-                if (req.NestedRegistry.PairCustomization(srcElem, tgtElem) is not { } customization)
+                if (copies.NestedRegistry.PairCustomization(srcElem, tgtElem) is not { } customization)
                 {
                     return;
                 }
@@ -453,8 +536,8 @@ namespace DwarfMapper.Generator.Pipeline
             // "the block copy fills '<member>'" rather than "it is not called for its elements": every pronoun
             // in the old frame bound to the bypassed thing rather than to the member, which is the one noun a
             // reader needs to act on. The member is named three times on purpose — it is what they go and edit.
-            acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReinterpretBypassesConversion,
-                req.Location,
+            copies.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ConversionPassedOver,
+                copies.Location,
                 $"[Reinterpret] on '{memberName}' takes precedence over {bypassed}, so the block copy fills " +
                 $"'{memberName}' without {verb} it; remove [Reinterpret] from '{memberName}' to use it instead",
                 MemberName: memberName));
@@ -1011,9 +1094,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // UserConversionConverter.Exists), and never through a second copy of them.
                 //
                 // What still blits: a pair whose element resolution would land on a SYNTHESIZED object map
-                // (or on nothing at all). CanReinterpret proves the by-name field correspondence that map
-                // would apply, so the two agree byte for byte — which is exactly why the proof is allowed to
-                // replace it, and only it.
+                // (or on nothing at all), and only where that map writes every field from the same-named field and
+                // does nothing else. CanReinterpret proves the bytes line up by name; it does not prove the map
+                // works that way - it skips obsolete members, runs accessors and constructors, cannot reach a
+                // private field (round 37 P-01) - so BlockCopyStandsIn asks that too.
                 var elemHasUserConversion = ElementPairResolvesToUserConversion(req, srcElem, tgtElem);
                 var elemPairIsCustomized = NestedRegistryMarksPairCustomized(req.NestedRegistry, srcElem, tgtElem);
                 var elemPairKeepsTheLoop = elemHasUserConversion || elemPairIsCustomized;
@@ -1049,8 +1133,7 @@ namespace DwarfMapper.Generator.Pipeline
                     collShape.Target == CollectionConverter.TargetKind.Array &&
                     collShape.SourceIsArray &&
                     !elemPairKeepsTheLoop &&
-                    BlittableProof.CanReinterpret(srcElem,
-                        tgtElem))
+                    BlockCopyStandsIn(req, srcElem, tgtElem))
                 {
                     converterMethod = CollectionConverter.SynthesizeBlit(synthesized, req.SrcType, srcElem, tgtElem);
                     resolved = true;
@@ -1094,7 +1177,7 @@ namespace DwarfMapper.Generator.Pipeline
                     var srcIsList = CollectionConverter.IsConcreteList(req.SrcType);
                     var srcIsImmutableArray = CollectionConverter.IsImmutableArray(req.SrcType);
                     var elementBlits = !elemPairKeepsTheLoop &&
-                                       (BlittableProof.CanReinterpret(srcElem, tgtElem) ||
+                                       (BlockCopyStandsIn(req, srcElem, tgtElem) ||
                                         BlittableProof.CanReinterpretEnums(srcElem, tgtElem, req.EnumPolicy.Strategy));
 
                     var srcStorage = collShape.SourceIsArray ? CollectionConverter.BlitStorage.Array
@@ -1146,34 +1229,6 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                 }
 
-                // The blit was not provable. If the pair MISSED it narrowly, say so — the element loop is correct
-                // but the caller is one rename away from a block copy, and nothing else in the build reports that.
-                // Never reached for [Reinterpret] members: that branch forces the blit and returns before this
-                // method is called, so DWARF022 stays the only voice on the explicit form.
-                //
-                // Gated on elemHasUserConversion — and deliberately NOT on elemPairIsCustomized (round 29 T0.2c).
-                // The two halves of the blit refusal are not the same kind of fact here. A user conversion OWNS
-                // the pair: no rename would hand that caller the block copy, so "you are one rename away" would
-                // be false. A pair-scoped rename is the opposite — it is precisely the caller who reconciled a
-                // name mismatch by hand and for whom renaming the field IS the fix, which
-                // BlittableProofNearMissTests.A_name_mismatch_reconciled_by_MapProperty_still_reports_the_near_miss
-                // has pinned since the diagnostic was introduced. A pair directive that is NOT a rename cannot
-                // produce a spurious hint either: TryExplainNearMiss answers false for a pair that already lines
-                // up by name, which is the only shape a [MapIgnore]/[MapValue]/hook refusal leaves behind. Not under
-                // Preserve either, where no rename would reach a block copy (staticHelperMayStandIn, above).
-                if (arrayHelperMayStandIn &&
-                    collShape.Target == CollectionConverter.TargetKind.Array &&
-                    collShape.SourceIsArray &&
-                    !elemHasUserConversion &&
-                    BlittableProof.TryExplainNearMiss(srcElem, tgtElem, out var nearMissReason))
-                {
-                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.BlitNearMiss,
-                        req.Location,
-                        $"'{req.TargetName}' maps an array whose element types are nearly layout-identical, so it " +
-                        $"takes the element-by-element copy: {nearMissReason}",
-                        MemberName: req.TargetName));
-                }
-
                 // SIMD widening fast-path: array→array of a lossless primitive widen pair (e.g. int[]→long[],
                 // float[]→double[]) → Vector.Widen. Identical result to the scalar implicit widen; reflection-free.
                 // Comes AFTER blit (same-size pairs blit; widen pairs differ in size so CanReinterpret is false).
@@ -1204,12 +1259,44 @@ namespace DwarfMapper.Generator.Pipeline
                         out var elemConv,
                         out var elemNull,
                         out var elemNeedsCtx,
-                        out var elemParamType,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        out var elemParameter,
+                        req.NestedRegistry))
                 {
                     resolved = false; // element diagnostic already reported by the recursive call
                     return true;
+                }
+
+                // The blit was not provable. If the pair MISSED it narrowly, say so — the element loop is correct
+                // but the caller is one rename away from a block copy, and nothing else in the build reports that.
+                // Never reached for [Reinterpret] members: that branch forces the blit and returns before this
+                // method is called, so DWARF022 stays the only voice on the explicit form.
+                //
+                // Asked once the element pair resolved, as the span map asks it: the hint says the element loop is
+                // taken, and beside the pair's own refusal that is not so. It was asked before the element pair and
+                // stood beside a DWARF005 under [AutoNest(false)], and beside the DWARF121 of an [InlineArray] pair
+                // (round 37 P-03), whose element map is refused wherever the block copy is not taken.
+                //
+                // Gated on elemHasUserConversion — and deliberately NOT on elemPairIsCustomized (round 29 T0.2c).
+                // The two halves of the blit refusal are not the same kind of fact here. A user conversion OWNS
+                // the pair: no rename would hand that caller the block copy, so "you are one rename away" would
+                // be false. A pair-scoped rename is the opposite — it is precisely the caller who reconciled a
+                // name mismatch by hand and for whom renaming the field IS the fix, which
+                // BlittableProofNearMissTests.A_name_mismatch_reconciled_by_MapProperty_still_reports_the_near_miss
+                // has pinned since the diagnostic was introduced. A pair directive that is NOT a rename cannot
+                // produce a spurious hint either: TryExplainNearMiss answers false for a pair that already lines
+                // up by name, which is the only shape a [MapIgnore]/[MapValue]/hook refusal leaves behind. Not under
+                // Preserve either, where no rename would reach a block copy (staticHelperMayStandIn, above).
+                if (arrayHelperMayStandIn &&
+                    collShape.Target == CollectionConverter.TargetKind.Array &&
+                    collShape.SourceIsArray &&
+                    !elemHasUserConversion &&
+                    BlittableProof.TryExplainNearMiss(srcElem, tgtElem, out var nearMissReason))
+                {
+                    diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.BlitNearMiss,
+                        req.Location,
+                        $"'{req.TargetName}' maps an array whose element types are nearly layout-identical, so it " +
+                        $"takes the element-by-element copy: {nearMissReason}",
+                        MemberName: req.TargetName));
                 }
 
                 // ── The element could be a struct (round 29, T2.2) ──────────────────────────────────────────
@@ -1265,10 +1352,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // own IsSynthesized proxy kept answering for it and a declared `ToDto` was left un-forgiven.
                 // Asked HERE rather than inside CollectionConverter because only this side has the semantic model
                 // and the diagnostics sink; the helper is memoised by NAME, and this fact is a function of that
-                // name's key (srcElem, tgtElem and the mapper's method lists), so a reused helper cannot disagree
-                // with the one that built it — while the diagnostic is still raised once per MEMBER that reaches
-                // the pair, which is where a consumer needs it.
-                var elemForgivesArg = ForgiveNestedNullableArg((elemConv, elemParamType),
+                // name's key (srcElem, tgtElem, the map whose own the helper is, and the mapper's method lists), so a
+                // reused helper cannot disagree with the one that built it — while the diagnostic is still raised once
+                // per MEMBER that reaches the pair, which is where a consumer needs it.
+                var elemForgivesArg = ForgiveNestedNullableArg((elemConv, elemParameter),
                     srcElem,
                     tgtElem,
                     req.AutoCandidates,
@@ -1279,7 +1366,7 @@ namespace DwarfMapper.Generator.Pipeline
                     NullSourceKind.CollectionElement);
                 // The RETURN half of the same decision, reported as DWARF107 rather than DWARF070 because the
                 // source can be entirely non-nullable here and DWARF070's opening clause would be a lie.
-                var elemForgivesResult = ForgiveConverterNullableReturn((elemConv, elemParamType),
+                var elemForgivesResult = ForgiveConverterNullableReturn((elemConv, elemParameter),
                     tgtElem,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1288,10 +1375,7 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics,
                     NullSourceKind.CollectionElement);
 
-                // Round 35 T12, Preserve: a declared mapper method as the element is called through its depth
-                // companion from the start, so every element shares the one context. (Everything above asked its
-                // questions of the declared name; only the call changes.)
-                var elemCall = PreserveCompanionFor(req, srcElem, elemConv, elemParamType, ref elemNeedsCtx);
+                var elemCall = ConverterCall.To(elemConv, elemParameter, elemNeedsCtx, elemForgivesArg, elemForgivesResult);
                 converterMethod = CollectionConverter.Synthesize(synthesized,
                     req.SrcType,
                     srcElem,
@@ -1299,13 +1383,10 @@ namespace DwarfMapper.Generator.Pipeline
                     collShape,
                     elemCall,
                     elemNull,
-                    req.IsPreserve,
-                    elemNeedsCtx,
-                    elemForgivesArg,
-                    elemForgivesResult);
-                if (elemConv is not null)
+                    req.IsPreserve);
+                if (elemCall is not null)
                 {
-                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, elemConv, elemParamType);
+                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, elemCall.Method, elemCall.Parameter?.TypeFqn);
                 }
                 // Thread (ctx, depth) when the collection register-before-fills (Preserve mutable) OR its
                 // element is recursion-capable (Preserve, or None/SetNull self-referential element).
@@ -1322,7 +1403,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // collection helper calling it was never re-synthesized, so it still called it with one argument.
                 // That emitted code which did not compile (CS7036). The equivalent partial-method mapper worked,
                 // because its element resolved to a declared method and so WAS recorded here.
-                if (ReSynthesisCandidate(req, elemConv, elemParamType, elemNeedsCtx) is { } elemCandidate)
+                if (ReSynthesisCandidate(req, elemCall) is { } elemCandidate)
                 {
                     var hName = converterMethod;
                     var capSrc = req.SrcType;
@@ -1330,12 +1411,10 @@ namespace DwarfMapper.Generator.Pipeline
                     var capTgt = tgtElem;
                     var capShape = collShape;
                     var capNull = elemNull;
-                    var capForgive = elemForgivesArg;
-                    var capForgiveResult = elemForgivesResult;
                     req.NestedRegistry.RecordCtxUpgradeCandidate(hName,
                         new[]
                         {
-                            (elemCandidate, elemParamType)
+                            (elemCandidate.Method, elemCandidate.Parameter?.TypeFqn)
                         },
                         // The one element is what the upgrade was for, so its call takes the context.
                         resolve =>
@@ -1345,10 +1424,8 @@ namespace DwarfMapper.Generator.Pipeline
                                 capElem,
                                 capTgt,
                                 capShape,
-                                resolve(elemCandidate, elemParamType).Call,
-                                capNull,
-                                capForgive,
-                                capForgiveResult));
+                                Upgraded(elemCandidate, resolve),
+                                capNull));
                 }
 
                 resolved = true;
@@ -1360,20 +1437,29 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     True when <paramref name="converter" />, adopted for <paramref name="parameterTypeFqn" />, is one of the
+        ///     <paramref name="call" /> once the recursion phases have settled what it goes to and whether that takes the context.
+        /// </summary>
+        private static ConverterCall Upgraded(ConverterCall call, Func<string, string?, (string Call, bool TakesContext)> resolve)
+        {
+            var (method, takesContext) = resolve(call.Method, call.Parameter?.TypeFqn);
+            return call with { Method = method, TakesContext = takesContext };
+        }
+
+        /// <summary>
+        ///     True when what <paramref name="call" /> calls is one of the
         ///     class's declared partial mapping methods (an auto-candidate), as opposed to a synthesized helper or a
         ///     hand-written converter. Such a method takes no context, so a collection or dictionary helper that calls it
         ///     is a candidate for re-synthesis once the method turns out to be on a recursion cycle - whatever the mode,
         ///     and whether or not the pair is one the generator would auto-nest. By name AND parameter type: a
         ///     hand-written converter may share the declared map's name (see FindConverter).
         /// </summary>
-        private static bool IsDeclaredMapperMethod(ConversionRequest req, string converter, string? parameterTypeFqn)
+        private static bool IsDeclaredMapperMethod(ConversionRequest req, ConverterCall call)
         {
-            return req.AutoCandidates.Any(ac => IsConverter(ac.Name, ac.ParamType, (converter, parameterTypeFqn)));
+            return req.AutoCandidates.Any(ac => IsConverter(ac.Name, ac.ParamType, (call.Method, call.Parameter)));
         }
 
         /// <summary>
-        ///     The converter a collection or dictionary helper calls for an element, key or value, when the helper has to
+        ///     The call a collection or dictionary helper makes for an element, key or value, when the helper has to
         ///     be recorded for re-synthesis (NestedMappingRegistry.RecordCtxUpgradeCandidate); otherwise
         ///     <see langword="null" />. One rule for every side a helper calls. A candidate is a converter that does not
         ///     take the context yet but may take it once the recursion phases have run, which is exactly a converter the
@@ -1386,9 +1472,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///             context up front;
         ///         </item>
         ///         <item>
-        ///             a declared mapper method, in every mode and for every pair (round 35 T12). Once it is on a cycle it
-        ///             is called through its depth companion. Under Preserve a reference-type element gets the companion
-        ///             up front.
+        ///             a declared mapper method, in every mode and for every pair (round 35 T12). It is called through its
+        ///             depth companion once it has one: on a cycle, and under Preserve wherever it keeps an identity.
         ///         </item>
         ///     </list>
         ///     A hand-written converter never takes the context, so it is never a candidate.
@@ -1407,32 +1492,11 @@ namespace DwarfMapper.Generator.Pipeline
         ///         fills - would come back without the context.
         ///     </para>
         /// </summary>
-        private static string? ReSynthesisCandidate(ConversionRequest req, string? converter, string? parameterTypeFqn, bool takesContext)
+        private static ConverterCall? ReSynthesisCandidate(ConversionRequest req, ConverterCall? call)
         {
-            return converter is not null && !takesContext && (GeneratedNames.IsComplexHelper(converter) || IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
-                ? converter
+            return call is { TakesContext: false } && (GeneratedNames.IsComplexHelper(call.Method) || IsDeclaredMapperMethod(req, call))
+                ? call
                 : null;
-        }
-
-        /// <summary>
-        ///     Under Preserve, the name a collection or dictionary helper calls for an element that resolved to a
-        ///     declared mapper method: its depth companion, which takes the shared context. Otherwise
-        ///     <paramref name="converter" /> unchanged. Only for a reference-type element - identity is a property of
-        ///     references, and a declared enum or struct map called per element needs no context and gets none. An
-        ///     overloaded name is no exception: the companion is required for the overload resolution adopted
-        ///     (<paramref name="parameterTypeFqn" />), and companions overload on the parameter type exactly as their
-        ///     public methods do, so the call binds to that overload's companion. Leaving the public call, which opens
-        ///     a context of its own per element, is what lost identity - and the depth bound - for an overloaded name.
-        /// </summary>
-        private static string? PreserveCompanionFor(ConversionRequest req, ITypeSymbol elementSource, string? converter, string? parameterTypeFqn, ref bool needsCtx)
-        {
-            if (!req.IsPreserve || converter is null || needsCtx || !elementSource.IsReferenceType || !IsDeclaredMapperMethod(req, converter, parameterTypeFqn))
-            {
-                return converter;
-            }
-
-            needsCtx = true;
-            return req.NestedRegistry.RequireDepthCompanion(converter, parameterTypeFqn);
         }
 
         /// <summary>
@@ -1483,9 +1547,8 @@ namespace DwarfMapper.Generator.Pipeline
                         out var keyConv,
                         out var keyNull,
                         out var keyNeedsCtx,
-                        out var keyParamType,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        out var keyParameter,
+                        req.NestedRegistry))
                 {
                     resolved = false;
                     return true;
@@ -1504,9 +1567,8 @@ namespace DwarfMapper.Generator.Pipeline
                         out var valConv,
                         out var valNull,
                         out var valNeedsCtx,
-                        out var valParamType,
-                        req.NestedRegistry,
-                        reservedConverters: req.ReservedConverters))
+                        out var valParameter,
+                        req.NestedRegistry))
                 {
                     resolved = false;
                     return true;
@@ -1553,7 +1615,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // the same blind IsSynthesized proxy. Only the value is asked — a nullable-annotated dictionary
                 // KEY is a separate (and currently unforgiven) shape, recorded in the task report rather than
                 // fixed blind here.
-                var valForgivesArg = ForgiveNestedNullableArg((valConv, valParamType),
+                var valForgivesArg = ForgiveNestedNullableArg((valConv, valParameter),
                     srcVal,
                     tgtVal,
                     req.AutoCandidates,
@@ -1562,7 +1624,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.Location,
                     diagnostics,
                     NullSourceKind.DictionaryValue);
-                var valForgivesResult = ForgiveConverterNullableReturn((valConv, valParamType),
+                var valForgivesResult = ForgiveConverterNullableReturn((valConv, valParameter),
                     tgtVal,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1573,7 +1635,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 // The KEY edge, asked exactly as the value edge is. It was silent on both halves until round
                 // 29 T2.9's audit found it: a dictionary key is an element edge like any other.
-                var keyForgivesArg = ForgiveNestedNullableArg((keyConv, keyParamType),
+                var keyForgivesArg = ForgiveNestedNullableArg((keyConv, keyParameter),
                     srcKey,
                     tgtKey,
                     req.AutoCandidates,
@@ -1582,7 +1644,7 @@ namespace DwarfMapper.Generator.Pipeline
                     req.Location,
                     diagnostics,
                     NullSourceKind.CollectionElement);
-                var keyForgivesResult = ForgiveConverterNullableReturn((keyConv, keyParamType),
+                var keyForgivesResult = ForgiveConverterNullableReturn((keyConv, keyParameter),
                     tgtKey,
                     req.AutoCandidates,
                     req.AllMethods,
@@ -1591,9 +1653,10 @@ namespace DwarfMapper.Generator.Pipeline
                     diagnostics,
                     NullSourceKind.CollectionElement);
 
-                // Round 35 T12, Preserve: as for a collection element above.
-                var keyCall = PreserveCompanionFor(req, srcKey, keyConv, keyParamType, ref keyNeedsCtx);
-                var valCall = PreserveCompanionFor(req, srcVal, valConv, valParamType, ref valNeedsCtx);
+                // Each side with the overload IT resolved: a key and a value can both be `Map` and still be two different
+                // methods, only one of them on a cycle.
+                var keyCall = ConverterCall.To(keyConv, keyParameter, keyNeedsCtx, keyForgivesArg, keyForgivesResult);
+                var valCall = ConverterCall.To(valConv, valParameter, valNeedsCtx, valForgivesArg, valForgivesResult);
                 converterMethod = DictionaryConverter.Synthesize(synthesized,
                     req.SrcType,
                     tgtKey,
@@ -1605,22 +1668,10 @@ namespace DwarfMapper.Generator.Pipeline
                     valCall,
                     valNull,
                     dictEffectiveNullAsNull,
-                    req.IsPreserve,
-                    keyNeedsCtx,
-                    valNeedsCtx,
-                    valForgivesArg,
-                    valForgivesResult,
-                    keyForgivesArg,
-                    keyForgivesResult);
-                if (keyConv is not null)
-                {
-                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, keyConv, keyParamType);
-                }
+                    req.IsPreserve);
+                foreach (var call in new[] { keyCall, valCall }.OfType<ConverterCall>())
+                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, call.Method, call.Parameter?.TypeFqn);
 
-                if (valConv is not null)
-                {
-                    req.NestedRegistry.RecordHelperElementEdge(converterMethod, valConv, valParamType);
-                }
                 // The dict helper threads (ctx, depth) when it register-before-fills (Preserve mutable) OR a
                 // key/value converter is recursion-capable (Preserve, or None/SetNull self-referential value).
                 var isMutableDict = dictTargetKind != DictionaryConverter.DictTargetKind.ImmutableDictionary && dictTargetKind != DictionaryConverter.DictTargetKind.IImmutableDictionary;
@@ -1630,55 +1681,28 @@ namespace DwarfMapper.Generator.Pipeline
                 // (ReSynthesisCandidate, as for a collection element above). Record a re-synthesis closure so the
                 // propagation fixed point can upgrade this dict helper as soon as one of them does.
                 {
-                    // The key's or the value's converter when it is such a candidate, else null, so the name travels
-                    // with the verdict.
-                    var keyCandidate = ReSynthesisCandidate(req, keyConv, keyParamType, keyNeedsCtx);
-                    var valCandidate = ReSynthesisCandidate(req, valConv, valParamType, valNeedsCtx);
-                    if (keyCandidate is not null || valCandidate is not null)
+                    // The key's or the value's call when it is such a candidate, else null.
+                    var keyCandidate = ReSynthesisCandidate(req, keyCall);
+                    var valCandidate = ReSynthesisCandidate(req, valCall);
+                    var elems = new[] { keyCandidate, valCandidate }.OfType<ConverterCall>().Select(call => (call.Method, call.Parameter?.TypeFqn)).ToArray();
+                    if (elems.Length > 0)
                     {
                         var hName = converterMethod;
-                        // Each side with the overload IT resolved: a key and a value can both be `Map` and still be two
-                        // different methods, only one of them on a cycle.
-                        var cKeyParamType = keyParamType;
-                        var cValParamType = valParamType;
-                        var elems = new List<(string Method, string? ParamTypeFqn)>();
-                        if (keyCandidate is not null)
-                        {
-                            elems.Add((keyCandidate, cKeyParamType));
-                        }
-
-                        if (valCandidate is not null)
-                        {
-                            elems.Add((valCandidate, cValParamType));
-                        }
-
                         var cSrc = req.SrcType;
                         var cTk = tgtKey;
                         var cTv = tgtVal;
                         var cHas = dictHasCount;
                         var cKind = dictTargetKind;
-                        // The side that is not a candidate keeps the call the helper was built with, context and all:
-                        // under Preserve that is a declared key's companion, under Preserve and SetNull a synthesized
-                        // key's context. (It used to fall back to the bare converter without the context, which a
-                        // re-synthesis for the OTHER side then wrote into the helper.)
-                        var cKeyCall = keyCall;
-                        var cKeyNeedsCtx = keyNeedsCtx;
+                        // The side that is not a candidate keeps the call the helper was built with, context and all, which
+                        // under Preserve and SetNull a synthesized key takes. (It used to lose the context, and a re-synthesis
+                        // for the OTHER side then wrote the call without it into the helper.)
                         var cKeyNull = keyNull;
-                        var cValCall = valCall;
-                        var cValNeedsCtx = valNeedsCtx;
                         var cValNull = valNull;
                         var cNullAsNull = dictEffectiveNullAsNull;
-                        var cValForgive = valForgivesArg;
-                        var cValForgiveResult = valForgivesResult;
-                        var cKeyForgive = keyForgivesArg;
-                        var cKeyForgiveResult = keyForgivesResult;
                         req.NestedRegistry.RecordCtxUpgradeCandidate(hName,
-                            elems.ToArray(),
+                            elems,
+                            // A candidate that does not take the context resolves to its own name and no context.
                             resolve =>
-                            {
-                                // A candidate that does not take the context resolves to its own name and no context.
-                                var (nk, nkCtx) = keyCandidate is null ? (cKeyCall, cKeyNeedsCtx) : resolve(keyCandidate, cKeyParamType);
-                                var (nv, nvCtx) = valCandidate is null ? (cValCall, cValNeedsCtx) : resolve(valCandidate, cValParamType);
                                 DictionaryConverter.SynthesizeInPlace(synthesized,
                                     hName,
                                     cSrc,
@@ -1686,18 +1710,11 @@ namespace DwarfMapper.Generator.Pipeline
                                     cTv,
                                     cHas,
                                     cKind,
-                                    nk,
+                                    keyCandidate is null ? keyCall : Upgraded(keyCandidate, resolve),
                                     cKeyNull,
-                                    nkCtx,
-                                    nv,
+                                    valCandidate is null ? valCall : Upgraded(valCandidate, resolve),
                                     cValNull,
-                                    nvCtx,
-                                    cNullAsNull,
-                                    cValForgive,
-                                    cValForgiveResult,
-                                    cKeyForgive,
-                                    cKeyForgiveResult);
-                            });
+                                    cNullAsNull));
                     }
                 }
 

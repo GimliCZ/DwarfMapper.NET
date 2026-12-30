@@ -24,7 +24,10 @@ namespace DwarfMapper
         /// <summary>Maps <paramref name="source" /> (a member or dotted flatten path) to <paramref name="target" />.</summary>
         public MapConfig<TSource, TTarget> Map<TMember>(Func<TTarget, TMember> target, Func<TSource, TMember> source) => this;
 
-        /// <summary>Maps with a converter method group: source member type → target member type.</summary>
+        /// <summary>
+        ///     Maps with a converter method group: source member type → target member type. The method is then for the members
+        ///     that name it: no other member is converted by it.
+        /// </summary>
         public MapConfig<TSource, TTarget> Map<TSrcMember, TTgtMember>(
             Func<TTarget, TTgtMember> target,
             Func<TSource, TSrcMember> source,

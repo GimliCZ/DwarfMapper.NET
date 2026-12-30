@@ -22,16 +22,16 @@ namespace DwarfMapper
     ///     <para>
     ///         This attribute kills the second half. It changes no emitted code whatsoever; it exists so the
     ///         generator has something to check. Applied, the two pairs' resolved mappings are compared member by
-    ///         member, and a member the base configures explicitly but the derived pair treats differently is
-    ///         <c>DWARF085</c>.
+    ///         member, whether the map assigns the member or a constructor takes it, and a member the base configures
+    ///         explicitly - ignoring it included - but the derived pair treats differently is <c>DWARF085</c>.
     ///     </para>
     ///     <para>
     ///         The base pair is <b>inferred</b> from the type hierarchy: the most-derived pair declared on the same
     ///         mapper whose source is a base of <typeparamref name="TSource" /> and whose target is a base of
     ///         <typeparamref name="TTarget" />. Naming it would be a fourth type parameter that could only ever
-    ///         disagree with the hierarchy. If no such pair is declared, or two are equally close, that is
-    ///         <c>DWARF084</c> — refused rather than skipped, because a check the author asked for and did not get
-    ///         is exactly the risk being guarded against.
+    ///         disagree with the hierarchy. If no such pair is declared, two are equally close, or it maps no member
+    ///         itself (a <c>[MapDerivedType]</c> dispatch), that is <c>DWARF084</c> — refused rather than skipped,
+    ///         because a check the author asked for and did not get is exactly the risk being guarded against.
     ///     </para>
     ///     <code>
     /// [DwarfMapper]
@@ -51,7 +51,8 @@ namespace DwarfMapper
     public sealed class RestatesBaseAttribute<TSource, TTarget> : Attribute
     {
         /// <summary>
-        ///     Destination member names this pair deliberately configures differently from the base.
+        ///     Destination member names this pair deliberately configures differently from the base: of a member that a
+        ///     constructor sets, the member's name and not the parameter's.
         /// </summary>
         /// <remarks>
         ///     An override is a decision, and a decision should be visible at the point it is made. Listing the

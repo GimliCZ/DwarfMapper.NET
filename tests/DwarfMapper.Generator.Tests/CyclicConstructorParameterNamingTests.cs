@@ -51,6 +51,27 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(["kids"], NamedParameters(src));
         }
 
+        /// <summary>A share hands the source's nodes over as the copy of the list does, with one object less in between.</summary>
+        [Theory]
+        [InlineData("[MapShare(nameof(Node.Kids))]")]
+        [InlineData("[MapShare(nameof(Node.Kids))] [MapProperty(nameof(Node.Kids), nameof(Node.Kids))]")]
+        public void Self_map_through_a_shared_list_names_the_list(string directives)
+        {
+            var src = """
+                      using System.Collections.Generic;
+                      using DwarfMapper;
+                      namespace Demo;
+                      public sealed class Node
+                      {
+                          public Node(int v, IReadOnlyList<Node> kids) { V = v; Kids = kids; }
+                          public int V { get; }
+                          public IReadOnlyList<Node> Kids { get; }
+                      }
+                      """ + Preserve + " public partial class M { " + directives + " public partial Node Map(Node n); }";
+
+            Assert.Equal(["kids"], NamedParameters(src));
+        }
+
         [Fact]
         public void Record_self_map_names_the_back_edge_not_the_scalar()
         {

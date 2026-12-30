@@ -7,10 +7,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
-// Unit tests for MapperExtractor.SameMemberType (and the MemberTypeOf walk under it), widened from private to internal
-// (per-branch rule: extract, expose, test — no deletion). The drift check only asks it about a base target and a
-// DERIVED target for a member the base pair maps, so the member is always found on both, and "not found on one side"
-// never reaches it through a compilation. The contract is still that a missing member is never "the same member".
+// Unit tests for MapperExtractor.SameMemberType (and the TypesOf walk under it), widened from private to internal
+// (per-branch rule: extract, expose, test — no deletion). The drift check asks it about a base target and a DERIVED
+// target, so what the base has the derived one has too: "not found on the derived side" never reaches it through a
+// compilation. The contract is still that a missing member is never "the same member".
 namespace DwarfMapper.Generator.Tests.Coverage
 {
     public class SameMemberTypeUnitTests

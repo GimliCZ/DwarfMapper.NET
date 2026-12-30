@@ -113,6 +113,18 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("root", RunProbe(Source(Preserve, arm, overloaded)));
         }
 
+        /// <summary>What an optional holds is a value and no object of the graph, so the map declared for it is called, and no other is written.</summary>
+        [Theory]
+        [InlineData(None)]
+        [InlineData(SetNull)]
+        [InlineData(Preserve)]
+        public void The_declared_map_is_the_one_an_optional_is_mapped_by(string mode)
+        {
+            var (_, generated) = GeneratorTestHarness.Run(Source(mode, "both nullable", overloaded: false));
+            Assert.Contains("MapPoint(", generated, StringComparison.Ordinal);
+            Assert.DoesNotMatch("__DwarfMap_Obj_\\w*Point", generated);
+        }
+
         /// <summary>Compiles the source with the generator, runs <c>Demo.Probe.Run()</c> and returns its report.</summary>
         private static string RunProbe(string source)
         {

@@ -29,62 +29,16 @@ namespace DwarfMapper.Generator.Pipeline
     /// </summary>
     internal static partial class MapperExtractor
     {
-        // ── DWARF109: an [AfterMap] hook's "applies to this pair?" test is a BY-VALUE implicit-
-        // conversion check (HasImplicitConversion(actualTarget, h.P0)) at every one of the five sites
-        // that construct a HookCall. That is correct for an ordinary by-value hook parameter — but
-        // once the hook takes its target BY REF, the true requirement is an IDENTITY match: C# has no
-        // ref covariance, so `ref DerivedDto` does not bind to a `ref BaseDto` parameter even though
-        // DerivedDto converts to BaseDto by value. Found via a [MapDerivedType] dispatch method whose
-        // [AfterMap] hook declared the dispatch's own BASE return type: the hook matched the dispatch
-        // method itself (its local IS exactly that base type) and ALSO matched a concrete arm's
-        // declared pair (whose local is the derived type) — compiling clean for the former and CS1503
-        // for the latter, in a .g.cs no consumer can edit. Shared here rather than reimplemented at
-        // each site, so a sixth site added later inherits the check instead of being free to omit it.
-        private static bool RefHookTargetMismatches(
-            ITypeSymbol actualTarget,
-            (string Name, ITypeSymbol P0, ITypeSymbol? P1, RefKind TargetRefKind) h,
-            LocationInfo? location,
-            List<DiagnosticInfo> diagnostics)
-        {
-            if (h.TargetRefKind != RefKind.Ref)
-            {
-                return false;
-            }
-
-            // The TARGET parameter is h.P0 for the one-parameter form (Name(target)) and h.P1 for the
-            // two-parameter form (Name(source, target)) — h.P0 is the SOURCE parameter there. Getting
-            // this backwards (comparing against the source type) was the actual bug the first version
-            // of this check shipped with: BlitSoundnessTests' two-parameter ref hook, whose target type
-            // matched exactly, was rejected because its SOURCE type didn't.
-            var hookTargetType = h.P1 ?? h.P0;
-            if (SymbolEqualityComparer.Default.Equals(actualTarget, hookTargetType))
-            {
-                return false;
-            }
-
-            var hookName = h.Name;
-            var hookParamType = hookTargetType;
-
-            diagnostics.Add(new DiagnosticInfo(
-                DiagnosticDescriptors.AfterMapRefTargetTypeMismatch,
-                location,
-                hookName,
-                // ScopedToMethod: true — this describes a fact about the ONE method/pair being built at
-                // this call site, not the mapper class. Skipping the incompatible hook still leaves that
-                // method (and the class) emittable; MapperClassModel.HasBlockingError would otherwise
-                // take the WHOLE class down for an unrelated hook mismatch on one pair (the exact I14
-                // shape ProjectionNotTranslatable's own ScopedToMethod comment warns against).
-                ScopedToMethod: true,
-                MessageArg2: $"the hook declares 'ref {hookParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}', this pair's destination is '{actualTarget.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'"));
-            return true;
-        }
-
         // ── OnCycle = SetNull post-processing (None mode) ────────────────────────
-        // After recursion-capability is finalised, flag every recursion-capable method so the
-        // emitter wraps its body in the on-stack guard (TryEnterNode/ExitNode) and the public
-        // entry allocates DwarfRefContext(maxDepth, setNull: true). Only reference-type pairs
-        // can form a reference cycle, so value-type sources are left untouched (they keep the
-        // plain depth-guarded None body — a struct cannot be its own ancestor on the stack).
+        // After recursion-capability is finalised, flag every recursion-capable method: the emitter
+        // wraps the body of a reference-to-reference pair in the on-stack guard (TryEnterNode/ExitNode),
+        // and every endpoint that creates a context allocates DwarfRefContext(maxDepth, setNull: true).
+        // The flag is set whatever the method's own types are. A struct cannot be its own ancestor on
+        // the stack, so a value-type source keeps the plain depth-guarded body (EmitMethod's
+        // willUseSetNullPath reads the source and destination types), but the pairs BELOW it can cycle,
+        // and their guard runs against the context this method creates. Reading the parameter type here
+        // left a struct-source endpoint (and, before B33, every span and async-stream endpoint) with a
+        // context that had no stack: a cycle in a member ran to the depth exception instead of being cut.
         // This is the None-mode analogue of the Preserve post-pass above, but far simpler:
         // construction is unchanged (no register-before-populate, no DWARF030, no dispatch
         // wrapper) — the guard only nulls a re-entrant back-edge.
@@ -110,49 +64,35 @@ namespace DwarfMapper.Generator.Pipeline
                     continue; // only pairs that can re-enter
                 }
 
-                // Value types never form ref cycles — but the span / async-stream models record their
-                // PARAMETER (a span struct / IAsyncEnumerable) here, not their ELEMENT, and it is the
-                // element pair whose converter carries the on-stack guard. Without this exemption the
-                // element-wise emitters allocated their shared DwarfRefContext without `setNull: true`,
-                // so the guard the converter runs had no stack set behind it.
-                if (!m.ParameterIsReferenceType && !m.IsSpanMap && !m.IsAsyncStreamMap)
-                {
-                    continue;
-                }
-
                 // ── DWARF108: the on-stack guard's back-edge is `return null!;`
                 // (MapEmitter.EmitSetNullGuardedBody), which does not compile against a
                 // non-nullable value-type destination (CS0037). Span / async-stream / update-into /
                 // projection / derived-dispatch / top-level-collection models never reach that
                 // emitter at all — EmitMethod returns out of each of them before the SetNull
-                // section — so only the ordinary object-pair shape (a synthesized nested mapper or
-                // a public entry) is actually at risk here.
-                var reachesSetNullGuard = !m.IsSpanMap && !m.IsAsyncStreamMap && !m.IsUpdateInto &&
-                                          !m.IsProjection && !m.IsTopLevelCollectionConversion &&
+                // section — and neither does a value-type source, which is never put on the stack,
+                // so only the ordinary object pair with a reference source (a synthesized nested
+                // mapper or a public entry) is actually at risk here.
+                var reachesSetNullGuard = m.ParameterIsReferenceType && !m.IsSpanMap && !m.IsAsyncStreamMap &&
+                                          !m.IsUpdateInto && !m.IsProjection && !m.IsTopLevelCollectionConversion &&
                                           m.DerivedTypeArms.Count == 0;
-                if (reachesSetNullGuard && !m.ReturnIsReferenceType)
+                if (reachesSetNullGuard && !m.ReturnIsReferenceType && !setNullSuppressed)
                 {
                     // classLocation (the [DwarfMapper] class identifier), not null: this diagnostic is about
                     // the `OnCycle = SetNull` the user wrote, not about a synthesized helper method with no
                     // source position of its own — the right target on its own merits, independent of
                     // suppression mechanics.
-                    if (!setNullSuppressed)
-                    {
-                        diagnostics.Add(new DiagnosticInfo(
-                            DiagnosticDescriptors.OnCycleSetNullRequiresReferenceTarget,
-                            classLocation,
-                            m.MethodName,
-                            MessageArg2: m.ReturnTypeFullName));
-                    }
-
-                    // Falls back to the plain depth-guarded body EVEN WHEN the diagnostic is suppressed: unlike
-                    // DWARF076 (where suppression accepts the shallow copy as-is), the fallback here is a
-                    // correctness requirement, not a stylistic one — the on-stack guard's `return null!;`
-                    // does not compile against this destination (CS0037) regardless of whether the user
-                    // wants to hear about it.
-                    continue; // leave IsSetNullMode=false.
+                    diagnostics.Add(new DiagnosticInfo(
+                        DiagnosticDescriptors.OnCycleSetNullRequiresReferenceTarget,
+                        classLocation,
+                        m.MethodName,
+                        MessageArg2: m.ReturnTypeFullName));
                 }
 
+                // Flagged even so. The pair's OWN body falls back to the plain depth-guarded body EVEN WHEN
+                // the diagnostic is suppressed - unlike DWARF076 (where suppression accepts the shallow copy
+                // as-is), the fallback is a correctness requirement: the guard's `return null!;` does not
+                // compile against this destination (CS0037), which EmitMethod's willUseSetNullPath reads.
+                // But as an endpoint it still creates the context its callees guard against.
                 methods[i] = m with
                 {
                     IsSetNullMode = true
@@ -171,7 +111,7 @@ namespace DwarfMapper.Generator.Pipeline
         //     the source graph into the target by reference — bare, or as the elements a same-type collection
         //     helper copies without mapping them (MemberMap.SourceReachesSourceType).
         // Runs on the call graph exactly as DetectDeclaredMethodsOnRecursionCycle left it: the later phases redirect
-        // converters to depth companions and dispatch wrappers, names that are not nodes of this graph.
+        // converters to depth companions, names that are not nodes of this graph.
         //
         // It used to name every converter-less argument of a recursion-capable self-map (`v` for
         // `Node(int v, List<Node> kids)`, never `kids`), every argument of any other self-map (`V` beside `Next`),
@@ -219,7 +159,7 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     var onCycle = (isSelfMap && ctorArg.SourceReachesSourceType) ||
                                   (ctorArg.ConverterMethod is not null &&
-                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParamTypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
+                                   CanReach(allCallGraph, ExactOverloadKey(ctorArg.ConverterMethod, ctorArg.ConverterParameter?.TypeFqn, declaredNameCount) ?? ctorArg.ConverterMethod, outerKey));
                     if (onCycle && reported.Add((m.ReturnTypeFullName, ctorArg.TargetName.ToUpperInvariant())))
                     {
                         diagnostics.Add(new DiagnosticInfo(
@@ -254,7 +194,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var directive in factories.Where(f => f.Consumed))
             {
-                var pair = (directive.Source.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), directive.Target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                var pair = (TypeNames.Identity(directive.Source), TypeNames.Identity(directive.Target));
                 if (calls.Exists(call => (call.Source, call.Target) == pair && CanReach(allCallGraph, call.Factory, call.Map)))
                 {
                     var source = directive.Source.ToDisplayString();
@@ -279,27 +219,24 @@ namespace DwarfMapper.Generator.Pipeline
         // with one parameter - nothing here can hand it a context - so the shape is refused.
         //
         // On the call graph as DetectDeclaredMethodsOnRecursionCycle left it, like DWARF030 above: the question is
-        // "does the leaf's converter reach this method", asked for each recorded leaf of each flatten method.
+        // "does the leaf's converter reach this method", asked for each leaf of the walks the method makes. What the walks call
+        // joins the graph for it here, because a cycle through a walk is this report's alone, and one walk can lead back to
+        // another (round 37, FG-13).
         private static void ReportFlattenLeavesLeadingBack(List<MapMethodModel> methods, Dictionary<string, HashSet<string>> allCallGraph, NestedMappingRegistry nestedRegistry, Dictionary<int, LocationInfo?> publicMethodLocs, List<DiagnosticInfo> diagnostics, Dictionary<string, int> declaredNameCount)
         {
+            foreach (var walk in nestedRegistry.FlattenWalks)
+            {
+                allCallGraph[walk] = new HashSet<string>(
+                    nestedRegistry.FlattenLeafCallsOf(walk).Select(leaf => CallKey(leaf.Converter, leaf.ConverterParamTypeFqn, declaredNameCount)), StringComparer.Ordinal);
+            }
+
             for (var i = 0; i < methods.Count; i++)
             {
                 var m = methods[i];
-                if (!m.IsPartial || !m.HasFlattenGraph)
-                {
-                    continue;
-                }
-
                 var methodKey = DeclKey(m, declaredNameCount);
-                foreach (var leaf in nestedRegistry.FlattenLeafCalls)
+                foreach (var leaf in m.Members.SelectMany(member => nestedRegistry.FlattenLeafCallsOf(member.ConverterMethod)).Distinct())
                 {
-                    if (!string.Equals(leaf.FlattenSourceFqn, m.ParameterTypeFullName, StringComparison.Ordinal) ||
-                        !string.Equals(leaf.FlattenTargetFqn, m.ReturnTypeFullName, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var leafKey = ExactOverloadKey(leaf.Converter, leaf.ConverterParamTypeFqn, declaredNameCount) ?? leaf.Converter;
+                    var leafKey = CallKey(leaf.Converter, leaf.ConverterParamTypeFqn, declaredNameCount);
                     if (!string.Equals(leafKey, methodKey, StringComparison.Ordinal) && !CanReach(allCallGraph, leafKey, methodKey))
                     {
                         continue;
@@ -341,216 +278,6 @@ namespace DwarfMapper.Generator.Pipeline
                     IsPreserveMode = true
                 };
             }
-        }
-
-        // ── MF-B fix: Preserve + [MapDerivedType] dispatch wrapper synthesis ─────────
-        // Problem: a container mapper under Preserve has a member like First=Map(animal) where
-        // Map(PsvAnimal) is a [MapDerivedType] dispatch method. Each call to the PUBLIC dispatch
-        // creates a FRESH DwarfRefContext — so two members sharing the same source object land in
-        // different identity maps and never deduplicate.
-        //
-        // Fix: synthesize a private ctx-accepting dispatch wrapper __DwarfMap_Disp_*(s, ctx, depth)
-        // for every public dispatch method that is recursion-capable (arms use ctx) in Preserve mode.
-        // The wrapper:
-        //   1. Null-guards the source.
-        //   2. TryGetReference — returns the cached target if the source was already mapped.
-        //   3. Depth-guards against infinite dispatch chains.
-        //   4. Dispatches via the same switch expression (forwarding ctx+depth to arm converters).
-        //   5. SetReference — caches the result keyed by the BASE source reference.
-        //
-        // Then patch every member/ctor-arg (in both synthesized and public methods) that calls the
-        // PUBLIC dispatch by name to instead call the wrapper (with ConverterNeedsDepthCtx=true).
-        // Any public method with patched members is promoted to IsRecursionCapable+IsPreserveMode
-        // so the emitter creates a shared DwarfRefContext and threads it through all members.
-        internal static void SynthesizePreserveDispatchWrappers(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, Dictionary<string, SynthesizedMethod> synthesized, int maxDepth, bool isPreserveMode)
-        {
-            var dispatchWrapperByPublicName = new Dictionary<string, string>(
-                StringComparer.Ordinal);
-            if (isPreserveMode)
-            {
-                // Candidates first; a wrapper is synthesized only once a caller has actually been redirected to it.
-                // A dispatch method on a recursion cycle already had every caller redirected to its depth companion
-                // by MarkRecursionCapableCallers, so its wrapper would be a private method nothing calls — emitted
-                // into the consumer's .g.cs all the same.
-                var wrapperModels = new Dictionary<string, MapMethodModel>(StringComparer.Ordinal);
-                for (var i = 0; i < methods.Count; i++)
-                {
-                    var m = methods[i];
-                    if (m.DerivedTypeArms.Count == 0)
-                    {
-                        continue; // not a dispatch method
-                    }
-
-                    if (!m.IsRecursionCapable)
-                    {
-                        continue; // arm converters don't need ctx
-                    }
-
-                    if (!m.IsPartial)
-                    {
-                        continue; // only public declared dispatch methods
-                    }
-
-                    var wrapperName = NestedMappingRegistry.BuildDispatchWrapperName(
-                        m.ParameterTypeFullName,
-                        m.ReturnTypeFullName);
-
-                    wrapperModels[wrapperName] = m;
-                    dispatchWrapperByPublicName[m.MethodName] = wrapperName;
-                }
-
-                // Patch: redirect members/ctor-args that call a public dispatch method to the wrapper.
-                if (dispatchWrapperByPublicName.Count > 0)
-                {
-                    var usedWrappers = new HashSet<string>(StringComparer.Ordinal);
-                    for (var i = 0; i < methods.Count; i++)
-                    {
-                        var m = methods[i];
-                        if (m.DerivedTypeArms.Count > 0)
-                        {
-                            continue; // skip the dispatch methods themselves
-                        }
-
-                        var patched = false;
-                        var newMembers = m.Members.ToArray();
-                        for (var mi = 0; mi < newMembers.Length; mi++)
-                        {
-                            var mem = newMembers[mi];
-                            if (mem.ConverterMethod is null || mem.ConverterNeedsDepthCtx)
-                            {
-                                continue;
-                            }
-
-                            if (dispatchWrapperByPublicName.TryGetValue(mem.ConverterMethod, out var wn))
-                            {
-                                newMembers[mi] = mem with
-                                {
-                                    ConverterMethod = wn,
-                                    ConverterNeedsDepthCtx = true
-                                };
-                                usedWrappers.Add(wn);
-                                patched = true;
-                            }
-                        }
-
-                        var newCtorArgs = m.ConstructorArguments.ToArray();
-                        for (var ci = 0; ci < newCtorArgs.Length; ci++)
-                        {
-                            var arg = newCtorArgs[ci];
-                            if (arg.ConverterMethod is null || arg.ConverterNeedsDepthCtx)
-                            {
-                                continue;
-                            }
-
-                            if (dispatchWrapperByPublicName.TryGetValue(arg.ConverterMethod, out var wn))
-                            {
-                                newCtorArgs[ci] = arg with
-                                {
-                                    ConverterMethod = wn,
-                                    ConverterNeedsDepthCtx = true
-                                };
-                                usedWrappers.Add(wn);
-                                patched = true;
-                            }
-                        }
-
-                        if (patched)
-                        {
-                            // Public methods patched to use ctx-accepting wrappers must create a shared
-                            // DwarfRefContext. Promote to IsRecursionCapable+IsPreserveMode so the emitter
-                            // generates: var __dwarf_ctx = new DwarfRefContext(maxDepth, true); and threads
-                            // ctx into all wrapper calls via the register-before-populate path.
-                            var newRc = m.IsPartial ? true : m.IsRecursionCapable;
-                            methods[i] = m with
-                            {
-                                Members = EquatableArray.From(newMembers),
-                                ConstructorArguments = EquatableArray.From(newCtorArgs),
-                                IsRecursionCapable = newRc,
-                                MaxDepth = m.IsPartial && !m.IsRecursionCapable ? maxDepth : m.MaxDepth,
-                                IsPreserveMode = m.IsPartial ? true : m.IsPreserveMode
-                            };
-                        }
-                    }
-
-                    // In candidate order, so the synthesized table fills in the order it always did.
-                    foreach (var candidate in wrapperModels)
-                    {
-                        if (!usedWrappers.Contains(candidate.Key))
-                        {
-                            continue;
-                        }
-
-                        if (!synthesized.ContainsKey(candidate.Key))
-                        {
-                            synthesized[candidate.Key] = new SynthesizedMethod(candidate.Key, BuildDispatchWrapperCode(candidate.Value, candidate.Key));
-                        }
-
-                        recursionCapableNames.Add(candidate.Key);
-                    }
-                }
-            }
-            // ── End MF-B fix ─────────────────────────────────────────────────────────
-
-        }
-
-        // ── MF-A fix: [MapDerivedType] dispatch method arm ctx threading ────────────
-        // Now that recursion-capability is fully resolved, patch any dispatch method
-        // (DerivedTypeArms.Count > 0) whose arm converters are recursion-capable (i.e.
-        // need ctx+depth forwarding).  This includes Preserve-mode auto-nested pairs
-        // (__DwarfMap_Obj_*) which were force-marked recursion-capable in the block above.
-        internal static void ThreadContextThroughDispatchArms(List<MapMethodModel> methods, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
-        {
-            for (var i = 0; i < methods.Count; i++)
-            {
-                var m = methods[i];
-                if (m.DerivedTypeArms.Count == 0)
-                {
-                    continue; // not a dispatch method
-                }
-
-                var patchedArms = m.DerivedTypeArms.ToArray();
-                var anyArmNeedsCtx = false;
-                for (var ai = 0; ai < patchedArms.Length; ai++)
-                {
-                    var arm = patchedArms[ai];
-                    if (arm.ConverterNeedsDepthCtx)
-                    {
-                        // Already marked (e.g. captured from TryResolveConversion or previously patched).
-                        anyArmNeedsCtx = true;
-                    }
-                    else if (recursionCapableNames.Contains(arm.ConverterMethod))
-                    {
-                        patchedArms[ai] = arm with
-                        {
-                            ConverterNeedsDepthCtx = true
-                        };
-                        anyArmNeedsCtx = true;
-                    }
-                    else if (selfRecursivePublicMethods.Contains(CallKey(arm.ConverterMethod, arm.ConverterParamTypeFqn, declaredNameCount)))
-                    {
-                        // Declared public method on a recursion cycle — redirect to its companion.
-                        var companionName = GeneratedNames.Depth + arm.ConverterMethod;
-                        patchedArms[ai] = arm with
-                        {
-                            ConverterMethod = companionName,
-                            ConverterNeedsDepthCtx = true
-                        };
-                        anyArmNeedsCtx = true;
-                    }
-                }
-
-                if (anyArmNeedsCtx)
-                {
-                    methods[i] = m with
-                    {
-                        IsRecursionCapable = true,
-                        MaxDepth = m.IsPartial ? maxDepth : m.MaxDepth,
-                        DerivedTypeArms = EquatableArray.From(patchedArms)
-                    };
-                }
-            }
-            // ── End MF-A fix ─────────────────────────────────────────────────────────
-
         }
 
         // ── Preserve-mode second pass: propagate ctx to public methods whose synthesized callees
@@ -641,101 +368,18 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 var m = methods[i];
 
-                // For self-recursive declared methods: generate a companion and redirect.
+                // A declared method another map must hand its context to: the companion is the same map with (ctx, depth).
+                // Its calls, and the public method's, are turned to the companions of what they call below.
                 if (m.IsPartial && selfRecursivePublicMethods.Contains(DeclKey(m, declaredNameCount)))
                 {
-                    var companionName = GeneratedNames.Depth + m.MethodName;
-
-                    // Patch the members/ctor-args of the declared method:
-                    // (a) calls to a self-recursive declared method, this one included → redirect to its companion
-                    // (b) calls to recursion-capable synthesized methods → add depth ctx
-                    // (c) already-set ConverterNeedsDepthCtx (e.g. Preserve-mode collection helpers) → keep as-is
-                    // A call is matched by the overload it resolved, never by name: a self-call by NAME also caught a
-                    // call to a flat namesake, and redirected it to a companion that overload does not have.
-                    var newMembers2 = m.Members.ToArray();
-                    for (var mi = 0; mi < newMembers2.Length; mi++)
+                    methods.Add(m with
                     {
-                        var mem = newMembers2[mi];
-                        if (mem.ConverterMethod is null)
-                        {
-                            continue;
-                        }
-
-                        if (mem.ConverterNeedsDepthCtx)
-                        {
-                            // Already marked (Preserve collection helper or previously patched).
-                        }
-                        else if (selfRecursivePublicMethods.Contains(CallKey(mem.ConverterMethod, mem.ConverterParamTypeFqn, declaredNameCount)))
-                        {
-                            // Recursive declared method, this one or another: redirect to its companion.
-                            newMembers2[mi] = mem with
-                            {
-                                ConverterMethod = GeneratedNames.Depth + mem.ConverterMethod,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (recursionCapableNames.Contains(mem.ConverterMethod))
-                        {
-                            // Recursion-capable synthesized method: pass depth ctx.
-                            newMembers2[mi] = mem with
-                            {
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                    }
-
-                    var newCtorArgs2 = m.ConstructorArguments.ToArray();
-                    for (var ci = 0; ci < newCtorArgs2.Length; ci++)
-                    {
-                        var arg = newCtorArgs2[ci];
-                        if (arg.ConverterMethod is null)
-                        {
-                            continue;
-                        }
-
-                        if (arg.ConverterNeedsDepthCtx)
-                        {
-                            // Already marked (Preserve collection helper or previously patched).
-                        }
-                        else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
-                        {
-                            newCtorArgs2[ci] = arg with
-                            {
-                                ConverterMethod = GeneratedNames.Depth + arg.ConverterMethod,
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                        else if (recursionCapableNames.Contains(arg.ConverterMethod))
-                        {
-                            newCtorArgs2[ci] = arg with
-                            {
-                                ConverterNeedsDepthCtx = true
-                            };
-                        }
-                    }
-
-                    // Mark public method as needing ctx creation.
-                    methods[i] = m with
-                    {
-                        IsRecursionCapable = true,
-                        MaxDepth = maxDepth,
-                        Members = EquatableArray.From(newMembers2),
-                        ConstructorArguments = EquatableArray.From(newCtorArgs2)
-                    };
-
-                    // Synthesize the companion: same body, but IsRecursionCapable=true, IsPartial=false.
-                    var companion = m with
-                    {
-                        MethodName = companionName,
+                        MethodName = GeneratedNames.Depth + m.MethodName,
                         Accessibility = "private",
                         IsPartial = false,
                         IsRecursionCapable = true,
-                        MaxDepth = maxDepth,
-                        Members = EquatableArray.From(newMembers2),
-                        ConstructorArguments = EquatableArray.From(newCtorArgs2)
-                        // Companion's self-calls also use the companion (already patched above).
-                    };
-                    methods.Add(companion);
+                        MaxDepth = maxDepth
+                    });
                 }
             }
 
@@ -747,192 +391,151 @@ namespace DwarfMapper.Generator.Pipeline
             // step is idempotent, so it is repeated until a whole pass changes nothing; the set only grows, and it
             // is bounded by the number of methods.
             //
-            // This loop is the ONLY propagation. The loop above used to take one propagation step itself for every
-            // method it did not give a companion; this fixed point redid all of it, so the step changed no generated
-            // byte - and it gave the loop below a free first pass, which is why no test noticed when the loop below
-            // was cut to a single pass (a mutation run of round 37 found both).
+            // This loop is the ONLY propagation. The loop above used to take a propagation step itself, and gave the loop
+            // below a free first pass, which is why no test noticed when the loop below was cut to a single pass (a
+            // mutation run of round 37 found it). It also opened a context in every public method that has a companion,
+            // needed or not.
             //
-            // Collection and dictionary helpers are not method models, so each pass also upgrades the helpers one of
-            // whose elements has come to take the context (UpgradeHelpersWhoseElementsTakeTheContext) - and the pass
-            // after hands the context to their callers.
+            // Collection and dictionary helpers are not method models. One takes the context exactly when one of its elements
+            // does, so each pass asks that of every recorded helper too: its callers pick the context up in the same pass,
+            // and a helper whose element is one of them - or is this helper - in the pass after. So a deep or cyclic graph
+            // through a collection edge, at any depth of nesting, meets the depth bound (DwarfMappingDepthException), and a
+            // helper none of whose elements ever takes the context is never touched: non-recursive collections stay
+            // zero-overhead. The question used to be asked once, of the registry's own graph, which sees synthesized →
+            // synthesized calls only: an element map that took the context through a cycle via a declared method, through a
+            // callee or an inner helper (`List<List<Tree>>`) went on being called with one argument (CS7036).
             bool changedInPass;
             do
             {
-                changedInPass = UpgradeHelpersWhoseElementsTakeTheContext(nestedRegistry, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount);
+                changedInPass = false;
+                foreach (var helper in nestedRegistry.CtxUpgradeCandidates)
+                {
+                    if (helper.Elements.Any(e => ElementCall(e.Method, e.ParamTypeFqn).TakesContext))
+                    {
+                        changedInPass |= recursionCapableNames.Add(helper.HelperName);
+                    }
+                }
+
                 for (var i = 0; i < methods.Count; i++)
                 {
                     changedInPass |= PropagateContextTo(methods, i, recursionCapableNames, selfRecursivePublicMethods, maxDepth, declaredNameCount);
                 }
             } while (changedInPass);
+
+            // Written again only now, when it is settled what takes the context: a dictionary's key can come to take it a pass
+            // before its value does, and the helper calls both.
+            foreach (var helper in nestedRegistry.CtxUpgradeCandidates)
+            {
+                if (recursionCapableNames.Contains(helper.HelperName))
+                {
+                    helper.ReSynth(ElementCall);
+                }
+            }
+
+            (string Call, bool TakesContext) ElementCall(string method, string? paramTypeFqn)
+            {
+                return CallWithTheContext(method, paramTypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is { } call
+                    ? (call, true)
+                    : (method, false);
+            }
         }
 
         /// <summary>
-        ///     Gives <c>methods[i]</c> the context its callees take: every member and constructor argument whose
-        ///     converter is recursion-capable is marked, a call to a self-recursive declared method is turned to its
-        ///     depth companion, and the method itself becomes recursion-capable when any of them was.
+        ///     What a member, an argument, an element or an arm calls to hand its context to <paramref name="converter" />, or
+        ///     <see langword="null" /> when that takes none.
+        /// </summary>
+        /// <remarks>
+        ///     Two kinds of converter take it, and they are called DIFFERENTLY:
+        ///     <list type="bullet">
+        ///         <item>
+        ///             a synthesized object map (<c>__DwarfMap_Obj_…</c>), a dispatch synthesized for a union, or a collection or
+        ///             dictionary helper gains the <c>(ctx, depth)</c> parameters IN PLACE: it keeps its name, and takes them once
+        ///             the name is among <paramref name="recursionCapableNames" />;
+        ///         </item>
+        ///         <item>
+        ///             a DECLARED map cannot change its signature, which is the consumer's API, so it is called through its
+        ///             <c>__DwarfMap_Depth_&lt;method&gt;</c> companion - when the overload that was resolved has one. Companions
+        ///             overload on the parameter type exactly as their public methods do.
+        ///         </item>
+        ///     </list>
+        /// </remarks>
+        private static string? CallWithTheContext(string converter, string? paramTypeFqn, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, Dictionary<string, int> declaredNameCount)
+        {
+            return recursionCapableNames.Contains(converter) ? converter
+                : selfRecursivePublicMethods.Contains(CallKey(converter, paramTypeFqn, declaredNameCount)) ? GeneratedNames.Depth + converter
+                : null;
+        }
+
+        /// <summary>
+        ///     Gives <c>methods[i]</c> the context its callees take: every member, constructor argument and arm of a dispatch
+        ///     whose converter takes it is called with it, and the method itself becomes recursion-capable when any is.
         /// </summary>
         /// <returns><see langword="true" /> when this call changed the method or the set of names.</returns>
         private static bool PropagateContextTo(List<MapMethodModel> methods, int i, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, int maxDepth, Dictionary<string, int> declaredNameCount)
         {
             var m = methods[i];
-
-            // Check if any of this method's members/ctor-args uses a recursion-capable synthesized method
-            // OR a self-recursive declared method (which must be redirected to the companion)
-            // OR a Preserve-mode collection helper that already has ConverterNeedsDepthCtx=true.
-            var needsCtx = false;
             var changed = false;
-            var newMembers = m.Members.ToArray();
-            for (var mi = 0; mi < newMembers.Length; mi++)
-            {
-                var member = newMembers[mi];
-                if (member.ConverterMethod is null)
-                {
-                    continue;
-                }
+            var members = EquatableArray.From(m.Members.Select(Threaded).ToArray());
+            var arguments = EquatableArray.From(m.ConstructorArguments.Select(Threaded).ToArray());
+            var arms = EquatableArray.From(m.DerivedTypeArms.Select(ThreadedArm).ToArray());
 
-                if (member.ConverterNeedsDepthCtx)
-                {
-                    // Already marked (e.g. Preserve-mode collection helper set by ResolveMembers).
-                    needsCtx = true;
-                }
-                else if (recursionCapableNames.Contains(member.ConverterMethod))
-                {
-                    newMembers[mi] = member with
-                    {
-                        ConverterNeedsDepthCtx = true
-                    };
-                    needsCtx = true;
-                    changed = true;
-                }
-                else if (selfRecursivePublicMethods.Contains(CallKey(member.ConverterMethod, member.ConverterParamTypeFqn, declaredNameCount)))
-                {
-                    // Redirect call from declared public method to its depth-guarded companion.
-                    var companionName = GeneratedNames.Depth + member.ConverterMethod;
-                    newMembers[mi] = member with
-                    {
-                        ConverterMethod = companionName,
-                        ConverterNeedsDepthCtx = true
-                    };
-                    needsCtx = true;
-                    changed = true;
-                }
+            // Some arrive marked: under Preserve a collection helper takes the context from the start.
+            var needsCtx = m.IsRecursionCapable ||
+                           members.Any(member => member.ConverterNeedsDepthCtx) ||
+                           arguments.Any(argument => argument.ConverterNeedsDepthCtx) ||
+                           arms.Any(arm => arm.ConverterNeedsDepthCtx);
+            if (needsCtx && !m.IsPartial)
+            {
+                // It takes the context now, so what calls it hands one on: whatever comes before it in the list sees that on the
+                // next pass. There is one: a method whose name is new here was not recursion-capable, and is changed below.
+                recursionCapableNames.Add(m.MethodName);
             }
 
-            var newCtorArgs = m.ConstructorArguments.ToArray();
-            for (var ci = 0; ci < newCtorArgs.Length; ci++)
+            if (changed || needsCtx != m.IsRecursionCapable)
             {
-                var arg = newCtorArgs[ci];
-                if (arg.ConverterMethod is null)
-                {
-                    continue;
-                }
-
-                if (arg.ConverterNeedsDepthCtx)
-                {
-                    // Already marked (e.g. Preserve-mode collection helper set by ResolveConstructorArguments).
-                    needsCtx = true;
-                }
-                else if (recursionCapableNames.Contains(arg.ConverterMethod))
-                {
-                    newCtorArgs[ci] = arg with
-                    {
-                        ConverterNeedsDepthCtx = true
-                    };
-                    needsCtx = true;
-                    changed = true;
-                }
-                else if (selfRecursivePublicMethods.Contains(CallKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount)))
-                {
-                    var companionName = GeneratedNames.Depth + arg.ConverterMethod;
-                    newCtorArgs[ci] = arg with
-                    {
-                        ConverterMethod = companionName,
-                        ConverterNeedsDepthCtx = true
-                    };
-                    needsCtx = true;
-                    changed = true;
-                }
-            }
-
-            if (needsCtx || (m.IsRecursionCapable && !m.IsPartial))
-            {
-                var newRc = m.IsRecursionCapable || needsCtx;
-                changed |= newRc != m.IsRecursionCapable;
                 methods[i] = m with
                 {
-                    IsRecursionCapable = newRc,
+                    IsRecursionCapable = needsCtx,
                     MaxDepth = m.IsPartial ? maxDepth : m.MaxDepth, // only public methods carry MaxDepth
-                    Members = EquatableArray.From(newMembers),
-                    ConstructorArguments = EquatableArray.From(newCtorArgs)
+                    Members = members,
+                    ConstructorArguments = arguments,
+                    DerivedTypeArms = arms
                 };
-                // ── Preserve-mode propagation fix ──────────────────────────────────
-                // When a synthesized (non-partial) method is newly marked recursion-capable
-                // (because its own members need ctx, e.g. a Preserve-mode List<T> helper),
-                // record it in recursionCapableNames immediately so that public declared
-                // methods processed LATER in this same loop can see it.
-                // This handles the case where public methods come BEFORE their synthesized
-                // callees in the methods list (declaration order: public first, synth second).
-                // A second pass below handles the reverse order (synth processed first but
-                // public was already visited).
-                if (!m.IsPartial && newRc)
-                {
-                    changed |= recursionCapableNames.Add(m.MethodName);
-                }
+                return true;
             }
 
-            return changed;
-        }
+            return false;
 
-        // ── A collection or dictionary helper takes the context exactly when one of its elements does ──
-        // Re-synthesizes every recorded helper (NestedMappingRegistry.RecordCtxUpgradeCandidate) one of whose
-        // elements now takes the context, so it threads (ctx, depth) into the element call, and adds its name to
-        // recursionCapableNames: its callers pick the context up on the next propagation pass, and a helper whose
-        // element is one of them - or is this helper - is upgraded on the pass after. So a deep or cyclic graph
-        // through a collection edge, at any depth of nesting, meets the depth bound (DwarfMappingDepthException).
-        // A helper none of whose elements ever takes the context is never touched, so non-recursive collections stay
-        // zero-overhead.
-        //
-        // It used to run ONCE, before propagation, and to ask the registry's own graph about a synthesized element,
-        // which sees synthesized → synthesized calls only. An element map that took the context through a cycle via
-        // a declared method (`Map(Folder)` → `List<Doc>` → `Doc.Owner` → `Map(Folder)`), through a callee (a
-        // `List<Section>` whose Section holds a recursive `List<Category>`), or an inner helper (`List<List<Tree>>`)
-        // went on being called with one argument - CS7036 in a file no consumer can edit.
-        /// <returns><see langword="true" /> when a helper was upgraded.</returns>
-        private static bool UpgradeHelpersWhoseElementsTakeTheContext(NestedMappingRegistry nestedRegistry, HashSet<string> recursionCapableNames, HashSet<string> selfRecursivePublicMethods, Dictionary<string, int> declaredNameCount)
-        {
-            var upgraded = false;
-            foreach (var cand in nestedRegistry.CtxUpgradeCandidates)
+            MemberMap Threaded(MemberMap member)
             {
-                if (!recursionCapableNames.Contains(cand.HelperName) && cand.Elements.Any(e => Resolve(e.Method, e.ParamTypeFqn).TakesContext))
+                if (member.ConverterMethod is null || member.ConverterNeedsDepthCtx ||
+                    CallWithTheContext(member.ConverterMethod, member.ConverterParameter?.TypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
                 {
-                    cand.ReSynth(Resolve);
-                    recursionCapableNames.Add(cand.HelperName);
-                    upgraded = true;
+                    return member;
                 }
+
+                changed = true;
+                return member with
+                {
+                    ConverterMethod = call,
+                    ConverterNeedsDepthCtx = true
+                };
             }
 
-            return upgraded;
-
-            // Two kinds of element can take the context, and they are called DIFFERENTLY:
-            //
-            //  * a synthesized object map (`__DwarfMap_Obj_…`, what a [GenerateMap<S,T>] pair yields) or a collection or
-            //    dictionary helper gains the (ctx, depth) parameters IN PLACE — it keeps its own name, and takes the
-            //    context once it is recursion-capable. The helper calling it just has to be re-emitted so it calls it
-            //    with (elem, ctx, depth + 1).
-            //  * a PUBLIC declared method cannot change signature (it is the user's API), so it is routed through its
-            //    depth-guarded `__DwarfMap_Depth_<method>` companion instead - when the overload the element resolved is
-            //    the one on the cycle. Companions overload on the parameter type exactly as their public methods do,
-            //    so `__DwarfMap_Depth_Map(e, ctx, depth + 1)` binds to that overload's.
-            (string Call, bool TakesContext) Resolve(string em, string? emParamTypeFqn)
+            DerivedTypeArm ThreadedArm(DerivedTypeArm arm)
             {
-                if (GeneratedNames.IsComplexHelper(em))
+                if (arm.ConverterNeedsDepthCtx ||
+                    CallWithTheContext(arm.ConverterMethod, arm.ConverterParameter?.TypeFqn, recursionCapableNames, selfRecursivePublicMethods, declaredNameCount) is not { } call)
                 {
-                    return (em, recursionCapableNames.Contains(em));
+                    return arm;
                 }
 
-                return selfRecursivePublicMethods.Contains(CallKey(em, emParamTypeFqn, declaredNameCount))
-                    ? (GeneratedNames.Depth + em, true)
-                    : (em, false);
+                changed = true;
+                return arm with
+                {
+                    ConverterMethod = call,
+                    ConverterNeedsDepthCtx = true
+                };
             }
         }
 
@@ -960,7 +563,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     until the extraction made the dependency visible — which is the point of cutting the method up, and
         ///     the reason the compiler caught it rather than a reviewer having to.
         /// </remarks>
-        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, HashSet<string> recursionCapableNames, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        private static void DetectDeclaredMethodsOnRecursionCycle(List<MapMethodModel> methods, NestedMappingRegistry nestedRegistry, List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
         {
 
             // Count declared methods per name to detect overloads - on top of the hand-written methods the count arrives
@@ -977,77 +580,15 @@ namespace DwarfMapper.Generator.Pipeline
                 declaredNameCount[m.MethodName] = prev + 1;
             }
 
-            // Helper: get the graph key for a declared method.
-            // Seed with synthesized method edges (already computed in registry, but not accessible here).
-            // Re-derive from pending models (synthesized methods always have unique names).
+            // The calls of the synthesized methods, whose names are unique, and of the declared ones by their keys.
             foreach (var (model, _, _) in pendingNestedModels)
             {
-                var callerName = model.MethodName;
-                if (!allCallGraph.ContainsKey(callerName))
-                {
-                    allCallGraph[callerName] = new HashSet<string>(StringComparer.Ordinal);
-                }
-
-                foreach (var mem in model.Members)
-                    if (mem.ConverterMethod is not null)
-                    {
-                        allCallGraph[callerName].Add(ExactOverloadKey(mem.ConverterMethod, mem.ConverterParamTypeFqn, declaredNameCount) ?? mem.ConverterMethod);
-                    }
-
-                foreach (var arg in model.ConstructorArguments)
-                    if (arg.ConverterMethod is not null)
-                    {
-                        allCallGraph[callerName].Add(ExactOverloadKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount) ?? arg.ConverterMethod);
-                    }
+                AddCalls(model.MethodName, model);
             }
 
-            // Add declared methods to the graph using disambiguation keys.
-            for (var i = 0; i < methods.Count; i++)
+            foreach (var m in methods.Where(m => m.IsPartial))
             {
-                var m = methods[i];
-                if (!m.IsPartial)
-                {
-                    continue;
-                }
-
-                var callerKey = DeclKey(m, declaredNameCount);
-                if (!allCallGraph.TryGetValue(callerKey, out var callerEdges))
-                {
-                    callerEdges = new HashSet<string>(StringComparer.Ordinal);
-                    allCallGraph[callerKey] = callerEdges;
-                }
-
-                foreach (var mem in m.Members)
-                {
-                    if (mem.ConverterMethod is null)
-                    {
-                        continue;
-                    }
-
-                    // The exact overload when resolution recorded it; otherwise the bare name, which
-                    // ExpandBareOverloadedEdges below turns into every overload but the caller when it is overloaded.
-                    // (It was fanned out here AND there, in three identical copies of that loop.)
-                    allCallGraph[callerKey].Add(ExactOverloadKey(mem.ConverterMethod, mem.ConverterParamTypeFqn, declaredNameCount) ?? mem.ConverterMethod);
-                }
-
-                foreach (var arg in m.ConstructorArguments)
-                {
-                    if (arg.ConverterMethod is null)
-                    {
-                        continue;
-                    }
-
-                    allCallGraph[callerKey].Add(ExactOverloadKey(arg.ConverterMethod, arg.ConverterParamTypeFqn, declaredNameCount) ?? arg.ConverterMethod);
-                }
-
-                // A [MapDerivedType] dispatch method has no members: its calls are its ARMS. Without these edges
-                // `Map(Animal)` → arm → `Friend` → `Map(Animal)` was not a cycle in this graph at all, and was only
-                // ever flagged when an overloaded bare name happened to fan out into one elsewhere. A bare overloaded
-                // arm name is expanded below like any other edge.
-                foreach (var armEdge in m.DerivedTypeArms)
-                {
-                    allCallGraph[callerKey].Add(ExactOverloadKey(armEdge.ConverterMethod, armEdge.ConverterParamTypeFqn, declaredNameCount) ?? armEdge.ConverterMethod);
-                }
+                AddCalls(DeclKey(m, declaredNameCount), m);
             }
 
             // Inject every helper → element-method edge (NestedMappingRegistry.RecordHelperElementEdge). A
@@ -1087,27 +628,134 @@ namespace DwarfMapper.Generator.Pipeline
             // question) keeps its DFS: SCC membership cannot answer reachability between distinct nodes.
             var nodesOnCycle = StronglyConnected.NodesOnACycle(allCallGraph);
 
-            for (var i = 0; i < methods.Count; i++)
+            // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per call, and a
+            // companion nothing calls).
+            RequireCompanions(methods, declaredNameCount, selfRecursivePublicMethods, nodesOnCycle.Contains);
+
+            // Everything a map calls: the converters of its members and arguments and, for a dispatch, those of its ARMS. The
+            // arms were once left out, first of every dispatch and then of the one synthesized for a union: `Map(Node)` → the
+            // union's dispatch → its arm → `Map(Node)` was no cycle here, and had no depth bound (round 37, UN-03).
+            //
+            // The exact overload when resolution recorded it; otherwise the bare name, which ExpandBareOverloadedEdges turns
+            // into every overload but the caller when it is overloaded.
+            void AddCalls(string caller, MapMethodModel m)
             {
-                var m = methods[i];
-                if (!m.IsPartial)
+                if (!allCallGraph.TryGetValue(caller, out var edges))
+                {
+                    edges = new HashSet<string>(StringComparer.Ordinal);
+                    allCallGraph[caller] = edges;
+                }
+
+                foreach (var member in m.Members.Concat(m.ConstructorArguments))
+                {
+                    AddCall(edges, member.ConverterMethod, member.ConverterParameter?.TypeFqn);
+                }
+
+                foreach (var arm in m.DerivedTypeArms)
+                {
+                    AddCall(edges, arm.ConverterMethod, arm.ConverterParameter?.TypeFqn);
+                }
+            }
+
+            void AddCall(HashSet<string> edges, string? converter, string? paramTypeFqn)
+            {
+                if (converter is not null)
+                {
+                    edges.Add(CallKey(converter, paramTypeFqn, declaredNameCount));
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Records that the declared maps whose key <paramref name="needed" /> accepts are called through a depth companion.
+        /// </summary>
+        private static void RequireCompanions(List<MapMethodModel> methods, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Func<string, bool> needed)
+        {
+            foreach (var m in methods)
+            {
+                // A refused map is not written, and neither would its companion be: it keeps the call by its own name, which
+                // the user declared. A stream map returns before it maps anything, so nothing it leads to runs inside the
+                // call that led to it: it bounds the depth of what it maps on its own, each time it is read.
+                if (!m.IsPartial || m.Withheld || m.IsAsyncStreamMap)
                 {
                     continue;
                 }
 
                 var key = DeclKey(m, declaredNameCount);
-                // ... or a helper already calls its companion (Preserve, round 35 T12): the companion has to exist.
-                // Keyed by declaration: one overload on a cycle does not make its namesakes recursive (a context per
-                // call, and a companion nothing calls).
-                if (nodesOnCycle.Contains(key) || nestedRegistry.RequiresDepthCompanion(m.MethodName, m.ParameterTypeFullName))
+                if (needed(key))
                 {
                     selfRecursivePublicMethods.Add(key);
-                    // Add the companion name so call-sites in synthesized methods can reference it.
-                    var companionName = GeneratedNames.Depth + m.MethodName;
-                    recursionCapableNames.Add(companionName);
                 }
             }
+        }
 
+        /// <summary>
+        ///     <c>ReferenceHandling = Preserve</c>: what a map of a struct makes for the member that names it with <c>Use</c> is that
+        ///     member's own.
+        /// </summary>
+        /// <remarks>
+        ///     The identity map finds what an object became by the type of it, which says enough while a pair of types has one map.
+        ///     <c>Use</c> gives a member another: a second member of the same two types, with a map of its own or none, would get what
+        ///     the first one's made. Only a struct can be named there (a class is DWARF032), and copies of it are nobody's object.
+        ///     The objects inside it are shared as everywhere.
+        /// </remarks>
+        private static void KeepMapsNamedByUseApart(List<MapMethodModel> methods, HashSet<(string Name, string ParameterType)> namedByUse)
+        {
+            for (var i = 0; i < methods.Count; i++)
+            {
+                if (!methods[i].ReturnIsReferenceType && namedByUse.Contains((methods[i].MethodName, methods[i].ParameterTypeFullName)))
+                {
+                    methods[i] = methods[i] with
+                    {
+                        IsUnshared = true
+                    };
+                }
+            }
+        }
+
+        /// <summary>
+        ///     <c>ReferenceHandling = Preserve</c>: a declared map that another map calls shares that map's identity map. It
+        ///     takes its source alone and opens an identity map of its own, so an object the caller had mapped already was
+        ///     mapped again, into a second object (round 37, M-08). It is called through its depth companion instead, as a map
+        ///     on a recursion cycle is.
+        /// </summary>
+        /// <remarks>
+        ///     Only a map that can do something with the identity map gets a companion: one that keeps the identity of its own
+        ///     source, or that calls such a map. So the question goes over the call graph, from the maps that keep an identity
+        ///     back to everything that leads to them. A map of an enum, or of a struct that holds values, is called as it was.
+        /// </remarks>
+        private static void ShareTheIdentityMapWithDeclaredMaps(List<MapMethodModel> methods, Dictionary<string, int> declaredNameCount, HashSet<string> selfRecursivePublicMethods, Dictionary<string, HashSet<string>> allCallGraph)
+        {
+            for (var i = 0; i < methods.Count; i++)
+            {
+                // Asked here, while an arm still names the map it was resolved to.
+                methods[i] = methods[i] with
+                {
+                    DerivedTypeArms = EquatableArray.From(methods[i].DerivedTypeArms.Select(arm => arm with
+                    {
+                        KeptByDispatch = arm.SourceHasIdentity && MapCalled(methods, arm) is null or { IsTopLevelCollectionConversion: true }
+                    }).ToArray())
+                };
+            }
+
+            var callers = allCallGraph.SelectMany(node => node.Value.Select(callee => (Callee: callee, Caller: node.Key)))
+                .ToLookup(edge => edge.Callee, edge => edge.Caller, StringComparer.Ordinal);
+            var takers = new HashSet<string>(methods.Where(KeepsAnIdentity).Select(m => DeclKey(m, declaredNameCount)), StringComparer.Ordinal);
+            var pending = new Queue<string>(takers);
+            while (pending.Count > 0)
+                foreach (var caller in callers[pending.Dequeue()].Where(takers.Add))
+                    pending.Enqueue(caller);
+
+            RequireCompanions(methods, declaredNameCount, selfRecursivePublicMethods, key => takers.Contains(key) && callers.Contains(key));
+
+            // An object map keeps the identity of its source, a map of a struct that of the collections it holds, and a
+            // dispatch that of the arms that lead to no map.
+            static bool KeepsAnIdentity(MapMethodModel m)
+            {
+                return (m.ParameterIsReferenceType && !m.IsUnshared && m.DerivedTypeArms.Count == 0 && !m.IsTopLevelCollectionConversion) ||
+                       m.Members.Concat(m.ConstructorArguments).Any(member => member.ConverterNeedsDepthCtx) ||
+                       m.DerivedTypeArms.Any(arm => arm.KeptByDispatch);
+            }
         }
 
         // ── DWARF060: same-source / multiple-target signature collision ──────────
@@ -1319,8 +967,8 @@ namespace DwarfMapper.Generator.Pipeline
                          !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, method.ReturnType))
                 {
                     // The model's spelling, so both halves of this check name a type the same way DWARF076 does.
-                    reason = $"its source '{method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}' " +
-                             $"and destination '{method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}' are different types";
+                    reason = $"its source '{TypeNames.Identity(method.Parameters[0].Type)}' " +
+                             $"and destination '{TypeNames.Identity(method.ReturnType)}' are different types";
                 }
 
                 if (reason is not null)
@@ -1369,12 +1017,31 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <paramref name="declaredNameCount" />. Extracting the phases showed a SECOND phase computing the
         ///     same key, so it became a shared helper — two phases keying the same graph two ways would be a
         ///     silent mismatch, and the split is what made the sharing visible.
+        ///     <para>
+        ///         A map that updates an object, or takes parameters of its own, is called by no other map, and can share
+        ///         the name and the source type of one that is. Its key says so: under the key of its namesake it lent that
+        ///         map its calls, which put it on a cycle it is not on, and got a companion of its own beside the
+        ///         namesake's - a <c>private partial</c> method no one declared (round 37, M-09).
+        ///     </para>
         /// </remarks>
         private static string DeclKey(MapMethodModel mm, Dictionary<string, int> declaredNameCount)
         {
-            return declaredNameCount.TryGetValue(mm.MethodName, out var cnt) && cnt > 1
-                ? mm.MethodName + "\u00a7" + mm.ParameterTypeFullName
-                : mm.MethodName;
+            if (!declaredNameCount.TryGetValue(mm.MethodName, out var cnt) || cnt <= 1)
+            {
+                return mm.MethodName;
+            }
+
+            var key = mm.MethodName + "\u00a7" + mm.ParameterTypeFullName;
+            return TakesItsSourceAlone(mm) ? key : key + "\u00a7";
+        }
+
+        /// <summary>
+        ///     Whether another map can call <paramref name="map" />. A call hands over a source and nothing else, which is too
+        ///     little for a map that updates an object or takes parameters of its own.
+        /// </summary>
+        private static bool TakesItsSourceAlone(MapMethodModel map)
+        {
+            return !map.IsUpdateInto && map.ExtraParameters.Count == 0;
         }
 
         /// <summary>
@@ -1510,11 +1177,6 @@ namespace DwarfMapper.Generator.Pipeline
 
             ct.ThrowIfCancellationRequested();
 
-            if (method.MethodKind != MethodKind.Ordinary || !method.IsPartialDefinition)
-            {
-                return;
-            }
-
             // A generic mapping method (arity > 0) cannot be implemented: the generator emits a
             // type-parameter-less body that fails to satisfy the generic partial declaration, producing
             // a confusing downstream C# error with no DwarfMapper signal. Refuse loudly (DWARF053) and
@@ -1601,7 +1263,7 @@ namespace DwarfMapper.Generator.Pipeline
             // members by name (precedence: explicit > extra parameter > by-name). Pre-format their
             // signature fragments ("global::Type name") for emission.
             //
-            // NullableFullyQualifiedFormat, not FullyQualifiedFormat: the fragment is re-emitted VERBATIM as
+            // The declared spelling, not the plain one: the fragment is re-emitted VERBATIM as
             // the implementing half of the user's partial declaration, so dropping the '?' off a nullable
             // reference parameter makes the two halves disagree — CS8611, inside the consumer's .g.cs, where
             // no pragma or NoWarn of theirs can reach it. Same hole the collection helper's declared
@@ -1619,7 +1281,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // `int class`, which is not C#. The consumer's .g.cs then fails to PARSE (a 27-diagnostic
                 // CS1001/CS1026/CS1519 cascade, ending in CS0111 and CS0756 against the partial), which is the
                 // same unfixable-file failure class as the CS8611 above, only louder.
-                extraParamSig.Add(ep.Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat) + " " + Identifiers.Escape(ep.Name));
+                extraParamSig.Add(TypeNames.Declared(ep.Type) + " " + Identifiers.Escape(ep.Name));
             }
 
             // Read methodAutoNest early — needed by both Plan 21 (derived dispatch) and the normal path.
@@ -1637,17 +1299,23 @@ namespace DwarfMapper.Generator.Pipeline
             var rawDerivedPairs = ReadDerivedTypeAttributes(method);
             if (rawDerivedPairs.Count > 0 && !isHeteroFlattenGraph)
             {
+                // An arm is given the source alone, so a further parameter has nowhere to go, as for a collection below.
+                if (RefusesFurtherParameters(method, methodLocation, acc.Diagnostics))
+                {
+                    return;
+                }
+
                 var resolvedArms =
                     new List<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, string ConverterMethod, bool NeedsCtx)>();
                 // Keyed by the arm's source type, which is unique per method (seenSrcTypes below): the overload each
-                // arm adopted, for the recursion-cycle phase's edge (see MemberMap.ConverterParamTypeFqn).
-                var armParamTypes = new Dictionary<string, string?>(StringComparer.Ordinal);
+                // arm adopted, for the recursion-cycle phase's edge (see ConverterParameter).
+                var armParameters = new Dictionary<string, ConverterParameter?>(StringComparer.Ordinal);
                 var seenSrcTypes = new HashSet<string>(StringComparer.Ordinal);
 
                 foreach (var (derivedSrc, derivedTgt, _) in rawDerivedPairs)
                 {
-                    var srcFqn = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    var tgtFqn = derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var srcFqn = TypeNames.Identity(derivedSrc);
+                    var tgtFqn = TypeNames.Identity(derivedTgt);
 
                     // 1. srcDerived must be assignable to method source type.
                     if (!HasImplicitConversion(ctx.SemanticModel.Compilation, derivedSrc, sourceType))
@@ -1655,7 +1323,7 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.InvalidMapDerivedType,
                             methodLocation,
-                            $"[MapDerivedType] source type '{srcFqn}' is not assignable to method source type '{sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; derived source must inherit from or implement the method's source type."));
+                            $"[MapDerivedType] source type '{srcFqn}' is not assignable to method source type '{TypeNames.Identity(sourceType)}'; derived source must inherit from or implement the method's source type."));
                         continue;
                     }
 
@@ -1665,7 +1333,7 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.InvalidMapDerivedType,
                             methodLocation,
-                            $"[MapDerivedType] target type '{tgtFqn}' is not assignable to method return type '{targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; derived target must inherit from or implement the method's return type."));
+                            $"[MapDerivedType] target type '{tgtFqn}' is not assignable to method return type '{TypeNames.Identity(targetType)}'; derived target must inherit from or implement the method's return type."));
                         continue;
                     }
 
@@ -1685,23 +1353,15 @@ namespace DwarfMapper.Generator.Pipeline
                     // are acc.Synthesized correctly. The DWARF033 guard is suppressed here because the
                     // user explicitly opted in via the attribute.
                     var resolved = TryResolveConversion(
-                        PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
+                        PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
                         derivedSrc,
                         derivedTgt,
                         null,
                         // Both lists, not just the mapper-method one: a partial mapping method is an ordinary
                         // one-parameter method too, so it appears in decls.AllMethods as well and the auto-adoption
                         // scan would pick it up again from there.
-                        ExcludingMethod(decls.AllMethods, method.Name, sourceType, targetType),
-                        // The dispatching method is not a candidate for its own arms. It matches every arm
-                        // by signature — a derived source converts to the declared source type — so
-                        // [MapDerivedType<AliasCommand, CommandOverviewDto>] on
-                        // `partial CommandOverviewDto ToDto(Command)` resolved to ToDto itself and emitted
-                        // `AliasCommand __s => ToDto(__s)`. That is a switch arm calling its own switch:
-                        // it compiles, reports nothing, and overflows the stack for every AliasCommand.
-                        // Excluded, the arm synthesizes a real AliasCommand -> CommandOverviewDto mapper,
-                        // which is what "map this derived type differently" asked for.
-                        ExcludingMethod(decls.MapperMethods, method.Name, sourceType, targetType),
+                        ExcludingDispatchesThatHandBack(decls.AllMethods, decls.ClassSymbol, ctx.SemanticModel.Compilation, (sourceType, targetType), (derivedSrc, derivedTgt)),
+                        ExcludingDispatchesThatHandBack(decls.MapperMethods, decls.ClassSymbol, ctx.SemanticModel.Compilation, (sourceType, targetType), (derivedSrc, derivedTgt)),
                         acc.Synthesized,
                         methodLocation,
                         srcFqn,
@@ -1709,11 +1369,9 @@ namespace DwarfMapper.Generator.Pipeline
                         out var armConverter,
                         out _,
                         out var armNeedsCtx,
-                        out var armParamType,
+                        out var armParameter,
                         acc.NestedRegistry,
-                        allowInterfaceSrc: true,
-                        // An arm is not an invitation to reuse a converter dedicated to some other pair.
-                        reservedConverters: decls.MapperReservedConverters);
+                        allowInterfaceSrc: true);
 
                     if (!resolved || armConverter is null)
                     {
@@ -1725,8 +1383,10 @@ namespace DwarfMapper.Generator.Pipeline
                     }
 
                     resolvedArms.Add((derivedSrc, derivedTgt, armConverter, armNeedsCtx));
-                    armParamTypes[srcFqn] = armParamType;
+                    armParameters[srcFqn] = armParameter;
                 }
+
+                OweSourceCoverage(resolvedArms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 // Sort arms most-derived-first.
                 var sortedArms = SortArmsMostDerivedFirst(resolvedArms, ctx.SemanticModel.Compilation);
@@ -1755,18 +1415,14 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var armModels = sortedArms
                     .Select(a => new DerivedTypeArm(
-                        a.Src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                        TypeNames.Identity(a.Src),
                         a.ConverterMethod,
                         a.NeedsCtx,
-                        armParamTypes[a.Src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)]))
+                        armParameters[TypeNames.Identity(a.Src)],
+                        SourceHasIdentity: a.Src.IsReferenceType && a.Src.SpecialType != SpecialType.System_String))
                     .ToArray();
 
-                var (derivedBefore, derivedAfter) = CollectDispatchHooks(ctx.SemanticModel.Compilation,
-                    decls,
-                    sourceType,
-                    targetType,
-                    methodLocation,
-                    acc.Diagnostics);
+                var (derivedBefore, derivedAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -1781,13 +1437,13 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(targetType),
+                    TypeNames.Identity(sourceType),
                     method.Parameters[0].Name,
                     sourceType.IsReferenceType,
                     EquatableArray.From(Array.Empty<MemberMap>()),
-                    EquatableArray.From(derivedBefore),
-                    EquatableArray.From(derivedAfter),
+                    derivedBefore,
+                    derivedAfter,
                     false,
                     "",
                     EquatableArray.From(Array.Empty<MemberMap>()),
@@ -1795,7 +1451,7 @@ namespace DwarfMapper.Generator.Pipeline
                     targetType.IsReferenceType,
                     DerivedTypeArms: EquatableArray.From(armModels),
                     Withheld: withheld,
-                    ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 // A dispatch method's arm resolution is not an unscoped-ignore consumer this walk can see,
@@ -1835,34 +1491,29 @@ namespace DwarfMapper.Generator.Pipeline
             // route for it in an earlier round ("An ENUM target needs the same treatment", below); the declared
             // method was not, and `partial StatusDto Map(Status s)` went on being built as an object with no members:
             // `return new StatusDto { };`, the default for every input, in a clean build.
-            var isValueLikeReturn = IsValueLikeDestination(targetType);
+            // Round 37 C-27: so is a struct nothing of which can be set, unless an [AfterMap] of this pair fills it.
+            var isValueLikeReturn = IsValueLikeDestination(targetType) ||
+                                    (OnlyDefaultCanBeBuilt(ctx.SemanticModel.Compilation, policy.AllowNonPublic, sourceType, Unwrapped(targetType)) &&
+                                     !AfterHookFills(decls, ctx.SemanticModel.Compilation, sourceType, targetType));
 
             if (isCollReturn || isDictReturn || isValueLikeReturn)
             {
                 // The route emits `return helper(param);` — there is nowhere for an extra parameter to go, so a
                 // second parameter is refused here rather than dropped from the implementing half (which emitted
                 // CS0759 + CS8795 into the consumer's .g.cs for `partial List<D> Map(List<S> s, int x)`).
-                if (method.Parameters.Length > 1)
+                if (RefusesFurtherParameters(method, methodLocation, acc.Diagnostics))
                 {
-                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapMethod,
-                        methodLocation,
-                        method.Name));
                     return;
                 }
 
+                var tlCandidates = CandidatesForAWholePair(decls, ctx.SemanticModel.Compilation, sourceType, targetType);
                 var tlResolved = TryResolveConversion(
-                    PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
+                    PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest) with { Place = PairPlace.Whole },
                     sourceType,
                     targetType,
                     null,
-                    // The method itself is in AllMethods, and the user-declared-conversion arm scans that list
-                    // too: an array return from a source no collection shape accepts (a ReadOnlySpan<S>) found
-                    // ITSELF there and emitted a depth wrapper calling itself (CS0457). A List return never got
-                    // that far only because DWARF027 answers first for a named collection target.
-                    ExcludingMethod(decls.AllMethods, method.Name, sourceType, targetType),
-                    // This pair is resolved as a WHOLE, so the method must not be a candidate for its own
-                    // conversion — the same self-exclusion the [GenerateMap] collection path needs.
-                    ExcludingPair(decls.MapperMethods, sourceType, targetType),
+                    tlCandidates.Methods,
+                    tlCandidates.Maps,
                     acc.Synthesized,
                     methodLocation,
                     method.Name,
@@ -1870,21 +1521,13 @@ namespace DwarfMapper.Generator.Pipeline
                     out var tlConverter,
                     out var tlNull,
                     out var tlNeedsCtx,
-                    out _,
-                    acc.NestedRegistry,
-                    // WITHOUT this the ELEMENT conversion adopts a method dedicated to one pair. Found in a
-                    // real consumer: `[MapConstructor<DbCommand, UserCommand>(nameof(CreateUserCommand))]`
-                    // plus `partial ICollection<UserCommand> ToUserCommands(List<DbCommand>)` emitted
-                    // `result.Add(CreateUserCommand(i))` — the bare factory, without the member assignments
-                    // the real element map performs, and that factory ignores its argument. A list of blank
-                    // objects, silently. The [GenerateMap] path was fixed for this; the DECLARED-METHOD path
-                    // was the same bug at the other door.
-                    reservedConverters: decls.MapperReservedConverters);
+                    out var tlParameter,
+                    acc.NestedRegistry);
 
-                // A scalar pair this route cannot emit as `return helper(value);` - a null to handle first, or no
-                // helper because the value is assigned as it is - is refused by name (DWARF117). It used to be a
-                // bare CS8795, or the wrong id.
-                if (tlResolved && isValueLikeReturn &&
+                // A pair this route cannot emit as `return helper(value);` - a null to handle first, or no helper because
+                // the value is assigned as it is - is refused by name (DWARF117). It used to be a bare CS8795, or the
+                // wrong id, and for an array a call that does not compile.
+                if (tlResolved && (isValueLikeReturn || LeavesTheNullOut(sourceType, tlConverter)) &&
                     ScalarMapRefusal(sourceType, targetType, "Mapping method '" + method.Name + "'", tlConverter, tlNull) is { } scalarRefusal)
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ScalarMapNeedsNoConversion, methodLocation, scalarRefusal));
@@ -1897,11 +1540,14 @@ namespace DwarfMapper.Generator.Pipeline
                     return;
                 }
 
+                OweSourceCoverage([tlConverter], ReadIgnoreSources(method), methodLocation, policy, acc);
+
                 var tlMember = new MemberMap(
                     "",
                     "", // sentinel: emit helper(param) not helper(param.Member)
                     tlConverter,
-                    ConverterNeedsDepthCtx: tlNeedsCtx);
+                    ConverterNeedsDepthCtx: tlNeedsCtx,
+                    ConverterParameter: tlParameter);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -1916,15 +1562,15 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(targetType),
+                    TypeNames.Identity(sourceType),
                     method.Parameters[0].Name,
                     sourceType.IsReferenceType,
                     EquatableArray.From(new[]
                     {
                         tlMember
                     }),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     false,
                     "",
@@ -1935,7 +1581,7 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterIsPublicType: IsEffectivelyPublic(sourceType),
                     ReturnIsPublicType: IsEffectivelyPublic(targetType),
                     Withheld: withheld,
-                    ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(sourceType),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
                 // A top-level collection map's element pair is acc.Synthesized (pair-scoped config only), so
@@ -1945,6 +1591,14 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
             // ── End Fix 1 ────────────────────────────────────────────────────────────────
+
+            // DWARF121: construction is an object map, which reaches an [InlineArray] struct's element 0 at most - on
+            // either side, and for one inline array type into a new instance of itself (round 37 P-03).
+            if (InlineArrayRefusal(sourceType, targetType, method.Name, InlineArrayRemedy) is { } inlineArrayMessage)
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, methodLocation, inlineArrayMessage));
+                return;
+            }
 
             // Every array return was claimed by Fix 1 (see isCollReturn), so construction sees a named type.
             var namedTargetType = (INamedTypeSymbol)targetType;
@@ -1982,6 +1636,16 @@ namespace DwarfMapper.Generator.Pipeline
                     explicitMaps.Add(pe);
                 }
 
+            // What those directives say beyond their two names: the constructor's arguments need it as the members do.
+            var mapPropExtras = ReadMapPropertyExtras(method);
+            var stringFormats = ReadStringFormats(method);
+            var methodExtraTargets = new HashSet<string>(mapPropExtras.Select(e => e.Target), StringComparer.Ordinal);
+            foreach (var pe in pairExtras)
+                if (methodExtraTargets.Add(pe.Target))
+                {
+                    mapPropExtras.Add(pe);
+                }
+
             // Before constructor selection, so the liveness marking (and a dead method-site name's report)
             // happens even when selection refuses the target.
             JudgeUnscopedIgnores(decls.ClassIgnores,
@@ -1992,9 +1656,32 @@ namespace DwarfMapper.Generator.Pipeline
                 policy.AllowNonPublic,
                 methodLocation,
                 acc.Diagnostics,
-                acc.IgnorableNamesMemo);
+                acc.IgnorableMembersMemo);
+
+            // Every ignore of the pair, for the same reason: a parameter whose member is ignored has no source.
+            var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
+            foreach (var i in ReadIgnores(method)) ignores.Add(i);
+            foreach (var pim in MatchPairIgnores(decls.PairIgnores, targetType)) ignores.Add(pim);
+
+            // And the values: one names a retired member as a [MapProperty] does, which keeps it in the map.
+            var mapValues = ReadMapValues(method);
+            var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
+            foreach (var pv in MatchPairValues(decls.PairValues, targetType))
+                if (methodValueTargets.Add(pv.Target))
+                {
+                    mapValues.Add(pv);
+                }
 
             // Choose construction strategy for the target type, now with the full rename set visible.
+            var reinterpretMembers = ReadReinterpretMembers(method);
+            var shareMembers = ReadShareMembers(method);
+            var denseEnumMembers = ReadDenseEnumKeys(method);
+            var ctorDirectives = DirectivesForTheConstructor(explicitMaps,
+                ignores,
+                IgnorableMembers(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
+                mapPropExtras,
+                stringFormats,
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(targetType, ctx.SemanticModel.Compilation, policy.AllowNonPublic), explicitMaps, mapValues)).Copying(reinterpretMembers, shareMembers, denseEnumMembers);
             var ctor = ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                 namedTargetType,
                 acc.Diagnostics,
@@ -2002,14 +1689,12 @@ namespace DwarfMapper.Generator.Pipeline
                 out var objInitOnly,
                 policy.AllowNonPublic,
                 sourceType,
-                explicitMaps);
+                ctorDirectives);
             if (ctor is null)
             {
                 return;
             }
 
-            var ignores = new HashSet<string>(decls.ClassIgnores, IgnoreNameComparer);
-            foreach (var i in ReadIgnores(method)) ignores.Add(i);
             // A forward [ReverseMap] method with no inverse declared → DWARF052.
             if (HasReverseMap(method))
             {
@@ -2032,31 +1717,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
             }
 
-            var mapPropExtras = ReadMapPropertyExtras(method);
-            var stringFormats = ReadStringFormats(method);
-            var mapValues = ReadMapValues(method);
-
-            // pairExplicit / pairExtras were computed above (before Select) so the constructor selector could see
-            // the pair-scoped renames; pairExtras is merged into the extras set here.
-            var methodExtraTargets = new HashSet<string>(mapPropExtras.Select(e => e.Target), StringComparer.Ordinal);
-            foreach (var pe in pairExtras)
-                if (methodExtraTargets.Add(pe.Target))
-                {
-                    mapPropExtras.Add(pe);
-                }
-
-            foreach (var pim in MatchPairIgnores(decls.PairIgnores, targetType)) ignores.Add(pim);
-            var methodValueTargets = new HashSet<string>(mapValues.Select(v => v.Target), StringComparer.Ordinal);
-            foreach (var pv in MatchPairValues(decls.PairValues, targetType))
-                if (methodValueTargets.Add(pv.Target))
-                {
-                    mapValues.Add(pv);
-                }
-
             var flattenRoots = ReadFlattenRoots(method);
-            var reinterpretMembers = ReadReinterpretMembers(method);
-            var shareMembers = ReadShareMembers(method);
-            var denseEnumMembers = ReadDenseEnumKeys(method);
 
             // ── Plan 20 / 22: [FlattenGraph] ─────────────────────────────────
             // Read and resolve [FlattenGraph] directives BEFORE ResolveMembers so that
@@ -2083,7 +1744,8 @@ namespace DwarfMapper.Generator.Pipeline
                         policy.IsPreserveMode,
                         policy.ImplicitConversions,
                         policy.AllowNonPublic,
-                        rawDerivedPairs),
+                        rawDerivedPairs,
+                        decls.MapperReservedConverters),
                     acc.Diagnostics,
                     acc.Synthesized,
                     flattenGraphConsumed);
@@ -2108,31 +1770,31 @@ namespace DwarfMapper.Generator.Pipeline
             if (objInitOnly)
             {
                 ctorArgs = Array.Empty<MemberMap>();
-                consumedParams = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                requiredMustInitialize = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                consumedParams = new HashSet<string>(StringComparer.Ordinal);
+                requiredMustInitialize = new HashSet<string>(StringComparer.Ordinal);
             }
             else
             {
                 if (!ResolveConstructorArguments(ctor,
                         sourceType,
-                        PolicySettings(policy, ctx.SemanticModel.Compilation, methodAutoNest),
+                        PolicySettings(policy, decls, ctx.SemanticModel.Compilation, methodAutoNest),
                         methodLocation,
                         acc.Diagnostics,
-                        explicitMaps,
+                        ctorDirectives,
                         decls.AllMethods,
                         decls.MapperMethods,
                         acc.Synthesized,
                         acc.NestedRegistry,
-                        out ctorArgs,
-                        out consumedParams))
+                        out ctorArgs))
                     // At least one parameter was unmappable → DWARF024 already reported; skip emit.
                 {
                     return;
                 }
 
+                consumedParams = ctorDirectives.NamesOf(ctor);
                 // Compute which consumed-param members are `required` and whose ctor lacks [SetsRequiredMembers].
                 // Those must still be emitted in the object initializer to satisfy the C# `required` rule.
-                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, consumedParams);
+                requiredMustInitialize = ComputeRequiredMustInitialize(ctor, namedTargetType, ctorDirectives);
             }
 
             var members = ResolveMembers(
@@ -2150,7 +1812,7 @@ namespace DwarfMapper.Generator.Pipeline
                     SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, sourceType, targetType, policy.SkipNullSrc),
                     AllowNonPublic: policy.AllowNonPublic,
                     ExplicitOnly: policy.ExplicitOnly,
-                    IgnoreObsolete: policy.IgnoreObsolete)),
+                    IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                 methodLocation,
                 acc.Diagnostics,
                 explicitMaps,
@@ -2159,7 +1821,6 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Synthesized,
                 flattenRoots,
                 reinterpretMembers,
-                decls.MapperReservedConverters,
                 consumedParams,
                 requiredMustInitialize,
                 acc.NestedRegistry,
@@ -2182,8 +1843,9 @@ namespace DwarfMapper.Generator.Pipeline
             members.AddRange(fgInjectedMembers);
 
             // ── Source-member coverage (RequiredMapping = Both) ───────────────────────────
-            ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType, members,
-                ctorArgs, fgInjectedMembers.Count > 0, extraParamSig, methodLocation, methodDiagStart);
+            ReportSourceMemberCoverage(method, ctx, decls, policy, acc, sourceType, namedTargetType,
+                new SettledMembers(members, ctorArgs, ctorDirectives.Ignored),
+                extraParamSig, methodLocation, methodDiagStart);
         }
 
         // ── Async streaming map: IAsyncEnumerable<D> Map(IAsyncEnumerable<S> src) ──
@@ -2229,7 +1891,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 ReportDirectivesNotReadHere(method,
                     asSrcElem,
                     asDstElem,
@@ -2248,7 +1910,7 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                if (!TryResolveConversion(PolicySettings(policy, asComp, asAutoNest).ForElementEndpoint(),
+                if (!TryResolveConversion(PolicySettings(policy, decls, asComp, asAutoNest).ForElementEndpoint(),
                         asSrcElem,
                         asDstElem,
                         null,
@@ -2261,18 +1923,13 @@ namespace DwarfMapper.Generator.Pipeline
                         out var asConv,
                         out var asNull,
                         out var asNeedsCtx,
-                        out var asParamType,
-                        acc.NestedRegistry,
-                        reservedConverters: decls.MapperReservedConverters))
+                        out var asParameter,
+                        acc.NestedRegistry))
                 {
                     return true; // element pair not mappable → diagnostic already added
                 }
 
-                if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
-                {
-                    acc.ElementPairsOwedCoverage.Add(
-                        (asSrcElem, asDstElem, methodLocation, ReadIgnoreSources(method).ToList()));
-                }
+                OweSourceCoverage([asConv], ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 // Round 29 T2.8, mirroring the span map's own computation (T0.2b) one endpoint over: a
                 // nullable-annotated REFERENCE element (IAsyncEnumerable<C?>) reaching a synthesized object
@@ -2288,11 +1945,12 @@ namespace DwarfMapper.Generator.Pipeline
                     asNull,
                     asNeedsCtx,
                     SourceIsNullableRef: asSrcElemIsNullableRef,
+                    ConverterParameter: asParameter,
                     // Round 29 T2.9: the '!' above is only reached for a SYNTHESIZED element helper. A map
                     // method the USER declared has an equally non-nullable parameter and was left un-forgiven —
                     // CS8604 per element in the consumer's .g.cs. Same coupled call the member and collection
                     // paths make, so the forgiveness and DWARF070 cannot diverge between the two.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParamType),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((asConv, asParameter),
                         asSrcElem,
                         asDstElem,
                         decls.MapperMethods,
@@ -2301,7 +1959,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParamType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((asConv, asParameter),
                         asDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -2323,15 +1981,15 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(method.ReturnType),
+                    TypeNames.Identity(method.Parameters[0].Type),
                     method.Parameters[0].Name,
                     false,
                     EquatableArray.From(new[]
                     {
                         asElemMember
                     }),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     false,
                     "",
@@ -2341,10 +1999,10 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnIsPublicType: IsEffectivelyPublic(method.ReturnType),
                     MaxDepth: policy.MaxDepth,
                     Withheld: withheld,
-                    ParameterTypeSignature: method.Parameters[0].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),
-                    AsyncStreamTargetElementFullName: asDstElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat)));
+                    AsyncStreamTargetElementFullName: TypeNames.Declared(asDstElem)));
                 return true;
             }
 
@@ -2385,7 +2043,15 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
+
+                // DWARF121: the projection builds the destination member by member, as an object map (round 37 P-03).
+                // Not scoped to the method like a DWARF028: the pair is as wrong for a .Map method over it.
+                if (InlineArrayRefusal(projSource, projTargetNamed, method.Name, InlineArrayProjectionRemedy) is { } projInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, methodLocation, projInlineArrayMessage));
+                    return true;
+                }
 
                 // Plan 19D: DWARF028 — ReferenceHandling != None is incompatible with projection
                 // (a stateful identity map cannot live inside an expression tree).
@@ -2410,30 +2076,7 @@ namespace DwarfMapper.Generator.Pipeline
                 // VF5: Hooks (before/after) cannot live inside an expression tree.
                 // Detect any applicable hook for this projection's source/target and emit DWARF028
                 // instead of silently dropping it. Per thesis: loud, never silent.
-                var hasApplicableHook = false;
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(ctx.SemanticModel.Compilation, projSource, h.ParamType))
-                    {
-                        hasApplicableHook = true;
-                        break;
-                    }
-
-                if (!hasApplicableHook)
-                {
-                    foreach (var h in decls.AfterHookDefs)
-                    {
-                        var applies = h.P1 is null
-                            ? HasImplicitConversion(ctx.SemanticModel.Compilation, projTargetNamed, h.P0)
-                            : HasImplicitConversion(ctx.SemanticModel.Compilation, projSource, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, projTargetNamed, h.P1);
-                        if (applies)
-                        {
-                            hasApplicableHook = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (hasApplicableHook)
+                if (decls.BeforeHookDefs.Concat(decls.AfterHookDefs).Any(h => h.AppliesTo(ctx.SemanticModel.Compilation, projSource, projTargetNamed)))
                 {
                     EmitDwarf028(acc.Diagnostics,
                         methodLocation,
@@ -2488,7 +2131,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, projSource, projTargetNamed, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete)),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     methodLocation,
                     acc.Diagnostics,
                     projExplicitMaps,
@@ -2544,20 +2187,20 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(method.ReturnType),
+                    TypeNames.Identity(method.Parameters[0].Type),
                     method.Parameters[0].Name,
                     true,
                     EquatableArray.From(Array.Empty<MemberMap>()),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     true,
-                    projTargetNamed.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(projTargetNamed),
                     ProjectionMembers: EquatableArray.From(projMembers.ToArray()),
-                    ParameterTypeSignature: method.Parameters[0].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(method.Parameters[0].Type),
                     ReturnTypeSignature: DeclaredReturnSignature(method),
                     ReturnIsNullableRef: DeclaresNullableRefReturn(method),
-                    ProjectionSourceElementFullName: projSource.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    ProjectionSourceElementFullName: TypeNames.Identity(projSource),
                     ProjectionExpressionName: ProjectionExpressionNameFor(method, methodLocation, acc.Diagnostics)));
                 return true;
             }
@@ -2607,6 +2250,19 @@ namespace DwarfMapper.Generator.Pipeline
             return null;
         }
 
+        /// <summary>
+        ///     The target an update-into map fills - its second parameter, which it returns, or else nothing - or
+        ///     <see langword="null" /> when <paramref name="method" /> is none.
+        /// </summary>
+        private static INamedTypeSymbol? UpdatedTarget(IMethodSymbol method)
+        {
+            return method.Parameters.Length == 2 &&
+                   method.Parameters[1].Type is INamedTypeSymbol { IsReferenceType: true } target &&
+                   (method.ReturnsVoid || SymbolEqualityComparer.Default.Equals(method.ReturnType, target))
+                ? target
+                : null;
+        }
+
         // ── Update-into-existing: void/T Map(S src, T dest) ─────────────────────
         // Maps onto an EXISTING reference-type target instance (no construction; identity kept).
         // Return is void OR the destination type. v1 is None-semantics (no Preserve/SetNull on the
@@ -2628,7 +2284,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             bool withheld;
 
-            if (method.Parameters.Length == 2 && method.Parameters[1].Type is INamedTypeSymbol updTgt && method.Parameters[1].Type.IsReferenceType && (method.ReturnsVoid || SymbolEqualityComparer.Default.Equals(method.ReturnType, method.Parameters[1].Type)))
+            if (UpdatedTarget(method) is { } updTgt)
             {
                 var updSrc = method.Parameters[0].Type;
                 var comp = ctx.SemanticModel.Compilation;
@@ -2650,7 +2306,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 var updExplicit = ReadExplicitMaps(method);
                 var updMapValues = ReadMapValues(method);
                 var updMapPropExtras = ReadMapPropertyExtras(method);
@@ -2676,6 +2332,14 @@ namespace DwarfMapper.Generator.Pipeline
                         updMapPropExtras[i] = cleared;
                     }
 
+                // DWARF121: the target is a class, so only the source can be an [InlineArray] struct, whose members this
+                // map would read as one (round 37 P-03).
+                if (InlineArrayRefusal(updSrc, updTgt, method.Name, InlineArrayRemedy) is { } updInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, methodLocation, updInlineArrayMessage));
+                    return true;
+                }
+
                 var updDiagnosticsStart = acc.Diagnostics.Count;
                 var updMembers = ResolveMembers(
                     updSrc,
@@ -2700,7 +2364,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, method, updSrc, updTgt, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete)),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     methodLocation,
                     acc.Diagnostics,
                     updExplicit,
@@ -2709,7 +2373,6 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Synthesized,
                     updFlatten,
                     updReinterpret,
-                    decls.MapperReservedConverters,
                     null,
                     null,
                     acc.NestedRegistry,
@@ -2815,44 +2478,7 @@ namespace DwarfMapper.Generator.Pipeline
                             mm.TargetName));
                     }
 
-                var updBefore = new List<string>();
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(comp, updSrc, h.ParamType))
-                    {
-                        updBefore.Add(h.Name);
-                    }
-
-                var updAfter = new List<HookCall>();
-                foreach (var h in decls.AfterHookDefs)
-                {
-                    bool applies;
-                    bool takesSource;
-                    if (h.P1 is null)
-                    {
-                        applies = HasImplicitConversion(comp, updTgt, h.P0);
-                        takesSource = false;
-                    }
-                    else
-                    {
-                        applies = HasImplicitConversion(comp, updSrc, h.P0) &&
-                                  HasImplicitConversion(comp, updTgt, h.P1);
-                        takesSource = true;
-                    }
-
-                    if (!applies)
-                    {
-                        continue;
-                    }
-
-                    // Target is a reference type → by-value is fine (mutations propagate); ref optional.
-                    var updTargetIsRef = h.TargetRefKind == RefKind.Ref;
-                    if (RefHookTargetMismatches(updTgt, h, methodLocation, acc.Diagnostics))
-                    {
-                        continue;
-                    }
-
-                    updAfter.Add(new HookCall(h.Name, takesSource, updTargetIsRef));
-                }
+                var (updBefore, updAfter) = HooksFor(comp, decls, updSrc, updTgt, methodLocation, acc.Diagnostics);
 
                 // I17: an unmapped destination member is a statement about THIS method's pair and THIS
                 // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -2867,13 +2493,13 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    updTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    updSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(updTgt),
+                    TypeNames.Identity(updSrc),
                     method.Parameters[0].Name,
                     updSrc.IsReferenceType,
                     EquatableArray.From(updMembers),
-                    EquatableArray.From(updBefore),
-                    EquatableArray.From(updAfter),
+                    updBefore,
+                    updAfter,
                     false,
                     "",
                     IsUpdateInto: true,
@@ -2886,13 +2512,14 @@ namespace DwarfMapper.Generator.Pipeline
                     ParameterIsPublicType: IsEffectivelyPublic(updSrc),
                     ReturnIsPublicType: IsEffectivelyPublic(updTgt),
                     Withheld: withheld,
-                    ParameterTypeSignature: updSrc.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    ParameterTypeSignature: TypeNames.Declared(updSrc),
                     // Two independently-annotated slots from two different symbols: the returning form
                     // `partial Dst Update(Src s, Dst? d)` annotates the parameter and not the return, so one
                     // string written into both would trade the parameter's CS8611 for a CS8819 on the return.
                     ReturnTypeSignature: DeclaredReturnSignature(method),
-                    UpdateTargetTypeSignature: updTgt.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
-                    ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                    UpdateTargetTypeSignature: TypeNames.Declared(updTgt),
+                    ReturnIsNullableRef: DeclaresNullableRefReturn(method),
+                    IgnoredMembers: EquatableArray.From(updIgnores.OrderBy(name => name, StringComparer.Ordinal))));
                 return true;
             }
 
@@ -2981,9 +2608,7 @@ namespace DwarfMapper.Generator.Pipeline
             // layout-identical structs was block-copied past an [MapIgnore] the method carries.
             // Any attribute of ours on the method, whichever: the gate keeps the loop for the sake of meaning, and
             // a directive that turns out not to touch the copy costs a fast path, never a wrong value.
-            if (DeclaredPartialFor(decls, srcElem, tgtElem) is { } declaredPartial &&
-                declaredPartial.GetAttributes().Any(a =>
-                    string.Concat(KnownNames.AttributeClassName(a.AttributeClass)).StartsWith(KnownNames.Ns + ".", StringComparison.Ordinal)))
+            if (DeclaredPartialFor(decls, srcElem, tgtElem) is { } declaredPartial && HasDirectives(declaredPartial))
             {
                 return ("the directives on '" + declaredPartial.Name + "', the method declared for " + pair, "applying");
             }
@@ -3016,8 +2641,7 @@ namespace DwarfMapper.Generator.Pipeline
             // [MapConstructor] naming a pair no [GenerateMap<S,T>] declares is honoured by nobody and reported
             // by DWARF056, and refusing a fast path for a directive that changes nothing would make that
             // diagnostic untrue.
-            if (decls.GenPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, srcElem) && SymbolEqualityComparer.Default.Equals(gp.Tgt, tgtElem)) &&
-                AnyPairConstructor(decls.PairConstructors, srcElem, tgtElem))
+            if (HasDeclaredFactory(decls, srcElem, tgtElem))
             {
                 return ("the pair-scoped [MapConstructor<S,T>] declared for " + pair, "applying");
             }
@@ -3025,86 +2649,17 @@ namespace DwarfMapper.Generator.Pipeline
             // Same match rule as DrainNestedMappingQueue's nested-pair hook wiring: a [BeforeMap] whose parameter
             // the source implicitly converts to, or a [AfterMap] whose parameter(s) the source/target implicitly
             // convert to, applies to this pair and must run — which a block copy would silently skip.
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(compilation, srcElem, h.ParamType))
-                {
-                    return ("the [BeforeMap] hook matching " + pair, "running");
-                }
-
-            foreach (var h in decls.AfterHookDefs)
+            if (decls.BeforeHookDefs.Exists(h => h.AppliesTo(compilation, srcElem, tgtElem)))
             {
-                var applies = h.P1 is null
-                    ? HasImplicitConversion(compilation, tgtElem, h.P0)
-                    : HasImplicitConversion(compilation, srcElem, h.P0) && HasImplicitConversion(compilation, tgtElem, h.P1);
-                if (applies)
-                {
-                    return ("the [AfterMap] hook matching " + pair, "running");
-                }
+                return ("the [BeforeMap] hook matching " + pair, "running");
+            }
+
+            if (decls.AfterHookDefs.Exists(h => h.AppliesTo(compilation, srcElem, tgtElem)))
+            {
+                return ("the [AfterMap] hook matching " + pair, "running");
             }
 
             return null;
-        }
-
-        /// <summary>
-        ///     The hooks a dispatch method runs: every <c>[BeforeMap]</c> its source converts to, and every
-        ///     <c>[AfterMap]</c> its pair converts to. An after-hook on a value-type destination applies only by
-        ///     <c>ref</c>, and a <c>ref</c> hook must name the destination exactly (DWARF109).
-        /// </summary>
-        /// <remarks>
-        ///     Extracted from the <c>[MapDerivedType]</c> branch (round 35 T23) so that a C# 15 union dispatch runs its
-        ///     hooks by the same rule, from the same code.
-        /// </remarks>
-        private static (List<string> Before, List<HookCall> After) CollectDispatchHooks(
-            Compilation compilation,
-            MapperDeclarations decls,
-            ITypeSymbol sourceType,
-            ITypeSymbol targetType,
-            LocationInfo? methodLocation,
-            List<DiagnosticInfo> diagnostics)
-        {
-            var before = new List<string>();
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(compilation, sourceType, h.ParamType))
-                {
-                    before.Add(h.Name);
-                }
-
-            var after = new List<HookCall>();
-            foreach (var h in decls.AfterHookDefs)
-            {
-                bool applies;
-                bool takesSource;
-                if (h.P1 is null)
-                {
-                    applies = HasImplicitConversion(compilation, targetType, h.P0);
-                    takesSource = false;
-                }
-                else
-                {
-                    applies = HasImplicitConversion(compilation, sourceType, h.P0) && HasImplicitConversion(compilation, targetType, h.P1);
-                    takesSource = true;
-                }
-
-                if (!applies)
-                {
-                    continue;
-                }
-
-                var targetIsRef = h.TargetRefKind == RefKind.Ref;
-                if (targetType.IsValueType && !targetIsRef)
-                {
-                    continue;
-                }
-
-                if (RefHookTargetMismatches(targetType, h, methodLocation, diagnostics))
-                {
-                    continue;
-                }
-
-                after.Add(new HookCall(h.Name, takesSource, targetIsRef));
-            }
-
-            return (before, after);
         }
 
         // ── Zero-alloc span map: void Map(ReadOnlySpan<S>/Span<S> src, Span<D> dst) ──
@@ -3155,7 +2710,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     methodLocation,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
                 if (ReportElementWiseDirectiveGaps(method,
                         decls.ClassSymbol,
                         spanSrcElem,
@@ -3168,7 +2723,21 @@ namespace DwarfMapper.Generator.Pipeline
                     return true;
                 }
 
-                if (!TryResolveConversion(PolicySettings(policy, spanComp, spanAutoNest).ForElementEndpoint(),
+                // Round 37 P-03: the resolver refuses an element pair with an [InlineArray] struct (DWARF121), whose object
+                // map reaches element 0 at most. Two inline arrays that the block copy moves whole - they line up, and
+                // nothing the user wrote claims the pair - are decided here instead, before resolution; the array and list
+                // arms decide theirs before resolving too. Under [AutoNest(false)] the pair is resolved, like every struct
+                // pair of a span map.
+                var spanCopiesInlineArrays = spanAutoNest &&
+                                             BlittableProof.InlineArrayLength(spanSrcElem) > 0 &&
+                                             BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) &&
+                                             FieldTypesAgree(decls, policy, spanComp, acc.NestedRegistry, spanSrcElem, spanDstElem);
+                string? spanConv = null;
+                var spanNull = NullHandling.None;
+                var spanNeedsCtx = false;
+                ConverterParameter? spanParameter = null;
+                if (!spanCopiesInlineArrays &&
+                    !TryResolveConversion(PolicySettings(policy, decls, spanComp, spanAutoNest).ForElementEndpoint(),
                         spanSrcElem,
                         spanDstElem,
                         null,
@@ -3178,24 +2747,17 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         method.Name,
                         acc.Diagnostics,
-                        out var spanConv,
-                        out var spanNull,
-                        out var spanNeedsCtx,
-                        out var spanParamType,
-                        acc.NestedRegistry,
-                        // Reservation is mapper-wide: a converter dedicated by Use=, or a [MapConstructor]
-                        // factory, must not be adopted as this element's converter either.
-                        reservedConverters: decls.MapperReservedConverters))
+                        out spanConv,
+                        out spanNull,
+                        out spanNeedsCtx,
+                        out spanParameter,
+                        acc.NestedRegistry))
                     // Element pair not mappable → diagnostic (e.g. DWARF005) already added.
                 {
                     return true;
                 }
 
-                if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
-                {
-                    acc.ElementPairsOwedCoverage.Add(
-                        (spanSrcElem, spanDstElem, methodLocation, ReadIgnoreSources(method).ToList()));
-                }
+                OweSourceCoverage([spanConv], ReadIgnoreSources(method), methodLocation, policy, acc);
 
                 // Zero-alloc span map, blit fast path (round 29, T0.2): the proof is the decision, independent
                 // of what the resolver above picked for spanConv (typically a synthesized __DwarfMap_Obj_*
@@ -3235,8 +2797,11 @@ namespace DwarfMapper.Generator.Pipeline
                 var spanIsDefaultConverter = spanConv is null ||
                                              (GeneratedNames.IsSynthesized(spanConv) && !GeneratedNames.IsUserConv(spanConv));
                 var spanPairIsCustomized = ElementPairHasCustomization(decls, spanComp, spanSrcElem, spanDstElem);
+                // Round 37 P-01: and the element map it stands in for must write every field from the same-named
+                // field and do nothing else - see BlockCopyStandsIn, the array and list arms' form of the question.
                 var spanBlits = spanIsDefaultConverter && !spanPairIsCustomized &&
-                                (BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) ||
+                                ((BlittableProof.CanReinterpret(spanSrcElem, spanDstElem) &&
+                                  acc.NestedRegistry.ElementMapIsAFieldCopy(spanSrcElem, spanDstElem)) ||
                                  BlittableProof.CanReinterpretEnums(spanSrcElem, spanDstElem, policy.EnumPolicy.Strategy));
                 // Round 29 T0.2c: the near-miss follows the PROOF, and is silenced only by a user conversion
                 // owning the pair — not by spanPairIsCustomized. A pair-scoped [MapProperty<S,T>] rename is
@@ -3271,11 +2836,12 @@ namespace DwarfMapper.Generator.Pipeline
                     spanNull,
                     spanNeedsCtx,
                     SourceIsNullableRef: spanSrcElemIsNullableRef,
+                    ConverterParameter: spanParameter,
                     // Round 29 T2.9, exactly as the async-stream endpoint one screen up: IsSynthesized is blind
                     // to a user-declared element map, so ReadOnlySpan<Child?> -> Span<ChildDto> through a
                     // declared ToDto emitted a bare, un-forgiven call. Forgiven and reported through the one
                     // coupled decision every other edge uses.
-                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParamType),
+                    ConverterParamIsNonNullableRef: ForgiveNestedNullableArg((spanConv, spanParameter),
                         spanSrcElem,
                         spanDstElem,
                         decls.MapperMethods,
@@ -3284,7 +2850,7 @@ namespace DwarfMapper.Generator.Pipeline
                         methodLocation,
                         acc.Diagnostics,
                         NullSourceKind.CollectionElement),
-                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParamType),
+                    ConverterReturnIsNullableRef: ForgiveConverterNullableReturn((spanConv, spanParameter),
                         spanDstElem,
                         decls.MapperMethods,
                         decls.AllMethods,
@@ -3306,21 +2872,21 @@ namespace DwarfMapper.Generator.Pipeline
                 acc.Methods.Add(new MapMethodModel(
                     method.Name,
                     AccessibilityText(method.DeclaredAccessibility),
-                    // Nullable-aware format (round 29 T0.2b): a plain FullyQualifiedFormat silently drops the
+                    // The declared spelling (round 29 T0.2b): the plain one silently drops the
                     // '?' on a nullable-annotated REFERENCE type argument (Span<D?> → "global::T.D"), so the
                     // generated partial's declared parameter type stopped matching the user's own partial
                     // declaration — CS8611 in the consumer's build, on the signature itself, before element
                     // resolution is even reached. Same format CollectionConverter uses for its own helper
                     // parameter types, for the same reason.
-                    method.Parameters[1].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
-                    method.Parameters[0].Type.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    TypeNames.Declared(method.Parameters[1].Type),
+                    TypeNames.Declared(method.Parameters[0].Type),
                     method.Parameters[0].Name,
                     false,
                     EquatableArray.From(new[]
                     {
                         spanElemMember
                     }),
-                    EquatableArray.From(Array.Empty<string>()),
+                    EquatableArray.From(Array.Empty<HookCall>()),
                     EquatableArray.From(Array.Empty<HookCall>()),
                     false,
                     "",
@@ -3332,11 +2898,11 @@ namespace DwarfMapper.Generator.Pipeline
                     // is never also a blit (the sizes differ). Nothing here is a reference, so Preserve has nothing to
                     // track and does not change the answer.
                     SpanMapWidens: CollectionConverter.IsWidenPair(spanSrcElem, spanDstElem),
-                    SpanSourceElementFullName: spanSrcElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
-                    SpanTargetElementFullName: spanDstElem.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                    SpanSourceElementFullName: TypeNames.Declared(spanSrcElem),
+                    SpanTargetElementFullName: TypeNames.Declared(spanDstElem),
                     // The create and update models carry MaxDepth and these did not, which was an omission
                     // relative to its siblings. Since B33 it is READ: when the element converter carries the
-                    // (ctx, depth) tail, EmitElementContext sizes the shared DwarfRefContext from this value,
+                    // (ctx, depth) tail, EmitContextLocal sizes the shared DwarfRefContext from this value,
                     // and a cyclic element under None throws DwarfMappingDepthException at exactly this depth
                     // (pinned in ElementWiseReferenceHandlingRuntimeTests). The MaxDepth OPTION divergence in
                     // DeclaredDivergences.Reasons["MaxDepth"] is still open for the non-ctx-tailed case — a
@@ -3369,9 +2935,7 @@ namespace DwarfMapper.Generator.Pipeline
             MapperAccumulators acc,
             ITypeSymbol sourceType,
             INamedTypeSymbol targetType,
-            List<MemberMap> members,
-            IReadOnlyList<MemberMap> ctorArgs,
-            bool hasFlattenGraph,
+            SettledMembers members,
             List<string> extraParamSig,
             LocationInfo? methodLocation,
             int methodDiagStart)
@@ -3381,8 +2945,8 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 EmitSourceCoverage(
                     sourceType,
-                    members,
-                    ctorArgs,
+                    members.ByMap,
+                    members.ByConstructor,
                     decls.ClassIgnoreSources,
                     ReadIgnoreSources(method),
                     policy,
@@ -3391,55 +2955,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics);
             }
 
-            var applicableBefore = new List<string>();
-            foreach (var h in decls.BeforeHookDefs)
-                if (HasImplicitConversion(ctx.SemanticModel.Compilation, sourceType, h.ParamType))
-                {
-                    applicableBefore.Add(h.Name);
-                }
-
-            var applicableAfter = new List<HookCall>();
-            foreach (var h in decls.AfterHookDefs)
-            {
-                bool applies;
-                bool takesSource;
-                if (h.P1 is null)
-                {
-                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, targetType, h.P0);
-                    takesSource = false;
-                }
-                else
-                {
-                    applies = HasImplicitConversion(ctx.SemanticModel.Compilation, sourceType, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, targetType, h.P1);
-                    takesSource = true;
-                }
-
-                if (!applies)
-                {
-                    continue;
-                }
-
-                var targetIsValue = targetType.IsValueType;
-                var targetIsRef = h.TargetRefKind == RefKind.Ref;
-
-                if (targetIsValue && !targetIsRef)
-                {
-                    // Silent correctness bug: struct target passed by value — mutations would be lost.
-                    acc.Diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.AfterMapValueTargetByValue,
-                        methodLocation,
-                        targetType.Name));
-                    // Skip: do not emit this hook.
-                    continue;
-                }
-
-                if (RefHookTargetMismatches(targetType, h, methodLocation, acc.Diagnostics))
-                {
-                    continue;
-                }
-
-                applicableAfter.Add(new HookCall(h.Name, takesSource, targetIsRef));
-            }
+            var (applicableBefore, applicableAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
 
             // I17: an unmapped destination member is a statement about THIS method's pair and THIS
             // method's [MapIgnore] set, not about the mapper. The method is WITHHELD from emission; the
@@ -3454,17 +2970,16 @@ namespace DwarfMapper.Generator.Pipeline
             acc.Methods.Add(new MapMethodModel(
                 method.Name,
                 AccessibilityText(method.DeclaredAccessibility),
-                targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(targetType),
+                TypeNames.Identity(sourceType),
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
-                EquatableArray.From(members),
-                EquatableArray.From(applicableBefore),
-                EquatableArray.From(applicableAfter),
+                EquatableArray.From(members.ByMap),
+                applicableBefore,
+                applicableAfter,
                 false,
                 "",
-                EquatableArray.From(ctorArgs),
-                HasFlattenGraph: hasFlattenGraph,
+                EquatableArray.From(members.ByConstructor),
                 ExtraParameters: EquatableArray.From(extraParamSig.ToArray()),
                 ParameterIsPublicType: IsEffectivelyPublic(sourceType),
                 ReturnIsPublicType: IsEffectivelyPublic(targetType),
@@ -3476,9 +2991,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // feature did.
                 ReturnIsReferenceType: targetType.IsReferenceType,
                 Withheld: withheld,
-                ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                ParameterTypeSignature: TypeNames.Declared(sourceType),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
-                ReturnIsNullableRef: DeclaresNullableRefReturn(method)));
+                ReturnIsNullableRef: DeclaresNullableRefReturn(method),
+                IgnoredMembers: EquatableArray.From(members.Ignored)));
             acc.PublicMethodLocs[acc.Methods.Count - 1] = methodLocation;
         }
 
@@ -3527,7 +3043,7 @@ namespace DwarfMapper.Generator.Pipeline
                     policy.AllowNonPublic,
                     genLoc,
                     acc.Diagnostics,
-                    acc.IgnorableNamesMemo);
+                    acc.IgnorableMembersMemo);
 
                 // Member-level [MapProperty("SourceMember")] / [MapIgnore] written on the co-located host itself.
                 // Layered ON TOP of the pair-scoped config rather than instead of it: the two are different
@@ -3565,36 +3081,36 @@ namespace DwarfMapper.Generator.Pipeline
                 // and a follow-up audit caught [GenerateMap<int, long>] emitting `return new long { };` for
                 // exactly the same reason. SpecialType covers the primitives, string, decimal, char and bool;
                 // TypeKind.Enum covers the rest of the family.
-                // The one predicate the declared method asks as well, since round 35 (it looks through Nullable<T>).
-                var genIsValueLike = IsValueLikeDestination(genTgt);
+                // The one predicate the declared method asks as well, since round 35 (it looks through Nullable<T>). A struct
+                // nothing of which can be set too (round 37 C-27), unless the pair's factory or [AfterMap] gives it its value.
+                var genIsValueLike = IsValueLikeDestination(genTgt) ||
+                                     (OnlyDefaultCanBeBuilt(genComp, policy.AllowNonPublic, genSrc, Unwrapped(genTgt)) &&
+                                      !HasDeclaredFactory(decls, genSrc, genTgt) &&
+                                      !AfterHookFills(decls, genComp, genSrc, genTgt));
 
                 if (genIsColl || genIsDict || genIsValueLike)
                 {
+                    var gCandidates = CandidatesForAWholePair(decls, genComp, genSrc, genTgt);
                     var gResolved = TryResolveConversion(
-                        PolicySettings(policy, genComp, policy.ClassAutoNest),
+                        PolicySettings(policy, decls, genComp, policy.ClassAutoNest) with { Place = PairPlace.Whole },
                         genSrc,
                         genTgt,
                         null,
-                        decls.AllMethods,
-                        // This pair is resolved as a WHOLE, so it must not be a candidate for its own conversion.
-                        ExcludingPair(decls.MapperMethods, genSrc, genTgt),
+                        gCandidates.Methods,
+                        gCandidates.Maps,
                         acc.Synthesized,
                         genLoc,
-                        "Map",
+                        GeneratedNames.PairMap,
                         acc.Diagnostics,
                         out var gConv,
                         out var gNull,
                         out var gNeedsCtx,
-                        out _,
-                        acc.NestedRegistry,
-                        // Without this the ELEMENT conversion for a collection pair can adopt a method
-                        // dedicated to one pair — a [MapConstructor] factory over the same types matches by
-                        // signature and wins, so the loop constructs each element and assigns nothing.
-                        reservedConverters: decls.MapperReservedConverters);
+                        out var gParameter,
+                        acc.NestedRegistry);
 
                     // The same refusal the declared method gets: a scalar pair that needs null handling, or no
                     // conversion at all (which generated nothing here and said nothing).
-                    if (gResolved && genIsValueLike &&
+                    if (gResolved && (genIsValueLike || LeavesTheNullOut(genSrc, gConv)) &&
                         ScalarMapRefusal(genSrc, genTgt, "[GenerateMap<" + genSrc.ToDisplayString() + ", " + genTgt.ToDisplayString() + ">]", gConv, gNull) is { } genScalarRefusal)
                     {
                         acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ScalarMapNeedsNoConversion, genLoc, genScalarRefusal));
@@ -3606,11 +3122,14 @@ namespace DwarfMapper.Generator.Pipeline
                         continue; // element/shape diagnostic already reported by the recursive call
                     }
 
+                    OweSourceCoverage([gConv], [], genLoc, policy, acc);
+
                     var gMember = new MemberMap(
                         "",
                         "", // sentinel: emit helper(param), not helper(param.Member)
                         gConv,
-                        ConverterNeedsDepthCtx: gNeedsCtx);
+                        ConverterNeedsDepthCtx: gNeedsCtx,
+                        ConverterParameter: gParameter);
 
                     // I17 STOPS HERE, and the boundary is a measurement rather than a preference. Withholding a
                     // method is only safe while its DECLARATION survives: a partial method is declared by the
@@ -3624,17 +3143,17 @@ namespace DwarfMapper.Generator.Pipeline
                     withheld = false;
 
                     acc.Methods.Add(new MapMethodModel(
-                        "Map",
+                        GeneratedNames.PairMap,
                         "public",
-                        genTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                        genSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                        TypeNames.Identity(genTgt),
+                        TypeNames.Identity(genSrc),
                         "src",
                         genSrc.IsReferenceType,
                         EquatableArray.From(new[]
                         {
                             gMember
                         }),
-                        EquatableArray.From(Array.Empty<string>()),
+                        EquatableArray.From(Array.Empty<HookCall>()),
                         EquatableArray.From(Array.Empty<HookCall>()),
                         false,
                         "",
@@ -3647,6 +3166,16 @@ namespace DwarfMapper.Generator.Pipeline
                         ReturnIsPublicType: IsEffectivelyPublic(genTgt),
                         Withheld: withheld));
                     acc.PublicMethodLocs[acc.Methods.Count - 1] = genLoc;
+                    continue;
+                }
+
+                // DWARF121, as the declared method above: construction is an object map (round 37 P-03).
+                if (InlineArrayRefusal(genSrc,
+                        genTgt,
+                        "[GenerateMap<" + genSrc.ToDisplayString() + ", " + genTgt.ToDisplayString() + ">]",
+                        InlineArrayRemedy) is { } genInlineArrayMessage)
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InlineArrayNotMapped, genLoc, genInlineArrayMessage));
                     continue;
                 }
 
@@ -3674,8 +3203,8 @@ namespace DwarfMapper.Generator.Pipeline
                     }
                     else
                     {
-                        genFactory = factory.Name;
-                        genFactoryParamType = factory.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        genFactory = acc.NestedRegistry.CallTo(factory.Name, factory.ParamType, acc.Diagnostics);
+                        genFactoryParamType = TypeNames.Identity(factory.ParamType);
                     }
 
                     break;
@@ -3689,7 +3218,13 @@ namespace DwarfMapper.Generator.Pipeline
                 // from genRequiredInit because the selected ctor is scoped to the pattern below and DWARF079 asks
                 // a different question of it — see CtorSetsRequiredMembers.
                 var genCtorSetsRequired = false;
-                HashSet<string>? genFactoryExcluded = null;
+                var genValues = MatchPairValues(decls.PairValues, genTgt);
+                var genDirectives = DirectivesForTheConstructor(genExplicit,
+                    genIgnores,
+                    IgnorableMembers(genTgt, genComp, policy.AllowNonPublic, acc.IgnorableMembersMemo),
+                    genExtras,
+                    genFormats,
+                    RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(genTgt, genComp, policy.AllowNonPublic), genExplicit, genValues));
 
                 if (genFactory is not null)
                 {
@@ -3697,10 +3232,7 @@ namespace DwarfMapper.Generator.Pipeline
                     // required members are excluded (the factory owns them) and there are no ctor args.
                     genCtorArgs = Array.Empty<MemberMap>();
                     genConsumed = CollectFactoryExcludedMembers(genTgtNamed);
-                    genRequiredInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    // Kept separately from genConsumed so DWARF080 can tell "the ctor assigns it" (no loss) from
-                    // "the factory owns it and the source value is dropped" (silent loss).
-                    genFactoryExcluded = genConsumed;
+                    genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
                 }
                 else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
                              genTgtNamed,
@@ -3709,7 +3241,7 @@ namespace DwarfMapper.Generator.Pipeline
                              out var genObjInitOnly,
                              policy.AllowNonPublic,
                              genSrc,
-                             genExplicit) is not { } genCtor)
+                             genDirectives) is not { } genCtor)
                 {
                     continue;
                 }
@@ -3717,28 +3249,28 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                     genCtorArgs = Array.Empty<MemberMap>();
-                    genConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    genRequiredInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    genConsumed = new HashSet<string>(StringComparer.Ordinal);
+                    genRequiredInit = new HashSet<string>(StringComparer.Ordinal);
                 }
                 else
                 {
                     if (!ResolveConstructorArguments(genCtor,
                             genSrc,
-                            PolicySettings(policy, genComp, policy.ClassAutoNest),
+                            PolicySettings(policy, decls, genComp, policy.ClassAutoNest),
                             genLoc,
                             acc.Diagnostics,
-                            genExplicit,
+                            genDirectives,
                             decls.AllMethods,
                             decls.MapperMethods,
                             acc.Synthesized,
                             acc.NestedRegistry,
-                            out genCtorArgs,
-                            out genConsumed))
+                            out genCtorArgs))
                     {
                         continue;
                     }
 
-                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genConsumed);
+                    genConsumed = genDirectives.NamesOf(genCtor);
+                    genRequiredInit = ComputeRequiredMustInitialize(genCtor, genTgtNamed, genDirectives);
                     genCtorSetsRequired = CtorSetsRequiredMembers(genCtor);
                 }
 
@@ -3759,7 +3291,7 @@ namespace DwarfMapper.Generator.Pipeline
                         SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, null, genSrc, genTgt, policy.SkipNullSrc),
                         AllowNonPublic: policy.AllowNonPublic,
                         ExplicitOnly: policy.ExplicitOnly,
-                        IgnoreObsolete: policy.IgnoreObsolete)),
+                        IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
                     genLoc,
                     acc.Diagnostics,
                     genExplicit,
@@ -3768,62 +3300,26 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Synthesized,
                     Array.Empty<string>(),
                     new List<string>(),
-                    decls.MapperReservedConverters,
                     genConsumed,
                     genRequiredInit,
                     acc.NestedRegistry,
-                    MatchPairValues(decls.PairValues, genTgt),
+                    genValues,
                     decls.ValueProviders,
                     mapPropertyExtras: genExtras,
                     // StringFormat rides on the SAME [MapProperty] the rename does, so a path that reads the
                     // directive and does not thread this drops the format in silence — D20 in miniature.
                     stringFormats: genFormats,
                     requiredMembersAlreadySatisfied: genCtorSetsRequired,
-                    factoryExcludedMembers: genFactoryExcluded,
+                    builtByFactory: genFactory is not null,
                     ignoredSourceMembers: ClassIgnoredSources(decls));
 
-                var genBefore = new List<string>();
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(genComp, genSrc, h.ParamType))
-                    {
-                        genBefore.Add(h.Name);
-                    }
-
-                var genAfter = new List<HookCall>();
-                foreach (var h in decls.AfterHookDefs)
+                if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
                 {
-                    bool applies;
-                    bool takesSource;
-                    if (h.P1 is null)
-                    {
-                        applies = HasImplicitConversion(genComp, genTgt, h.P0);
-                        takesSource = false;
-                    }
-                    else
-                    {
-                        applies = HasImplicitConversion(genComp, genSrc, h.P0) &&
-                                  HasImplicitConversion(genComp, genTgt, h.P1);
-                        takesSource = true;
-                    }
-
-                    if (!applies)
-                    {
-                        continue;
-                    }
-
-                    var tIsRef = h.TargetRefKind == RefKind.Ref;
-                    if (genTgt.IsValueType && !tIsRef)
-                    {
-                        continue;
-                    }
-
-                    if (RefHookTargetMismatches(genTgt, h, genLoc, acc.Diagnostics))
-                    {
-                        continue;
-                    }
-
-                    genAfter.Add(new HookCall(h.Name, takesSource, tIsRef));
+                    // A pair has no method a [MapIgnoreSource] could stand on; the class's holds for it.
+                    EmitSourceCoverage(genSrc, genMembers, genCtorArgs, decls.ClassIgnoreSources, [], policy, genComp, genLoc, acc.Diagnostics);
                 }
+
+                var (genBefore, genAfter) = HooksFor(genComp, decls, genSrc, genTgt, genLoc, acc.Diagnostics);
 
                 // I17 STOPS HERE, and the boundary is a measurement rather than a preference. Withholding a
                 // method is only safe while its DECLARATION survives: a partial method is declared by the
@@ -3837,15 +3333,15 @@ namespace DwarfMapper.Generator.Pipeline
                 withheld = false;
 
                 acc.Methods.Add(new MapMethodModel(
-                    "Map",
+                    GeneratedNames.PairMap,
                     "public",
-                    genTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    genSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Identity(genTgt),
+                    TypeNames.Identity(genSrc),
                     "src",
                     genSrc.IsReferenceType,
                     EquatableArray.From(genMembers),
-                    EquatableArray.From(genBefore),
-                    EquatableArray.From(genAfter),
+                    genBefore,
+                    genAfter,
                     false,
                     "",
                     EquatableArray.From(genCtorArgs),
@@ -3856,12 +3352,152 @@ namespace DwarfMapper.Generator.Pipeline
                     ReturnIsPublicType: IsEffectivelyPublic(genTgt),
                     FactoryMethod: genFactory,
                     FactoryParamTypeFqn: genFactoryParamType,
-                    Withheld: withheld));
+                    Withheld: withheld,
+                    IgnoredMembers: EquatableArray.From(genDirectives.Ignored)));
                 acc.PublicMethodLocs[acc.Methods.Count - 1] = genLoc;
             }
 
         }
 
+
+        /// <summary>
+        ///     The partial mapping method this class declares for exactly <paramref name="src" /> →
+        ///     <paramref name="tgt" /> - one source parameter, that return type - or <see langword="null" /> when there
+        ///     is none. Two declarations of one pair are not arbitrated here: a nested use of such a pair is DWARF013
+        ///     before any helper for it matters (NestedDeclaredPairDirectiveTests).
+        /// </summary>
+        /// <remarks>
+        ///     A method a member names with <c>Use</c> is not the pair's: it is for that member, nothing else is mapped by it, and
+        ///     naming it is how two declarations of one pair stop being ambiguous. Its directives went to every nested map of the
+        ///     pair, in every mode, so a member it ignores was lost there without a report (round 37, M-12). What it maps inside
+        ///     itself follows them all the same (<see cref="DeclaredMapFollowed" />).
+        /// </remarks>
+        private static IMethodSymbol? DeclaredPartialFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return decls.ClassSymbol.GetMembers()
+                        .OfType<IMethodSymbol>()
+                        .FirstOrDefault(m => decls.Own.IsMap(m) && m.Parameters.Length == 1 &&
+                                             SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
+                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt) &&
+                                             !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(src))));
+        }
+
+        /// <summary>
+        ///     The declared map whose directives a helper for this pair follows: the one the helper belongs to when the pair is
+        ///     that map's own, else the pair's.
+        /// </summary>
+        private static IMethodSymbol? DeclaredMapFollowed(MapperDeclarations decls, IMethodSymbol? inside, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return inside is not null &&
+                   SymbolEqualityComparer.Default.Equals(inside.Parameters[0].Type, src) &&
+                   SymbolEqualityComparer.Default.Equals(inside.ReturnType, tgt)
+                ? inside
+                : DeclaredPartialFor(decls, src, tgt);
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="method" /> has helpers of its own for what it maps inside itself: it says something about
+        ///     its pair, which holds wherever it leads, and is not the pair's map for the rest of the mapper - a member named it
+        ///     with <c>Use</c>, it takes a parameter more, or another map is.
+        /// </summary>
+        /// <remarks>
+        ///     For everything it leads to, not only for its own pair: a list of them, or an object that holds one, is mapped in
+        ///     two ways as well. Not for a map that updates an object: what that leaves alone, a new one may need.
+        /// </remarks>
+        private static bool HasHelpersOfItsOwn(MapperDeclarations decls, IMethodSymbol method)
+        {
+            return UpdatedTarget(method) is null &&
+                   method.Parameters.FirstOrDefault()?.Type is { } source &&
+                   method.ReturnType is INamedTypeSymbol target &&
+                   IsMappableObjectPair(decls.Own.Compilation, source, target, true) &&
+                   !SymbolEqualityComparer.Default.Equals(DeclaredPartialFor(decls, source, target), method) &&
+                   (HasDirectives(method) ||
+                    CollectReverseRenames(decls.ClassSymbol, method, source, target, [], new List<DiagnosticInfo>(), null).Count > 0);
+        }
+
+        /// <summary>Whether an attribute of ours stands on <paramref name="method" />, whichever.</summary>
+        private static bool HasDirectives(IMethodSymbol method)
+        {
+            return method.GetAttributes().Any(a =>
+                string.Concat(KnownNames.AttributeClassName(a.AttributeClass)).StartsWith(KnownNames.Ns + ".", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        ///     <c>ReferenceHandling = Preserve</c>: refuses a map with helpers of its own (<see cref="HasHelpersOfItsOwn" />)
+        ///     where one call can lead to an object of its pair inside it and to one outside, and the two would be mapped otherwise.
+        /// </summary>
+        /// <remarks>
+        ///     One call keeps one object for each it has met, by the object and the type it became, and hands it out wherever it
+        ///     is met again: a list of the pair, or an object that holds one, too. Mapped in two ways, it would be the one that
+        ///     was reached first, for both. Asked of the call graph, so two maps of a pair that no call leads to both of stay.
+        ///     And asked of the helpers, not of the attributes: many of those make no difference to an object
+        ///     (<c>[MapIgnoreSource]</c>), and a mapper was refused for them (round 37, E-22).
+        /// </remarks>
+        private static void RefuseTwoWaysToMapOneObject(
+            MapperDeclarations decls,
+            NestedMappingRegistry nestedRegistry,
+            List<MapMethodModel> methods,
+            Dictionary<string, HashSet<string>> allCallGraph,
+            List<DiagnosticInfo> diagnostics)
+        {
+            foreach (var method in decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => HasHelpersOfItsOwn(decls, m)))
+            {
+                var (its, others) = nestedRegistry.HelpersOf(method);
+                if (its is null || !others.Exists(other => MapOtherwise(Helper(its), Helper(other)) &&
+                                                           allCallGraph.Keys.Any(map => CanReach(allCallGraph, map, its) && CanReach(allCallGraph, map, other))))
+                {
+                    continue;
+                }
+
+                var (source, target) = (Written(method.Parameters[0].Type), Written(method.ReturnType));
+                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ReferenceHandlingUseConverter,
+                    LocationInfo.FromFirst(method.Locations),
+                    $"What '{method.Name}' says about '{source}' holds for every '{source}' inside the one it maps, and the rest of the mapper " +
+                    "maps them otherwise. Under ReferenceHandling=Preserve one call keeps one result for each object, so an object that is " +
+                    "reached in both ways would get the result of whichever comes first. Write the directives for the pair, on the mapper " +
+                    $"class ([MapIgnore<{target}>(...)], [MapProperty<{source}, {target}>(...)]), or declare another method that maps " +
+                    $"'{source}' to '{target}': those inside are mapped by it then."));
+            }
+
+            static string Written(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+
+            MapMethodModel? Helper(string name) => methods.Find(map => StringComparer.Ordinal.Equals(map.MethodName, name));
+        }
+
+        /// <summary>
+        ///     Whether two helpers of one pair give an object other values. Each calls helpers of its own for what is inside, and those
+        ///     differ in nothing else: a map speaks of its own pair alone, whatever it leads to. One that was refused has no model;
+        ///     that is reported, and nobody can tell what it would have done.
+        /// </summary>
+        private static bool MapOtherwise(MapMethodModel? one, MapMethodModel? other)
+        {
+            return one is not null && other is not null &&
+                   !(one.ConstructorArguments.Select(ByWhatItMakes).SequenceEqual(other.ConstructorArguments.Select(ByWhatItMakes)) &&
+                     new HashSet<MemberMap>(one.Members.Select(ByWhatItMakes)).SetEquals(other.Members.Select(ByWhatItMakes)));
+        }
+
+        /// <summary>Whether a <c>[GenerateMap]</c> declares exactly this pair.</summary>
+        private static bool IsGeneratedPair(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
+        {
+            return decls.GenPairs.Exists(pair => SymbolEqualityComparer.Default.Equals(pair.Src, src) && SymbolEqualityComparer.Default.Equals(pair.Tgt, tgt));
+        }
+
+        /// <summary>
+        ///     Whether the class declares a map from <paramref name="source" /> to <paramref name="target" />, by an attribute or
+        ///     a method, whatever else that method takes and whoever names it. Asked of the declarations: a map that was refused
+        ///     has no model, and has said why.
+        /// </summary>
+        private static bool Declares(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            return IsGeneratedPair(decls, source, target) ||
+                   decls.ClassSymbol.GetMembers().OfType<IMethodSymbol>().Any(method =>
+                       decls.Own.IsMap(method) &&
+                       method.Parameters.Length > 0 &&
+                       Same(method.Parameters[0].Type, source) &&
+                       Same(UpdatedTarget(method) ?? method.ReturnType, target));
+
+            static bool Same(ITypeSymbol a, ITypeSymbol b) => SymbolEqualityComparer.Default.Equals(a, b);
+        }
 
         // ── Drain the NestedMappingRegistry queue ────────────────────────────────
         // User-declared partial methods are already registered in mapperMethods (autoCandidates).
@@ -3875,370 +3511,433 @@ namespace DwarfMapper.Generator.Pipeline
         // recursion-cycle phase reads it. Bracing the span in place named that one escaping local before
         // anything moved, which is the check this round added after three boundary bugs found the other
         // way round.
-        /// <summary>
-        ///     The partial mapping method this class declares for exactly <paramref name="src" /> →
-        ///     <paramref name="tgt" /> - one source parameter, that return type - or <see langword="null" /> when there
-        ///     is none. Two declarations of one pair are not arbitrated here: a nested use of such a pair is DWARF013
-        ///     before any helper for it matters (NestedDeclaredPairDirectiveTests).
-        /// </summary>
-        private static IMethodSymbol? DeclaredPartialFor(MapperDeclarations decls, ITypeSymbol src, ITypeSymbol tgt)
-        {
-            return decls.ClassSymbol.GetMembers()
-                        .OfType<IMethodSymbol>()
-                        .FirstOrDefault(m => m.IsPartialDefinition && m.Parameters.Length == 1 &&
-                                             SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, src) &&
-                                             SymbolEqualityComparer.Default.Equals(m.ReturnType, tgt));
-        }
-
         private static void DrainNestedMappingQueue(
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
             MapperAccumulators acc,
-            List<(ITypeSymbol Src, ITypeSymbol Tgt)> genPairs,
-            Compilation genComp,
             List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> pendingNestedModels,
             CancellationToken ct)
         {
-
+            // The pairs built so far, without the annotations of their type arguments.
+            var built = new HashSet<(string Src, string Tgt)>();
+            var pairs = new Dictionary<string, (ITypeSymbol Src, INamedTypeSymbol Tgt)>(StringComparer.Ordinal);
             while (acc.NestedRegistry.HasPending)
             {
                 ct.ThrowIfCancellationRequested();
 
                 var pending = acc.NestedRegistry.Dequeue();
+                pairs.Add(pending.Name, (pending.Src, pending.Tgt));
+                var reported = acc.Diagnostics.Count;
 
                 // Round 35 T23: two different C# 15 unions are a case dispatch, which only the Roslyn 5.12 build builds
-                // (UnionSupport.cs). Before anything below reads the pair as an object to construct.
-                if (TryBuildUnionHelper(pending, ctx, decls, policy, acc, pendingNestedModels))
+                // (UnionSupport.cs). Before the pair is read as an object to construct.
+                if (!TryBuildUnionHelper(pending, ctx, decls, policy, acc, pendingNestedModels) &&
+                    BuildNestedObjectMap(pending, ctx, decls, policy, acc) is { } model)
                 {
-                    continue;
+                    pendingNestedModels.Add((model, pending.Name, pending.Origin));
                 }
 
-                var (nestedSrc, nestedTgt, nestedName, pairAutoNest, nestedOrigin) = pending;
-
-                // Pair-scoped member config for this acc.Synthesized pair (empty when none declared on the class), so a
-                // [MapProperty<S,T>] rename applies even when S -> T is mapped as a nested/collection element.
-                var (nestedExplicit, nestedExtras) = MatchPairProps(decls.PairProps, nestedSrc, nestedTgt);
-                var nestedIgnores = MatchPairIgnores(decls.PairIgnores, nestedTgt);
-                var nestedValues = MatchPairValues(decls.PairValues, nestedTgt);
-
-                // Round 35 T2. A helper synthesized for a pair the class DECLARES AS A PARTIAL must map it the way that
-                // partial does - with the directives written on the method, not only the class's pair-scoped ones.
-                // Under Preserve/SetNull a nested use of the pair is REQUIRED to go through this helper (the public
-                // method cannot take the shared context; PrefersSynthesizedObjectMap), so the method's own
-                // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
-                // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
-                // pair-scoped ones fill the gaps, class-level ignores apply as they do to the method.
-                var declaredPartial = DeclaredPartialFor(decls, nestedSrc, nestedTgt);
-                Dictionary<string, string>? nestedStringFormats = null;
-                var nestedFlattenRoots = new List<string>();
-                var nestedReinterpret = new List<string>();
-                List<string>? nestedShare = null;
-                List<(string Member, int Offset)>? nestedDense = null;
-                var nestedIgnoredSources = ClassIgnoredSources(decls);
-                if (declaredPartial is not null)
+                // Holder<string> -> Dto and Holder<string?> -> Dto are two maps of one pair of types.
+                if (!built.Add((TypeNames.Identity(pending.Src), TypeNames.Identity(pending.Tgt))))
                 {
-                    var methodExplicit = ReadExplicitMaps(declaredPartial);
-                    // Inherited [ReverseMap] renames too; what they have to report was reported at the method.
-                    methodExplicit.AddRange(CollectReverseRenames(decls.ClassSymbol, declaredPartial, nestedSrc, nestedTgt,
-                        methodExplicit, new List<DiagnosticInfo>(), nestedOrigin));
-                    var explicitTargets = new HashSet<string>(methodExplicit.Select(m => m.Target), StringComparer.Ordinal);
-                    foreach (var pe in nestedExplicit)
-                        if (explicitTargets.Add(pe.Target))
-                        {
-                            methodExplicit.Add(pe);
-                        }
-
-                    nestedExplicit = methodExplicit;
-
-                    var methodExtras = ReadMapPropertyExtras(declaredPartial);
-                    var extraTargets = new HashSet<string>(methodExtras.Select(e => e.Target), StringComparer.Ordinal);
-                    foreach (var pe in nestedExtras)
-                        if (extraTargets.Add(pe.Target))
-                        {
-                            methodExtras.Add(pe);
-                        }
-
-                    nestedExtras = methodExtras;
-
-                    foreach (var name in decls.ClassIgnores) nestedIgnores.Add(name);
-                    foreach (var name in ReadIgnores(declaredPartial)) nestedIgnores.Add(name);
-
-                    var methodValues = ReadMapValues(declaredPartial);
-                    var valueTargets = new HashSet<string>(methodValues.Select(v => v.Target), StringComparer.Ordinal);
-                    foreach (var pv in nestedValues)
-                        if (valueTargets.Add(pv.Target))
-                        {
-                            methodValues.Add(pv);
-                        }
-
-                    nestedValues = methodValues;
-
-                    nestedStringFormats = ReadStringFormats(declaredPartial);
-                    nestedFlattenRoots = ReadFlattenRoots(declaredPartial);
-                    nestedReinterpret = ReadReinterpretMembers(declaredPartial);
-                    nestedShare = ReadShareMembers(declaredPartial);
-                    nestedDense = ReadDenseEnumKeys(declaredPartial);
-                    nestedIgnoredSources = IgnoredSourcesFor(decls, declaredPartial);
+                    DiagnosticInfo.DropRepeats(acc.Diagnostics, reported);
                 }
+            }
 
-                // Inform the registry that we are now building this pair's body,
-                // so subsequent GetOrReserve calls record edges in the dependency graph.
-                acc.NestedRegistry.SetCurrentPair(nestedName);
+            ReportSourceCoverageOwed(ctx.SemanticModel.Compilation, decls, policy, acc, pendingNestedModels, pairs);
+        }
 
-                // The diagnostic anchor for everything this pair's resolution reports (DWARF001/005/025/038/070,
-                // …): the site that first requested the pair — the declared method whose member reached it, or
-                // for a deeper pair the anchor its requester was built under, since the requester resolves its
-                // members at this very location and threads it into GetOrReserve. C3 intended this ("use the first
-                // declared method's location"), ISSUE-012 found the code that was supposed to compute it dead and
-                // recorded null as the contract — which put every nested-pair error on the project node instead
-                // of a line, with a remedy ("annotate the method") that names nothing the reader can find.
-                LocationInfo? nestedLocation = nestedOrigin;
+        /// <summary>
+        ///     <c>RequiredMapping = Both</c>: notes that the map being worked out answers for what the maps behind
+        ///     <paramref name="converters" /> leave unread of their source, but for <paramref name="ignoreSources" />, at
+        ///     <paramref name="location" /> (<see cref="ReportSourceCoverageOwed" />).
+        /// </summary>
+        /// <param name="converters">What its elements or arms are converted by; a null for those that need nothing.</param>
+        /// <param name="ignoreSources">The members its own <c>[MapIgnoreSource]</c>s name.</param>
+        /// <param name="location">Where to report.</param>
+        /// <param name="policy">The mapper's options.</param>
+        /// <param name="acc">What the mapper has gathered so far.</param>
+        private static void OweSourceCoverage(
+            IEnumerable<string?> converters,
+            IEnumerable<string> ignoreSources,
+            LocationInfo? location,
+            MapperPolicy policy,
+            MapperAccumulators acc)
+        {
+            if (policy.RequiredMapping == 1) // RequiredMappingStrategy.Both
+            {
+                acc.SourceCoverageOwed.Add((converters.OfType<string>().ToList(), location, ignoreSources.ToList()));
+            }
+        }
 
-                // A helper acc.Synthesized for a pair the class ALSO declares must construct it the way the declared
-                // pair does. Under Preserve/SetNull the element route is REQUIRED to be a acc.Synthesized helper —
-                // calling the public method from a collection helper would allocate a fresh DwarfRefContext per
-                // element and lose the identity map — so this is the one place the two routes can still diverge
-                // after element resolution learned to reuse declared pairs. Left alone, `Map(node)` ran the
-                // factory and `Map(node).Kids[0]` did not.
-                //
-                // Scoped to DECLARED pairs deliberately: a [MapConstructor] naming a pair with no [GenerateMap]
-                // is already refused by DWARF056 ("matches no pair"), and quietly honouring it here would make
-                // that diagnostic untrue.
-                string? nestedFactory = null;
-                string? nestedFactoryParamType = null;
-                if (genPairs.Exists(gp => SymbolEqualityComparer.Default.Equals(gp.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(gp.Tgt, nestedTgt)))
+        /// <summary>
+        ///     <c>RequiredMapping = Both</c>: a map that hands its elements or arms to other maps answers for what those leave
+        ///     unread of their source (DWARF039), at any depth of collections and unions.
+        /// </summary>
+        /// <remarks>
+        ///     <para>
+        ///         Not where the pair has a map of its own, declared or generated: the helper maps as that one does, so what it
+        ///         leaves unread was reported there, or accepted. A dispatch is no such map for the arm of its own pair: it
+        ///         reads no member itself.
+        ///     </para>
+        ///     <para>
+        ///         Nor for an object that a member holds: it is asked about where a map is declared for it. Each map that owes
+        ///         an answer gives its own: another one accepting a member unread says nothing about this one.
+        ///     </para>
+        /// </remarks>
+        private static void ReportSourceCoverageOwed(
+            Compilation compilation,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            MapperAccumulators acc,
+            List<(MapMethodModel Model, string MethodName, LocationInfo? Origin)> helpers,
+            Dictionary<string, (ITypeSymbol Src, INamedTypeSymbol Tgt)> pairs)
+        {
+            foreach (var owed in acc.SourceCoverageOwed)
+            {
+                var met = new HashSet<string>(StringComparer.Ordinal);
+                var open = new Queue<string>(owed.Converters);
+                while (open.Count > 0)
                 {
-                    foreach (var pc in decls.PairConstructors)
+                    var name = open.Dequeue();
+                    if (!met.Add(name))
                     {
-                        if (!IsPairCtorMatch(pc, nestedSrc, nestedTgt))
+                        continue;
+                    }
+
+                    foreach (var edge in acc.NestedRegistry.HelperElementEdges.Where(e => string.Equals(e.HelperName, name, StringComparison.Ordinal)))
+                        open.Enqueue(edge.ElemMethod);
+
+                    foreach (var (helper, _, _) in helpers.Where(h => string.Equals(h.MethodName, name, StringComparison.Ordinal)))
+                    {
+                        var (src, tgt) = pairs[name];
+                        if (IsGeneratedPair(decls, src, tgt) ||
+                            (DeclaredPartialFor(decls, src, tgt) is { } map && DispatchArms(decls.ClassSymbol, map.Name, src).Count == 0))
                         {
                             continue;
                         }
 
-                        // A factory that does not resolve is already reported against the declared pair; saying
-                        // it twice, once without a usable location, would only add noise.
-                        var nestedFactorySym = FactoryCalled(genComp, decls.AllMethods, pc);
-                        if (nestedFactorySym.Name is not null)
+                        if (helper.DerivedTypeArms.Count > 0)
                         {
-                            nestedFactory = nestedFactorySym.Name;
-                            nestedFactoryParamType = nestedFactorySym.ParamType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                            foreach (var arm in helper.DerivedTypeArms)
+                                open.Enqueue(arm.ConverterMethod);
+                            continue;
                         }
 
-                        break;
-                    }
-                }
-
-                // Choose construction strategy for the nested target type — the generic path's shape: a factory
-                // builds the object, otherwise the selected constructor does. Whether that constructor already
-                // satisfies every `required` member is tracked as a flag, as there, because the constructor is
-                // scoped to the pattern below.
-                var nestedCtorSetsRequired = false;
-                MemberMap[] nestedCtorArgs;
-                HashSet<string> nestedConsumed;
-                HashSet<string> nestedRequiredMustInit;
-                HashSet<string>? nestedFactoryExcluded = null;
-
-                if (nestedFactory is not null)
-                {
-                    // The factory builds the object; only settable members are assigned afterwards, so init-only
-                    // and required members are excluded — the factory owns them. Same shape as the declared path.
-                    nestedCtorArgs = Array.Empty<MemberMap>();
-                    nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
-                    nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    nestedFactoryExcluded = nestedConsumed;
-                }
-                else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
-                             nestedTgt,
-                             acc.Diagnostics,
-                             nestedLocation,
-                             out var nestedObjInitOnly,
-                             policy.AllowNonPublic,
-                             nestedSrc,
-                             nestedExplicit) is not { } nestedCtor)
-                {
-                    // DWARF025/026 already reported; skip body emission for this pair.
-                    acc.NestedRegistry.ClearCurrentPair();
-                    continue;
-                }
-                else if (nestedObjInitOnly)
-                {
-                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
-                    nestedCtorArgs = Array.Empty<MemberMap>();
-                    nestedConsumed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    nestedRequiredMustInit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                }
-                else
-                {
-                    // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
-                    if (!ResolveConstructorArguments(nestedCtor,
-                            nestedSrc,
-                            PolicySettings(policy, ctx.SemanticModel.Compilation, pairAutoNest),
-                            nestedLocation,
-                            acc.Diagnostics,
-                            nestedExplicit,
-                            decls.AllMethods,
-                            decls.MapperMethods,
-                            acc.Synthesized,
-                            acc.NestedRegistry,
-                            out nestedCtorArgs,
-                            out nestedConsumed))
-                    {
-                        acc.NestedRegistry.ClearCurrentPair();
-                        continue;
-                    }
-
-                    nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedConsumed);
-                    nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
-                }
-
-                // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
-                var nestedMembers = ResolveMembers(
-                    nestedSrc,
-                    nestedTgt,
-                    nestedIgnores, // pair-scoped [MapIgnore<T>] (empty when none declared)
-                    new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
-                        CaseInsensitive: policy.CaseInsensitive,
-                        AutoNest: pairAutoNest,
-                        NullAsNull: policy.NullCollections == NullCollectionsBehavior.AsNull,
-                        IsPreserve: policy.IsPreserveMode,
-                        IsSetNull: policy.IsSetNullMode,
-                        ImplicitConversions: policy.ImplicitConversions,
-                        NameConvention: 0,
-                        // A acc.Synthesized nested pair honours its own [MapNullSkip<S,T>] if the author declared
-                        // one, otherwise the enclosing class's policy. Without the pair-scoped lookup the
-                        // enclosing class's value is the ONLY input, which is how one logical nested pair
-                        // reached from two classes ended up with opposite null semantics.
-                        SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, declaredPartial, nestedSrc, nestedTgt, policy.SkipNullSrc),
-                        AllowNonPublic: policy.AllowNonPublic,
-                        // FALSE on purpose: this is the auto-acc.Synthesized NESTED mapper. Explicit-only guards
-                        // the TOP-LEVEL trust boundary; reaching a nested pair already required the developer
-                        // to map that edge explicitly (top-level auto-nest is blocked by DWARF072), so the
-                        // nested contents map normally. Propagating it would give every nested member DWARF072
-                        // — a acc.Synthesized mapper has no [MapProperty] to satisfy it — making nested objects
-                        // unmappable. For a nested trust boundary, declare that pair's own
-                        // [DwarfMapper(AutoMatchMembers = false)] mapper.
-                        ExplicitOnly: false,
-                        // IgnoreObsolete DOES propagate, unlike ExplicitOnly: skipping an obsolete nested
-                        // member just leaves it at its default — safe and consistent, with no "unmappable"
-                        // hazard.
-                        IgnoreObsolete: policy.IgnoreObsolete)),
-                    nestedLocation,
-                    acc.Diagnostics,
-                    nestedExplicit, // pair-scoped [MapProperty<S,T>] (empty when none declared)
-                    decls.AllMethods,
-                    decls.MapperMethods,
-                    acc.Synthesized,
-                    nestedFlattenRoots,
-                    nestedReinterpret, // empty unless the pair's declared partial names some
-                    // A synthesized nested mapper must not adopt a dedicated converter either — the author never wrote
-                    // this pair, so they certainly did not offer it one.
-                    decls.MapperReservedConverters,
-                    nestedConsumed,
-                    nestedRequiredMustInit,
-                    acc.NestedRegistry,
-                    nestedValues,
-                    decls.ValueProviders,
-                    mapPropertyExtras: nestedExtras,
-                    stringFormats: nestedStringFormats,
-                    requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
-                    factoryExcludedMembers: nestedFactoryExcluded,
-                    ignoredSourceMembers: nestedIgnoredSources,
-                    shareMembers: nestedShare,
-                    denseEnumMembers: nestedDense);
-
-                // Only the pairs registered above — a genuinely NESTED member pair is deliberately left alone,
-                // because source coverage has never applied at depth and turning it on for every acc.Synthesized pair
-                // would be a broad behavioural change rather than closing this gap.
-                foreach (var owed in acc.ElementPairsOwedCoverage)
-                    if (SymbolEqualityComparer.Default.Equals(owed.Src, nestedSrc) && SymbolEqualityComparer.Default.Equals(owed.Tgt, nestedTgt))
-                    {
-                        EmitSourceCoverage(
-                            nestedSrc,
-                            nestedMembers,
-                            null,
+                        EmitSourceCoverage(src,
+                            helper.Members,
+                            helper.ConstructorArguments,
                             decls.ClassIgnoreSources,
                             owed.IgnoreSources,
                             policy,
-                            ctx.SemanticModel.Compilation,
+                            compilation,
                             owed.Loc,
                             acc.Diagnostics);
-                        break;
                     }
-
-                acc.NestedRegistry.ClearCurrentPair();
-
-                // Hooks ([BeforeMap]/[AfterMap]) bound to THIS pair must also run when the pair is mapped as a
-                // nested member or collection element — otherwise a target produced via the private helper silently
-                // skips its post-processing (e.g. an AfterMap that rebuilds a dictionary), a data-loss bug.
-                // Match by the same implicit-conversion rule the public pairs use (see ~line 835).
-                var nestedBefore = new List<string>();
-                foreach (var h in decls.BeforeHookDefs)
-                    if (HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.ParamType))
-                    {
-                        nestedBefore.Add(h.Name);
-                    }
-
-                var nestedAfter = new List<HookCall>();
-                foreach (var h in decls.AfterHookDefs)
-                {
-                    bool applies;
-                    bool takesSource;
-                    if (h.P1 is null)
-                    {
-                        applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P0);
-                        takesSource = false;
-                    }
-                    else
-                    {
-                        applies = HasImplicitConversion(ctx.SemanticModel.Compilation, nestedSrc, h.P0) && HasImplicitConversion(ctx.SemanticModel.Compilation, nestedTgt, h.P1);
-                        takesSource = true;
-                    }
-
-                    if (!applies)
-                    {
-                        continue;
-                    }
-
-                    var nestedTargetIsRef = h.TargetRefKind == RefKind.Ref;
-                    // Struct target passed by value would lose the hook's mutations; skip it here (the public /
-                    // update-into path for the same pair surfaces the AfterMapValueTargetByValue diagnostic).
-                    if (nestedTgt.IsValueType && !nestedTargetIsRef)
-                    {
-                        continue;
-                    }
-
-                    if (RefHookTargetMismatches(nestedTgt, h, nestedLocation, acc.Diagnostics))
-                    {
-                        continue;
-                    }
-
-                    nestedAfter.Add(new HookCall(h.Name, takesSource, nestedTargetIsRef));
                 }
+            }
+        }
 
-                // Build a private (non-partial) MapMethodModel for this acc.Synthesized pair.
-                // IsRecursionCapable is set to false here and patched below after ComputeRecursionCapability().
-                var nestedModel = new MapMethodModel(
-                    nestedName,
-                    "private",
-                    nestedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    nestedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    "s",
-                    nestedSrc.IsReferenceType,
-                    EquatableArray.From(nestedMembers),
-                    EquatableArray.From(nestedBefore),
-                    EquatableArray.From(nestedAfter),
-                    false,
-                    "",
-                    EquatableArray.From(nestedCtorArgs),
-                    false,
-                    nestedTgt.IsReferenceType, // patched below
-                    FactoryMethod: nestedFactory,
-                    FactoryParamTypeFqn: nestedFactoryParamType);
-
-                pendingNestedModels.Add((nestedModel, nestedName, nestedLocation));
+        /// <summary>
+        ///     Refuses a mapping parameter after the source (DWARF003) on a map that hands its source on to other maps whole:
+        ///     dropped, it would leave the partial method without the implementation the compiler asks for.
+        /// </summary>
+        private static bool RefusesFurtherParameters(IMethodSymbol method, LocationInfo? location, List<DiagnosticInfo> diagnostics)
+        {
+            if (method.Parameters.Length == 1)
+            {
+                return false;
             }
 
+            diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapMethod, location, method.Name));
+            return true;
+        }
+
+        /// <summary>
+        ///     The private map of a pair that a member or an element reached, or <see langword="null" /> when its
+        ///     destination cannot be constructed, which is reported by then.
+        /// </summary>
+        private static MapMethodModel? BuildNestedObjectMap(
+            (ITypeSymbol Src, INamedTypeSymbol Tgt, string Name, bool AutoNest, LocationInfo? Origin) pending,
+            GeneratorAttributeSyntaxContext ctx,
+            MapperDeclarations decls,
+            MapperPolicy policy,
+            MapperAccumulators acc)
+        {
+            var (nestedSrc, nestedTgt, nestedName, pairAutoNest, nestedOrigin) = pending;
+
+            // Pair-scoped member config for this acc.Synthesized pair (empty when none declared on the class), so a
+            // [MapProperty<S,T>] rename applies even when S -> T is mapped as a nested/collection element.
+            var (nestedExplicit, nestedExtras) = MatchPairProps(decls.PairProps, nestedSrc, nestedTgt);
+            var nestedIgnores = MatchPairIgnores(decls.PairIgnores, nestedTgt);
+            var nestedValues = MatchPairValues(decls.PairValues, nestedTgt);
+
+            // Round 35 T2. A helper synthesized for a pair the class DECLARES AS A PARTIAL must map it the way that
+            // partial does - with the directives written on the method, not only the class's pair-scoped ones.
+            // Under Preserve/SetNull a nested use of the pair is REQUIRED to go through this helper (the public
+            // method cannot take the shared context; PrefersSynthesizedObjectMap), so the method's own
+            // [MapIgnore]/[MapProperty]/[MapValue]/... were dropped on exactly that route: an ignored member was
+            // mapped, with no diagnostic. Merged as the declared path merges them: the method's win, the
+            // pair-scoped ones fill the gaps.
+            var declaredPartial = DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, nestedSrc, nestedTgt);
+            var isGeneratedPair = IsGeneratedPair(decls, nestedSrc, nestedTgt);
+
+            // An unscoped class-level ignore is about every pair the class declares, by a method or by a [GenerateMap], and
+            // applies here as it does to that pair's own map.
+            if (Declares(decls, nestedSrc, nestedTgt))
+            {
+                nestedIgnores.UnionWith(decls.ClassIgnores);
+            }
+
+            Dictionary<string, string>? nestedStringFormats = null;
+            var nestedFlattenRoots = new List<string>();
+            var nestedReinterpret = new List<string>();
+            var nestedShare = new List<string>();
+            var nestedDense = new List<(string Member, int Offset)>();
+            var nestedIgnoredSources = ClassIgnoredSources(decls);
+            if (declaredPartial is not null)
+            {
+                var methodExplicit = ReadExplicitMaps(declaredPartial);
+                // Inherited [ReverseMap] renames too; what they have to report was reported at the method.
+                methodExplicit.AddRange(CollectReverseRenames(decls.ClassSymbol, declaredPartial, nestedSrc, nestedTgt,
+                    methodExplicit, new List<DiagnosticInfo>(), nestedOrigin));
+                var explicitTargets = new HashSet<string>(methodExplicit.Select(m => m.Target), StringComparer.Ordinal);
+                foreach (var pe in nestedExplicit)
+                    if (explicitTargets.Add(pe.Target))
+                    {
+                        methodExplicit.Add(pe);
+                    }
+
+                nestedExplicit = methodExplicit;
+
+                var methodExtras = ReadMapPropertyExtras(declaredPartial);
+                var extraTargets = new HashSet<string>(methodExtras.Select(e => e.Target), StringComparer.Ordinal);
+                foreach (var pe in nestedExtras)
+                    if (extraTargets.Add(pe.Target))
+                    {
+                        methodExtras.Add(pe);
+                    }
+
+                nestedExtras = methodExtras;
+
+                nestedIgnores.UnionWith(ReadIgnores(declaredPartial));
+
+                var methodValues = ReadMapValues(declaredPartial);
+                var valueTargets = new HashSet<string>(methodValues.Select(v => v.Target), StringComparer.Ordinal);
+                foreach (var pv in nestedValues)
+                    if (valueTargets.Add(pv.Target))
+                    {
+                        methodValues.Add(pv);
+                    }
+
+                nestedValues = methodValues;
+
+                nestedStringFormats = ReadStringFormats(declaredPartial);
+                nestedFlattenRoots = ReadFlattenRoots(declaredPartial);
+                nestedReinterpret = ReadReinterpretMembers(declaredPartial);
+                nestedShare = ReadShareMembers(declaredPartial);
+                nestedDense = ReadDenseEnumKeys(declaredPartial);
+                nestedIgnoredSources = IgnoredSourcesFor(decls, declaredPartial);
+            }
+
+            // Inform the registry that we are now building this pair's body,
+            // so subsequent GetOrReserve calls record edges in the dependency graph.
+            acc.NestedRegistry.SetCurrentPair(nestedName);
+
+            // The diagnostic anchor for everything this pair's resolution reports (DWARF001/005/025/038/070,
+            // …): the site that first requested the pair — the declared method whose member reached it, or
+            // for a deeper pair the anchor its requester was built under, since the requester resolves its
+            // members at this very location and threads it into GetOrReserve. C3 intended this ("use the first
+            // declared method's location"), ISSUE-012 found the code that was supposed to compute it dead and
+            // recorded null as the contract — which put every nested-pair error on the project node instead
+            // of a line, with a remedy ("annotate the method") that names nothing the reader can find.
+            LocationInfo? nestedLocation = nestedOrigin;
+
+            // A helper acc.Synthesized for a pair the class ALSO declares must construct it the way the declared
+            // pair does. Under Preserve/SetNull the element route is REQUIRED to be a acc.Synthesized helper —
+            // calling the public method from a collection helper would allocate a fresh DwarfRefContext per
+            // element and lose the identity map — so this is the one place the two routes can still diverge
+            // after element resolution learned to reuse declared pairs. Left alone, `Map(node)` ran the
+            // factory and `Map(node).Kids[0]` did not.
+            //
+            // Scoped to DECLARED pairs deliberately: a [MapConstructor] naming a pair with no [GenerateMap]
+            // is already refused by DWARF056 ("matches no pair"), and quietly honouring it here would make
+            // that diagnostic untrue.
+            string? nestedFactory = null;
+            string? nestedFactoryParamType = null;
+            if (isGeneratedPair)
+            {
+                foreach (var pc in decls.PairConstructors)
+                {
+                    if (!IsPairCtorMatch(pc, nestedSrc, nestedTgt))
+                    {
+                        continue;
+                    }
+
+                    // A factory that does not resolve is already reported against the declared pair; saying
+                    // it twice, once without a usable location, would only add noise.
+                    var nestedFactorySym = FactoryCalled(ctx.SemanticModel.Compilation, decls.AllMethods, pc);
+                    if (nestedFactorySym.Name is not null)
+                    {
+                        nestedFactory = acc.NestedRegistry.CallTo(nestedFactorySym.Name, nestedFactorySym.ParamType, acc.Diagnostics);
+                        nestedFactoryParamType = TypeNames.Identity(nestedFactorySym.ParamType);
+                    }
+
+                    break;
+                }
+            }
+
+            // Choose construction strategy for the nested target type — the generic path's shape: a factory
+            // builds the object, otherwise the selected constructor does. Whether that constructor already
+            // satisfies every `required` member is tracked as a flag, as there, because the constructor is
+            // scoped to the pattern below.
+            var nestedCtorSetsRequired = false;
+            MemberMap[] nestedCtorArgs;
+            HashSet<string> nestedConsumed;
+            HashSet<string> nestedRequiredMustInit;
+            var nestedDirectives = DirectivesForTheConstructor(nestedExplicit,
+                nestedIgnores,
+                IgnorableMembers(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic, acc.IgnorableMembersMemo),
+                nestedExtras,
+                nestedStringFormats,
+                RetiredMembers(policy.IgnoreObsolete, MemberFacts.Named(nestedTgt, ctx.SemanticModel.Compilation, policy.AllowNonPublic), nestedExplicit, nestedValues)).Copying(nestedReinterpret, nestedShare, nestedDense);
+
+            if (nestedFactory is not null)
+            {
+                // The factory builds the object; only settable members are assigned afterwards, so init-only
+                // and required members are excluded — the factory owns them. Same shape as the declared path.
+                nestedCtorArgs = Array.Empty<MemberMap>();
+                nestedConsumed = CollectFactoryExcludedMembers(nestedTgt);
+                nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
+            }
+            else if (ConstructorSelector.Select(ctx.SemanticModel.Compilation,
+                         nestedTgt,
+                         acc.Diagnostics,
+                         nestedLocation,
+                         out var nestedObjInitOnly,
+                         policy.AllowNonPublic,
+                         nestedSrc,
+                         nestedDirectives) is not { } nestedCtor)
+            {
+                // DWARF025/026 already reported; skip body emission for this pair.
+                acc.NestedRegistry.ClearCurrentPair();
+                return null;
+            }
+            else if (nestedObjInitOnly)
+            {
+                nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
+                nestedCtorArgs = Array.Empty<MemberMap>();
+                nestedConsumed = new HashSet<string>(StringComparer.Ordinal);
+                nestedRequiredMustInit = new HashSet<string>(StringComparer.Ordinal);
+            }
+            else
+            {
+                // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
+                if (!ResolveConstructorArguments(nestedCtor,
+                        nestedSrc,
+                        PolicySettings(policy, decls, ctx.SemanticModel.Compilation, pairAutoNest),
+                        nestedLocation,
+                        acc.Diagnostics,
+                        nestedDirectives,
+                        decls.AllMethods,
+                        decls.MapperMethods,
+                        acc.Synthesized,
+                        acc.NestedRegistry,
+                        out nestedCtorArgs))
+                {
+                    acc.NestedRegistry.ClearCurrentPair();
+                    return null;
+                }
+
+                nestedConsumed = nestedDirectives.NamesOf(nestedCtor);
+                nestedRequiredMustInit = ComputeRequiredMustInitialize(nestedCtor, nestedTgt, nestedDirectives);
+                nestedCtorSetsRequired = CtorSetsRequiredMembers(nestedCtor);
+            }
+
+            // C1: use the per-pair autoNest value (pairAutoNest), NOT policy.ClassAutoNest.
+            var nestedMembers = ResolveMembers(
+                nestedSrc,
+                nestedTgt,
+                nestedIgnores,
+                new ResolutionSettings(ctx.SemanticModel.Compilation, policy.EnumPolicy, policy.NullStrategy, new MapperOptions(
+                    CaseInsensitive: policy.CaseInsensitive,
+                    AutoNest: pairAutoNest,
+                    NullAsNull: policy.NullCollections == NullCollectionsBehavior.AsNull,
+                    IsPreserve: policy.IsPreserveMode,
+                    IsSetNull: policy.IsSetNullMode,
+                    ImplicitConversions: policy.ImplicitConversions,
+                    NameConvention: 0,
+                    // A acc.Synthesized nested pair honours its own [MapNullSkip<S,T>] if the author declared
+                    // one, otherwise the enclosing class's policy. Without the pair-scoped lookup the
+                    // enclosing class's value is the ONLY input, which is how one logical nested pair
+                    // reached from two classes ended up with opposite null semantics.
+                    SkipNullSourceMembers: ResolveNullSkip(decls.PairNullSkips, declaredPartial, nestedSrc, nestedTgt, policy.SkipNullSrc),
+                    AllowNonPublic: policy.AllowNonPublic,
+                    // FALSE on purpose: this is the auto-acc.Synthesized NESTED mapper. Explicit-only guards
+                    // the TOP-LEVEL trust boundary; reaching a nested pair already required the developer
+                    // to map that edge explicitly (top-level auto-nest is blocked by DWARF072), so the
+                    // nested contents map normally. Propagating it would give every nested member DWARF072
+                    // — a acc.Synthesized mapper has no [MapProperty] to satisfy it — making nested objects
+                    // unmappable. For a nested trust boundary, declare that pair's own
+                    // [DwarfMapper(AutoMatchMembers = false)] mapper.
+                    ExplicitOnly: false,
+                    // IgnoreObsolete DOES propagate, unlike ExplicitOnly: skipping an obsolete nested
+                    // member just leaves it at its default — safe and consistent, with no "unmappable"
+                    // hazard.
+                    IgnoreObsolete: policy.IgnoreObsolete), decls.MapperReservedConverters),
+                nestedLocation,
+                acc.Diagnostics,
+                nestedExplicit, // pair-scoped [MapProperty<S,T>] (empty when none declared)
+                decls.AllMethods,
+                decls.MapperMethods,
+                acc.Synthesized,
+                nestedFlattenRoots,
+                nestedReinterpret, // empty unless the pair's declared partial names some
+                // A synthesized nested mapper must not adopt a dedicated converter either — the author never wrote
+                // this pair, so they certainly did not offer it one.
+                nestedConsumed,
+                nestedRequiredMustInit,
+                acc.NestedRegistry,
+                nestedValues,
+                decls.ValueProviders,
+                mapPropertyExtras: nestedExtras,
+                stringFormats: nestedStringFormats,
+                requiredMembersAlreadySatisfied: nestedCtorSetsRequired,
+                builtByFactory: nestedFactory is not null,
+                ignoredSourceMembers: nestedIgnoredSources,
+                shareMembers: nestedShare,
+                denseEnumMembers: nestedDense);
+
+            acc.NestedRegistry.ClearCurrentPair();
+
+            // Hooks ([BeforeMap]/[AfterMap]) bound to THIS pair must also run when the pair is mapped as a
+            // nested member or collection element — otherwise a target produced via the private helper silently
+            // skips its post-processing (e.g. an AfterMap that rebuilds a dictionary), a data-loss bug.
+            var (nestedBefore, nestedAfter) = HooksFor(ctx.SemanticModel.Compilation, decls, nestedSrc, nestedTgt, nestedLocation, acc.Diagnostics);
+
+            // Build a private (non-partial) MapMethodModel for this acc.Synthesized pair.
+            // IsRecursionCapable is set to false here and patched below after ComputeRecursionCapability().
+            return new MapMethodModel(
+                nestedName,
+                "private",
+                TypeNames.Identity(nestedTgt),
+                TypeNames.Identity(nestedSrc),
+                "s",
+                nestedSrc.IsReferenceType,
+                EquatableArray.From(nestedMembers),
+                nestedBefore,
+                nestedAfter,
+                false,
+                "",
+                EquatableArray.From(nestedCtorArgs),
+                false,
+                nestedTgt.IsReferenceType, // patched below
+                FactoryMethod: nestedFactory,
+                FactoryParamTypeFqn: nestedFactoryParamType,
+                ParameterTypeSignature: TypeNames.Emitted(nestedSrc),
+                ReturnTypeSignature: TypeNames.Emitted(nestedTgt),
+                IgnoredMembers: EquatableArray.From(nestedDirectives.Ignored));
         }
     }
 }

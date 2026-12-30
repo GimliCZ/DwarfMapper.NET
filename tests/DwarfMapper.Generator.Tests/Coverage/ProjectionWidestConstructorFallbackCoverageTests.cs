@@ -2,6 +2,7 @@
 
 // Covers: MapperExtractor.ChooseProjectionConstructor — get-only target falls back to the widest public ctor
 using System;
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -39,6 +40,26 @@ namespace DwarfMapper.Generator.Tests.Coverage
             // One ')' fewer since round 31 T10: the lambda initialises a static tree field instead of being an argument.
             Assert.Contains(GeneratorAssert.NormalizeLocals("__s => new global::Demo.D(__s.A, __s.B);"),
                 GeneratorAssert.NormalizeLocals(generated), StringComparison.Ordinal);
+        }
+
+        /// <summary>Nothing can be set and no constructor takes anything, so a directive has nothing to name: it is refused, not dropped.</summary>
+        [Fact]
+        public void A_directive_for_a_target_nothing_can_be_given_to_is_refused()
+        {
+            const string source = """
+                                  using DwarfMapper;
+                                  using System.Linq;
+                                  namespace Demo;
+                                  public class S { public int A { get; set; } }
+                                  public class D { public int A { get; } }
+                                  [DwarfMapper]
+                                  public partial class M { [MapProperty("A", "A")] public partial IQueryable<D> Project(IQueryable<S> src); }
+                                  """;
+
+            var (diagnostics, _) = GeneratorTestHarness.Run(source);
+            var refusal = Assert.Single(diagnostics, d => d.Id != "DWARF078");
+            Assert.Equal("DWARF008: [MapProperty] destination member 'A' does not exist or is not writable",
+                refusal.Id + ": " + refusal.GetMessage(CultureInfo.InvariantCulture));
         }
     }
 }

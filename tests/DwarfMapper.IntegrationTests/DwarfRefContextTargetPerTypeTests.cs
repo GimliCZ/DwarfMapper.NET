@@ -1,192 +1,191 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace DwarfMapper.IntegrationTests
 {
     /// <summary>
-    ///     Direct pins for the <see cref="DwarfRefContext" /> identity map's typed contract (round 36 B4): every target
-    ///     registered for a source is kept (the latest in the map itself, earlier ones beside it), and a typed lookup
-    ///     returns the latest one of the asked type. Before it, the
-    ///     map held one target per source and every generated lookup cast that target to its own type, so a source
-    ///     mapped to two target types threw <c>InvalidCastException</c>; the generated-code half is
+    ///     Direct pins for the <see cref="DwarfRefContext" /> identity map's contract: a source keeps one target of every
+    ///     type it is mapped to, and a lookup finds the one its own type registered. Round 36 B4: the map held one target per
+    ///     source and every generated lookup cast that target to its own type, so a source mapped to two target types threw
+    ///     <c>InvalidCastException</c>. Round 37 E-12: the lookup that replaced the cast took any target that WAS the asked
+    ///     type, so a type and one derived from it took each other's. The generated-code half is
     ///     <c>PreserveSourceMappedToSeveralTargetTypesTests</c> in Generator.Tests. Each test here asserts a sentence of
-    ///     the XML contract of <c>TryGetReference&lt;TTarget&gt;</c>, <c>TryGetReference</c> or <c>SetReference</c>.
+    ///     the XML contract of <c>TryGetReference</c>, <c>SetReferenceAs</c> or <c>SetReference</c>.
     /// </summary>
     public sealed class DwarfRefContextTargetPerTypeTests
     {
         [Fact]
-        public void A_source_mapped_to_two_types_keeps_a_target_of_each_and_finds_neither_for_a_third()
+        public void A_source_mapped_to_several_types_keeps_a_target_of_each_and_finds_none_for_another()
         {
             var ctx = new DwarfRefContext(10, true);
             var source = new object();
             var dto = new Dto();
             var reference = new Ref();
+            var list = new List<int>();
 
-            ctx.SetReference(source, dto);
+            ctx.SetReferenceAs(source, dto);
             Assert.False(ctx.TryGetReference<Ref>(source, out _), "The source's only target is a Dto: a lookup for a Ref must miss, so the caller maps one, instead of being handed the Dto.");
-            ctx.SetReference(source, reference);
+            ctx.SetReferenceAs(source, reference);
+            ctx.SetReferenceAs(source, list);
 
             Assert.True(ctx.TryGetReference<Dto>(source, out var foundDto));
             Assert.Same(dto, foundDto);
             Assert.True(ctx.TryGetReference<Ref>(source, out var foundRef));
             Assert.Same(reference, foundRef);
-            Assert.False(ctx.TryGetReference<string>(source, out _), "No target of a third type was registered, so the lookup must miss and the caller map it.");
+            Assert.True(ctx.TryGetReference<List<int>>(source, out var foundList));
+            Assert.Same(list, foundList);
+            Assert.False(ctx.TryGetReference<string>(source, out var nothing), "No target of a fourth type was registered, so the lookup must miss and the caller map it.");
+            Assert.Null(nothing);
             Assert.False(ctx.TryGetReference<Dto>(new object(), out _), "A source never registered has no target of any type.");
-
-            // A third type: the first target is now two registrations back, and must still be there.
-            var list = new System.Collections.Generic.List<int>();
-            ctx.SetReference(source, list);
-            Assert.True(ctx.TryGetReference<Dto>(source, out var firstStill));
-            Assert.Same(dto, firstStill);
-            Assert.True(ctx.TryGetReference<Ref>(source, out var secondStill));
-            Assert.Same(reference, secondStill);
-            Assert.True(ctx.TryGetReference<System.Collections.Generic.List<int>>(source, out var third));
-            Assert.Same(list, third);
         }
 
-        [Fact]
-        public void The_latest_target_of_a_type_wins_alone_or_beside_another_type()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_type_and_one_derived_from_it_are_two_types_whichever_came_first(bool derivedFirst)
         {
             var ctx = new DwarfRefContext(10, true);
-            var alone = new object();
-            var first = new Dto();
-            var second = new Dto();
-            ctx.SetReference(alone, first);
-            ctx.SetReference(alone, second);
-            Assert.True(ctx.TryGetReference<Dto>(alone, out var found));
-            Assert.Same(second, found);
-
-            var shared = new object();
-            var reference = new Ref();
-            var laterRef = new Ref();
-            var laterDto = new Dto();
-            ctx.SetReference(shared, first);
-            ctx.SetReference(shared, reference);
-            ctx.SetReference(shared, laterRef);
-            ctx.SetReference(shared, laterDto);
-            Assert.True(ctx.TryGetReference<Ref>(shared, out var foundRef));
-            Assert.Same(laterRef, foundRef);
-            Assert.True(ctx.TryGetReference<Dto>(shared, out var foundDto));
-            Assert.Same(laterDto, foundDto);
-        }
-
-        [Fact]
-        public void A_base_type_lookup_finds_a_derived_target_alone_or_after_an_unrelated_one()
-        {
-            var ctx = new DwarfRefContext(10, true);
-            var alone = new object();
-            var derived = new DerivedDto();
-            ctx.SetReference(alone, derived);
-            Assert.True(ctx.TryGetReference<Dto>(alone, out var found), "A polymorphic dispatch asks for its base type and must find the derived target its arm registered.");
-            Assert.Same(derived, found);
-
-            var mixed = new object();
-            ctx.SetReference(mixed, new Ref());
-            ctx.SetReference(mixed, derived);
-            Assert.True(ctx.TryGetReference<Dto>(mixed, out var foundInSet));
-            Assert.Same(derived, foundInSet);
-        }
-
-        [Fact]
-        public void The_latest_assignable_target_wins_whichever_of_a_type_and_its_subtype_came_first()
-        {
-            // A constructor argument is mapped before its target exists, so a derived target of the same source can be
-            // registered first; the target registered after it is then the latest, and wins.
-            var ctx = new DwarfRefContext(10, true);
-            var derivedFirst = new object();
-            var derived = new DerivedDto();
+            var source = new object();
             var exact = new Dto();
-            ctx.SetReference(derivedFirst, derived);
-            ctx.SetReference(derivedFirst, exact);
-            Assert.True(ctx.TryGetReference<Dto>(derivedFirst, out var found));
-            Assert.Same(exact, found);
-            Assert.True(ctx.TryGetReference<DerivedDto>(derivedFirst, out var foundDerived));
-            Assert.Same(derived, foundDerived);
+            var derived = new DerivedDto();
 
-            // The other order: the derived target is the latest, and it IS a Dto, so a Dto lookup returns it - the very
-            // target the untyped lookup returned before round 36, whose cast succeeded.
-            var exactFirst = new object();
-            var laterDerived = new DerivedDto();
-            ctx.SetReference(exactFirst, exact);
-            ctx.SetReference(exactFirst, laterDerived);
-            Assert.True(ctx.TryGetReference<Dto>(exactFirst, out var foundLatest));
-            Assert.Same(laterDerived, foundLatest);
+            if (derivedFirst)
+            {
+                ctx.SetReferenceAs(source, derived);
+                Assert.False(ctx.TryGetReference<Dto>(source, out _), "The DerivedDto is a Dto, but another pair's: the map to a Dto makes its own.");
+                ctx.SetReferenceAs(source, exact);
+            }
+            else
+            {
+                ctx.SetReferenceAs(source, exact);
+                Assert.False(ctx.TryGetReference<DerivedDto>(source, out _));
+                ctx.SetReferenceAs(source, derived);
+            }
+
+            Assert.True(ctx.TryGetReference<Dto>(source, out var foundExact));
+            Assert.Same(exact, foundExact);
+            Assert.True(ctx.TryGetReference<DerivedDto>(source, out var foundDerived));
+            Assert.Same(derived, foundDerived);
         }
 
         [Fact]
-        public void Registering_a_registered_target_again_only_makes_it_the_latest()
+        public void A_target_is_found_under_the_type_it_was_registered_as_not_the_type_it_is()
         {
-            // A dispatch wrapper registers the target its arm already registered.
+            // A factory or a hook may give the map an object of a derived type, and the cycle must find it.
             var ctx = new DwarfRefContext(10, true);
-            var alone = new object();
-            var dto = new Dto();
-            ctx.SetReference(alone, dto);
-            ctx.SetReference(alone, dto);
-            Assert.True(ctx.TryGetReference(alone, out var single));
-            Assert.Same(dto, single);
+            var source = new object();
+            var derived = new DerivedDto();
+            ctx.SetReferenceAs<Dto>(source, derived);
 
-            var shared = new object();
+            Assert.True(ctx.TryGetReference<Dto>(source, out var found));
+            Assert.Same(derived, found);
+            Assert.False(ctx.TryGetReference<DerivedDto>(source, out _), "No map to a DerivedDto has registered one.");
+        }
+
+        [Fact]
+        public void Registering_another_target_of_a_type_replaces_that_one_alone()
+        {
+            var ctx = new DwarfRefContext(10, true);
+            var source = new object();
             var reference = new Ref();
-            ctx.SetReference(shared, dto);
-            ctx.SetReference(shared, reference);
-            ctx.SetReference(shared, dto);
-            Assert.True(ctx.TryGetReference(shared, out var latest), "Registering the Dto again makes it the latest, as the untyped map's overwrite did.");
-            Assert.Same(dto, latest);
-            Assert.True(ctx.TryGetReference<Ref>(shared, out var foundRef), "The Ref registered between the two must still be found.");
+            var second = new Dto();
+            ctx.SetReferenceAs(source, new Dto());
+            ctx.SetReferenceAs(source, reference);
+            ctx.SetReferenceAs(source, second);
+
+            Assert.True(ctx.TryGetReference<Dto>(source, out var found));
+            Assert.Same(second, found);
+            Assert.True(ctx.TryGetReference<Ref>(source, out var foundRef));
             Assert.Same(reference, foundRef);
         }
 
         [Fact]
-        public void Registering_the_latest_target_again_allocates_nothing_alone_or_in_a_set()
+        public void Two_equal_records_are_two_sources()
         {
-            // Every polymorphic node under Preserve takes this path once: the dispatch wrapper registers, after its
-            // switch, the target its arm registered a moment before. A set of one, or a grown list, per node would be
-            // an allocation Preserve did not make before round 36.
             var ctx = new DwarfRefContext(10, true);
+            var first = new Point(1, 2);
+            var second = new Point(1, 2);
+            Assert.Equal(first, second);
             var dto = new Dto();
+            ctx.SetReferenceAs(first, dto);
 
-            // JIT both paths on other sources first, so the measured calls allocate only what they themselves do.
-            var warmAlone = new object();
-            var warmSet = new object();
-            ctx.SetReference(warmAlone, dto);
-            ctx.SetReference(warmAlone, dto);
-            ctx.SetReference(warmSet, new Ref());
-            ctx.SetReference(warmSet, dto);
-            ctx.SetReference(warmSet, dto);
-
-            var alone = new object();
-            var shared = new object();
-            ctx.SetReference(alone, dto);
-            ctx.SetReference(shared, new Ref());
-            ctx.SetReference(shared, dto);
-
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            ctx.SetReference(alone, dto);
-            ctx.SetReference(shared, dto);
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-            Assert.True(allocated == 0, $"registering the latest target again allocated {allocated} bytes");
-
-            // And a FIRST registration costs only the identity map's own entry: nothing is kept for earlier targets.
-            // The map is sized 3 on its first insert, so the third source fits without a resize.
-            var fresh = new DwarfRefContext(10, true);
-            fresh.SetReference(new object(), dto);
-            fresh.SetReference(new object(), dto);
-            var third = new object();
-            before = GC.GetAllocatedBytesForCurrentThread();
-            fresh.SetReference(third, dto);
-            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.True(allocated == 0, $"a first registration allocated {allocated} bytes beyond the map's own growth");
-            Assert.True(ctx.TryGetReference<Dto>(alone, out var foundAlone));
-            Assert.Same(dto, foundAlone);
-            Assert.True(ctx.TryGetReference<Ref>(shared, out _), "The set must still hold the Ref registered before the Dto.");
+            Assert.False(ctx.TryGetReference<Dto>(second, out _), "The records are equal and are not one object: merging them would corrupt the topology in silence.");
+            Assert.True(ctx.TryGetReference<Dto>(first, out var found));
+            Assert.Same(dto, found);
         }
 
         [Fact]
-        public void The_untyped_lookup_returns_the_latest_target_and_misses_where_the_typed_one_does()
+        public void Two_equal_records_of_one_identity_hash_code_are_two_sources()
         {
+            // An identity hash code has 26 bits, so a graph of some thousand nodes holds two that share one. What tells those
+            // two apart is the comparison alone, and it must not ask the records.
+            var byHash = new Dictionary<int, Point>();
+            var second = new Point(1, 2);
+            Point? first;
+            while (!byHash.TryGetValue(RuntimeHelpers.GetHashCode(second), out first))
+            {
+                byHash.Add(RuntimeHelpers.GetHashCode(second), second);
+                second = new Point(1, 2);
+            }
+
+            Assert.NotSame(first, second);
+            Assert.Equal(first, second);
+            var ctx = new DwarfRefContext(10, true);
+            ctx.SetReferenceAs(first, new Dto());
+
+            Assert.False(ctx.TryGetReference<Dto>(second, out _), $"Two records share the identity hash code {RuntimeHelpers.GetHashCode(second)} and were taken for one source.");
+        }
+
+        [Fact]
+        public void A_struct_target_is_kept_as_a_copy()
+        {
+            var ctx = new DwarfRefContext(10, true);
+            var source = new object();
+            Assert.False(ctx.TryGetReference<Size>(source, out var missing));
+            Assert.Equal(default, missing);
+
+            ctx.SetReferenceAs(source, new Size { Width = 3 });
+
+            Assert.True(ctx.TryGetReference<Size>(source, out var found));
+            Assert.Equal(3, found.Width);
+        }
+
+        [Fact]
+        public void A_registration_allocates_nothing_beyond_the_map_itself()
+        {
+            // Every node of a graph under Preserve is registered once, and a dispatch registers what its arm made a moment
+            // before. The map holds three entries from its first insert, so what is measured fits without a resize.
+            var dto = new Dto();
+            var reference = new Ref();
+            Register(new DwarfRefContext(10, true), new object(), new object(), dto, reference); // JIT first
+
+            var ctx = new DwarfRefContext(10, true);
+            ctx.SetReferenceAs(new object(), dto);
+            var source = new object();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Register(ctx, source, source, dto, reference);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.True(allocated == 0, $"registering a source with two types, and one of them again, allocated {allocated} bytes");
+            Assert.True(ctx.TryGetReference<Dto>(source, out _));
+            Assert.True(ctx.TryGetReference<Ref>(source, out _));
+
+            static void Register(DwarfRefContext ctx, object first, object second, Dto dto, Ref reference)
+            {
+                ctx.SetReferenceAs(first, dto);
+                ctx.SetReferenceAs(second, reference);
+                ctx.SetReferenceAs(second, reference);
+            }
+        }
+
+        [Fact]
+        public void The_lookup_without_a_type_returns_the_target_registered_last_without_one()
+        {
+            // The pair the code of earlier versions calls: it registers a target as it is and casts what it finds.
             var ctx = new DwarfRefContext(10, true);
             var source = new object();
             Assert.False(ctx.TryGetReference(source, out var missing));
@@ -201,6 +200,7 @@ namespace DwarfMapper.IntegrationTests
             ctx.SetReference(source, reference);
             Assert.True(ctx.TryGetReference(source, out var latest), "Code generated before round 36 casts the untyped result to its own type; it gets the target registered last, as it always did.");
             Assert.Same(reference, latest);
+            Assert.False(ctx.TryGetReference<Ref>(source, out _), "A map that names its type finds what was registered under that type, and nothing was.");
         }
 
         [Fact]
@@ -209,6 +209,7 @@ namespace DwarfMapper.IntegrationTests
             var ctx = new DwarfRefContext(10);
             var source = new object();
             ctx.SetReference(source, new Dto());
+            ctx.SetReferenceAs(source, new Dto());
 
             Assert.False(ctx.TryGetReference<Dto>(source, out _));
             Assert.False(ctx.TryGetReference(source, out var untyped));
@@ -223,24 +224,34 @@ namespace DwarfMapper.IntegrationTests
             var dto = new Dto();
 
             RegisterFromObliviousCode(ctx, null, dto);
+            Assert.False(FoundByObliviousCode(ctx, null), "A null source must not be stored: it is no object, so nothing can be shared through it.");
             RegisterFromObliviousCode(ctx, source, null);
-            Assert.False(ctx.TryGetReference<object>(source, out _), "A null target must not be stored: a lookup would report a hit with nothing in it.");
+            Assert.False(ctx.TryGetReference<Dto>(source, out _), "A null target must not be stored: a lookup would report a hit with nothing in it.");
             Assert.False(ctx.TryGetReference(source, out var nothing), "The untyped lookup must miss too, not report a hit holding null.");
             Assert.Null(nothing);
 
-            ctx.SetReference(source, dto);
+            RegisterFromObliviousCode(ctx, source, dto);
             RegisterFromObliviousCode(ctx, source, null);
             Assert.True(ctx.TryGetReference<Dto>(source, out var found), "A null target must not displace the source's registered one either.");
             Assert.Same(dto, found);
-            Assert.True(ctx.TryGetReference(source, out var latest), "Nor may it become the latest, which the untyped lookup returns.");
+            Assert.True(ctx.TryGetReference(source, out var latest), "Nor the one registered without a type.");
             Assert.Same(dto, latest);
         }
 
-        // The caller SetReference's null clause exists for: one compiled without nullable annotations, which the
+        // The caller the null clause of SetReferenceAs exists for: one compiled without nullable annotations, which the
         // compiler lets pass a null where the signature says object. Nothing generated does; the clause is a public
         // surface's guard, and this region is how a test stands where such a caller stands.
 #nullable disable
-        private static void RegisterFromObliviousCode(DwarfRefContext ctx, object src, object tgt) => ctx.SetReference(src, tgt);
+        private static void RegisterFromObliviousCode(DwarfRefContext ctx, object src, Dto tgt)
+        {
+            ctx.SetReference(src, tgt);
+            ctx.SetReferenceAs(src, tgt);
+        }
+
+        private static bool FoundByObliviousCode(DwarfRefContext ctx, object src)
+        {
+            return ctx.TryGetReference(src, out _) || ctx.TryGetReference<Dto>(src, out _);
+        }
 #nullable restore
 
         private class Dto
@@ -253,6 +264,13 @@ namespace DwarfMapper.IntegrationTests
 
         private sealed class Ref
         {
+        }
+
+        private sealed record Point(int X, int Y);
+
+        private struct Size
+        {
+            public int Width { get; set; }
         }
     }
 }

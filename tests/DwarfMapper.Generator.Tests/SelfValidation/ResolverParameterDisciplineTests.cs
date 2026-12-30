@@ -63,7 +63,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// </summary>
         private static readonly HashSet<string> Allowlist = new(StringComparer.Ordinal)
         {
-            // 6 rows. Round 31 T08 deleted eight: TryResolveConversion and ResolveConstructorArguments now take one
+            // 5 rows. Round 31 T08 deleted eight: TryResolveConversion and ResolveConstructorArguments now take one
             // ResolutionSettings, so none of their mapper-wide flags can be omitted and silently defaulted any more - the
             // shape that let two call sites ignore ImplicitConversions. Was 14 before that, 31 when this scan was written. ResolveMembers lost nine and ResolveProjectionMembers seven when
             // R27-02 bundled their mapper-wide flags into MapperOptions — the allowlist doing exactly what a
@@ -74,8 +74,7 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "CollectionConverter.cs::TryResolve::nullAsNull",
             "DictionaryConverter.cs::Synthesize::isPreserve",
             "DictionaryConverter.cs::Synthesize::nullAsNull",
-            "MapperExtractor.Members.cs::ResolveMembers::requiredMembersAlreadySatisfied",
-            "NestedMappingRegistry.cs::GetOrReserve::autoNest"
+            "MapperExtractor.Members.cs::ResolveMembers::requiredMembersAlreadySatisfied"
         };
 
         /// <summary>
@@ -127,28 +126,32 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         /// </summary>
         private static readonly HashSet<string> ParameterAllowance = new(StringComparer.Ordinal)
         {
-            // 56 rows. Round 31 T08 deleted ResolveFlattenGraphDirectives (17 -> 5: its caller now builds the
+            // 48 rows. Round 31 T08 deleted ResolveFlattenGraphDirectives (17 -> 5: its caller now builds the
             // FlattenGraphRequest) and lowered the three recursive projection resolvers (15/13/13 -> 9/7/7) by moving
             // their seven pass-through parameters into ProjectionRequest; ResolveMembers (29 -> 26) and ResolveProjectionMembers (15 -> 13)
             // now take ResolutionSettings in place of the compilation, the enum and null policies and MapperOptions; the
             // three coverage/element-wise emitters take MapperPolicy in place of two policy bools each. Was 64 when this scan was written: CollectionConverter's seven collection emitters were
             // paid off in the commit that added CollectionEmit, and this list shrank by exactly the seven rows
             // the shrink-only test named. That is the ratchet doing its job - the debt is deleted, not edited.
-            "MapperExtractor.Members.cs::ResolveMembers = 26",
-            "MapperExtractor.Conversions.cs::TryResolveConversion = 17",
+            // Round 37 (M-13): the reserved converter names moved into ResolutionSettings; ResolveMembers (26 -> 25) and
+            // TryResolveConversion (17 -> 16) lost the parameter for them, which was optional and left out at four sites.
+            // Round 37 (C-29): a converter travels as one ConverterCall in place of its name and three bools, which took two
+            // rows off the list and 20 parameters off the five that stay.
+            "MapperExtractor.Members.cs::ResolveMembers = 25",
+            "MapperExtractor.Conversions.cs::TryResolveConversion = 16",
             "MapperExtractor.Flatten.cs::ResolveUnflattenTarget = 15",
-            "MapperExtractor.Members.cs::ResolveConstructorArguments = 12",
-            "DictionaryConverter.cs::Synthesize = 18",
-            "DictionaryConverter.cs::SynthesizeInPlace = 18",
+            "MapperExtractor.Members.cs::ResolveConstructorArguments = 11",
+            "DictionaryConverter.cs::Synthesize = 12",
+            "DictionaryConverter.cs::SynthesizeInPlace = 12",
             "MapperExtractor.Projection.cs::ResolveProjectionCtorExpr = 9",
             "MapperExtractor.Projection.cs::ResolveProjectionMembers = 13",
             "CollectionConverter.cs::EmitBody = 14",
-            "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 13",
+            "MapperExtractor.Phases.cs::ReportSourceMemberCoverage = 11",
             "MapperExtractor.Projection.cs::ResolveProjectionExpr = 7",
             "MapperExtractor.Projection.cs::ResolveProjectionNestedObjectExpr = 7",
-            "CollectionConverter.cs::Synthesize = 11",
-            "CollectionConverter.cs::ElementExpr = 10",
-            "CollectionConverter.cs::SynthesizeInPlace = 10",
+            "CollectionConverter.cs::Synthesize = 8",
+            "CollectionConverter.cs::ElementExpr = 7",
+            "CollectionConverter.cs::SynthesizeInPlace = 8",
             "MapperExtractor.cs::EmitSourceCoverage = 9",
             "TransferModelShape.cs::TryMeasureMember = 10",
             "MapperExtractor.Conversions.cs::ForgiveNestedNullableArg = 9",
@@ -158,25 +161,19 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.cs::ReportElementWiseDirectiveGaps = 8",
             "AggregateEmitter.cs::ExtCandidate = 8",
             "ConstructorSelector.cs::Select = 8",
-            "DictionaryConverter.cs::Expr = 8",
             "DictionaryConverter.cs::TryResolve = 8",
             "MapperExtractor.Conversions.cs::ForgiveConverterNullableReturn = 8",
             "MapperExtractor.DenseEnum.cs::TryPlanDense = 8",
-            "MapperExtractor.DenseEnum.cs::ValidateDenseEnumDirectives = 7",
             "MapperExtractor.Diagnostics.cs::EmitImplicitConversionDiag = 8",
             "MapperExtractor.Flatten.cs::ApplyCollectionKeyUpserts = 8",
             "MapperExtractor.Flatten.cs::FlatLeafNeedsBang = 8",
             "MapperExtractor.Flatten.cs::ResolveFlattenInfos = 8",
-            "MapperExtractor.Phases.cs::DetectDeclaredMethodsOnRecursionCycle = 7",
-            "MapperExtractor.Phases.cs::DrainNestedMappingQueue = 8",
             "MapperExtractor.Phases.cs::ExtractGenerateMapPairs = 8",
             "MapperExtractor.Phases.cs::ReportCyclicConstructorParameters = 7",
             "MapperExtractor.Share.cs::TryPlanShare = 8",
             "DictionaryConverter.cs::TryResolve = 7",
             "EnumConverter.cs::TryCreate = 7",
-            "MapEmitter.cs::EmitDeferredAssignments = 7",
             "MapperExtractor.Flatten.Hetero.cs::ResolveHeterogeneousFlattenGraph = 7",
-            "MapperExtractor.Flatten.cs::AppendFlatNodeMemberExpr = 7",
             "MapperExtractor.Flatten.cs::CollectReverseRenames = 7",
             "MapperExtractor.Flatten.cs::FlatLeafResultNeedsBang = 7",
             "MapperExtractor.Flatten.cs::TryResolveSourcePath = 7",
@@ -186,7 +183,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             "MapperExtractor.Phases.cs::TryHandleSpanMap = 7",
             "MapperExtractor.Phases.cs::TryHandleUpdateIntoMap = 7",
             "MapperExtractor.Projection.cs::ChooseProjectionConstructor = 7",
-            "MapperExtractor.RestatesBase.cs::ReportDrift = 7",
             "MapperExtractor.cs::ReportUnconsumed = 7",
             "MemberFacts.cs::TryResolvePath = 7"
         };

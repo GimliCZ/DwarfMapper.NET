@@ -254,6 +254,71 @@ namespace DwarfMapper.Generator.Core
                 }
         }
 
+        /// <summary>
+        ///     A type and its base types, stopping before <c>object</c> — and ending early, on null, for a type with no
+        ///     base at all (an interface). The ONE statement of the member-declaring walk that the <c>required</c>-member
+        ///     check, the immutability proof and <see cref="Named" /> all need.
+        /// </summary>
+        /// <remarks>
+        ///     Shared because the required-member check only ever sees classes and structs, whose chain always reaches
+        ///     <c>object</c>: its own copy of this loop carried a null exit no input could take, and so did the proof's,
+        ///     which answers interfaces before walking. <see cref="Named" /> DOES see interfaces (an update-into
+        ///     destination), so one walk has both exits reached by real input.
+        /// </remarks>
+        internal static IEnumerable<ITypeSymbol> TypeAndBasesBelowObject(ITypeSymbol type)
+        {
+            for (ITypeSymbol? t = type; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
+                yield return t;
+        }
+
+        /// <summary>
+        ///     The property or field that each name of <paramref name="type" /> means to the generated code: the most derived one in
+        ///     reach, whatever a map could do with it. A <c>new</c> member stands in front of the one it hides, and one that is out
+        ///     of reach stands in front of nothing.
+        /// </summary>
+        internal static IEnumerable<ISymbol> Named(ITypeSymbol type, Compilation? compilation, bool allowNonPublic)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            // An interface has no base type. What it inherits stands in AllInterfaces, the more derived ones first.
+            foreach (var declaring in TypeAndBasesBelowObject(type).Concat(type.TypeKind == TypeKind.Interface ? type.AllInterfaces : []))
+            foreach (var m in declaring.GetMembers())
+                if (m is IPropertySymbol or IFieldSymbol && IsMemberReachable(m, m.DeclaredAccessibility, compilation, allowNonPublic) && seen.Add(m.Name))
+                {
+                    yield return m;
+                }
+        }
+
+        /// <summary>
+        ///     The members of <paramref name="type" /> that can be read and not written. A source value meant for one is
+        ///     lost: <c>DWARF007</c> in the class model, <c>DWARFR18</c> at the <c>[MapTo]</c> registry.
+        /// </summary>
+        internal static IEnumerable<(ISymbol Symbol, string Name, ITypeSymbol Type)> ReadOnly(
+            ITypeSymbol type,
+            Compilation? compilation,
+            bool allowNonPublic)
+        {
+            var writable = new HashSet<string>(Writable(type, compilation, allowNonPublic).Select(m => m.Name), StringComparer.Ordinal);
+            return Readable(type, compilation, allowNonPublic).Where(m => !writable.Contains(m.Name));
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="type" /> is a struct that holds a value and has no member to write it through:
+        ///     <c>Guid</c>, <c>DateOnly</c>, a <c>KeyValuePair</c>, a readonly struct of the caller's own. An object
+        ///     initializer builds an empty one whatever the source held (round 37, R-07).
+        /// </summary>
+        /// <remarks>
+        ///     A struct's private fields are visible in metadata as well as in source - the compiler imports them to tell
+        ///     an empty struct from one that holds something - so a type answers the same through a package as through a
+        ///     project reference. A class's are not, so a class is judged by its members instead
+        ///     (<see cref="ReadOnly" />).
+        /// </remarks>
+        internal static bool IsUnwritableStruct(ITypeSymbol type, Compilation? compilation, bool allowNonPublic)
+        {
+            return type.TypeKind == TypeKind.Struct &&
+                   type.GetMembers().Any(m => m is IFieldSymbol { IsStatic: false }) &&
+                   !Writable(type, compilation, allowNonPublic).Any();
+        }
+
         private const string MaybeNullAttribute = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
         private const string DisallowNullAttribute = "System.Diagnostics.CodeAnalysis.DisallowNullAttribute";
 

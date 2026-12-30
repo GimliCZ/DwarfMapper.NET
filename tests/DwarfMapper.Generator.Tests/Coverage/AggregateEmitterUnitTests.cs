@@ -24,7 +24,7 @@ namespace DwarfMapper.Generator.Tests.Coverage
             "s",
             true,
             EquatableArray.From(Array.Empty<MemberMap>()),
-            EquatableArray.From(Array.Empty<string>()),
+            EquatableArray.From(Array.Empty<HookCall>()),
             EquatableArray.From(Array.Empty<HookCall>()),
             false,
             "",

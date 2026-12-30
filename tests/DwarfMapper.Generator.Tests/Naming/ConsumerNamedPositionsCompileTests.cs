@@ -864,5 +864,87 @@ namespace DwarfMapper.Generator.Tests.Naming
                              """;
             GeneratorAssert.CompilesClean(s);
         }
+
+        /// <summary>
+        ///     The converter of a collection's elements or a dictionary's keys and values, found by its types.
+        /// </summary>
+        /// <remarks>
+        ///     The helper that copies the collection wrote the call from a parameter, <c>conv + "("</c>, which
+        ///     <c>EmittedIdentifiersAreEscapedTests</c> does not follow: <c>class(__item)</c>, a file that does not parse
+        ///     (round 37, M-33). The member beside it was written with the escaped name all along.
+        /// </remarks>
+        [Theory]
+        [InlineData("List<int>", "List<string>")]
+        [InlineData("int[]", "string[]")]
+        [InlineData("int[]", "HashSet<string>")]
+        [InlineData("List<List<int>>", "List<List<string>>")]
+        [InlineData("Dictionary<string, int>", "Dictionary<string, string>")]
+        [InlineData("Dictionary<int, string>", "Dictionary<string, string>")]
+        public void P44_element_converter_method_name(string source, string target)
+        {
+            GeneratorAssert.CompilesClean($$"""
+                                            using System.Collections.Generic;
+                                            using DwarfMapper;
+                                            namespace Demo;
+                                            public class Src { public {{source}} Values { get; set; } }
+                                            public class Dst { public {{target}} Values { get; set; } }
+                                            [DwarfMapper]
+                                            public partial class M
+                                            {
+                                                public partial Dst Map(Src s);
+                                                private static string @class(int v) => v.ToString();
+                                            }
+                                            """);
+        }
+
+        /// <summary>A type that hosts its map is called for its converter by both names.</summary>
+        [Fact]
+        public void P45_co_located_host_and_its_converter()
+        {
+            const string s = """
+                             using System.Collections.Generic;
+                             using DwarfMapper;
+                             namespace Demo;
+                             public class Src { public int Id { get; set; } public List<int> Ids { get; set; } }
+                             [GenerateMap<Src, @class>]
+                             public class @class
+                             {
+                                 public string Id { get; set; }
+                                 public List<string> Ids { get; set; }
+                                 internal static string @event(int v) => v.ToString();
+                             }
+                             """;
+            GeneratorAssert.CompilesClean(s);
+        }
+
+        /// <summary>
+        ///     The source parameter of a <c>[MapDerivedType]</c> dispatch, in the private copy of it that Preserve calls.
+        /// </summary>
+        /// <remarks>
+        ///     A member mapped by a dispatch under Preserve calls a wrapper that carries the reference context, and the
+        ///     wrapper repeats the dispatch's own parameter name. It was read into a local first, which
+        ///     <c>EmittedIdentifiersAreEscapedTests</c> did not follow, and came out as <c>(global::Demo.Animal class, …)</c>.
+        /// </remarks>
+        [Fact]
+        public void P43_dispatch_parameter_name_under_preserve()
+        {
+            const string s = """
+                             using DwarfMapper;
+                             namespace Demo;
+                             public abstract class Animal { public int Id { get; set; } }
+                             public class Dog : Animal { }
+                             public abstract class AnimalDto { public int Id { get; set; } }
+                             public class DogDto : AnimalDto { }
+                             public class Zoo { public Animal First { get; set; } }
+                             public class ZooDto { public AnimalDto First { get; set; } }
+                             [DwarfMapper(ReferenceHandling = ReferenceHandlingStrategy.Preserve)]
+                             public partial class M
+                             {
+                                 public partial ZooDto Map(Zoo zoo);
+                                 [MapDerivedType<Dog, DogDto>] public partial AnimalDto Any(Animal @class);
+                             }
+                             """;
+            GeneratorAssert.CompilesClean(s);
+        }
     }
 }

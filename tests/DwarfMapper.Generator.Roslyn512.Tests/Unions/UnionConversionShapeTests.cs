@@ -57,6 +57,17 @@ namespace DwarfMapper.Generator.Roslyn512.Tests.Unions
             Assert.Equal(isUnion, MapperExtractor.IsUnionConversion(conversion));
         }
 
+        /// <summary>The method a union conversion carries is a constructor of the union, and no operator that somebody wrote for the pair.</summary>
+        [Theory]
+        [InlineData("Demo.Cat", "Demo.Pet", false)]
+        [InlineData("int", "Demo.Celsius", true)]
+        public void Only_an_operator_is_found_as_one(string from, string to, bool isOperator)
+        {
+            var compilation = Roslyn512Harness.Run(Source).Output;
+
+            Assert.Equal(isOperator, UserConversionConverter.Exists(compilation, Resolve(compilation, from), Resolve(compilation, to)));
+        }
+
         private static ITypeSymbol Resolve(CSharpCompilation compilation, string name)
         {
             // The span form: the net11 job builds this project as net11.0, where string.EndsWith(char) draws CA1307

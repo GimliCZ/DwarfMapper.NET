@@ -13,23 +13,18 @@ namespace DwarfMapper
     ///         <strong>What the forced path verifies (and what it does not).</strong>
     ///     </para>
     ///     <para>
-    ///         On the forced (<c>[Reinterpret]</c>) path the generator verifies exactly two things:
-    ///         (1) both source and destination element types are <c>unmanaged</c> (no managed references), and
-    ///         (2) at runtime, a size guard checks <c>sizeof(TSrc) == sizeof(TDst)</c> and throws if they differ,
-    ///         so a size mismatch produces an exception rather than a silent memory corruption.
+    ///         When the code is generated, both element types have to be <c>unmanaged</c> (no managed references) and
+    ///         have to occupy the same bytes: the automatic path's layout proof with the field names left out of it. A
+    ///         pair it does not hold for is <c>DWARF022</c>, so the copy itself carries no check.
     ///     </para>
     ///     <para>
-    ///         That is the full extent of the machine-checked guarantee.
-    ///         Field-by-field correspondence — names, declaration order, packing (<c>[StructLayout(Pack=…)]</c>),
-    ///         and offset alignment — is <strong>entirely caller-asserted</strong>. The generator performs no
-    ///         name check, no layout check, and no <c>Pack</c>/field-order check on the forced path (unlike the
-    ///         automatic blit path, which proves layout compatibility before emitting a bulk copy).
+    ///         Which field means what is <strong>caller-asserted</strong>. Use this attribute only when you know that
+    ///         the two types agree position by position, although the names of their fields do not. If you are wrong
+    ///         no memory is corrupted, but the copied values land in the wrong fields.
     ///     </para>
     ///     <para>
-    ///         Use this attribute only when you know positionally that the two types are layout-equivalent and
-    ///         the automatic proof is too conservative to confirm it (e.g. types from referenced assemblies, or
-    ///         differing field names over an identical memory layout). If you are wrong, the size guard prevents
-    ///         memory corruption, but the copied bytes will be misinterpreted.
+    ///         The directive holds wherever the member's value comes from, and whoever sets the member, a constructor
+    ///         included. A member that cannot be filled that way is <c>DWARF022</c> too.
     ///     </para>
     /// </remarks>
     [DwarfSurface(SurfaceCategory.ConsumerDirective, ProbeKey = "reinterpretable-array-member",

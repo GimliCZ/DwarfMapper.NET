@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System.Collections.Generic;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -37,7 +38,8 @@ namespace DwarfMapper.Generator.Pipeline
             // inside a flattened graph. See FlattenGraphLeafConversionTests.
             bool ImplicitConversions,
             bool AllowNonPublic,
-            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> RawDerivedPairs)
+            IReadOnlyList<(INamedTypeSymbol Src, INamedTypeSymbol Tgt, bool WrittenGeneric)> RawDerivedPairs,
+            HashSet<(string Name, string ParameterType)> ReservedConverters)
         {
             /// <summary>
             ///     What a flat-node LEAF is resolved under (round 31 T08): this request's auto-nest and implicit-conversion
@@ -47,7 +49,8 @@ namespace DwarfMapper.Generator.Pipeline
             public ResolutionSettings LeafSettings => new(Compilation,
                 EnumPolicy,
                 NullStrategy,
-                default(MapperOptions) with { AutoNest = AutoNest, ImplicitConversions = ImplicitConversions });
+                default(MapperOptions) with { AutoNest = AutoNest, ImplicitConversions = ImplicitConversions },
+                ReservedConverters);
         }
 
 
@@ -68,7 +71,40 @@ namespace DwarfMapper.Generator.Pipeline
             bool SrcNavIsCollection,
             bool SrcNavIsArray,
             bool SrcNavIsDict,
-            bool NeedsToArray);
+            bool NeedsToArray)
+        {
+            /// <summary>
+            ///     The type the walk's helpers take the navigation as: an array and a dictionary as they are declared, any
+            ///     other collection as <c>IEnumerable&lt;TNode&gt;</c> (a <c>List</c>, a <c>HashSet</c> and an
+            ///     <c>IReadOnlyList</c> all convert to it), and a single reference as the node. Each is nullable; a null
+            ///     navigation is an empty walk.
+            /// </summary>
+            /// <remarks>
+            ///     In one place because two helpers must agree on it: the walk, and the <c>ToArray</c> wrapper an array
+            ///     destination calls, which hands its own parameter on. Each spelled it out, in both the plain and the
+            ///     derived-node path, and the wrapper's two copies had no dictionary form.
+            /// </remarks>
+            public string EntryType
+            {
+                get
+                {
+                    var node = TypeNames.Identity(NodeType);
+                    if (SrcNavIsArray)
+                    {
+                        return node + "[]?";
+                    }
+
+                    if (SrcNavIsDict)
+                    {
+                        return TypeNames.Identity(SrcNavType) + "?";
+                    }
+
+                    return SrcNavIsCollection
+                        ? "global::System.Collections.Generic.IEnumerable<" + node + ">?"
+                        : node + "?";
+                }
+            }
+        }
 
         /// <summary>
         ///     Everything resolving a directive writes into. Four of the five outlive the call and are what the

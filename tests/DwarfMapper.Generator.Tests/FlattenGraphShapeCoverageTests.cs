@@ -227,6 +227,70 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
+        ///     A DICTIONARY navigation hands the walk its values, whatever the destination and whatever kind of
+        ///     dictionary it is. An ARRAY destination did not compile: its wrapper chose its parameter with its own copy
+        ///     of the walk's rule, and the copy had no dictionary form, so it took an <c>IEnumerable&lt;TNode&gt;?</c> -
+        ///     CS1503 twice, in a file the consumer did not write.
+        /// </summary>
+        [Theory]
+        [InlineData("Dictionary<string, Node>", "List<NodeDto>", false)]
+        [InlineData("Dictionary<string, Node>", "List<NodeDto>", true)]
+        [InlineData("Dictionary<string, Node>", "NodeDto[]", false)]
+        [InlineData("Dictionary<string, Node>", "NodeDto[]", true)]
+        [InlineData("IReadOnlyDictionary<string, Node>", "NodeDto[]", false)]
+        [InlineData("IReadOnlyDictionary<string, Node>", "NodeDto[]", true)]
+        [InlineData("Shelf", "List<NodeDto>", false)]
+        [InlineData("Shelf", "List<NodeDto>", true)]
+        [InlineData("Shelf", "NodeDto[]", false)]
+        [InlineData("Shelf", "NodeDto[]", true)]
+        public void The_values_of_a_dictionary_navigation_reach_the_destination(string navigation, string destination, bool derived)
+        {
+            var nodes = "new Dictionary<string, Node> { [\"a\"] = new Node { Id = 1, Next = last }, [\"b\"] = new Node { Id = 2 }, [\"c\"] = last, [\"d\"] = null! }";
+            var source = "using System.Collections;\nusing System.Diagnostics.CodeAnalysis;\nusing System.Linq;\n" + Models + """
+                      public readonly struct Shelf : IReadOnlyDictionary<string, Node>
+                      {
+                          private readonly Dictionary<string, Node> _nodes;
+                          public Shelf(Dictionary<string, Node> nodes) => _nodes = nodes;
+                          public Node this[string key] => _nodes[key];
+                          public IEnumerable<string> Keys => _nodes.Keys;
+                          public IEnumerable<Node> Values => _nodes.Values;
+                          public int Count => _nodes.Count;
+                          public bool ContainsKey(string key) => _nodes.ContainsKey(key);
+                          public bool TryGetValue(string key, [MaybeNullWhen(false)] out Node value) => _nodes.TryGetValue(key, out value);
+                          public IEnumerator<KeyValuePair<string, Node>> GetEnumerator() => _nodes.GetEnumerator();
+                          IEnumerator IEnumerable.GetEnumerator() => _nodes.GetEnumerator();
+                      }
+
+                      """
+                         + (derived ? "public class Leaf : Node { } public class LeafDto : NodeDto { }\n" : string.Empty)
+                         + "public class Root { public " + navigation + " Entries { get; set; } = default!; }\n"
+                         + "public class RootDto { public " + destination + " Nodes { get; set; } = default!; }\n"
+                         + "[DwarfMapper]\n"
+                         + "public partial class M\n"
+                         + "{\n"
+                         + (derived ? "    [MapDerivedType<Node, NodeDto>] [MapDerivedType<Leaf, LeafDto>]\n" : string.Empty)
+                         + "    [FlattenGraph(nameof(Root.Entries), nameof(RootDto.Nodes))]\n"
+                         + "    public partial RootDto Map(Root r);\n"
+                         + "}\n"
+                         + "public static class Probe\n"
+                         + "{\n"
+                         + "    public static string Run()\n"
+                         + "    {\n"
+                         + "        var last = new " + (derived ? "Leaf" : "Node") + " { Id = 3 };\n"
+                         + "        var entries = " + (navigation == "Shelf" ? "new Shelf(" + nodes + ")" : nodes) + ";\n"
+                         + "        return string.Join(\",\", new M().Map(new Root { Entries = entries }).Nodes.Select(n => n.GetType().Name + n.Id));\n"
+                         + "    }\n"
+                         + "}\n";
+
+            var (diagnostics, generated, assembly, errors) = GeneratorTestHarness.RunAndEmit(source);
+
+            Assert.Empty(diagnostics);
+            Assert.True(assembly is not null, string.Join("\n", errors) + "\n" + generated);
+            Assert.Equal(derived ? "NodeDto1,NodeDto2,LeafDto3" : "NodeDto1,NodeDto2,NodeDto3",
+                assembly.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null));
+        }
+
+        /// <summary>
         ///     The node DTO gate refuses a type the flat-node helper cannot <c>new</c>, and it asks two questions: is
         ///     it a class or struct at all, and is it one of the special types. An interface fails the first; a
         ///     <c>string</c> is a class that fails the second.

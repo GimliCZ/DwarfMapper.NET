@@ -37,20 +37,23 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, SynthesizedMethod> synthesized,
             out bool isExplicit)
         {
-            isExplicit = false;
-
-            if (!Exists(compilation, src, tgt, out var conv))
+            if (Find(compilation, src, tgt, out isExplicit) is not { } conversion)
             {
                 return null;
             }
 
-            isExplicit = conv.IsExplicit;
-
-            var name = MethodName(src, tgt);
+            // One shim per spelling of the source: Wrapper<string?> passed to a shim over Wrapper<string> is CS8620 in the
+            // generated file. It returns what that source's operator returns, and not what the destination would like.
+            // The name ends with what the operator says about null, in and out: the site that calls it answers for both, by the
+            // rules a declared converter has (GeneratedNames.IsUserConvForbiddingNull, IsNullableUserConv).
+            var fqSrc = TypeNames.Emitted(src);
+            var takesNull = src.IsReferenceType && conversion.Parameters[0].Type.NullableAnnotation != NullableAnnotation.NotAnnotated;
+            var orNull = tgt.IsReferenceType && conversion.ReturnType.NullableAnnotation == NullableAnnotation.Annotated;
+            var name = GeneratedNames.UserConv + Short(src) + "_To_" + Short(tgt) + "_" + StableHash.Fnv1a(fqSrc + "|" + TypeNames.Identity(tgt)) +
+                       (takesNull ? GeneratedNames.TakesNull : "") + (orNull ? GeneratedNames.OrNull : "");
             if (!synthesized.ContainsKey(name))
             {
-                var fqSrc = Fq(src);
-                var fqTgt = Fq(tgt);
+                var fqTgt = TypeNames.Emitted(TypeFacts.ViewAs(conversion.ReturnType, tgt) ?? tgt) + (orNull ? "?" : "");
                 // An explicit cast invokes a user-defined implicit OR explicit operator.
                 var code = $"    private static {fqTgt} {name}({fqSrc} v) => ({fqTgt})v;\n";
                 synthesized[name] = new SynthesizedMethod(name, code);
@@ -73,23 +76,15 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         public static bool Exists(Compilation compilation, ITypeSymbol src, ITypeSymbol tgt)
         {
-            return Exists(compilation, src, tgt, out _);
+            return Find(compilation, src, tgt, out _) is not null;
         }
 
-        private static bool Exists(Compilation compilation, ITypeSymbol src, ITypeSymbol tgt, out Conversion conversion)
+        /// <summary>The operator C# calls to convert the pair, or <see langword="null" /> when it calls none.</summary>
+        private static IMethodSymbol? Find(Compilation compilation, ITypeSymbol src, ITypeSymbol tgt, out bool isExplicit)
         {
-            conversion = ((CSharpCompilation)compilation).ClassifyConversion(src, tgt);
-            return conversion.Exists && conversion.IsUserDefined;
-        }
-
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
-        private static string MethodName(ITypeSymbol src, ITypeSymbol tgt)
-        {
-            return GeneratedNames.UserConv + Short(src) + "_To_" + Short(tgt) + "_" + StableHash.Fnv1a(Fq(src) + "|" + Fq(tgt));
+            var conversion = ((CSharpCompilation)compilation).ClassifyConversion(src, tgt);
+            isExplicit = conversion.IsExplicit;
+            return conversion.IsUserDefined ? conversion.MethodSymbol : null;
         }
 
         private static string Short(ITypeSymbol t)

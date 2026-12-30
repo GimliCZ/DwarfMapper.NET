@@ -231,7 +231,7 @@ namespace DwarfMapper.Generator.Pipeline
 
         private static string Fq(ITypeSymbol t)
         {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            return TypeNames.Identity(t);
         }
 
         private static string MethodName(string prefix, ITypeSymbol t)

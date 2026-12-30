@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DwarfMapper.Generator.Collections;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -20,8 +21,8 @@ namespace DwarfMapper.Generator.Pipeline
     ///         value has exactly one of the target union's case types and becomes the target union by the language's own
     ///         union conversion; an empty source union (its <c>Value</c> null) becomes an empty target union where the
     ///         target can hold one. The arms are the <c>[MapDerivedType]</c> dispatch's own model
-    ///         (<see cref="DerivedTypeArm" />), so the context threading, the dispatch wrapper and the recursion passes
-    ///         that serve a derived dispatch serve this one too.
+    ///         (<see cref="DerivedTypeArm" />), so the context threading and the recursion passes that serve a
+    ///         derived dispatch serve this one too.
     ///     </para>
     ///     <para>
     ///         <b>Pairing is strict</b> (anti-mislinking; DWARF114's remarks already rule that arms are not inferred). A
@@ -38,13 +39,13 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="Pattern">The type the arm's pattern tests: the case type without <c>Nullable&lt;T&gt;</c> or annotation.</param>
         /// <param name="TargetCase">The target case type the arm's value has.</param>
         /// <param name="Converter">The converter to call, or empty for a pass-through arm.</param>
-        /// <param name="ConverterParamTypeFqn">The declared overload the converter was adopted from, or null.</param>
+        /// <param name="ConverterParameter">The parameter of the declared overload the converter was adopted from, or null.</param>
         /// <param name="NeedsCtx">Whether the converter takes the shared context.</param>
         private readonly record struct UnionArmPlan(
             ITypeSymbol Pattern,
             ITypeSymbol TargetCase,
             string Converter,
-            string? ConverterParamTypeFqn,
+            ConverterParameter? ConverterParameter,
             bool NeedsCtx);
 
         /// <summary>
@@ -85,30 +86,30 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
-            if (method.Parameters.Length > 1)
+            if (RefusesFurtherParameters(method, methodLocation, acc.Diagnostics))
             {
-                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapMethod, methodLocation, method.Name));
                 return true;
             }
 
-            var settings = PolicySettings(policy, compilation, ReadMethodAutoNest(method, policy.ClassAutoNest));
+            var settings = PolicySettings(policy, decls, compilation, ReadMethodAutoNest(method, policy.ClassAutoNest));
             var pair = new UnionPair(src, tgt, "'" + method.Name + "'", methodLocation);
             var explicitArms = ReadDerivedTypeAttributes(method).Select(p => ((ITypeSymbol)p.Src, (ITypeSymbol)p.Tgt)).ToList();
             var arms = ResolveUnionArms(settings, pair, explicitArms, decls, acc);
+            OweSourceCoverage(arms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
             var empty = UnionEmptyArmFor(pair, DeclaresNullableRefReturn(method), acc.Diagnostics);
-            var (before, after) = CollectDispatchHooks(compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
+            var (before, after) = HooksFor(compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
             var withheld = TryScopeCompletenessRefusalToItsMethod(acc.Diagnostics, endpoint.DiagnosticsStart, method.Name, methodLocation);
 
             acc.Methods.Add(new MapMethodModel(
                 method.Name,
                 AccessibilityText(method.DeclaredAccessibility),
-                targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                sourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(targetType),
+                TypeNames.Identity(sourceType),
                 method.Parameters[0].Name,
                 sourceType.IsReferenceType,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(before),
-                EquatableArray.From(after),
+                before,
+                after,
                 false,
                 "",
                 EquatableArray.From(Array.Empty<MemberMap>()),
@@ -116,7 +117,7 @@ namespace DwarfMapper.Generator.Pipeline
                 targetType.IsReferenceType,
                 DerivedTypeArms: EquatableArray.From(arms),
                 Withheld: withheld,
-                ParameterTypeSignature: sourceType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat),
+                ParameterTypeSignature: TypeNames.Declared(sourceType),
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method),
                 UnionEmpty: empty));
@@ -153,7 +154,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return false;
             }
 
-            var declared = DeclaredPartialFor(decls, src, tgt);
+            var declared = DeclaredMapFollowed(decls, acc.NestedRegistry.Inside, src, tgt);
             var reporting = declared is null ? acc : acc with { Diagnostics = new List<DiagnosticInfo>() };
             var pair = new UnionPair(src,
                 tgt,
@@ -168,27 +169,29 @@ namespace DwarfMapper.Generator.Pipeline
             // Arms resolved under this pair's name, so that the helpers they reserve are this helper's edges in the
             // recursion graph, as an object helper's members' are.
             acc.NestedRegistry.SetCurrentPair(name);
-            var arms = ResolveUnionArms(PolicySettings(policy, compilation, autoNest), pair, explicitArms, decls, reporting);
+            var arms = ResolveUnionArms(PolicySettings(policy, decls, compilation, autoNest), pair, explicitArms, decls, reporting);
             acc.NestedRegistry.ClearCurrentPair();
             var empty = UnionEmptyArmFor(pair, false, reporting.Diagnostics);
-            var (before, after) = CollectDispatchHooks(compilation, decls, src, tgt, origin, reporting.Diagnostics);
+            var (before, after) = HooksFor(compilation, decls, src, tgt, origin, reporting.Diagnostics);
 
             pendingNestedModels.Add((new MapMethodModel(
                 name,
                 "private",
-                tgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(tgt),
+                TypeNames.Identity(src),
                 "s",
                 src.IsReferenceType,
                 EquatableArray.From(Array.Empty<MemberMap>()),
-                EquatableArray.From(before),
-                EquatableArray.From(after),
+                before,
+                after,
                 false,
                 "",
                 EquatableArray.From(Array.Empty<MemberMap>()),
                 false,
                 tgt.IsReferenceType,
                 DerivedTypeArms: EquatableArray.From(arms),
+                ParameterTypeSignature: TypeNames.Emitted(src),
+                ReturnTypeSignature: TypeNames.Emitted(tgt),
                 UnionEmpty: empty), name, origin));
             return true;
         }
@@ -217,9 +220,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             foreach (var (armSrc, armTgt) in explicitArms)
             {
-                var pattern = PatternType(armSrc);
-                var srcFqn = armSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var tgtFqn = armTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                // An attribute cannot spell an annotation (CS8970): an arm that names a case means the case as its union
+                // declares it, or the null a Holder<string?> can hold would be mapped as a Holder<string>'s.
+                var pattern = PatternType(srcCases.FirstOrDefault(c => SameType(PatternType(c), PatternType(armSrc))) ?? armSrc);
+                var srcFqn = TypeNames.Identity(armSrc);
+                var tgtFqn = TypeNames.Identity(armTgt);
                 if (!srcCases.Any(c => SameType(PatternType(c), pattern) || IsStrictSubtype(compilation, pattern, PatternType(c)) || IsStrictSubtype(compilation, PatternType(c), pattern)))
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
@@ -244,7 +249,7 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
-                if (ResolveUnionArm(settings, pattern, armTgt, decls, acc, location) is not { } plan)
+                if (ResolveUnionArm(settings, pattern, tgtCases.FirstOrDefault(c => SameType(c, armTgt)) ?? armTgt, decls, acc, location) is not { } plan)
                 {
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
                         location,
@@ -274,10 +279,10 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 var candidates = decls.AllMethods
-                    .Where(m => !decls.MapperReservedConverters.Contains(m.Name) &&
-                                (SameType(m.ParamType, c) || SameType(m.ParamType, pattern)) &&
-                                tgtCases.Any(t => SameType(t, m.ReturnType)))
-                    .GroupBy(m => m.Name + "|" + m.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal)
+                    .Where(m => (SameType(m.ParamType, c) || SameType(m.ParamType, pattern)) &&
+                                tgtCases.Any(t => SameType(t, m.ReturnType)) &&
+                                !decls.MapperReservedConverters.Contains((m.Name, TypeNames.Identity(m.ParamType))))
+                    .GroupBy(m => m.Name + "|" + TypeNames.Identity(m.ReturnType), StringComparer.Ordinal)
                     .Select(g => g.First())
                     .ToList();
                 if (candidates.Count == 1 &&
@@ -319,11 +324,11 @@ namespace DwarfMapper.Generator.Pipeline
 
             return SortUnionArms(plans, compilation)
                 .Select(p => new DerivedTypeArm(
-                    p.Pattern.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    TypeNames.Emitted(p.Pattern),
                     p.Converter,
                     p.NeedsCtx,
-                    p.ConverterParamTypeFqn,
-                    p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? p.TargetCase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) : null))
+                    p.ConverterParameter,
+                    p.Converter.Length == 0 && !SameType(p.Pattern, p.TargetCase) ? TypeNames.Emitted(p.TargetCase) : null))
                 .ToArray();
         }
 
@@ -349,16 +354,15 @@ namespace DwarfMapper.Generator.Pipeline
                 decls.MapperMethods,
                 acc.Synthesized,
                 location,
-                pattern.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                TypeNames.Identity(pattern),
                 acc.Diagnostics,
                 out var converter,
                 out _,
                 out var needsCtx,
-                out var paramType,
+                out var parameter,
                 acc.NestedRegistry,
-                allowInterfaceSrc: true,
-                reservedConverters: decls.MapperReservedConverters);
-            return resolved ? new UnionArmPlan(pattern, targetCase, converter ?? "", paramType, needsCtx) : null;
+                allowInterfaceSrc: true);
+            return resolved ? new UnionArmPlan(pattern, targetCase, converter ?? "", parameter, needsCtx) : null;
         }
 
         /// <summary>

@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Text;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 
@@ -369,45 +371,56 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     Names of the accessible instance properties/fields of <paramref name="type" /> that carry
-        ///     <c>[System.ObsoleteAttribute]</c> — the members <c>IgnoreObsoleteMembers</c> drops from mapping.
-        ///     Walks the inheritance chain so an obsolete member declared on a base type is included too.
+        ///     The names of <paramref name="type" /> that mean an <c>[Obsolete]</c> member, inherited ones included: what
+        ///     <c>IgnoreObsoleteMembers</c> drops from a map.
         /// </summary>
-        private static IEnumerable<string> ObsoleteMemberNames(ITypeSymbol type)
+        /// <remarks>
+        ///     Round 37 (M-45): every member of a name was asked, down to the private ones, so a <c>new</c> member was dropped for
+        ///     the one it hides, and with it the argument of the constructor that sets it.
+        /// </remarks>
+        private static IEnumerable<string> ObsoleteMemberNames(ITypeSymbol type, Compilation compilation, bool allowNonPublic)
         {
-            foreach (var t in TypeAndBasesBelowObject(type))
-                foreach (var member in t.GetMembers())
-                    if (member is IPropertySymbol or IFieldSymbol && IsObsolete(member))
-                    {
-                        yield return member.Name;
-                    }
+            return MemberFacts.Named(type, compilation, allowNonPublic).Where(IsObsolete).Select(m => m.Name);
         }
 
         /// <summary>
-        ///     A type and its base types, stopping before <c>object</c> — and ending early, on null, for a type with no
-        ///     base at all (an interface). The ONE statement of the member-declaring walk that IgnoreObsoleteMembers and
-        ///     the <c>required</c>-member check both need.
+        ///     The members of <paramref name="target" /> that the member pass asks about: those its names mean, and the settable one
+        ///     that a get-only member hides. It would be assigned under a name that does not mean it (CS0200), so an obsolete one is
+        ///     left alone. A constructor's parameter sets the member its name means, and that one alone.
         /// </summary>
-        /// <remarks>
-        ///     Shared because the required-member check only ever sees classes and structs, whose chain always reaches
-        ///     <c>object</c>: its own copy of this loop carried a null exit no input could take. The obsolete-member
-        ///     walk DOES see interfaces (an update-into destination), so one walk has both exits reached by real input.
-        ///     Internal because <see cref="ImmutabilityProof" />'s member walk is the same walk: it answers interfaces
-        ///     before walking, so its own copy had the same unreachable null exit.
-        /// </remarks>
-        internal static IEnumerable<ITypeSymbol> TypeAndBasesBelowObject(ITypeSymbol type)
+        private static IEnumerable<ISymbol> NamedOrHidden(ITypeSymbol target, Compilation compilation, bool allowNonPublic)
         {
-            for (ITypeSymbol? t = type; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
-                yield return t;
+            return MemberFacts.Named(target, compilation, allowNonPublic).Concat(MemberFacts.Writable(target, compilation, allowNonPublic).Select(m => m.Symbol));
         }
 
+        /// <summary>
+        ///     Those of a target's <paramref name="members" /> that a map leaves out under <c>IgnoreObsoleteMembers</c>, by name: the
+        ///     <c>[Obsolete]</c> ones, save those a <c>[MapProperty]</c> or <c>[MapValue]</c> of the map names, which is how a
+        ///     single one is mapped all the same. None without the option.
+        /// </summary>
+        private static List<string> RetiredMembers(
+            bool ignoreObsolete,
+            IEnumerable<ISymbol> members,
+            IReadOnlyList<(string Source, string Target, string? Use, bool AllowNull)> explicitMaps,
+            IReadOnlyList<(string Target, bool IsConstant, TypedConstant Value, string? Use, string? ConstLiteral)> mapValues)
+        {
+            return ignoreObsolete
+                ? members.Where(IsObsolete).Select(m => m.Name).Except(explicitMaps.Select(m => m.Target).Concat(mapValues.Select(v => v.Target)), StringComparer.Ordinal).ToList()
+                : [];
+        }
+
+        /// <summary>
+        ///     Whether a member is obsolete. C# asks the one that an override overrides (CS0612); the attribute on the override
+        ///     itself, which C# passes over (CS0809), says as much to a reader and counts here too.
+        /// </summary>
         private static bool IsObsolete(ISymbol symbol)
         {
-            foreach (var attribute in symbol.GetAttributes())
-                if (attribute.AttributeClass is { Name: "ObsoleteAttribute" } a && KnownNames.IsNamespace(a.ContainingNamespace, "System"))
-                {
-                    return true;
-                }
+            for (ISymbol? member = symbol; member is not null; member = (member as IPropertySymbol)?.OverriddenProperty)
+                foreach (var attribute in member.GetAttributes())
+                    if (attribute.AttributeClass is { Name: "ObsoleteAttribute" } a && KnownNames.IsNamespace(a.ContainingNamespace, "System"))
+                    {
+                        return true;
+                    }
 
             return false;
         }

@@ -122,6 +122,7 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("private static int Pred(S s) => 1;")] // non-bool return
         [InlineData("private static bool Pred(int x) => true;")] // param not source-assignable
+        [InlineData("private static bool Pred(object o) => true; private static int Pred(S s) => 1;")] // C# calls the closer overload
         [InlineData("")] // missing method
         public void Invalid_when_predicate_reports_DWARF050(string member)
         {

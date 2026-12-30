@@ -18,7 +18,7 @@ public partial class M
         var __dwarf_ctx = new global::DwarfMapper.DwarfRefContext(64, preserve: true);
         if (__dwarf_ctx.TryGetReference<global::Demo.NodeDto>(n, out var __dwarf_cached)) return __dwarf_cached;
         var __dwarf_t = new global::Demo.NodeDto();
-        __dwarf_ctx.SetReference(n, __dwarf_t);
+        __dwarf_ctx.SetReferenceAs<global::Demo.NodeDto>(n, __dwarf_t);
         __dwarf_t.Next = __DwarfMap_Obj_global__Demo_Node_global__Demo_NodeDto_3F897622(n.Next!, __dwarf_ctx, 0);
         __dwarf_t.V = n.V;
         return __dwarf_t;
@@ -30,7 +30,7 @@ public partial class M
         if (depth >= ctx.MaxDepth)
             throw new global::DwarfMapper.DwarfMappingDepthException(ctx.MaxDepth, depth);
         var __dwarf_t = new global::Demo.NodeDto();
-        ctx.SetReference(s, __dwarf_t);
+        ctx.SetReferenceAs<global::Demo.NodeDto>(s, __dwarf_t);
         __dwarf_t.Next = __DwarfMap_Obj_global__Demo_Node_global__Demo_NodeDto_3F897622(s.Next!, ctx, depth + 1);
         __dwarf_t.V = s.V;
         return __dwarf_t;

@@ -9,7 +9,8 @@ namespace DwarfMapper
     ///     <list type="bullet">
     ///         <item>
     ///             On a <b>mapping method or class</b> (class model): <c>[MapIgnore(destination)]</c> excludes
-    ///             that destination from completeness checking (silences <c>DWARF001</c>).
+    ///             that destination from completeness checking (silences <c>DWARF001</c>). A member that a constructor
+    ///             parameter sets is left to the parameter's default; without a default it is <c>DWARF079</c>.
     ///         </item>
     ///         <item>
     ///             On a <b>source member</b> (the <c>[MapTo]</c> registry): <c>[MapIgnore]</c> never reads the

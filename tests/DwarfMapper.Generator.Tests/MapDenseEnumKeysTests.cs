@@ -341,6 +341,48 @@ namespace DwarfMapper.Generator.Tests
                 d => d.GetMessage(CultureInfo.InvariantCulture).Contains("which forbids null", StringComparison.Ordinal));
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void A_nullable_and_a_plain_reference_value_into_nullable_slots_emit_no_warning(bool nullableFirst, bool genericSlots)
+        {
+            // The accepted nullable shape: a `string?` value into slots that admit null. The helper printed its source and
+            // its inline array in the plain format, which drops every inner `?`. The parameter read
+            // `Dictionary<Platform, string>?`, so passing a `Dictionary<Platform, string?>` was CS8620 in the .g.cs. A
+            // generic inline array `Buf3<string?>` came back as `Buf3<string>`. The name was keyed in the same format,
+            // so a plain and a nullable pair shared one helper, typed for whichever came first (round 37, C-11, the dense
+            // twin of C-01). Both members are declared in the same order on both sides, so First is mapped first.
+            var (first, second) = nullableFirst ? ("string?", "string") : ("string", "string?");
+            var source = """
+                         using DwarfMapper;
+                         using System.Collections.Generic;
+                         using System.Runtime.CompilerServices;
+                         namespace Demo;
+                         public enum Platform { Web = 0, Ios = 1, Android = 2 }
+                         [InlineArray(3)] public struct Names3 { private string? _e0; }
+                         [InlineArray(3)] public struct Buf3<T> { private T _e0; }
+                         public sealed class A { public Dictionary<Platform, FIRST> First { get; set; } = new(); public Dictionary<Platform, SECOND> Second { get; set; } = new(); }
+                         public sealed class B { public SLOTS1 First { get; set; } public SLOTS2 Second { get; set; } }
+                         [DwarfMapper]
+                         public partial class M
+                         {
+                             [MapDenseEnumKeys("First")]
+                             [MapDenseEnumKeys("Second")]
+                             public partial B Map(A a);
+                         }
+                         """.Replace("FIRST", first, StringComparison.Ordinal)
+                .Replace("SECOND", second, StringComparison.Ordinal)
+                .Replace("SLOTS1", genericSlots ? "Buf3<" + first + ">" : "Names3", StringComparison.Ordinal)
+                .Replace("SLOTS2", genericSlots ? "Buf3<" + second + ">" : "Names3", StringComparison.Ordinal);
+
+            var warnings = GeneratorTestHarness.GeneratedCodeWarnings(source);
+
+            Assert.True(warnings.IsEmpty,
+                "Warnings in generated code:\n  " + string.Join("\n  ", warnings.Select(d => d.Id + ": " + d.GetMessage(CultureInfo.InvariantCulture))));
+        }
+
         [Fact]
         public void A_long_backed_member_outside_int_is_refused_rather_than_wrapped_into_range()
         {
@@ -519,11 +561,10 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Fact]
-        public void A_directive_naming_a_member_resolution_never_reached_is_reported_rather_than_silent()
+        public void A_directive_for_a_member_a_constructor_sets_is_judged_with_the_argument()
         {
-            // The member exists and is writable, but a constructor parameter claims it before auto-matching sees
-            // it — so the directive is not in force and the dictionary the consumer believes is being indexed
-            // densely is not. "Accepted it, changed nothing, said nothing" is the shape this round removes.
+            // The constructor's parameter claims the member before auto-matching sees it. The argument is filled
+            // densely then (ConstructorSetMemberCopyTests); one that cannot be is refused for what is wrong with it.
             var refused = GeneratorAssert.Reports(Shapes + """
                                                            public sealed class A { public int Id { get; set; } }
                                                            public sealed class B { public B(int id) { Id = id; } public int Id { get; set; } }
@@ -531,7 +572,9 @@ namespace DwarfMapper.Generator.Tests
                                                            """,
                 "DWARF105");
 
-            Assert.Contains(refused, d => d.GetMessage(CultureInfo.InvariantCulture).Contains("never reached", StringComparison.Ordinal));
+            var text = Assert.Single(refused).GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("[MapDenseEnumKeys] member 'Id'", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("never reached", text, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -562,13 +605,11 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Fact]
-        public void Two_methods_naming_the_same_unreached_member_are_both_reported()
+        public void Two_methods_naming_the_same_refused_member_are_both_reported()
         {
-            // The post-pass reads the diagnostics list back so it does not raise a second, vaguer refusal about
-            // a member it already refused precisely — and that list belongs to the mapper CLASS, not to one
-            // method. Scanned whole, one method's refusal silenced every other method that named the same
-            // member: two independent questions with one answer between them. The scan starts at this
-            // resolution's own first entry instead.
+            // The diagnostics list belongs to the mapper CLASS, not to one method. A pass that read it back once let
+            // one method's refusal silence every other method that named the same member: two independent questions
+            // with one answer between them.
             var refused = GeneratorAssert.Reports(Shapes + """
                                                            public sealed class A { public int Id { get; set; } }
                                                            public sealed class B { public B(int id) { Id = id; } public int Id { get; set; } }
@@ -581,7 +622,7 @@ namespace DwarfMapper.Generator.Tests
 
             Assert.Equal(2,
                 refused.Count(d => d.GetMessage(CultureInfo.InvariantCulture)
-                    .Contains("never reached", StringComparison.Ordinal)));
+                    .Contains("[MapDenseEnumKeys] member 'Id'", StringComparison.Ordinal)));
         }
 
         [Fact]
@@ -637,7 +678,7 @@ namespace DwarfMapper.Generator.Tests
             // mutation leg blanked each of the other two without a failure: the opening names the DIRECTIVE
             // and the MEMBER (which of several dense members this is about), the closing carries the remedy.
             Assert.Contains("[MapDenseEnumKeys] member 'Counts' also carries a [MapProperty]", message, StringComparison.Ordinal);
-            Assert.Contains("remove one of them", message, StringComparison.Ordinal);
+            Assert.EndsWith("; the dense fill writes each dictionary value straight into its slot and calls nothing, so the two cannot both apply — remove one of them", message, StringComparison.Ordinal);
         }
 
         // ── Shapes the proof reached only through these fixtures ─────────────────────────────────────────────

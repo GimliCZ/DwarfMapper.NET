@@ -68,6 +68,48 @@ namespace DwarfMapper.Generator.Tests
                    """ + "\n" + mapperAttribute + "\npublic partial class M { public partial Dst Map(Src s); }\n";
         }
 
+        /// <summary>
+        ///     Under <c>NullCollections = AsNull</c> a null stays null in a member that can hold one and is an empty collection in a
+        ///     member that cannot. So one mapper needs two helpers for one pair of types, whichever of the members comes first.
+        /// </summary>
+        [Theory]
+        [InlineData("List<int>", "List<long>")]
+        [InlineData("List<int>", "long[]")]
+        [InlineData("List<int>", "HashSet<long>")]
+        [InlineData("List<int>", "IReadOnlyList<long>")]
+        [InlineData("int[]", "List<long>")]
+        [InlineData("Dictionary<string, int>", "Dictionary<string, long>")]
+        public void A_null_that_stays_and_one_that_becomes_empty_go_through_two_helpers(string source, string destination)
+        {
+            Assert.Equal("0|null", Mapped("", "?"));
+            Assert.Equal("null|0", Mapped("?", ""));
+
+            object? Mapped(string first, string second)
+            {
+                var (_, _, assembly, errors) = GeneratorTestHarness.RunAndEmit($$"""
+                    #nullable enable
+                    using System.Collections.Generic;
+                    using System.Linq;
+                    using DwarfMapper;
+                    namespace Demo;
+                    public class Src { public {{source}}? A { get; set; } public {{source}}? B { get; set; } }
+                    public class Dst { public {{destination}}{{first}} A { get; set; } = null!; public {{destination}}{{second}} B { get; set; } = null!; }
+                    [DwarfMapper(NullCollections = NullCollectionStrategy.AsNull)]
+                    public partial class M { public partial Dst Map(Src s); }
+                    public static class Probe
+                    {
+                        public static string Run()
+                        {
+                            var d = new M().Map(new Src());
+                            return $"{(d.A is null ? "null" : d.A.Count())}|{(d.B is null ? "null" : d.B.Count())}";
+                        }
+                    }
+                    """);
+                Assert.Empty(errors);
+                return assembly?.GetType("Demo.Probe")?.GetMethod("Run")?.Invoke(null, null);
+            }
+        }
+
         public static TheoryData<string> Mappers =>
             new()
             {

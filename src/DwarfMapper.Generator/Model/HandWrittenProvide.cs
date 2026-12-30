@@ -19,11 +19,13 @@ namespace DwarfMapper.Generator.Model
     /// <param name="SourceTypeFullName">Its parameter type, fully qualified.</param>
     /// <param name="TargetTypeFullName">Its return type, fully qualified.</param>
     /// <param name="IsStatic">Whether it is called on the type rather than on a cached instance.</param>
+    /// <param name="Host">The type that hosts its maps and has the method, or <see langword="null" /> for a mapper's own.</param>
     public sealed record HandWrittenProvide(
         string MethodName,
         string SourceTypeFullName,
         string TargetTypeFullName,
-        bool IsStatic) : IEquatable<HandWrittenProvide>
+        bool IsStatic,
+        string? Host) : IEquatable<HandWrittenProvide>
     {
         /// <summary><see cref="MethodName" /> as it must be written into emitted C#.</summary>
         public string EmitMethodName => Identifiers.Escape(MethodName);

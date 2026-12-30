@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -168,7 +169,7 @@ namespace DwarfMapper.Generator.Pipeline
         {
             return method.ReturnsVoid
                 ? null
-                : method.ReturnType.ToDisplayString(CollectionConverter.NullableFullyQualifiedFormat);
+                : TypeNames.Declared(method.ReturnType);
         }
 
         /// <summary>
@@ -232,8 +233,8 @@ namespace DwarfMapper.Generator.Pipeline
                 pairs.Add(new RoundTripPair(
                     fwd.Name,
                     inverses[0].Name,
-                    src.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    dto.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+                    TypeNames.Identity(src),
+                    TypeNames.Identity(dto)));
             }
 
             return pairs;

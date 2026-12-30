@@ -35,8 +35,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             foreach (var (derivedSrc, derivedTgt, _) in effectiveDerivedPairs)
             {
-                var srcFqn = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var tgtFqnArm = derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var srcFqn = TypeNames.Identity(derivedSrc);
+                var tgtFqnArm = TypeNames.Identity(derivedTgt);
 
                 // 1. derivedSrc must be assignable to nav.NodeType (the node base)
                 if (!HasImplicitConversion(req.Compilation, derivedSrc, nav.NodeType))
@@ -44,7 +44,7 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
                         req.Location,
                         $"[MapDerivedType] source type '{srcFqn}' is not assignable to node base type " +
-                        $"'{nav.NodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; " +
+                        $"'{TypeNames.Identity(nav.NodeType)}'; " +
                         $"each derived node type must inherit from or implement the node base."));
                     anyArmError = true;
                     continue;
@@ -56,8 +56,20 @@ namespace DwarfMapper.Generator.Pipeline
                     acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
                         req.Location,
                         $"[MapDerivedType] target type '{tgtFqnArm}' is not assignable to target collection " +
-                        $"element type '{nav.NodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}'; " +
+                        $"element type '{TypeNames.Identity(nav.NodeDtoType)}'; " +
                         $"each derived DTO type must inherit from or implement the base DTO."));
+                    anyArmError = true;
+                    continue;
+                }
+
+                // Round 37 C-27: the node the walk builds is filled member by member, as in the homogeneous graph.
+                if (FlatNodeIsAlwaysDefault(derivedTgt, req))
+                {
+                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidMapDerivedType,
+                        req.Location,
+                        $"[MapDerivedType] target type '{tgtFqnArm}' has no writable member, so every node of the flattened graph " +
+                        $"would come out as its default: the walk fills a node member by member and calls neither a constructor " +
+                        $"nor a mapping method for it. Use a class or struct with settable or init members."));
                     anyArmError = true;
                     continue;
                 }
@@ -131,15 +143,18 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // 5. Build the __DwarfMap_FlatNode_<TypeName>_<hash> helper for this concrete type
-                var armHashKey = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "=>" + derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "@FG";
-                var armHash = StableHash.Fnv1a(armHashKey);
+                // Told apart by the type the walk is over as well: that is what settles which members are nodes, to be left out
+                // here, and which are values (round 37, FG-11).
+                var armHashKey = TypeNames.Identity(derivedSrc) + "=>" + TypeNames.Identity(derivedTgt) + "@" + TypeNames.Identity(nav.NodeType);
+                // A leaf can go through a helper that this map has for itself.
+                var armHash = StableHash.Fnv1a(armHashKey) + req.NestedRegistry.Ending;
                 var typeName = derivedSrc.Name;
                 var perTypeHelperName = GeneratedNames.FlatNode + typeName + "_" + armHash;
 
                 if (!acc.Synthesized.ContainsKey(perTypeHelperName))
                 {
-                    var nodeFqDerived = derivedSrc.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    var dtoFqDerived = derivedTgt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    var nodeFqDerived = TypeNames.Identity(derivedSrc);
+                    var dtoFqDerived = TypeNames.Identity(derivedTgt);
                     var dtoWritableDerived = new Dictionary<string, ITypeSymbol>(StringComparer.Ordinal);
                     foreach (var wm in WritableMembers(derivedTgt, req.Compilation, req.AllowNonPublic))
                         dtoWritableDerived[wm.Name] = wm.Type;
@@ -176,7 +191,7 @@ namespace DwarfMapper.Generator.Pipeline
                             out var leafConv,
                             out var leafNull,
                             out _,
-                            out var leafParamType,
+                            out var leafParameter,
                             req.NestedRegistry);
                         // Both outcomes, as in the homogeneous loop: a RESOLVED leaf's diagnostics (a DWARF038
                         // suggestion, a strict-mode refusal) used to be discarded with the throw-away list (round 31).
@@ -193,21 +208,22 @@ namespace DwarfMapper.Generator.Pipeline
                             continue;
                         }
 
-                        RecordFlatLeafCall(req, leaf.Name, leafConv, leafParamType);
+                        req.NestedRegistry.RecordFlattenLeafCall(perTypeHelperName, leaf.Name, leafConv, leafParameter?.TypeFqn);
                         foreach (var kv in leafThrowAwaySynth)
                             if (!acc.Synthesized.ContainsKey(kv.Key))
                             {
                                 acc.Synthesized[kv.Key] = kv.Value;
                             }
 
+                        var needsBang = FlatLeafNeedsBang((leafConv, leafParameter), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                        var resultNeedsBang = FlatLeafResultNeedsBang((leafConv, leafParameter), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
                         sbArm.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
                         AppendFlatNodeMemberExpr(sbArm,
-                            "n",
                             leaf.Name,
-                            leafConv,
+                            ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
                             leafNull,
-                            FlatLeafNeedsBang((leafConv, leafParamType), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics),
-                        FlatLeafResultNeedsBang((leafConv, leafParamType), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics));
+                            LiftTarget(dtoMemberType),
+                            needsBang);
                         sbArm.AppendLine(",");
                     }
 
@@ -250,23 +266,6 @@ namespace DwarfMapper.Generator.Pipeline
         ///         leaf loop cannot repeat that.
         ///     </para>
         /// </remarks>
-        /// <summary>
-        ///     Tells the registry what a flat-node helper calls for a leaf it does emit, in both leaf loops: the call
-        ///     graph cannot see into the helper's text, and DWARF118 has to know whether the call leads back.
-        /// </summary>
-        private static void RecordFlatLeafCall(FlattenGraphRequest req, string leafName, string? leafConv, string? leafParamType)
-        {
-            if (leafConv is not null)
-            {
-                req.NestedRegistry.RecordFlattenLeafCall(
-                    req.SourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    req.TargetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    leafName,
-                    leafConv,
-                    leafParamType);
-            }
-        }
-
         private static bool FlatLeafBlockedUnderPreserve(
             FlattenGraphRequest req,
             FlattenGraphAccumulators acc,
