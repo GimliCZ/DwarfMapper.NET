@@ -229,13 +229,8 @@ namespace DwarfMapper.Generator.Pipeline
                     .FirstOrDefault(type => MapperExtractor.IsEffectivelyPublic(type) && CollectionConverter.TryGetEnumerableElement(type, out _, out _)) ?? source;
         }
 
-        internal static (string Source, string Destination)? ToPair(ITypeSymbol? source, ITypeSymbol? destination)
+        internal static (string Source, string Destination)? ToPair(ITypeSymbol source, ITypeSymbol destination)
         {
-            if (source is null || destination is null)
-            {
-                return null;
-            }
-
             if (source.TypeKind is TypeKind.TypeParameter or TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Dynamic ||
                 destination.TypeKind is TypeKind.TypeParameter or TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Dynamic)
             {
