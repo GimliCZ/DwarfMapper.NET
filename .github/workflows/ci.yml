@@ -381,22 +381,31 @@ jobs:
       # in Stryker's discovery and initial test run (before anything is mutated), and relaunches on that draw - at
       # most three launches, the last one kept. Same tests, same mutants, same statuses; a killed launch writes no
       # report, and the steps below take the newest one.
+      #
+      # SWAP SPACE. The mutants with the longest lists of tests run last, and each list is one text of 100 million
+      # characters. vstest.console (18.7 to 18.13) holds the list of a cancelled run until the run's time limit is over,
+      # because it never disposes of the timer for that limit: nine cancelled runs of 6,000 tests took one from 0.3 to
+      # 1.9 GB, and left it at 0.35 GB without a limit. In the generator leg the two consoles reach 7.3 and 4.4 GB; 0.5 of
+      # 16 GB were left, and a leg with more tests lost its machine (2026-12-30). Nothing reads those lists again, so
+      # they can lie on the disk. No setting of the GC lowered the peak (GCHighMemPercent, GCConserveMemory).
+      - name: Add swap space
+        run: |
+          sudo fallocate -l 16G /swapfile-mutation
+          sudo chmod 600 /swapfile-mutation
+          sudo mkswap /swapfile-mutation
+          sudo swapon /swapfile-mutation
+          swapon --show
+          free -m
       - name: Run Stryker (with a resource trace)
         env:
           CONFIG: ${{ matrix.config }}
           REROLL: ${{ matrix.reroll-bad-order }}
-          # Close the gaps in the heap (0 never, the default, to 9). The mutants with the longest lists of tests run last,
-          # each list is one text of 100 million characters, and what was freed of them stayed with the two
-          # vstest.console processes: 4-7 GB each, 0.7 of 16 GB left with 27,372 tests, and a leg with more lost its
-          # machine (2026-12-30). Measured with 29,000 rows in a toy project: 5.4 GB for the two without it, 3.1 GB
-          # with it, and 5.0 GB with DOTNET_GCHighMemPercent at 60 %, which changed nothing in a real leg either.
-          DOTNET_GCConserveMemory: '9'
         run: |
           ( set +e
             trap 'kill "$nap" 2>/dev/null; exit 0' TERM
             while :; do
               echo "--- resources $(date -u +%H:%M:%S)"
-              free -m | head -n 2
+              free -m
               df -h / /tmp | tail -n +2
               ps -eo rss,etime,args --sort=-rss | head -n 6 | cut -c1-150
               sleep 30 & nap=$!

@@ -90,22 +90,23 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
 
         /// <summary>
         ///     The two vstest.console processes behind a mutation leg grow from under 1 GB to 4-7 GB each in its last minutes, when the
-        ///     mutants with the longest lists of tests run: each list is one text of 100 million characters, and what is freed of it
-        ///     stays with the process as gaps. With 27,372 tests 0.7 of 16 GB were left, and on 2026-12-30 a leg with more lost its
-        ///     machine. So the GC closes the gaps there. To collect earlier (DOTNET_GCHighMemPercent) did not help.
+        ///     mutants with the longest lists of tests run. A console holds the list of a run that was cancelled until the run's own
+        ///     time limit is over, since the timer for that limit is never disposed of: nine such runs of 6,000 tests took it from 0.3 to
+        ///     1.9 GB, and stayed at 0.35 GB without a limit. With 27,372 tests 0.7 of 16 GB were left, and on 2026-12-30 a leg with
+        ///     more lost its machine. Nothing reads those lists again, so they can lie on the disk. No setting of the GC helped: it is no garbage.
         /// </summary>
         [Fact]
-        public void A_mutation_leg_gives_the_memory_back_that_it_has_freed()
+        public void A_mutation_leg_has_swap_space_before_it_starts()
         {
-            var steps = Workflows().SelectMany(w => w.Text.Split("\n      - ").Where(step => step.Contains("dotnet stryker ", StringComparison.Ordinal))).ToList();
+            var legs = Jobs().Where(j => j.Body.Contains("dotnet stryker ", StringComparison.Ordinal)).ToList();
 
-            Assert.NotEmpty(steps);
-            Assert.All(steps, step =>
+            Assert.NotEmpty(legs);
+            Assert.All(legs, leg =>
             {
-                // From 0, never, to 9, whenever a tenth of the heap is gaps.
-                var stated = Regex.Match(step, @"(?m)^          DOTNET_GCConserveMemory: '(?<level>\d+)'$", RegexOptions.ExplicitCapture);
-                Assert.True(stated.Success, "a step that runs Stryker does not state DOTNET_GCConserveMemory:\n" + step);
-                Assert.Equal("9", stated.Groups["level"].Value);
+                var added = Regex.Match(leg.Body, @"sudo fallocate -l (?<size>\d+)G (?<file>\S+)\n[\s\S]*?sudo mkswap \k<file>\n\s+sudo swapon \k<file>\n", RegexOptions.ExplicitCapture);
+                Assert.True(added.Success, leg.Name + " runs Stryker and adds no swap space.");
+                Assert.True(added.Index < leg.Body.IndexOf("dotnet stryker ", StringComparison.Ordinal), leg.Name + " adds its swap space after Stryker has started.");
+                Assert.True(int.Parse(added.Groups["size"].Value, CultureInfo.InvariantCulture) >= 16, leg.Name + " adds less swap space than the machine has memory.");
             });
         }
 
