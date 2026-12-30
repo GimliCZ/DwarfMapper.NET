@@ -10,6 +10,9 @@
 # changes that this repository touches (runner-images Ubuntu2604-Readme against Ubuntu2404-Readme, read
 # 2026-10-12): clang 16-18 -> 20-22 (the NativeAOT link), gcc 13 -> 15, OpenSSL 3.0 -> 3.5, Docker 28 -> 29,
 # Python 3.12 -> 3.14. The next move is again one commit with CiRunnerImagePinScanTests, which holds this rule.
+#
+# Since round 37 the two other systems name their image as well, the one their `-latest` stood for on 2026-12-25:
+# `windows-2025` (with Visual Studio 2026) and `macos-26` (arm64).
 name: CI
 on:
   push:
@@ -30,18 +33,30 @@ on:
   # deep-tier ceiling so that ALL legs run EVERY night with no rotation — record the measured total, do not
   # arbitrate it (Issues/round22/RESEARCH-97-PERCENT-GATES.md, "Maintainer rulings").
   #
-  # NOTE: GitHub runs `schedule` ONLY on the repository's DEFAULT BRANCH. The nightly tier therefore
-  # stays dormant until this lands on master — on a feature branch it can only be started by hand via
-  # workflow_dispatch. That is not a misconfiguration, but it does mean "it is in CI" and "it has actually
-  # run" are different claims until the merge happens.
+  # NOTE: GitHub runs `schedule` ONLY on the repository's DEFAULT BRANCH, so a change to the nightly tier is first
+  # tried by hand, with workflow_dispatch on its branch. It also starts late: from 2026-12-08 to 12-25 the 03:17 run
+  # began between 09:11 and 23:03 UTC.
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
 permissions:
   contents: read
+# A new push to a pull request ends the run of the one before it, whose answer nobody waits for any more; with the
+# `full-ci` label that was six mutation legs running to their end. Every other run is a group of its own: each commit
+# on master gets its verdict, and so does each dispatch.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # How long vstest waits for a test host to answer, in seconds. A run over the solution starts every project's host at
+  # once, and on 2026-12-02 one of them took longer than the default 90 on a Windows runner: no test had failed, and
+  # the run was aborted (run 46874137776).
+  VSTEST_CONNECTION_TIMEOUT: 300
 jobs:
   build-test:
     runs-on: ubuntu-26.04
+    # Measured on 34 runs up to 2026-12-25: 5.0 min, at most 6.9.
+    timeout-minutes: 25
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
       # behaviour; the recorded baseline is what a later round tightens to an allow-list (block mode).
@@ -609,8 +624,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement — never run on a hosted runner. Restore + build ~4 min; the Perf tests are
-    # seconds. 20 leaves room for a cold cache.
+    # Measured on 34 runs up to 2026-12-25: 2.5 min, at most 2.8.
     timeout-minutes: 20
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -629,7 +643,9 @@ jobs:
       # One test project at a time (-m:1). Otherwise the solution starts every project's test host at once, ten of them
       # discovering their tests on four CPUs while the one ratio test runs, and their start-up lands on a timed phase:
       # measured in this job's shape in round 34 (A3), a phase moved 1.7x that way with the dispatch path settled.
-      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build -m:1 --filter "Category=Perf" --blame-hang --blame-hang-timeout 5m --logger "trx" --results-directory PerfResults
+      # The detailed console prints what a test writes also where it passes: without the nights before it, nobody can say
+      # whether a red ratio is a jump or the last step of a drift.
+      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build -m:1 --filter "Category=Perf" --blame-hang --blame-hang-timeout 5m --logger "trx" --logger "console;verbosity=detailed" --results-directory PerfResults
       - name: Assert the Perf lane ran at least one test
         run: |
           set -euo pipefail
@@ -655,10 +671,8 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement on a hosted runner. Measured locally on 2026-10-27: the whole set in 10.5 min
-    # on 6 cores / 12 threads. The compilations run in parallel, so a 4-vCPU runner should take about three times
-    # that, plus ~4 min of restore and build. 90 leaves room for a cold cache and a slow runner; the first full-ci
-    # run pins it. The hang timeout sits below the job's, so a real hang still leaves a dump.
+    # Measured on 34 runs up to 2026-12-25: 13.1 min, at most 21.2. The hang timeout
+    # sits below the job's, so a real hang still leaves a dump.
     timeout-minutes: 90
     env:
       DWARF_FUZZ_FULL: '1'
@@ -702,8 +716,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement on a hosted runner: restore and build ~4 min, then two runtime suites five times
-    # over, which took 50 s together on 6 cores / 12 threads (2026-10-27). 30 leaves room for a cold cache.
+    # Measured on 34 runs up to 2026-12-25: 3.2 min, at most 3.8.
     timeout-minutes: 30
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -728,8 +741,10 @@ jobs:
           - rid: linux-x64
             runs-on: ubuntu-26.04
           - rid: win-x64
-            runs-on: windows-latest
+            runs-on: windows-2025
     runs-on: ${{ matrix.runs-on }}
+    # Measured on 34 runs up to 2026-12-25: 1.6 min, at most 2.0.
+    timeout-minutes: 15
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
       # behaviour; the recorded baseline is what a later round tightens to an allow-list (block mode).
@@ -791,6 +806,8 @@ jobs:
   # when the run never happened, and "skipped" is indistinguishable from "passed" in a green check.
   conformance-gate:
     runs-on: ubuntu-26.04
+    # Measured on 34 runs up to 2026-12-25: 0.8 min, at most 0.9.
+    timeout-minutes: 10
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
       # behaviour; the recorded baseline is what a later round tightens to an allow-list (block mode).
@@ -825,6 +842,8 @@ jobs:
   # 10-27, run 40477294097 among them), so its continue-on-error came off: a gate that cannot fail is decoration.
   roslyn-forward-compat:
     runs-on: ubuntu-26.04
+    # Measured on 34 runs up to 2026-12-25: 5.0 min, at most 7.0.
+    timeout-minutes: 25
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
       # behaviour; the recorded baseline is what a later round tightens to an allow-list (block mode).
@@ -949,6 +968,8 @@ jobs:
 
   codeql:
     runs-on: ubuntu-26.04
+    # Measured on 33 runs up to 2026-12-25: 5.8 min, at most 7.8.
+    timeout-minutes: 25
     permissions:
       security-events: write
     steps:
@@ -971,6 +992,8 @@ jobs:
 
   sbom:
     runs-on: ubuntu-26.04
+    # Measured on 34 runs up to 2026-12-25: 1.1 min, at most 1.5.
+    timeout-minutes: 10
     permissions:
       id-token: write
       attestations: write
@@ -988,7 +1011,11 @@ jobs:
         with:
           dotnet-version: '10.0.405'
       - run: dotnet tool install --global CycloneDX --version 6.2.0
-      - run: dotnet CycloneDX DwarfMapper.NET.sln -o ./sbom
+      # Made from the shipped project and named as the package, as in release.yml (ReleaseWorkflowScanTests holds the two
+      # together). Until round 37 it was made from the solution and listed the test runner and the benchmarked mappers.
+      - run: |
+          VERSION=$(dotnet msbuild src/DwarfMapper/DwarfMapper.csproj -getProperty:Version)
+          dotnet CycloneDX src/DwarfMapper/DwarfMapper.csproj --exclude-dev --set-name DwarfMapper --set-version "$VERSION" --set-type Library --set-nuget-purl -o ./sbom
       # SLSA build-provenance attestation for the generated SBOM artifact.
       - uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
         with:
@@ -1047,12 +1074,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement — this job has never run on a hosted runner (see the note at the top of
-    # this file about the nightly tier being dormant until master carries it). Local Windows 12-core at
-    # 81c4ace: one round of `git clean -xdf` + locked restore + pack of both packages = 22.0 s and 20.0 s
-    # (measured twice), so ~45 s for both rounds with a warm NuGet cache. A ~4-core hosted runner with a
-    # COLD package cache is the dominant cost: reckon ~2 min restore + ~2 min build/pack per round, ~9 min
-    # with SDK setup. Doubled -> 25. Replace this paragraph with the first real run's wall-clock.
+    # Measured on 33 runs up to 2026-12-25: 1.3 min, at most 1.6.
     timeout-minutes: 25
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -1203,7 +1225,7 @@ jobs:
           name: package-validation-log
           path: ${{ runner.temp }}/pack.log
 
-  # ── Cross-platform nightly legs: windows-latest and macos-latest (round-23 S5) ────────────────────────
+  # ── Cross-platform nightly legs: Windows and macOS (round-23 S5) ───────────────────────────────────────
   # Every ordinary leg of this workflow runs on ubuntu, and the only cross-OS coverage the repo has is
   # aot-trim-gate's linux-x64/win-x64 publish matrix — which proves the AOT sample compiles and runs, not
   # that the SUITE passes. Correctness is de-facto dual-platform (the maintainer develops on Windows, CI
@@ -1230,7 +1252,7 @@ jobs:
       # questions, and cancelling one because the other failed throws away half the answer.
       fail-fast: false
       matrix:
-        os: [ windows-latest, macos-latest ]
+        os: [ windows-2025, macos-26 ]
     runs-on: ${{ matrix.os }}
     # Nightly cron and manual dispatch only — never on push or pull_request.
     # RELEASE-GATE OPT-IN. These are the expensive tier and stay OFF by default on a pull request -- the
@@ -1245,14 +1267,8 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement — neither runner has ever run this. The local basis, measured 2026-08-22
-    # on Windows (12 cores) at 81c4ace: whole-solution Release build 13 s warm, suite 56 s for 6,987 tests
-    # with Category!=SurfaceMatrix (the matrix adds ~25 s, so ~81 s for the unfiltered run this leg does).
-    # A ~4-core hosted runner is ~3x on the build/test parts and pays a cold NuGet restore on top:
-    # reckon ~1 min SDK setup + ~2 min restore + ~3 min build + ~4 min test ≈ 10 min, which is also the
-    # plan's own budget figure. Doubled -> 20. Round 34 (E14) made every run the full population: on four
-    # CPUs in the sdk:10.0.101 container the suite went 57 s -> 2:01, about double, so reckon ~8 min of test and
-    # ~14 min in all. Doubled -> 30. Replace with the first real per-OS wall-clocks.
+    # Measured up to 2026-12-25: Windows 5.8 min, at most 7.7, on 34 runs; macOS 6.5 min, at most 8.7, on 27. Seven more
+    # got no macOS machine at all: rerun-unassigned.yml starts such a run again.
     timeout-minutes: 30
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -1268,7 +1284,7 @@ jobs:
           dotnet-version: '10.0.405'
       # The ISSUE-038 drift assertion, per-runner. build-test proves the pin holds on ubuntu and says
       # nothing about the other two images, which is precisely the gap this job exists to close.
-      # `shell: bash` is mandatory here: on windows-latest the default shell is pwsh and this is sh.
+      # `shell: bash` is mandatory here: on Windows the default shell is pwsh and this is sh.
       - name: Verify the installed SDK matches global.json
         shell: bash
         run: |
@@ -1330,11 +1346,8 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement. Same local basis as the cross-platform leg (build 13 s, suite ~81 s
-    # unfiltered on a 12-core Windows box at 81c4ace) plus a preview-SDK download and a fully cold,
-    # UNPINNED restore. The plan budgets ~5 min; reckon ~12 min on a hosted runner and take 20 so the leg
-    # cannot die of its own download. Round 34 (E14) doubled the suite (57 s -> 2:01 on four CPUs, every run the
-    # full population), so ~16 min; take 30. Replace with the first real wall-clock.
+    # Measured on 33 runs up to 2026-12-25: 5.3 min, at most 6.9. It downloads a preview SDK and
+    # restores without locks, so a slow download is part of it.
     timeout-minutes: 30
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -1564,6 +1577,11 @@ jobs:
   # measurements, and "the alert leg could not find its subject" must not read as "no regression".
   # conformance-gate.sh fails on absence for exactly this reason.
   #
+  # It swallowed one from the first run to 2026-12-24. The action takes the commit from the event, and neither a nightly
+  # nor a dispatched run has one there; it then asks the API, for which it needs a token, and this job gave it none. So
+  # it stopped before comparing anything, every night, on a green job. It has the job's token now, which can only read,
+  # and the step AFTER it fails the job unless the history holds this commit: an alert leaves it there, an error does not.
+  #
   # STORAGE: `external-data-json-path` + actions/cache, the action's own documented tokenless mode. NOT
   # `auto-push` to gh-pages — an automated push is the one thing this repository does not do. The cache
   # key rotates per run with a prefix restore-key, because a fixed key is never re-saved by actions/cache
@@ -1574,8 +1592,8 @@ jobs:
   # THIRD-PARTY ACTION, maintenance status recorded per the pinning rule: benchmark-action/github-action-
   # benchmark, tag v1.22.1 = 52576c92bccf6ac60c8223ec7eb2565637cae9ba, dated 2026-05-06 — the newest tag
   # at the time of writing, ~3.5 months old, actively released. It is the only third-party action in this
-  # workflow that is not from actions/ or github/, and it runs with `permissions: contents: read` and no
-  # token, so its blast radius is the runner and the cache.
+  # workflow that is not from actions/ or github/, and it runs with `permissions: contents: read`, so its blast
+  # radius is the runner and the cache: the token it is given reads what everybody can read here.
   #
   # It consumes deep-test's EXISTING `bench-smoke-results` artifact rather than re-running the suite: the
   # smoke already costs ~6:40 nightly and running it twice to alert on it would be absurd. `needs:
@@ -1599,8 +1617,9 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    # ESTIMATE, not a measurement — never run. An artifact download of a few hundred KB plus a node action
-    # is ~1-2 min; 10 leaves room for a slow download without letting the leg idle.
+    permissions:
+      contents: read
+    # Measured on 33 runs up to 2026-12-25: 0.2 min, at most 0.3.
     timeout-minutes: 10
     steps:
       # Round 31 T20: first step of every job. AUDIT mode records each job's network egress and changes no
@@ -1672,11 +1691,22 @@ jobs:
           # catch a 10% regression here would alert on scheduler noise every other night.
           alert-threshold: '150%'
           fail-on-alert: true
-          # No github-token anywhere in this job: both of these need one, and both would write to the
-          # repository. The job summary carries the comparison table instead.
+          # For reading this run's commit, which the event of a nightly or a dispatch does not carry; without `ref` the
+          # action would take the head of the branch, and that may have moved since the run began.
+          github-token: ${{ github.token }}
+          ref: ${{ github.sha }}
+          # Both of these would write to the repository. The job summary carries the comparison table instead.
           comment-always: false
           comment-on-alert: false
           summary-always: true
+      - name: The comparison did run - the history holds this commit
+        shell: pwsh
+        env:
+          # What the action files a night under: a pull request's own head, not the merge the run is on.
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          . ./scripts/gate-checks.ps1
+          Assert-BenchHistoryHolds -Path bench-history/benchmark-data.json -Commit $env:COMMIT
       # The history file is the baseline every future night compares against, and the cache can evict it.
       # Keeping a copy per run makes a lost baseline diagnosable instead of merely puzzling.
       - if: always()

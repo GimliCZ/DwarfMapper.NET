@@ -72,7 +72,7 @@ Every other call - a map from another assembly, a call inside a generic method w
 runs through the registry at run time, as it always did.
 
 - Nothing to configure: the package enables interceptors for its own `DwarfMapper.Generated` namespace, and only
-  that one, through `build/DwarfMapper.props`. A project that references `src/DwarfMapper` by *project* reference
+  that one, through `build/DwarfMapper.targets`. A project that references `src/DwarfMapper` by *project* reference
   imports that file or states `InterceptorsNamespaces` itself; see
   [building from source](common-changes.md#change-1--reference-the-packages-target-net10).
 - `IDwarfMapper` calls are never bound. An injected `IDwarfMapper` may be your own decorator or a test double, and

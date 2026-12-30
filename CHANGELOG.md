@@ -542,6 +542,10 @@ section must stay under 125,000 characters.
   a map into the interface was refused for it (`DWARF007`), and one out of it had to read it (`DWARF039`).
 - **A `[MapConstructor]` factory is checked against the overload C# calls**, in the same way. Where that one gives something
   else, the generated file did not compile; it is `DWARF059` now.
+- **A project that lists interceptor namespaces of its own keeps the package's.** A plain
+  `<InterceptorsNamespaces>My.Own</InterceptorsNamespaces>` in the project file replaced the entry `Dwarf.Map` needs, and every
+  call bound at compile time stopped the build with `CS9137`. The package adds its entry after the project's own text now,
+  in `build/DwarfMapper.targets`; a project that builds DwarfMapper from source imports that file beside the `.props`.
 - **A settable member is mapped behind a `[MapConstructor]` factory whatever a field is called.** For a class with a
   `private readonly` field or a constant `items` and a property `Items`, the source's `Items` was left out, with nothing
   reported: a field that only the constructor can set was taken for the property of that name in another case.

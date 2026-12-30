@@ -67,7 +67,7 @@ try {
                 # nothing — the exact vacuity these tests exist to prevent, in the harness meant to prevent it.
                 # Category=Perf stays out, as from every test run CI reaches (PerfCategoryIsolationScanTests):
                 # a timing ratio measured under a restricted instruction set measures the restriction.
-                $out = & dotnet test $p -c Release --no-build --nologo --filter "Category!=Perf" 2>&1
+                $out = & dotnet test $p -c Release --no-build --nologo --filter "Category!=Perf" --blame-hang --blame-hang-timeout 5m 2>&1
                 $code = $LASTEXITCODE
                 # ASCII-only pattern on purpose: the summary line is localised (Czech on this host) and
                 # matching its accented words depends on the console encoding surviving the capture, which

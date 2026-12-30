@@ -1189,3 +1189,44 @@ function Assert-ZizmorReportClean {
         throw "zizmor: $($open.Count) open finding(s). Fix each one, or suppress it in the workflow's text with '# zizmor: ignore[<rule>]' and the reason beside it."
     }
 }
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# Is a finished run to be started again? "rerun: ..." only where everything in it that is not green is a
+# job GitHub found no machine for: it gives such a job up after about a quarter of an hour and records it as
+# cancelled, without a runner and without a step. Anything else that is not green leaves the run as it is,
+# whatever stands beside it, because somebody has to read it. $Jobs are the jobs of one attempt as the API
+# gives them; the caller asks only about runs that ended in a failure, which one a person cancelled does not.
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+function Get-RerunVerdict {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [object[]] $Jobs, [Parameter(Mandatory)] [int] $Attempt, [int] $MaxAttempts = 4)
+
+    if ($Jobs.Count -eq 0) { return 'leave: the run has no jobs to judge' }
+    $open = @($Jobs | Where-Object { $_.conclusion -notin 'success', 'skipped' })
+    if ($open.Count -eq 0) { return 'leave: every job is green' }
+    foreach ($job in $open) {
+        $begun = @($job.steps | Where-Object { $null -ne $_ }).Count -gt 0 -or -not [string]::IsNullOrEmpty($job.runner_name)
+        if ($begun -or $job.conclusion -ne 'cancelled') { return "leave: $($job.name) ended with $($job.conclusion)" }
+    }
+    if ($Attempt -ge $MaxAttempts) { return "leave: attempt $Attempt was the last one" }
+    "rerun: no machine was found for $(@($open | ForEach-Object { $_.name }) -join ', ')"
+}
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# The benchmark history after the step that compares: the newest night in it has to be this commit's. The
+# comparing action writes the history before it raises an alert, so an alert leaves it in order and an action
+# that stopped does not. That step may fail without failing its job; this is what makes the difference.
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────
+function Assert-BenchHistoryHolds {
+    param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $Commit)
+
+    $didNotRun = 'Read the step before this one: it may fail, so nothing else says that the comparison did not run.'
+    if (-not (Test-Path -LiteralPath $Path)) { throw "no history was written. $didNotRun" }
+    $entries = (Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json).entries
+    $nights = @($entries.PSObject.Properties | ForEach-Object { $_.Value } | ForEach-Object { $_.commit.id })
+    if ($nights.Count -eq 0) { throw "the history has no night in it. $didNotRun" }
+    if ($nights[-1] -ne $Commit) { throw "the newest night in the history is $($nights[-1]), not $Commit. $didNotRun" }
+    $before = @($nights | Where-Object { $_ -ne $Commit })
+    $count = "the history holds $($nights.Count) night$(if ($nights.Count -ne 1) { 's' })"
+    if ($before.Count -eq 0) { return "$count; $Commit is the first, so there was nothing to compare it with" }
+    "$count; $Commit was compared with $($before[-1])"
+}
