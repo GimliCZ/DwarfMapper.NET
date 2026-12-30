@@ -169,5 +169,33 @@ namespace DwarfMapper.Generator.Tests
                                           }
                                           """);
         }
+
+        /// <summary>
+        ///     The object behind a member is written inside the same expression, by code of its own: all its members in an
+        ///     initializer, or those its constructor does not take.
+        /// </summary>
+        [Fact]
+        public void The_objects_of_a_projection_escape_them_too()
+        {
+            var generated = GeneratorAssert.CompilesClean("""
+                                                          using System.Linq;
+                                                          using DwarfMapper;
+                                                          namespace Demo;
+                                                          public class Part { public string @class { get; set; } = ""; public int Id { get; set; } }
+                                                          public class PartDto { public string @class { get; set; } = ""; }
+                                                          public record KeyedDto(int Id) { public string @class { get; set; } = ""; }
+                                                          public class S { public Part A { get; set; } = new(); public Part B { get; set; } = new(); }
+                                                          public class D { public PartDto A { get; set; } = new(); public KeyedDto B { get; set; } = new(0); }
+
+                                                          [DwarfMapper]
+                                                          public partial class M
+                                                          {
+                                                              public partial IQueryable<D> Project(IQueryable<S> source);
+                                                          }
+                                                          """);
+
+            Assert.Contains("@class = __s.A.@class", generated, StringComparison.Ordinal);
+            Assert.Contains("@class = __s.B.@class", generated, StringComparison.Ordinal);
+        }
     }
 }

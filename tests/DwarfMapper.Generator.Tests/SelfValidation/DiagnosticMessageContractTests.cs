@@ -42,7 +42,6 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             ("DWARF014", "signature", "a Use= that does not resolve is almost always a signature mismatch"),
             ("DWARF072", "[MapProperty]", "explicit-only refuses a member; the reader needs the way to allow it"),
             ("DWARF078", "CS8795", "its entire job is connecting the cascade to its cause"),
-            ("DWARF079", "[MapValue", "the required+ignore remedy three separate migrations each reinvented"),
             ("DWARF080", "[MapProperty]", "prefer constructor-parameter binding to a factory — the generalisable fix"),
             ("DWARF082", "public", "the shape requirement is the fix"),
             ("DWARF083", "display", "the whole point is that the annotation was probably meant for display"),
@@ -52,7 +51,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // text is composed at report time, so there is no format string here to pin and a row asserting
             // "{0}" would pass vacuously forever. Their rendered messages ARE asserted, by the EXPECT-MESSAGE
             // lines of tests/DwarfMapper.NegativeCases/Cases/DWARF084_*.cs and DWARF085_*.cs, which is the
-            // stronger check: it reads what the consumer actually sees. Same reasoning for DWARF073/074.
+            // stronger check: it reads what the consumer actually sees. Same reasoning for DWARF073/074, and for DWARF079,
+            // whose ways out differ between a `required` member and one that a constructor parameter sets: the two
+            // DWARF079_*.cs cases pin each, [MapValue] for the first among them.
         ];
 
         private static DiagnosticDescriptor Descriptor(string id)

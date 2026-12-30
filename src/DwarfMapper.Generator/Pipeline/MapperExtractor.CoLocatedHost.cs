@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 
@@ -9,6 +11,87 @@ namespace DwarfMapper.Generator.Pipeline
 {
     internal static partial class MapperExtractor
     {
+        /// <summary>
+        ///     How generated code calls a method of the type that declares the maps, whatever the method is to them: a
+        ///     converter, a guard, a value, a factory, a hook or a provided map.
+        /// </summary>
+        /// <remarks>
+        ///     A mapper calls its own methods by name. The mapper of a type that hosts its maps is another class, which has no
+        ///     such method, and a <c>Map</c> of its own for every pair: it calls them through the type. One it cannot call that
+        ///     way is refused and never passed over, for the value would then be converted by another rule while the author
+        ///     takes it for converted by theirs (round 37, M-18).
+        /// </remarks>
+        /// <param name="Declaring">The type that declares the maps.</param>
+        /// <param name="HostMapper">The name of the mapper generated beside it, or <see langword="null" /> when it is one itself.</param>
+        /// <param name="Compilation">The compilation both are in.</param>
+        private sealed record OwnMethods(INamedTypeSymbol Declaring, string? HostMapper, Compilation Compilation)
+        {
+            /// <summary>The type to call the methods through, or <see langword="null" /> for a mapper's own.</summary>
+            public string? Through => HostMapper is null ? null : TypeNames.Identity(Declaring);
+
+            /// <summary>Whether no other file can name the type, the generated one included.</summary>
+            private bool IsInFileLocalType
+            {
+                get
+                {
+                    for (var type = Declaring; type is not null; type = type.ContainingType)
+                        if (type.IsFileLocal)
+                        {
+                            return true;
+                        }
+
+                    return false;
+                }
+            }
+
+            /// <summary>
+            ///     Whether <paramref name="method" /> declares a map. A type that hosts its maps declares them with
+            ///     <c>[GenerateMap]</c>, and a partial method of it is nothing its mapper could implement.
+            /// </summary>
+            public bool IsMap(IMethodSymbol method)
+            {
+                return HostMapper is null && method.MethodKind == MethodKind.Ordinary && !IsWrittenByHand(method);
+            }
+
+            /// <summary>Whether generated code can call <paramref name="method" />, which is reported once when it cannot.</summary>
+            public bool CanCall(IMethodSymbol method, List<DiagnosticInfo> diagnostics)
+            {
+                if (HostMapper is null || (method.IsStatic && Compilation.IsSymbolAccessibleWithin(method, Compilation.Assembly) && !IsInFileLocalType))
+                {
+                    return true;
+                }
+
+                var refusal = new DiagnosticInfo(DiagnosticDescriptors.HostMethodOutOfReach,
+                    LocationInfo.FromFirst(method.Locations),
+                    $"'{Declaring.Name}' hosts its maps, and the mapper generated for it, '{HostMapper}', is another class: it cannot call '{method.Name}', " +
+                    $"which is {(method.IsStatic ? "not accessible to it" : "an instance method")}. Make the method static and at least internal, move it to another " +
+                    "type if it is not meant for the map, or declare the map on a [DwarfMapper] class, which can call every method of its own");
+                if (!diagnostics.Contains(refusal))
+                {
+                    diagnostics.Add(refusal);
+                }
+
+                return false;
+            }
+
+            /// <summary>The text that calls <paramref name="method" />, up to its arguments.</summary>
+            public string Call(IMethodSymbol method, List<DiagnosticInfo> diagnostics)
+            {
+                return CanCall(method, diagnostics) && Through is { } type ? type + "." + Identifiers.Escape(method.Name) : method.Name;
+            }
+
+            /// <summary>
+            ///     The same, for the method found by <paramref name="name" /> and what it takes: one
+            ///     <paramref name="parameter" />, or nothing when that is <see langword="null" />.
+            /// </summary>
+            public string Call(string name, ITypeSymbol? parameter, List<DiagnosticInfo> diagnostics)
+            {
+                return Call(Declaring.GetMembers(name).OfType<IMethodSymbol>().First(m => parameter is null
+                    ? m.Parameters.Length == 0
+                    : m.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, parameter)), diagnostics);
+            }
+        }
+
         /// <summary>No host directives at all — every shape that is not a co-located host.</summary>
         private static readonly Dictionary<int, HostPairDirectives> EmptyHostDirectives = new();
 

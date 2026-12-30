@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Text;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 
@@ -25,7 +26,6 @@ namespace DwarfMapper.Generator.Pipeline
     /// </summary>
     internal static class AmbientValidator
     {
-        private static readonly SymbolDisplayFormat Fq = SymbolDisplayFormat.FullyQualifiedFormat;
 
         /// <summary>
         ///     Ordinal ordering for (source, destination) pairs — the default tuple comparer routes to
@@ -175,7 +175,7 @@ namespace DwarfMapper.Generator.Pipeline
                 return null;
             }
 
-            return (source.ToDisplayString(Fq), destination.ToDisplayString(Fq));
+            return (TypeNames.Identity(source), TypeNames.Identity(destination));
         }
 
         /// <summary>

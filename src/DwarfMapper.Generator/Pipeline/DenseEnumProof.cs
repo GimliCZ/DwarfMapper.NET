@@ -207,8 +207,13 @@ namespace DwarfMapper.Generator.Pipeline
             DensePlan plan,
             int offset)
         {
-            var srcFq = Fq(srcType);
-            var tgtFq = Fq(tgtType);
+            // Both printed WITH their inner annotations: they type the helper's signature, and they key its name. The
+            // plain format drops every inner `?`, so a `Dictionary<E, string?>` source met a `Dictionary<E, string>`
+            // parameter (CS8620), a `Buf3<string?>` destination got a `Buf3<string>` back (CS8619), and a plain and a
+            // nullable pair shared one helper typed for whichever came first (round 37, C-11, as C-01 for the
+            // collection helpers). A type with no inner annotation prints as it did, so its helper keeps its name.
+            var srcFq = TypeNames.Emitted(srcType);
+            var tgtFq = TypeNames.Emitted(tgtType);
 
             // The offset is part of the KEY, not merely of the body: two methods in one mapper may map the same
             // pair at two offsets, and a helper reused across them would silently give one of them the other's
@@ -340,12 +345,12 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
                 // Built from the CONTAINING TYPE plus the escaped member name, not from the field's own
-                // FullyQualifiedFormat: that format omits the containing type for a field and yields a bare
+                // fully qualified display: that format omits the containing type for a field and yields a bare
                 // `Web`, which is CS0103 inside a file the consumer cannot edit (measured, not assumed — it
                 // was the first build error this change produced). Identifiers.Escape restores the `@` that
                 // ISymbol.Name strips, because this string is EMITTED. The refusal messages above deliberately
                 // use ToDisplayString for the opposite reason: they are read by a human.
-                byValue[value] = Fq(field.ContainingType) + "." + Identifiers.Escape(field.Name);
+                byValue[value] = TypeNames.Identity(field.ContainingType) + "." + Identifiers.Escape(field.Name);
             }
 
             foreach (var pair in byValue)
@@ -493,11 +498,6 @@ namespace DwarfMapper.Generator.Pipeline
             yield return t;
             foreach (var i in t.AllInterfaces)
                 yield return i;
-        }
-
-        private static string Fq(ITypeSymbol t)
-        {
-            return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         }
     }
 }

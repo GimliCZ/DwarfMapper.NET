@@ -50,7 +50,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static HashSet<string> CollectFactoryExcludedMembers(INamedTypeSymbol target)
         {
-            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var result = new HashSet<string>(StringComparer.Ordinal);
             for (ITypeSymbol? t = target; t is not null && t.SpecialType != SpecialType.System_Object; t = t.BaseType)
                 foreach (var m in t.GetMembers())
                     if (m is IPropertySymbol p && !p.IsIndexer)

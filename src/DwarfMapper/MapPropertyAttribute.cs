@@ -62,16 +62,16 @@ namespace DwarfMapper
         /// <summary>
         ///     Optional name of a conversion method declared in the mapper class used to
         ///     transform the source value into the destination type. The method must take
-        ///     the source member type and return the destination member type.
+        ///     the source member type and return the destination member type. It is then for
+        ///     the members that name it: no other member is converted by it.
         /// </summary>
         public string? Use { get; set; }
 
         /// <summary>
         ///     Optional constant value coalesced onto the source — emitted verbatim as <c>source ?? value</c>
-        ///     (so it takes effect when the source member is null; on a non-nullable source the <c>??</c> is simply
-        ///     a harmless no-op; on a non-nullable <b>value-type</b> source such as <c>int</c>, <c>??</c> is a C# compile
-        ///     error (CS0019) — use it only on a nullable source). The value must be assignable to the destination type (else
-        ///     <c>DWARF049</c>).
+        ///     (so it takes effect when the source member is null; on a reference declared not to be null the <c>??</c> is
+        ///     simply a harmless no-op, and a <b>value-type</b> source such as <c>int</c>, which is never null, is
+        ///     <c>DWARF049</c>). The value must be assignable to the destination type (else <c>DWARF049</c>).
         ///     Direct-assignable members only — not combinable with a <see cref="Use" /> converter.
         /// </summary>
         public object? NullSubstitute { get; set; }
@@ -79,7 +79,9 @@ namespace DwarfMapper
         /// <summary>
         ///     Optional name of a <c>bool</c>-returning predicate method on the mapper that takes the source; the
         ///     assignment is emitted only when it returns true (<c>if (Predicate(src)) target.Member = …;</c>),
-        ///     otherwise the destination keeps its default. An invalid predicate is <c>DWARF050</c>.
+        ///     otherwise the destination keeps its default. An invalid predicate is <c>DWARF050</c>, and so is a guard on a
+        ///     member that is set while the object is built (by a constructor's parameter, or because it is <c>init</c>-only
+        ///     or <c>required</c>): there is no assignment to leave out.
         /// </summary>
         public string? When { get; set; }
 

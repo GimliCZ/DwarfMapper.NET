@@ -215,10 +215,12 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("When = nameof(Ok)", "private static bool Ok(S s) => true;")]
         [InlineData("NullSubstitute = \"x\"", "")]
-        public void When_or_NullSubstitute_on_unflatten_target_reports_DWARF045(string extra, string helper)
+        [InlineData("StringFormat = \"D3\"", "")]
+        public void A_modifier_the_unflatten_path_does_not_read_reports_DWARF045(string extra, string helper)
         {
-            // An invalid COMBINATION: When/NullSubstitute on a dotted (unflatten) target must be caught loudly,
-            // not silently ignored (the unflatten path doesn't read those extras).
+            // An invalid COMBINATION: these on a dotted (unflatten) target must be caught loudly, not silently ignored
+            // (the unflatten path doesn't read those extras). StringFormat was, until round 37: the leaf got whatever
+            // conversion its two types have.
             var src = $$"""
                         using DwarfMapper;
                         namespace Demo;
@@ -244,9 +246,30 @@ namespace DwarfMapper.Generator.Tests
         }
 
         [Fact]
+        public void An_accepted_default_on_an_unflatten_target_without_a_guard_is_reported()
+        {
+            const string src = """
+                               using DwarfMapper;
+                               namespace Demo;
+                               public class Addr { public string City { get; set; } = ""; }
+                               public class S { public string City { get; set; } = ""; }
+                               public class D { public Addr Address { get; set; } = new(); }
+                               [DwarfMapper] public partial class M
+                               {
+                                   [MapProperty(nameof(S.City), "Address.City", KeepDefault = true)]
+                                   public partial D Map(S s);
+                               }
+                               """;
+            GeneratorAssert.EmitsCompilableCode(src);
+            var d = Assert.Single(GeneratorTestHarness.Run(src).Diagnostics, x => x.Id == "DWARF116");
+            Assert.Contains("'Address.City'", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Contains("no When guard", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void When_on_an_unflatten_target_is_refused_before_the_path_is_resolved()
         {
-            // The When/NullSubstitute check sits ABOVE ResolveUnflattenTarget and `continue`s past it, so a
+            // The check for modifiers sits ABOVE ResolveUnflattenTarget and `continue`s past it, so a
             // target that is BOTH modifier-bearing and unresolvable ('Nope' is not a member of D) is refused
             // exactly once, for the modifier. Without that `continue` the same directive would be refused a
             // second time, for the intermediate — two DWARF045s about one attribute, the second of which the

@@ -258,8 +258,8 @@ if (cdShallowDto.V != 1 || cdShallowDto.Kids is not { Count: 1 } || cdShallowDto
 
 // ── Preserve mode: 2-node cycle — topology reconstruction (Plan 19 Part C2) ───
 // The generator emits register-before-populate code so every source node is mapped
-// exactly once and back-edges are relinked using a ReferenceEqualityComparer-keyed
-// identity map.  ReferenceEqualityComparer and Dictionary are AOT-safe.
+// exactly once and back-edges are relinked using an identity map keyed by the source
+// reference and the target type.  The key struct and Dictionary are AOT-safe.
 var cycleMapper = new AotCycleMapper();
 
 var cA = new CycleNode
@@ -1028,7 +1028,7 @@ namespace DwarfMapper.AotSample
     }
 
 // ── Preserve mode: 2-node cycle (Plan 19 Part C2) ────────────────────────────
-// ReferenceEqualityComparer + Dictionary<object,object> are reflection-free and AOT-safe.
+// The identity map (a Dictionary over a key struct) is reflection-free and AOT-safe.
     public class CycleNode
     {
         public int V { get; set; }

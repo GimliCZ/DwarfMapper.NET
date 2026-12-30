@@ -558,7 +558,7 @@ namespace DwarfMapper.Generator.Tests
             ];
 
             // The block-copy and SIMD-widen fast paths — round 33. Their synthesized helpers took the source collection
-            // as a NON-nullable parameter, where every other collection helper takes FqNullableParam's nullable one and
+            // as a NON-nullable parameter, where every other collection helper takes the nullable one and
             // null-guards inside; the call site passes the member as it is, so a NULLABLE-annotated source member
             // (`int[]?`) produced CS8604 in the consumer's .g.cs. Every fast path and every reference storage it reads,
             // through a nullable member, plus a non-nullable member of a fast-path pair (one helper serves both) and an

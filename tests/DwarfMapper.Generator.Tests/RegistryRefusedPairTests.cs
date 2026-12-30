@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Xunit;
+
+// Round 37. The [MapTo] registry builds a nested pair once and hands its helper to every member that needs it, but it
+// did not remember a pair it could NOT build. The next member that needed it built it again and reported it again: the
+// same words at the same place, once per member, for one thing to fix.
+namespace DwarfMapper.Generator.Tests
+{
+    public class RegistryRefusedPairTests
+    {
+        private const string Leaf = "public class Leaf { public int A { get; set; } public int Sum { get; set; } }\n";
+
+        [Theory]
+        [InlineData("public class LeafDto { public int A { get; set; } public int Missing { get; set; } }", "DWARFR02")]
+        [InlineData("public class LeafDto { public int A { get; set; } public int Sum => A; }", "DWARFR18")]
+        [InlineData("public record LeafDto(int A);", "DWARFR09")]
+        public void A_nested_pair_that_cannot_be_built_is_reported_once(string destination, string id)
+        {
+            AssertReported(id, Leaf + destination + "\n" +
+                               "[MapTo(typeof(Dst))] public class Src { public Leaf First { get; set; } = new(); public Leaf Second { get; set; } = new(); " +
+                               "public System.Collections.Generic.List<Leaf> Many { get; set; } = new(); }\n" +
+                               "public class Dst { public LeafDto First { get; set; } = null!; public LeafDto Second { get; set; } = null!; " +
+                               "public System.Collections.Generic.List<LeafDto> Many { get; set; } = new(); }\n");
+        }
+
+        [Fact]
+        public void A_pair_that_leads_back_to_itself_through_two_members_is_reported_once()
+        {
+            AssertReported("DWARFR06", """
+                                       public class Node { public Node? Next { get; set; } public Node? Previous { get; set; } }
+                                       public class NodeDto { public NodeDto? Next { get; set; } public NodeDto? Previous { get; set; } }
+                                       [MapTo(typeof(Dst))] public class Src { public Node Head { get; set; } = new(); }
+                                       public class Dst { public NodeDto Head { get; set; } = new(); }
+
+                                       """);
+        }
+
+        /// <summary>A pair refused before says nothing about the member after it, which is refused for itself.</summary>
+        [Fact]
+        public void A_member_with_no_conversion_after_a_refused_pair_is_still_reported()
+        {
+            AssertReported("DWARFR02 DWARFR05", Leaf + """
+                                                       public class LeafDto { public int A { get; set; } public int Missing { get; set; } }
+                                                       [MapTo(typeof(Dst))] public class Src { public Leaf First { get; set; } = new(); public Leaf Second { get; set; } = new(); public System.Guid Id { get; set; } }
+                                                       public class Dst { public LeafDto First { get; set; } = null!; public LeafDto Second { get; set; } = null!; public System.DateTime Id { get; set; } }
+
+                                                       """);
+        }
+
+        private static void AssertReported(string ids, string types)
+        {
+            var (diagnostics, _) = GeneratorTestHarness.RunMapToWithSource("#nullable enable\nusing DwarfMapper;\nnamespace Demo;\n" + types,
+                NullableContextOptions.Enable);
+            Assert.True(ids == string.Join(" ", diagnostics.Select(d => d.Id).OrderBy(x => x, StringComparer.Ordinal)),
+                "Expected " + ids + ", got:\n  " + string.Join("\n  ", diagnostics));
+        }
+    }
+}

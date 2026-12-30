@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: MapperExtractor.MemberTypeOf — dropped-member cap at three names and a public FIELD target match
+// Covers: MapperExtractor.TypesOf — dropped-member cap at three names and a public FIELD target match
 using System;
 using System.Globalization;
 using Xunit;
@@ -8,7 +8,7 @@ using Xunit;
 // Coverage suite for MapperExtractor.RestatesBase.cs's DWARF085 report, on two shapes no fixture reached:
 //   - Join's cap: more than three members named in one list print the first three and "(and N more)", so a pair that
 //     drops a whole block of base members still gets a readable message;
-//   - MemberTypeOf on FIELD targets: the "same member type on both targets" guard must find a public field exactly
+//   - TypesOf on FIELD targets: the "same member type on both targets" guard must find a public field exactly
 //     as it finds a property. Otherwise every drift on a field-shaped DTO would be skipped as a "redeclared" member.
 namespace DwarfMapper.Generator.Tests.Coverage
 {

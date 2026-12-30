@@ -546,6 +546,7 @@ namespace DwarfMapper.Generator.Tests
             // And the opening literal — the one that says WHICH member and WHICH directive — is a separate
             // string the modifier assertion does not reach; the mutation leg blanked it without a failure.
             Assert.Contains("[MapShare] member 'Items' also carries a [MapProperty]", message, StringComparison.Ordinal);
+            Assert.EndsWith("; a share assigns the source reference and nothing else, so the two cannot both apply — remove one of them", message, StringComparison.Ordinal);
         }
 
         /// <summary>

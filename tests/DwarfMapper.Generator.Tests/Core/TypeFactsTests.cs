@@ -87,5 +87,39 @@ namespace DwarfMapper.Generator.Tests.Core
             // were emitted.
             Assert.False(TypeFacts.CanBeNull(TypeParameter("TStruct")));
         }
+
+        private const string Views = """
+                                     #nullable enable
+                                     using System.Collections.Generic;
+                                     namespace Demo;
+                                     public interface IShape<T> { }
+                                     public class Base<T> : IShape<T> { }
+                                     public class Box<T> : Base<T> { }
+                                     public class Pairs : IShape<string?>, IShape<int> { }
+                                     """;
+
+        [Theory]
+        [InlineData("Box<string?>", "Box<string>", "global::Demo.Box<string?>")]
+        [InlineData("Box<string?>", "Base<string>", "global::Demo.Base<string?>")]
+        [InlineData("Box<string?>", "IShape<string>", "global::Demo.IShape<string?>")]
+        [InlineData("Box<string>", "Base<string?>", "global::Demo.Base<string>")]
+        [InlineData("Pairs", "IShape<string>", "global::Demo.IShape<string?>")]
+        [InlineData("Pairs", "IShape<int>", "global::Demo.IShape<int>")]
+        [InlineData("string?[]", "string[]", "string?[]")]
+        [InlineData("Box<string?>?", "Box<string>", "global::Demo.Box<string?>?")]
+        [InlineData("Base<string>", "Box<string>", null)]
+        [InlineData("int", "long", null)]
+        [InlineData("int", "int?", null)]
+        public void A_type_is_seen_as_another_with_its_own_annotations(string type, string target, string? expected)
+        {
+            var probe = GeneratorTestHarness.BuildCompilation("TypeFactsViewsAsm",
+                                                Views + "\npublic class Probe { public " + type + " A = default!; public " + target + " B = default!; }")
+                                            .GetTypeByMetadataName("Demo.Probe") ?? throw new InvalidOperationException("Demo.Probe is not declared.");
+            var members = probe.GetMembers().OfType<IFieldSymbol>().ToDictionary(f => f.Name, f => f.Type);
+
+            var view = TypeFacts.ViewAs(members["A"], members["B"]);
+
+            Assert.Equal(expected, view is null ? null : TypeNames.Declared(view));
+        }
     }
 }

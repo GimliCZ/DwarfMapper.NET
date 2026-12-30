@@ -51,7 +51,7 @@ namespace DwarfMapper.Generator.Tests
         [Theory]
         [InlineData("public string Name { get; set; } = null!;")]
         [InlineData("public string Name { get; set; } = default!;")]
-        [InlineData("public required string Name { get; set; }")]
+        [InlineData("[System.Diagnostics.CodeAnalysis.SetsRequiredMembers] public B() { } public required string Name { get; set; }")]
         public void A_member_whose_default_is_still_null_is_reported(string member)
         {
             var d = Assert.Single(Run(Source(member)), x => x.Id == "DWARF066");
@@ -60,7 +60,8 @@ namespace DwarfMapper.Generator.Tests
 
         private static string Positional(string parameter)
         {
-            var types = "public record BaseB(" + parameter + ");\npublic record B : BaseB { public B() : base(\"\") { } }\n";
+            // A record STRUCT's members have a setter; a record class's are init-only, and a guard on one of those is refused.
+            var types = "public record struct B(" + parameter + ") { [DwarfMapperConstructor] public B() : this(\"\") { } }\n";
             return Source("").Replace("public class B {  }\n", types, StringComparison.Ordinal);
         }
 
@@ -73,6 +74,7 @@ namespace DwarfMapper.Generator.Tests
         {
             var source = Positional("string Name");
 
+            GeneratorAssert.EmitsCompilableCode(source);
             Assert.DoesNotContain(Run(source), x => x.Id == "DWARF066");
             var kept = Run(source.Replace("When = nameof(IsReady))", "When = nameof(IsReady), KeepDefault = true)", StringComparison.Ordinal));
             Assert.DoesNotContain(kept, x => x.Id == "DWARF066");

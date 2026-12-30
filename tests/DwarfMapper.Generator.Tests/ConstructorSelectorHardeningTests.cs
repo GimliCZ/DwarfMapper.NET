@@ -433,6 +433,16 @@ namespace DwarfMapper.Generator.Tests
         //    an unresolvable [MapProperty] source is DWARF012 long before selection in the real pipeline,
         //    so only a unit call can pin AllParametersHaveASource's own answer (T3 NoCoverage rows). ──
 
+        private static ConstructorDirectives Renames(string source, string target)
+        {
+            return new ConstructorDirectives(new Dictionary<string, ISymbol>(),
+                [(source, target, null, false)],
+                [],
+                new Dictionary<string, (bool HasNullSub, TypedConstant NullSub, string? When, string? NullSubLiteral, bool KeepDefault)>(),
+                null,
+                []);
+        }
+
         [Fact]
         public void Unresolvable_dotted_explicit_map_scores_the_ctor_unsatisfiable()
         {
@@ -446,7 +456,7 @@ namespace DwarfMapper.Generator.Tests
                 null,
                 out _,
                 sourceType: source,
-                explicitMaps: [("Legacy.Code", "code", null, false)]); // 'Legacy' is not a member of Src
+                directives: Renames("Legacy.Code", "code")); // 'Legacy' is not a member of Src
 
             Assert.NotNull(selected);
             Assert.Empty(diagnostics);
@@ -469,7 +479,7 @@ namespace DwarfMapper.Generator.Tests
                 null,
                 out _,
                 sourceType: source,
-                explicitMaps: [("Ghost", "code", null, false)]); // no member 'Ghost' on Src
+                directives: Renames("Ghost", "code")); // no member 'Ghost' on Src
 
             Assert.NotNull(selected);
             Assert.Empty(diagnostics);

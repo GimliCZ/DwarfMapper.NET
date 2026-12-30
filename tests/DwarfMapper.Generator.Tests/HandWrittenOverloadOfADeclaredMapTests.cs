@@ -120,6 +120,19 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal("n2/n3", RunProbe(Source(mode, target, adoption, true)));
         }
 
+        /// <summary>The map of a <c>[GenerateMap]</c> pair is called <c>Map</c> too, and nothing in the class declares it.</summary>
+        [Theory]
+        [MemberData(nameof(Cases))]
+        public void A_hand_written_overload_of_a_generated_map_is_called_as_written(string mode, string target, string adoption)
+        {
+            var use = adoption == "use" ? "[MapProperty<Bar, BarDto>(nameof(Bar.N), nameof(BarDto.N), Use = nameof(M.Map))] " : "";
+            var source = Source(mode, target, "auto", true)
+                .Replace("public partial BarDto Map(Bar b);", "", StringComparison.Ordinal)
+                .Replace("[DwarfMapper(", "[GenerateMap<Bar, BarDto>] " + use + "[DwarfMapper(", StringComparison.Ordinal);
+
+            Assert.Equal("n2/n3", RunProbe(source));
+        }
+
         /// <summary>Compiles the source with the generator, runs <c>Demo.Probe.Run()</c> and returns its report.</summary>
         private static string RunProbe(string source)
         {

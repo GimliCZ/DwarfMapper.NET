@@ -229,26 +229,20 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(expected, MapperExtractor.IsDeclaredDispatchOrFlattenMethod(mapper, name, parameter));
         }
 
-        // The registry answers for the extraction that set it up; one nobody set up keeps no route and requires no
-        // companion, so a resolver run on its own behaves as it did before either rule existed.
+        // The registry answers for the extraction that set it up; one nobody set up keeps no route, so a resolver run on
+        // its own behaves as it did before the rule existed.
         [Fact]
-        public void A_registry_with_no_rule_keeps_no_declared_route_and_requires_no_companion()
+        public void A_registry_with_no_rule_keeps_no_declared_route()
         {
             var compilation = GeneratorTestHarness.BuildCompilation("DispatchPredicates", Predicates, NullableContextOptions.Enable);
             var animal = compilation.GetTypeByMetadataName("Demo.Animal")!;
             var registry = new NestedMappingRegistry();
 
             Assert.False(registry.KeepsDeclaredRoute("Dispatch", animal));
-            Assert.False(registry.RequiresDepthCompanion("Dispatch", "global::Demo.Animal"));
 
             registry.SetDeclaredRouteRule((name, type) => name == "Dispatch" && SymbolEqualityComparer.Default.Equals(type, animal));
             Assert.True(registry.KeepsDeclaredRoute("Dispatch", animal));
             Assert.False(registry.KeepsDeclaredRoute("Plain", animal));
-
-            Assert.Equal("__DwarfMap_Depth_Dispatch", registry.RequireDepthCompanion("Dispatch", "global::Demo.Animal"));
-            Assert.True(registry.RequiresDepthCompanion("Dispatch", "global::Demo.Animal"));
-            // Per overload: another method of the same name has not been asked for.
-            Assert.False(registry.RequiresDepthCompanion("Dispatch", "global::Demo.Zoo"));
         }
     }
 }

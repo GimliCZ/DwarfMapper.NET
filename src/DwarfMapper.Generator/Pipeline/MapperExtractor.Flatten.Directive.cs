@@ -66,12 +66,8 @@ namespace DwarfMapper.Generator.Pipeline
             // 2. Determine TNode type: directly a named reference type, or element of a collection
             ITypeSymbol nodeType;
             bool srcNavIsCollection;
-            // MF-B: track whether the source nav is specifically an array so we can emit
-            // the correct traversal helper parameter type:
-            //   array      → TNode[]?          (T[] is both IEnumerable<T> and exact)
-            //   other coll → IEnumerable<TNode>? (handles List<T>, HashSet<T>, IReadOnlyList<T>, …)
-            //   dict        → use srcNavType directly, seed BFS from .Values
-            //   single ref  → TNode?
+            // MF-B: an array is told apart from the other collections because the walk's helpers take it as declared;
+            // see FlattenNavShape.EntryType for the parameter each shape gets.
             bool srcNavIsArray;
             // SF-F3: when the source nav is a Dictionary<K,V> where V is a reference type, seed
             // the BFS from the dictionary's values (.Values) rather than enumerating KeyValuePairs.
@@ -264,6 +260,20 @@ namespace DwarfMapper.Generator.Pipeline
                 return;
             }
 
+            // Round 37 C-27: the flat-node helper is `new TNodeDto { leaf = ... }` and nothing else. No constructor with
+            // arguments, no declared map and no hook takes part in it, so a struct without a writable member came out as its
+            // default for every node of the walk - and so did a number or an enum, which the gate above lets through beside a
+            // method that converts the node.
+            if (FlatNodeIsAlwaysDefault(nodeDtoType, req))
+            {
+                acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
+                    req.Location,
+                    $"[FlattenGraph] node DTO type '{nodeDtoType.Name}' has no writable member, so every node would come out as " +
+                    $"its default: the walk fills a node member by member and calls neither a constructor nor a mapping method " +
+                    $"for it. Use a class or struct with settable or init members"));
+                return;
+            }
+
             // 6. Partition TNode readable members into edge (same type as nodeType or collection thereof) vs leaf
             // SF-F4 fix: use bidirectional assignability (HasImplicitConversion both ways) instead of exact
             //   type equality so that interface-typed edges (e.g. "INode? Link" where node : INode) and
@@ -298,18 +308,19 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var m in WritableMembers(nodeDtoType, req.Compilation, req.AllowNonPublic))
                 dtoWritable[m.Name] = m.Type;
 
-            // 8. Build hash key and helper names
-            var hashKey = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "=>" + nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var hash = StableHash.Fnv1a(hashKey);
-
-            var flatNodeHelperName = GeneratedNames.FlatNode + hash;
-            var traversalHelperName = GeneratedNames.FlattenGraph + hash;
+            // 8. Build the helper names. A leaf can go through a helper that this map has for itself, hence the ending. A node is
+            // built the same way for every walk that meets it; a walk is told apart by what it takes as well, since one from a
+            // list of nodes is not one from a node (round 37, FG-10).
+            var nodePair = TypeNames.Identity(nodeType) + "=>" + TypeNames.Identity(nodeDtoType);
+            var flatNodeHelperName = GeneratedNames.FlatNode + StableHash.Fnv1a(nodePair) + req.NestedRegistry.Ending;
+            var walkHash = StableHash.Fnv1a(nav.EntryType + "=>" + nodePair) + req.NestedRegistry.Ending;
+            var traversalHelperName = GeneratedNames.FlattenGraph + walkHash;
 
             // 9. Synthesize __DwarfMap_FlatNode_HASH (maps one TNode leaf-only → TNodeDto)
             if (!acc.Synthesized.ContainsKey(flatNodeHelperName))
             {
-                var nodeFq = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var nodeFq = TypeNames.Identity(nodeType);
+                var dtoFq = TypeNames.Identity(nodeDtoType);
                 var sb = new StringBuilder();
                 sb.Append("    private ").Append(dtoFq).Append(' ').Append(flatNodeHelperName)
                     .Append('(').Append(nodeFq).AppendLine("? n)");
@@ -362,7 +373,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out var leafConv,
                         out var leafNull,
                         out _,
-                        out var leafParamType,
+                        out var leafParameter,
                         req.NestedRegistry);
 
                     // SF-LEAFDIAG, both outcomes: an unmappable leaf's errors, and a RESOLVED leaf's diagnostics too - a
@@ -381,7 +392,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    RecordFlatLeafCall(req, leaf.Name, leafConv, leafParamType);
+                    req.NestedRegistry.RecordFlattenLeafCall(flatNodeHelperName, leaf.Name, leafConv, leafParameter?.TypeFqn);
 
                     // Safe: emit the leaf member.  Merge any non-complex throw-away entries
                     // (numeric, enum, parsable helpers that are never force-marked 3-param).
@@ -391,14 +402,15 @@ namespace DwarfMapper.Generator.Pipeline
                             acc.Synthesized[kv.Key] = kv.Value;
                         }
 
+                    var needsBang = FlatLeafNeedsBang((leafConv, leafParameter), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
+                    var resultNeedsBang = FlatLeafResultNeedsBang((leafConv, leafParameter), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics);
                     sb.Append("            ").Append(Identifiers.Escape(leaf.Name)).Append(" = ");
                     AppendFlatNodeMemberExpr(sb,
-                        "n",
                         leaf.Name,
-                        leafConv,
+                        ConverterCall.To(leafConv, leafParameter, false, false, resultNeedsBang),
                         leafNull,
-                        FlatLeafNeedsBang((leafConv, leafParamType), leaf.Type, dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics),
-                    FlatLeafResultNeedsBang((leafConv, leafParamType), dtoMemberType, req.AutoCandidates, req.AllMethods, leaf.Name, req.Location, acc.Diagnostics));
+                        LiftTarget(dtoMemberType),
+                        needsBang);
                     sb.AppendLine(",");
                 }
 
@@ -421,38 +433,15 @@ namespace DwarfMapper.Generator.Pipeline
             // 10. Synthesize __DwarfMap_FlattenGraph_HASH (BFS traversal → List<TNodeDto>)
             if (!acc.Synthesized.ContainsKey(traversalHelperName))
             {
-                var nodeFq = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var nodeFq = TypeNames.Identity(nodeType);
+                var dtoFq = TypeNames.Identity(nodeDtoType);
                 var listFq = "global::System.Collections.Generic.List<" + dtoFq + ">";
                 var queueFq = "global::System.Collections.Generic.Queue<" + nodeFq + ">";
                 var hashSetFq = "global::System.Collections.Generic.HashSet<object>";
 
                 var sb = new StringBuilder();
                 sb.Append("    private ").Append(listFq).Append(' ').Append(traversalHelperName)
-                    .Append('(');
-                // MF-B: use the correct parameter type for the entry parameter.
-                // Array nav    → TNode[]?  (exact array type, avoids CS1503 with T[])
-                // Dict nav     → DictType? (seed from .Values — SF-F3 dict source nav)
-                // Non-array coll nav → IEnumerable<TNode>? (accepts List<T>, HashSet<T>, IReadOnlyList<T>, …)
-                // Single-ref nav → TNode? (nullable reference)
-                if (srcNavIsArray)
-                {
-                    sb.Append(nodeFq).AppendLine("[]? entry)");
-                }
-                else if (srcNavIsDict)
-                {
-                    sb.Append(srcNavType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                        .AppendLine("? entry)");
-                }
-                else if (srcNavIsCollection)
-                {
-                    sb.Append("global::System.Collections.Generic.IEnumerable<").Append(nodeFq).AppendLine(">? entry)");
-                }
-                else
-                {
-                    sb.Append(nodeFq).AppendLine("? entry)");
-                }
-
+                    .Append('(').Append(nav.EntryType).AppendLine(" entry)");
                 sb.AppendLine("    {");
                 sb.Append("        var __result = new ").Append(listFq).AppendLine("();");
 
@@ -560,29 +549,13 @@ namespace DwarfMapper.Generator.Pipeline
             string converterHelperName;
             if (needsToArray)
             {
-                var nodeFq = nodeType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var dtoFq = nodeDtoType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var wrapperName = GeneratedNames.FlattenGraphArr + hash;
+                var dtoFq = TypeNames.Identity(nodeDtoType);
+                var wrapperName = GeneratedNames.FlattenGraphArr + walkHash;
                 if (!acc.Synthesized.ContainsKey(wrapperName))
                 {
                     var sb = new StringBuilder();
                     sb.Append("    private ").Append(dtoFq).Append("[] ").Append(wrapperName)
-                        .Append('(');
-                    // MF-B: match the traversal helper's parameter type.
-                    if (srcNavIsArray)
-                    {
-                        sb.Append(nodeFq).AppendLine("[]? entry)");
-                    }
-                    else if (srcNavIsCollection)
-                    {
-                        sb.Append("global::System.Collections.Generic.IEnumerable<").Append(nodeFq)
-                            .AppendLine(">? entry)");
-                    }
-                    else
-                    {
-                        sb.Append(nodeFq).AppendLine("? entry)");
-                    }
-
+                        .Append('(').Append(nav.EntryType).AppendLine(" entry)");
                     sb.Append("        => ").Append(traversalHelperName).AppendLine("(entry).ToArray();");
                     acc.Synthesized[wrapperName] = new SynthesizedMethod(wrapperName, sb.ToString());
                 }
@@ -596,6 +569,7 @@ namespace DwarfMapper.Generator.Pipeline
 
             // 12. Mark target collection as consumed (ResolveMembers must skip it)
             acc.ConsumedTargets.Add(tgtCollName);
+            req.NestedRegistry.RecordFlattenWalk(converterHelperName, [flatNodeHelperName]);
 
             // 13. Build a MemberMap for the injection — emitter handles it like any other member
             //     SourceIsNullableRef=true ensures '!' is added if needed (the traversal helper handles null internally)

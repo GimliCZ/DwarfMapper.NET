@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Covers: MapperExtractor.ResolveByFqn — partial-method-declared hierarchy and a null Overrides entry (+1 more)
+// Covers: MapperExtractor.Declares — partial-method-declared hierarchy and a null Overrides entry (+1 more)
 using System;
 using System.Globalization;
 using Xunit;
 
 // Coverage suite for how MapperExtractor.RestatesBase.cs reads its inputs, on two shapes no fixture reached:
-//   - ResolveByFqn over PARTIAL-METHOD pairs: with no [GenerateMap] attribute to find a type on, it walks the mapper's
-//     one-parameter methods, passing over any whose parameter and return type both differ. So a hierarchy declared
-//     with named partial methods is checked exactly as one declared with [GenerateMap];
+//   - Declares over PARTIAL-METHOD pairs: with no [GenerateMap] attribute for the pair, it walks the mapper's partial
+//     methods, passing over any whose source or target differs. So a hierarchy declared with named partial methods is
+//     checked exactly as one declared with [GenerateMap];
 //   - ReadRestatesBase's Overrides list: a null entry names nothing and is skipped, and the entries beside it still
 //     exempt their members.
 namespace DwarfMapper.Generator.Tests.Coverage

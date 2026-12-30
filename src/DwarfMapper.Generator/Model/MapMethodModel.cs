@@ -35,7 +35,7 @@ namespace DwarfMapper.Generator.Model
     ///     register-before-populate multi-statement form:
     ///     <code>
     ///       var __dwarf_t = new T(...);
-    ///       ctx.SetReference(s, __dwarf_t);
+    ///       ctx.SetReferenceAs&lt;T&gt;(s, __dwarf_t);
     ///       __dwarf_t.Member1 = ...; __dwarf_t.Member2 = ...;
     ///       return __dwarf_t;
     ///     </code>
@@ -51,12 +51,6 @@ namespace DwarfMapper.Generator.Model
     ///     Otherwise every entry is a member-init binding.
     ///     Empty for non-projection methods.
     /// </param>
-    /// <param name="HasFlattenGraph">
-    ///     True when at least one [FlattenGraph] directive on this method resolved; ReportFlattenLeavesLeadingBack
-    ///     asks only those methods. The directives themselves are not kept - nothing read them: the emitter works
-    ///     from the injected <see cref="MemberMap"/> entries whose <see cref="MemberMap.ConverterMethod"/> is the
-    ///     synthesized traversal or array-wrapper helper.
-    /// </param>
     /// <param name="IsTopLevelCollectionConversion">
     ///     When <c>true</c>, this is a top-level partial method whose return type is a
     ///     collection or dictionary. The method body is emitted as:
@@ -71,11 +65,13 @@ namespace DwarfMapper.Generator.Model
     ///     Non-empty when the method carries [MapDerivedType] annotations.
     /// </param>
     /// <param name="IsSetNullMode">
-    ///     When <c>true</c>, <c>ReferenceHandling = None</c> with <c>OnCycle = SetNull</c> is active.
-    ///     Recursion-capable reference pairs wrap their body in an on-stack guard
+    ///     When <c>true</c>, <c>ReferenceHandling = None</c> with <c>OnCycle = SetNull</c> is active; set on
+    ///     every recursion-capable method of such a mapper, whatever its own types. A recursion-capable pair
+    ///     with a reference source and a reference destination wraps its body in an on-stack guard
     ///     (<c>DwarfRefContext.TryEnterNode</c>/<c>ExitNode</c>): a re-entrant back-edge to a node
     ///     already on the active mapping stack returns <c>null</c>, breaking the cycle with a finite
-    ///     acyclic projection. The public entry creates <c>DwarfRefContext(maxDepth, setNull: true)</c>.
+    ///     acyclic projection. Every endpoint that creates a context creates
+    ///     <c>DwarfRefContext(maxDepth, setNull: true)</c>, so the guard below it has its stack.
     ///     Mutually exclusive with <see cref="IsPreserveMode"/> (Preserve ignores OnCycle).
     /// </param>
     /// <param name="IsUpdateInto">
@@ -168,7 +164,7 @@ namespace DwarfMapper.Generator.Model
     /// </param>
     /// <param name="FactoryParamTypeFqn">
     ///     The type the factory called takes: with the name it says which overload that is, as
-    ///     <see cref="MemberMap.ConverterParamTypeFqn" /> does for a converter.
+    ///     <see cref="ConverterParameter.TypeFqn" /> does for a converter.
     /// </param>
     /// <param name="Withheld">
     ///     When <c>true</c>, this method was RESOLVED but must not be EMITTED: its own completeness gate
@@ -180,15 +176,17 @@ namespace DwarfMapper.Generator.Model
     ///     aggregation sites skip it, so the single thing that changes is what reaches the consumer's file.
     /// </param>
     /// <param name="ParameterTypeSignature">
-    ///     <see cref="ParameterTypeFullName" /> WITH its nullable reference annotations, for the one place the
-    ///     annotation is part of the contract: the source parameter of a signature that must match a partial
-    ///     method the USER declared. Null on every model whose signature the generator both writes and calls,
-    ///     which then falls back to <see cref="ParameterTypeFullName" />.
+    ///     <see cref="ParameterTypeFullName" /> WITH its nullable reference annotations, for the places that write the
+    ///     type into the generated file: the source parameter of a signature that must match a partial method the USER
+    ///     declared (<see cref="EmitParameterTypeSignature" />), and the signatures and bodies the generator writes for
+    ///     itself (<see cref="EmitParameterType" />), where <c>Holder&lt;string?&gt;</c> and <c>Holder&lt;string&gt;</c> are two
+    ///     types as well. Null where no annotation can be written - a <c>[GenerateMap&lt;S, T&gt;]</c> pair, whose types
+    ///     are an attribute's type arguments - which then falls back to <see cref="ParameterTypeFullName" />.
     ///     <para>
     ///         It is a SEPARATE field rather than an annotation on <see cref="ParameterTypeFullName" /> because
     ///         that string is not only a signature: it is the operand of <c>typeof(…)</c> in the ambient
     ///         registration, the target of <c>new …()</c> and of a cast, the key the pair is deduplicated and
-    ///         resolved by (<c>ResolveByFqn</c>), and text inside diagnostic messages. Annotating it in place was
+    ///         looked up by (<c>MapperExtractor.MapsOf</c>), and text inside diagnostic messages. Annotating it in place was
     ///         measured, not assumed: it turns <c>CS8611</c> into <c>CS8639</c> ("the typeof operator cannot be
     ///         used on a nullable reference type") in the same generated file, and on the return side into
     ///         <c>CS8628</c> ("cannot use a nullable reference type in object creation"). Round 29 task 2.7.
@@ -200,8 +198,8 @@ namespace DwarfMapper.Generator.Model
     ///     <c>new …()</c> the emitter writes, a cast target, the <c>typeof(…)</c> operand and registry key, a dedup
     ///     key and diagnostic message text — so annotating it in place trades <c>CS8611</c> for <c>CS8628</c>
     ///     ("cannot use a nullable reference type in object creation"). Task 2.7 applied that patch, probed it and
-    ///     reverted it; this field is what shipped instead. Null on every model whose signature the generator both
-    ///     writes and calls, which then falls back to <see cref="ReturnTypeFullName" />.
+    ///     reverted it; this field is what shipped instead. Null exactly where <see cref="ParameterTypeSignature" />
+    ///     is, which then falls back to <see cref="ReturnTypeFullName" />, and for an update-into returning void.
     ///     <para>
     ///         Read at the three branches that write a RETURN slot which must match a user's own declaration (the
     ///         create-map partial, the async-stream iterator, the returning form of update-into) and by the
@@ -264,6 +262,14 @@ namespace DwarfMapper.Generator.Model
     ///     <c>[MapDerivedType]</c> dispatch over a class hierarchy, otherwise how a C# 15 union dispatch ends after its
     ///     case arms (round 35 T23; built by the Roslyn 5.12 build only).
     /// </param>
+    /// <param name="IsUnshared">
+    ///     Whether what this map makes stays out of the identity map of a <c>Preserve</c> mapper: a map of a struct that members
+    ///     name with <c>Use</c> (see <c>MapperExtractor.KeepMapsNamedByUseApart</c>).
+    /// </param>
+    /// <param name="IgnoredMembers">
+    ///     The names a <c>[MapIgnore]</c> leaves out of this map, in ordinal order. Nothing is emitted for them: a pair that
+    ///     restates this one has to leave them out as well (see <c>MapperExtractor.CheckRestatedBases</c>).
+    /// </param>
     public sealed record MapMethodModel(
         string MethodName,
         string Accessibility,
@@ -272,7 +278,7 @@ namespace DwarfMapper.Generator.Model
         string ParameterName,
         bool ParameterIsReferenceType,
         EquatableArray<MemberMap> Members,
-        EquatableArray<string> BeforeHooks,
+        EquatableArray<HookCall> BeforeHooks,
         EquatableArray<HookCall> AfterHooks,
         bool IsProjection,
         string ElementTargetTypeFullName,
@@ -283,7 +289,6 @@ namespace DwarfMapper.Generator.Model
         int MaxDepth = 64,
         bool IsPreserveMode = false,
         EquatableArray<ProjectionMemberMap> ProjectionMembers = default,
-        bool HasFlattenGraph = false,
         bool IsTopLevelCollectionConversion = false,
         EquatableArray<DerivedTypeArm> DerivedTypeArms = default,
         bool IsSetNullMode = false,
@@ -313,7 +318,9 @@ namespace DwarfMapper.Generator.Model
         string? ProjectionExpressionName = null,
         bool SpanMapWidens = false,
         bool ChecksStack = false,
-        UnionEmptyArm UnionEmpty = UnionEmptyArm.NotUnion) : IEquatable<MapMethodModel>
+        UnionEmptyArm UnionEmpty = UnionEmptyArm.NotUnion,
+        bool IsUnshared = false,
+        EquatableArray<string> IgnoredMembers = default) : IEquatable<MapMethodModel>
     {
         /// <summary><see cref="MethodName" /> as it must be written into emitted C#.</summary>
         /// <remarks>
@@ -387,6 +394,13 @@ namespace DwarfMapper.Generator.Model
 
         private static readonly MemberMap NoElementMember = new("", "");
 
+        /// <summary>
+        ///     What a map of a whole collection, dictionary or value returns
+        ///     (<see cref="IsTopLevelCollectionConversion" />): the call of the one converter it has. <see langword="null" />
+        ///     for every other map.
+        /// </summary>
+        public ConverterCall? WholeValue => IsTopLevelCollectionConversion ? ElementMember.Converter : null;
+
         /// <summary>The return-slot twin of <see cref="EmitParameterTypeSignature" />.</summary>
         public string EmitReturnTypeSignature => ReturnTypeSignature ?? ReturnTypeFullName;
 
@@ -398,9 +412,16 @@ namespace DwarfMapper.Generator.Model
         public string EmitUpdateTargetTypeSignature => UpdateTargetTypeSignature ?? ReturnTypeFullName;
 
         /// <summary>
-        ///     <see cref="BeforeHooks" /> as they must be written into emitted C# — a <c>[BeforeMap]</c> method
-        ///     the consumer named <c>@class</c> is called by name from the generated body.
+        ///     The source type as the generated code names it anywhere but in a signature the user declared: the
+        ///     annotations of its type arguments are kept (<c>Holder&lt;string?&gt;</c>), its own is not. A synthesized map
+        ///     is declared over it - the null guard such a map opens with relies on a parameter that is not annotated.
         /// </summary>
-        public IEnumerable<string> EmitBeforeHooks => BeforeHooks.Select(Identifiers.Escape);
+        public string EmitParameterType => TypeNames.Emitted(EmitParameterTypeSignature, ParameterTypeFullName);
+
+        /// <summary>
+        ///     The destination type's twin of <see cref="EmitParameterType" />: what <c>new</c>, <c>default</c>, a typed
+        ///     lookup and a synthesized signature take. For an update-into it is the parameter written to.
+        /// </summary>
+        public string EmitReturnType => TypeNames.Emitted(IsUpdateInto ? EmitUpdateTargetTypeSignature : EmitReturnTypeSignature, ReturnTypeFullName);
     }
 }

@@ -46,7 +46,7 @@ the first time someone asks.
 | 4 | **`SkipNullSourceMembers` guards nullable-*typed* members.** AutoMapper's `Condition(src != null)` was a runtime **value** check. | A non-nullable-typed member holding a runtime null is now copied where AutoMapper skipped it. |
 | 5 | **enum↔string parsing is case-sensitive.** `Enum.Parse` ignored case. | Hand-edited or legacy data throws instead of parsing. Only reachable if something other than your own writer produced the string. |
 | 6 | **`SkipNullSourceMembers` is a class-wide policy**, but `ForAllMembers` was per-map. | Left on the class, it applies to every map on it. A profile mixing patch-merge maps with ordinary ones stays in **one mapper class**: narrow the option with `[MapNullSkip]` on a method or `[MapNullSkip<S,T>]` for a pair (`[MapNullSkip(false)]` carves one out). |
-| 7 | **`required` destination members cannot be `[MapIgnore]`d.** AutoMapper built targets reflectively and bypassed the rule. | `DWARF079` tells you so, with the `[MapValue]` remedy. |
+| 7 | **`required` destination members cannot be `[MapIgnore]`d.** AutoMapper built targets reflectively and bypassed the rule. | `DWARF079` tells you so, with the `[MapValue]` remedy. It also reports a member that a constructor parameter without a default sets, as in a positional record. |
 | 8 | **A `private` "ctor for automapper" stops working.** It only ever worked because AutoMapper constructs by reflection. | `DWARF026`, no escape — `private` is never usable by design. Widen it to `internal` plus `[InternalsVisibleTo]`: the same grant, but one the compiler checks. |
 | 9 | **`[MapConstructor]` factories cannot assign `init`-only members.** | The factory's value wins and the source value is dropped (`DWARF080`). Prefer binding the **constructor parameters** — direct construction fills an object initializer, where `init` members *are* assignable. |
 
@@ -161,7 +161,7 @@ Every fluent member option maps to an attribute. The common ones:
 | `.MapFrom(_ => "const")` | `[MapValue(nameof(D.X), "const")]` |
 | `.MapFrom(_ => Compute())` (no source) | `[MapValue(nameof(D.X), Use = nameof(Compute))]` (`Compute` is **parameterless**) |
 | `.NullSubstitute(v)` | `[MapProperty(src, tgt, NullSubstitute = v)]` (emits `src ?? v`). **Direct-assignable members only — not combinable with `Use=`.** For substitute-**and**-convert, use a `Use=` method that handles null, or `[MapIgnore]` + `[AfterMap]`. |
-| `.Condition(s => p)` / `.PreCondition(...)` | `[MapProperty(src, tgt, When = nameof(P))]` (`bool P(S)`; member keeps default when false). **`When` sees the source object only** — no destination, no resolved-member value, no pre-/post-resolution timing distinction. Conditions that inspect the destination or the mapped value must move to `[AfterMap]`. |
+| `.Condition(s => p)` / `.PreCondition(...)` | `[MapProperty(src, tgt, When = nameof(P))]` (`bool P(S)`; member keeps default when false; a member a constructor sets, an `init`-only or a `required` one cannot be guarded: `DWARF050`). **`When` sees the source object only** — no destination, no resolved-member value, no pre-/post-resolution timing distinction. Conditions that inspect the destination or the mapped value must move to `[AfterMap]`. |
 | `.ForCtorParam("p", o => o.MapFrom(s => s.Y))` | `[MapProperty(nameof(S.Y), "p")]` (targets the ctor param by name). The source may be a **dotted path** — `[MapProperty("Window.Start", "start")]` — on the same terms as a member target (`DWARF043` unknown segment, `DWARF044` nullable hop), and `Use=` converts the leaf. The same attribute binds the same parameter under `Project`, so a `ForCtorParam` + `ProjectTo` pair converts once, not twice (`Use=` is the exception — a converter is `DWARF028` in a projection). |
 
 The mechanical rule: **lambdas become named methods.** A `MapFrom(s => Compute(s.Y))` becomes a private
@@ -192,7 +192,7 @@ public partial class CustomerMapper
 |---|---|
 | `IMemberValueResolver<S,D,TSrcMember,TDestMember>` (**one** source member) | `[MapProperty(src, tgt, Use = nameof(M))]` — `M` takes the **source member** and returns the destination member type. A whole-source `Use=` method is a build error (`DWARF014`). |
 | `IValueResolver<S,D,TMember>` (**whole source** — e.g. `FullName = s.First + " " + s.Last`) | `[MapIgnore(nameof(D.Member))]` on that member **+** `[AfterMap] void Fill(S s, D d) => d.Member = …;`. The hook receives the whole source and target. |
-| `.ConvertUsing(s => …)` / `ITypeConverter<S,D>` (type pair) | a non-partial `D Convert(S s)` method on the mapper — user methods win over synthesis |
+| `.ConvertUsing(s => …)` / `ITypeConverter<S,D>` (type pair) | a non-partial `D Convert(S s)` method on the mapper — user methods win over synthesis. A converter for a whole list, array, set or dictionary is called where a member names it with `Use`; elsewhere the elements are mapped one by one and `DWARF106` names the method. |
 | built-in scalar coercions (often need config) | **built-in, richer, and stricter** — see Step 5 |
 
 There is **no `ResolutionContext`**. If a resolver needed extra *external* data (not a second source member),

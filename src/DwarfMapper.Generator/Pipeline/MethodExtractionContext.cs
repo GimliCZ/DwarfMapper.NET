@@ -24,26 +24,30 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <see cref="MapperAccumulators" /> is what the loop fills.
         /// </remarks>
         private sealed record MapperDeclarations(
-            INamedTypeSymbol ClassSymbol,
+            OwnMethods Own,
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> AllMethods,
             List<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType)> MapperMethods,
             List<string> ClassIgnores,
             List<string> ClassIgnoreSources,
-            HashSet<string> MapperReservedConverters,
+            HashSet<(string Name, string ParameterType)> MapperReservedConverters,
             List<(string Name, ITypeSymbol ReturnType)> ValueProviders,
             List<PairProp> PairProps,
             List<PairIgnore> PairIgnores,
             List<PairValue> PairValues,
             List<PairConstructor> PairConstructors,
             List<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> PairNullSkips,
-            List<(string Name, ITypeSymbol ParamType)> BeforeHookDefs,
-            List<(string Name, ITypeSymbol P0, ITypeSymbol? P1, RefKind TargetRefKind)> AfterHookDefs,
+            List<HookDeclaration> BeforeHookDefs,
+            List<HookDeclaration> AfterHookDefs,
             // The [GenerateMap<S,T>] pairs the class DECLARES. Settled before this record is built
             // (ExpandWrapperMaps is the last thing that adds to the list, and it runs earlier), which is what
             // lets it sit here among the read-only facts. Round 29 T0.2c review fix 1 needed it: two of the
             // pair-scoped directives are honoured only for a declared pair, so "is this pair customized?"
             // cannot be answered without knowing which pairs are declared.
-            List<(ITypeSymbol Src, ITypeSymbol Tgt)> GenPairs);
+            List<(ITypeSymbol Src, ITypeSymbol Tgt)> GenPairs)
+        {
+            /// <summary>The type that declares the maps.</summary>
+            public INamedTypeSymbol ClassSymbol => Own.Declaring;
+        }
 
         /// <summary>
         ///     The mapper's configuration, as read from its attributes. Every value is a class-level default; the
@@ -91,7 +95,16 @@ namespace DwarfMapper.Generator.Pipeline
             NestedMappingRegistry NestedRegistry,
             Dictionary<int, LocationInfo?> PublicMethodLocs,
             HashSet<string> LiveClassIgnores,
-            List<(ITypeSymbol Src, ITypeSymbol Tgt, LocationInfo? Loc, List<string> IgnoreSources)> ElementPairsOwedCoverage,
-            Dictionary<ITypeSymbol, HashSet<string>> IgnorableNamesMemo);
+            List<(List<string> Converters, LocationInfo? Loc, List<string> IgnoreSources)> SourceCoverageOwed,
+            Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> IgnorableMembersMemo);
+
+        /// <summary>What became of the members of a map's target, once each of them is settled.</summary>
+        /// <param name="ByMap">What the map sets itself.</param>
+        /// <param name="ByConstructor">What the constructor is given, by the names of its parameters.</param>
+        /// <param name="Ignored">The members a <c>[MapIgnore]</c> leaves out.</param>
+        private sealed record SettledMembers(
+            List<MemberMap> ByMap,
+            IReadOnlyList<MemberMap> ByConstructor,
+            IReadOnlyList<string> Ignored);
     }
 }

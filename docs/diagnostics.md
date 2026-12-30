@@ -8,7 +8,7 @@
 > `[DwarfMapper]` option actually does at each endpoint, measured by compiling with and
 > without it). All three are rendered from the code and checked against it, so they cannot drift.
 
-Every DwarfMapper diagnostic (`DWARF001`–`DWARF120`) is listed here with what triggers it and how to
+Every DwarfMapper diagnostic (`DWARF001`–`DWARF121`) is listed here with what triggers it and how to
 fix it. The IDE "learn more" link on each `DWARFnnn` diagnostic points at the matching `#dwarfNNN` anchor below;
 the `[MapTo]` registry's `DWARFRnn` ids carry no link and are described in the
 [registry table](#registry-diagnostics-mapto).
@@ -69,7 +69,7 @@ mostly have a better in-place answer already — `[MapIgnore]`, `[MapValue]`, `[
 
 `DWARF004`, `DWARF006`, `DWARF019`, `DWARF029` and `DWARF102` are retired/reserved ids and are never emitted.
 
-The `[MapTo]` registry front door emits a **separate** `DWARFR01`–`DWARFR17` family — see
+The `[MapTo]` registry front door emits a **separate** `DWARFR01`–`DWARFR18` family — see
 [Registry diagnostics](#registry-diagnostics-mapto) just below.
 
 ### Adopting incrementally (the strictness valve)
@@ -108,11 +108,11 @@ only the id prefix and the category differ, and they carry no IDE help link.
 
 | Code | Meaning & fix |
 |---|---|
-| `DWARFR01` | **Invalid `[MapTo]` target** (Error) — the target type is not mappable: it must be a non-abstract class or struct, and not the source type itself. |
+| `DWARFR01` | **Invalid `[MapTo]` target** (Error) — the target type is not mappable: it must be a non-abstract class, or a struct the registry can write a member of, and not a built-in type (`int`, `string`, `object`), a nullable value (`Price?`) or the source type itself. The registry assigns the members of `new T { … }`, so a struct that holds a value and lets nobody write it (`Guid`, `DateOnly`, a readonly struct) would come back empty whatever the source holds. |
 | `DWARFR02` | **Destination member is not mapped** (Error) — the registry's completeness gate (the `[MapTo]` counterpart of `DWARF001`). Members are enumerated along the base-type chain, as in the `[DwarfMapper]` class model, so **inherited destination members** count too. **Fix:** add a source member or a `[MapProperty]` binding for it, or remove the destination member. |
 | `DWARFR03` | **Conflicting sources for one destination member** (Error) — more than one source member claims it. Inherited members take part: a member the source class picks up from a base class can conflict with one declared directly, and so can a derived member renamed onto a name its base also supplies. **Fix:** give them distinct positional `[MapProperty]` names. |
 | `DWARFR04` | **`[MapProperty]` value count does not match the targets** (Error) — supply one value (all targets) or exactly one per `[MapTo]` target, in order. Two arities can be wrong and both report this code. **How many attributes are stacked:** `[MapProperty]` on a base class is read for every derived `[MapTo]` source, not just the class that declares it — so a base annotated for a 2-target derived type can emit `DWARFR04` on a 1-target sibling derived type that inherits the same attribute. **How many values one of them carries:** `[MapProperty("A", "X")]` on a source member is the `[DwarfMapper]` class model's *method* form; the member form takes the single destination name this member supplies. Drop the first argument. |
-| `DWARFR05` | **No conversion between mapped members** (Error) — the member types are incompatible; use the `[DwarfMapper]` class model for a custom `Use=` converter. |
+| `DWARFR05` | **No conversion between mapped members** (Error) — the member types are incompatible; use the `[DwarfMapper]` class model for a custom `Use=` converter. A nullable value (`long?`, `Kind?`, `Money?`) on either side maps only where C# converts it implicitly (`int?` into `long?`); anything else, `Kind?` into `KindDto?` included, belongs in the class model, which lifts and unwraps nullable values. The same goes for a struct the registry cannot write a member of (`DateTimeOffset` into `DateOnly`, one `KeyValuePair` into another). |
 | `DWARFR06` | **Recursive nested mapping is not supported by the registry** (Error) — the front door threads no reference context; use the `[DwarfMapper]` class model (`ReferenceHandling`/`OnCycle`) for cyclic graphs. |
 | `DWARFR07` | **Lossy implicit numeric conversion** (Info) — the conversion is implicit in C# but crosses numeric categories (`long`→`double`, `int`→`float`, `long`→`decimal`) and loses precision for large magnitudes. The `[DwarfMapper]` class model reports the same thing as `DWARF038`; map through an explicit member type if the precision matters. |
 | `DWARFR08` | **Two `[MapTo]` targets generate the same method name** (Error) — targets whose *simple* names collide (`Foo.Order` and `Bar.Order`) would each emit `ToOrder(this Src)` into one static class (CS0111). Rename a target, or use the `[DwarfMapper]` class model where every method is named explicitly. |
@@ -125,6 +125,7 @@ only the id prefix and the category differ, and they carry no IDE help link.
 | `DWARFR15` | **A nullable source is assigned where the destination forbids null** (Warning) — the registry counterpart of `DWARF070`. A nullable reference written straight into a member, element or dictionary value whose type forbids null (`string? Name` into `string Name`, `List<string?>` into `List<string>`, `Dictionary<K, string?>` into `Dictionary<K, string>`) is null-forgiven in the generated code, so no `CS8601`/`CS8619` reaches a file you cannot edit — which means a null at run time is stored rather than refused, and this warning is what says so. Fix it at the declaration — make the destination nullable, or the source non-nullable if it never holds null — or map the pair through the `[DwarfMapper]` class model, where `[MapProperty(NullSubstitute = …)]` supplies a fallback. A separate id rather than `DWARF070` because that message offers remedies this front door does not read. A nested object goes through a null-tolerant helper and is not reported, as in the class model; a difference C# accepts (`string[]` into `string?[]`) is left as it was. A deliberate null in a source member's own value is accepted for that member alone with `[MapProperty("Dest", AllowNull = true)]` on it; written where no null can reach, that is [`DWARF116`](#dwarf116). |
 | `DWARFR16` | **`[MapProperty]` argument is not read by the `[MapTo]` registry** (Warning) — the registry's member form reads the destination name, and `AllowNull` (which accepts `DWARFR15`), and nothing else: `Use`, `When`, `NullSubstitute`, `StringFormat` and `KeepDefault` are class-model features this front door does not apply, so a converter written there is not run and a guard does not guard. The member is still mapped, as if the argument were not written; map the pair through the `[DwarfMapper]` class model, where `[MapProperty]` honours it, or remove it. The `[MapProperty]` twin of `DWARFR12`. |
 | `DWARFR17` | **`[MapProperty]` destination member not found** (Error) — the registry's `DWARF008`: a `[MapProperty("Name")]` on a source member names a destination member the target does not have, or cannot write, so it binds nothing. Reported at the directive; fix the name (names match exactly, including case) or remove the attribute. A member's own name matching nothing is only an unused source member and is not reported. |
+| `DWARFR18` | **Destination member is read-only** (Error) — the registry's `DWARF007`: a source member's name matches a destination member the registry can read and not write (get-only, computed, `private set`, a readonly field), so its value would be lost. **Fix:** make the member settable, or write `[MapIgnore]` on the source member if losing the value is intentional. For a **nested** type, map the pair with the `[DwarfMapper]` class model and accept the loss there: `[MapIgnore<LeafDto>("Member")]`. |
 
 ---
 
@@ -148,11 +149,21 @@ A mapping method isn't a `partial` instance method with exactly one parameter an
 **Fix:** match a supported shape — `partial TTarget Map(TSource s)`, `partial void Update(S s, T d)`,
 `partial IQueryable<T> Project(IQueryable<S> q)`, span, or async-streaming.
 
+A mapping parameter after the source is for a method that builds one object. A method that maps a collection, a
+`[MapDerivedType]` method and the map of a union hand the source on to other maps, which take nothing else.
+
 ## dwarf005
 **No implicit conversion between mapped members** · Error
 
 A source and destination member are paired but their types can't be bridged automatically and no converter
 applies. **Fix:** declare a mapping method for the two types, or use `[MapProperty(src, tgt, Use = nameof(M))]`.
+
+**A struct nothing can be set of is a value, not an object.** `JsonElement`, `Half` and a readonly struct with a private
+constructor hold something, but have no settable member and no constructor that takes a value, so an object map could
+only return their default. Such a struct is converted instead, wherever the pair appears - a member, an element, a
+declared map, a `[GenerateMap]` pair: by a method of the mapper that takes the one type and returns the other, or by
+the type's own conversion operator. Without either, the pair is refused here. An `[AfterMap]` that takes the struct by
+`ref`, or a `[MapConstructor]` factory for the pair, fills it too.
 
 ## dwarf007
 **Destination member is read-only** · Error
@@ -181,7 +192,8 @@ one, or pin the intended one with `[MapProperty]`.
 ## dwarf011
 **Duplicate explicit mapping** · Error
 
-A destination member has more than one `[MapProperty]`. **Fix:** keep a single mapping for it.
+A destination member has more than one `[MapProperty]`. A constructor parameter and the member it sets count as one
+(`"text"` and `nameof(Dst.Text)`). **Fix:** keep a single mapping for it.
 
 ## dwarf012
 **Conflicting [MapIgnore] and a mapping directive** · Error
@@ -194,12 +206,13 @@ A member is both ignored and mapped. The message names the directive that maps i
 **Ambiguous conversion method** · Error
 
 More than one mapping method can convert the member's types. **Fix:** disambiguate with
-`[MapProperty(src, tgt, Use = nameof(M))]`.
+`[MapProperty(src, tgt, Use = nameof(M))]`. A method named there is for the members that name it, so of two methods the
+one that no member names is left for the rest.
 
 ## dwarf014
 **Conversion method not found** · Error
 
-The `Use =` method doesn't exist or has an incompatible signature. Of overloads, the one C# calls for the source member
+The `Use =` method doesn't exist or has an incompatible signature. Of overloads, the one closest to the source member's type
 is checked. **Fix:** it must take the source member type and return the destination member type.
 
 ## dwarf015
@@ -239,17 +252,38 @@ A `[RoundTrip]` method has more than one candidate inverse. **Fix:** remove or r
 ## dwarf022
 **Invalid [Reinterpret] target** · Error
 
-`[Reinterpret]` must map an array to an array of an **unmanaged (blittable)** element type — e.g.
-`int[] → int[]`. Arrays of reference types, or of structs that contain references, can't be reinterpreted.
-`[Reinterpret]` forces the blittable bulk-copy fast-path (it reinterprets one array's memory as another), which
-is only sound when both element types are unmanaged and the same size. **Fix:** remove `[Reinterpret]` — the
+`[Reinterpret("X")]` forces the blittable bulk copy for `X`: the bytes of the source's array become the
+destination's, and no element is converted. So it must map an array to an array of an **unmanaged (blittable)**
+element type that is laid out the same — e.g. `int[] → uint[]`. Arrays of reference types, of structs that contain
+references, or of elements of different sizes can't be reinterpreted. **Fix:** remove `[Reinterpret]` — the
 generator already falls back to a safe element-by-element copy.
+
+The directive holds wherever the value comes from — the source member of that name, a `[MapProperty]` that only names
+another one, a flattened member, a mapping parameter — and whoever sets the member, a constructor included.
+
+**Every other thing this error says**, all with the same remedy:
+
+- **The member does not exist**, or nothing the map does can write it.
+- **Nothing of the source is copied into the member.** `[MapValue]` supplies its value; it is put together from dotted
+  targets such as `[MapProperty("City", "Address.City")]`; no source member matches, so the constructor's parameter is
+  left to its default; or the pair's `[MapConstructor]` factory sets it.
+- **The member also carries a `[MapProperty]` that modifies its assignment** — `Use=`, `When=`, `NullSubstitute=` or
+  `StringFormat=`. The block copy hands over the bytes and calls nothing, so the two directives cannot both apply.
 
 ## dwarf023
 **[AfterMap] value-type target must be passed by ref** · Error
 
-An `[AfterMap]` on a value-type target takes it by value, so changes are lost. **Fix:** take the target
-parameter by `ref`.
+An `[AfterMap]` method takes a struct target by value, so it would change a copy and what it changed would be lost. It
+is reported for every map the hook applies to - a declared map, a `[GenerateMap]` pair, a nested member, a collection
+element or dictionary value, a `[MapDerivedType]` dispatch. The hook is left out there; the rest of the mapper is
+generated.
+
+**Fix:** take the target by `ref`, declared as exactly that struct: `void Fix(ref PointDto target)`. A hook that is meant
+for other types and reaches the struct through `object` or an interface needs a narrower parameter, a type the struct
+does not convert to.
+
+Nothing can be lost to a `readonly` struct, through an `in` parameter, or to a C# 15 union, which shares the case object
+it holds. There a by-value hook runs.
 
 ## dwarf024
 **Constructor parameter has no mappable source member** · Error
@@ -273,9 +307,11 @@ map to a different type.
 ## dwarf027
 **Unsupported collection/dictionary target type** · Error
 
-The collection/dictionary target type isn't supported. **Fix:** use a supported target (`T[]`, `List<T>`,
-`HashSet<T>`, `Queue<T>`, `Stack<T>`, `Dictionary<K,V>`, the collection interfaces, and the immutable family),
-supply `[MapProperty(Use = ...)]`, or map it manually.
+The collection/dictionary target type isn't supported, or its source is no collection (`string` to `List<string>`).
+**Fix:** use a supported target (`T[]`, `List<T>`, `HashSet<T>`, `Queue<T>`, `Stack<T>`, `Dictionary<K,V>`, the collection
+interfaces, and the immutable family), write a method on the mapper that takes the source and returns the target
+(`List<string> Split(string s)`), which is then used wherever that pair appears, or name one for a single member with
+`[MapProperty(Use = ...)]`.
 
 > `Queue<T>` and `Stack<T>` map with their enumeration order preserved (mapping a sequence keeps the sequence).
 > `Queue<T>` is FIFO so this is natural; `Stack<T>` is LIFO, so the source is reversed on construction — which
@@ -292,6 +328,9 @@ query equivalent. The build error names the specific reason (narrowing, parse, b
 provider, collection kind, hook, reference handling, …). **Fix:** map those members with a runtime mapper (an
 ordinary `Map` method) rather than `Project`. A `[MapValue]` **constant** does translate — it becomes a literal
 in the query — so only the `Use =` form is refused.
+
+A destination struct with no writable member and no usable constructor is refused as well, as a member and as the
+projected type itself: every row would be the struct's default.
 
 **Nullable members are not among the reasons.** A nullable source mapped to a target that **can hold the null**
 projects as a null-preserving conditional (`s.M == null ? null : new D { … }`, or the `HasValue` form for a
@@ -325,10 +364,21 @@ for the deeply-nested types to bound the recursion.
 ## dwarf032
 **Custom converter can't preserve reference identity** · Error
 
-A `[MapProperty(Use = ...)]` converter is opaque to the generator, so under `ReferenceHandling=Preserve` the
-mapper can't track the converted value's identity: it won't be shared with other references to the same object,
-and a cycle through it won't be reconnected. **Fix:** map it without a custom converter to keep identity, or
-keep the converter if a duplicated (non-shared) value is acceptable.
+Under `ReferenceHandling = Preserve` one `Map` call gives every object of the source one counterpart. Two things
+would break that, and the message says which of them it found.
+
+**A member of a reference type names a method with `Use`.** What the method makes is known to nobody but the
+method: another reference to the same object would get a counterpart of its own, and a cycle through it would not be
+reconnected. **Fix:** map the member without naming a method.
+
+**One call would map objects of a pair in two ways.** A map that a member names with `Use`, or that takes further
+parameters and so is called by nobody but you, follows its `[MapIgnore]`, `[MapProperty]` and other directives for the
+members, elements and dictionary values of its pair inside the object it makes, and the rest of the mapper maps the pair
+without them. An object that one call reaches both inside and outside would get the counterpart that is made first,
+whichever that is. A directive that makes no difference to the object, `[MapIgnoreSource]` for one,
+is no reason. **Fix:** write the directives for the pair, on the mapper class (`[MapIgnore<TTarget>("…")]`,
+`[MapProperty<TSource, TTarget>("…", "…")]`), or declare another mapping method for the pair: the objects inside are
+mapped by that one then.
 
 ## dwarf033
 **Abstract or interface source type in auto-nested mapping** · Error
@@ -342,6 +392,10 @@ make the source concrete.
 
 A `[FlattenGraph]` is misconfigured; the message states the specific problem. **Fix:** follow the message
 (usually a target-shape or root mismatch).
+
+The walk fills each node member by member and calls neither a constructor nor a mapping method for it. A node type with
+nothing to fill - a number, an enum, `string`, `object`, a struct without a settable member - is refused, because every
+node would come out as its default. An arm of a mixed graph with such a target is [`DWARF035`](#dwarf035).
 
 ## dwarf035
 **Invalid [MapDerivedType] configuration** · Error
@@ -385,6 +439,12 @@ the warning, don't fail the build), or `dotnet_diagnostic.DWARF038.severity = no
 Emitted only under `RequiredMapping = Both`: a source member is consumed by nothing. **Fix:** map it, or mark
 it `[MapIgnoreSource("{member}")]`. Escalate to `error` in a `.globalconfig` to make source-coverage strict.
 
+Every map the mapper declares answers for its source, by a method or by a `[GenerateMap]`. A map of a collection, a
+dictionary, a span, a stream or a union, and a `[MapDerivedType]` method, reads no member itself: it answers for what the
+maps of its elements, keys, values, cases or arms leave unread, and a `[MapIgnoreSource]` on it holds for them. If the
+mapper declares a map for such a pair, the report is at that map and is not repeated. An object inside another one is
+asked about only if the mapper declares a map for its pair.
+
 ## dwarf040
 **Constant [MapValue] is not assignable to the destination** · Error
 
@@ -422,7 +482,9 @@ error until downgraded.
 **Invalid [MapProperty] unflatten target path** · Error
 
 A dotted *target* path is invalid (deeper than one level, or the intermediate has no public parameterless
-constructor). **Fix:** use a single-level target path into a class with a parameterless constructor.
+constructor), or the directive carries a `When`, a `NullSubstitute` or a `StringFormat`, which a dotted target does not take.
+**Fix:** use a single-level target path into a class with a parameterless constructor. In place of a `NullSubstitute` or a
+`StringFormat`, name a converter with `Use`.
 
 ## dwarf046
 **Conflicting [MapProperty] unflatten target** · Error
@@ -444,13 +506,30 @@ one, or pin the mapping with `[MapProperty]` (which stays exact).
 ## dwarf049
 **Invalid [MapProperty(NullSubstitute=)]** · Error
 
-The `NullSubstitute` value isn't valid for the member. **Fix:** supply a value assignable to the destination
-type.
+The `NullSubstitute` value isn't valid for the member: it is not assignable to the destination type, the member's value goes
+through a converter (which decides itself what a null becomes), or the source is a value type such as `int`, which is never
+null. **Fix:** supply a value assignable to the destination type, or remove the substitute.
 
 ## dwarf050
 **Invalid [MapProperty(When=)] predicate** · Error
 
-The `When` predicate is wrong. **Fix:** it must be a `bool` method taking the source.
+The `When` guard cannot be applied, for one of two reasons:
+
+* **The predicate is wrong.** It must be a `bool` method taking the source.
+* **The member is set while the object is built**: a constructor's parameter sets it, as with a positional record, or it is
+  `init`-only or `required`. A guard leaves an assignment out, and here there is none. A constructor's argument is always
+  passed, and an object initializer names its members whatever the source holds.
+
+<!-- fence-exempt: illustrates the shape that TRIGGERS DWARF050; the mapper around it would add nothing -->
+```csharp
+public record PersonDto(int Id, string Note);
+
+[MapProperty(nameof(Person.Note), nameof(PersonDto.Note), When = nameof(IsPublic))]   // DWARF050 on Note
+public partial PersonDto ToDto(Person p);
+```
+
+**Fix:** name a `bool` method that takes the source. For a member set while the object is built, remove the guard, or give
+the member an ordinary setter and no parameter. A converter named with `Use` can decide by the value alone what is written.
 
 ## dwarf051
 **[ReverseMap] cannot auto-invert this configuration** · Warning
@@ -643,7 +722,8 @@ The same destination member is configured more than once — by both an attribut
 Something that may be null is being written into a destination slot whose type says it cannot hold one. That
 something is one of four things, and the message says which:
 
-* **`Source member 'X'`** — a nullable reference member of the source type (`string?` into `string`). The
+* **`Source member 'X'`** — a nullable reference member of the source type (`string?` into `string`, or `string?` into
+  `int` through a converter whose parameter forbids null, `int Parse(string text)`; a conversion operator counts as one). The
   nullability is the one the compiler uses, attributes included: a `[MaybeNull] string` source counts as nullable,
   and a `[DisallowNull] string?` destination counts as non-nullable. `[NotNull]` and `[AllowNull]` are not read,
   so they cannot silence this warning.
@@ -1005,8 +1085,39 @@ line. Say so in a comment — a placeholder that is never observed is fine, one 
 > which bypasses the `required` rule entirely, so `.Ignore()` on a required member simply leaves it `null`.
 > DwarfMapper emits ordinary C# and cannot.
 
-Not reported when the chosen constructor carries `[SetsRequiredMembers]`, or when the member is supplied as a
-constructor argument — in both cases the member is already satisfied and ignoring it is legitimate.
+Not reported when the chosen constructor carries `[SetsRequiredMembers]`: it has set the member already, so ignoring it
+is legitimate.
+
+**A member that a constructor parameter sets** is reported as well when the parameter has no default, as in every
+positional record: C# has no call that leaves such a parameter out.
+
+<!-- fence-exempt: illustrates the shape that TRIGGERS DWARF079; a compiling sample would defeat the point -->
+```csharp
+public record Doc(string Id, string Name);
+
+[DwarfMapper]
+public partial class M
+{
+    [MapIgnore(nameof(Doc.Id))]     // DWARF079 — the constructor has to be given Id
+    public partial Doc Map(Src s);
+}
+```
+
+| You mean | Write |
+|---|---|
+| "it keeps a value of its own" | a default for the parameter: `record Doc(string Name, string Id = "")` |
+| "it comes from somewhere else in the source" | `[MapProperty(nameof(Src.Something), nameof(Doc.Id))]` |
+| "another constructor does without it" | `[DwarfMapperConstructor]` on that constructor |
+| "I meant another map of this mapper" | the ignore on the method of that map, or `[MapIgnore<TTarget>("Id")]` |
+
+A parameter that has a default is left to it, and of several constructors one without the parameter is chosen, so neither
+is reported. `[MapValue]` is no way out here: it does not reach a constructor parameter (`DWARF042`). In a projection a
+default does not help either, since an expression tree can leave no argument out; that is `DWARF028`.
+
+**`IgnoreObsoleteMembers`** leaves an `[Obsolete]` member out as a `[MapIgnore]` does, so one that is `required`, or
+that a parameter without a default sets, is reported as well. Besides the ways above, a `[MapProperty]` that names the
+member maps it all the same. It cannot name a member of an object inside a projected one: map that type at runtime, or
+mark a constructor that does without the member.
 
 ---
 
@@ -1017,8 +1128,11 @@ The pair names a `[MapConstructor]` factory, and an `init`-only or `required` de
 source member. The factory owns construction, so the generator cannot assign that member afterwards
 (`CS8852` forbids it) — the mapped source value is **discarded** and the member keeps whatever the factory set.
 
-Only reported when a source member would actually have supplied a value. A factory-owned member that nothing
-maps to loses nothing.
+The same goes for a read-only member. The hint is only reported when a source member would actually have supplied a value.
+A factory-owned member that nothing maps to loses nothing.
+
+**A `[MapProperty]` that names such a member is reported as a warning.** The hint is mild because the factory may mean its
+own value. A directive says that somebody meant another one, and it is not followed.
 
 <!-- fence-exempt: illustrates the shape that TRIGGERS DWARF080; a compiling sample would need a whole factory + type pair to make one attribute line legible -->
 ```csharp
@@ -1041,8 +1155,8 @@ maps to loses nothing.
    This is the better default generally — a factory is also invisible to synthesized element mappers, so a
    collection pair over the same types cannot reuse it.
 2. Have the factory take the value as a parameter.
-3. `[MapIgnore("X")]` to state that the factory's value is intended. The point is that the choice be
-   explicit, not that factories be forbidden.
+3. `[MapIgnore("X")]`, in place of any `[MapProperty]` for the member, to state that the factory's value is intended. The
+   point is that the choice be explicit, not that factories be forbidden.
 
 **Why Info and not Warning.** The generator cannot read the factory body, so it cannot tell a factory that
 deliberately supplies its own value from one that forgot — and both are legitimate designs. Escalate with
@@ -1106,6 +1220,9 @@ something to compare. This fires when there is nothing to compare against:
 | the named pair is not declared on this mapper | add `[GenerateMap<TSource, TTarget>]` (or a partial method), or fix the type arguments |
 | no base pair is declared | declare the base pair on the same mapper, or drop the attribute |
 | two base pairs sit at the same depth | declare the one you mean and remove the other |
+| the base pair only hands its objects on (`[MapDerivedType]`), with no arm for its own types | declare a pair of base types that maps members, or drop the attribute |
+| the named pair itself does only that | put the attribute on the pairs its arms lead to |
+| the base pair has two maps of one kind, and neither bears the name of the map that restates it | give the map and the one it restates one name |
 
 **Fix:** whichever row above applies — the message names the case.
 
@@ -1123,7 +1240,7 @@ check compares against is worse than refusing.
 **Restated base configuration has drifted** · Warning
 
 A pair declared with `[RestatesBase]` no longer maps a member the way its base pair does — either it maps it
-**differently**, or it does not map it **at all**.
+**differently**, or it does not map it **at all**, or it maps one that the base pair **ignores**.
 
 <!-- fence-exempt: the drift is the difference between two DECLARATIONS; a runnable sample would bury it -->
 ```csharp
@@ -1159,6 +1276,17 @@ pair-scoped attributes, `[MapDerivedType]` and the policy layer.
 
 The **resolved mappings**, not the attribute text. That is what catches a restatement which is present but no
 longer does the same thing — the case a "mirrors base" comment convention cannot see.
+
+A member is compared whether the map assigns it or a constructor takes it: the two are the same mapping when the value
+is the same. A parameter goes by the name of the member it sets, in the message and
+in `Overrides`, and a dotted target by its whole name (`Address.City`). A `[MapIgnore]` counts as well: the base pair
+leaves that member alone, and a derived pair that maps it has to say that it means to.
+
+Where a pair has several maps, each map of the derived pair is compared with the one of its own kind: an update-into
+with an update-into, then the one that takes the same mapping parameters, then the one of the same name. What builds the
+object is not compared (a constructor, a factory), so a member that nothing but the factory of the base pair sets is not
+missed in a derived pair that has none. Neither are hooks, which run for every pair their types fit.
+Projections, span maps and stream maps are left out: they map a sequence, and the pair is one of objects.
 
 Auto-matched members are compared too and agree trivially. A member the derived target **redeclares with a
 different type** (`new`) is exempt: two different members wearing one name, whose mappings are supposed to
@@ -2000,8 +2128,6 @@ public struct PointDto { public int X; public int Y; }
 - **A `Pack` that differs.** Same fields, different padding, different bytes.
 - **An explicit `[StructLayout] Size` that differs.** `Size` pads the struct up without adding a field, so two
   structs with identical field lists can still occupy different bytes.
-- **`[InlineArray]` lengths that differ** — or an inline array against a plain struct of its one element. The
-  attribute repeats the single field, so the counts are part of the layout.
 - **A fixed-size buffer whose length differs** — or a fixed buffer against a pointer field. `fixed int Buf[4]`
   and `fixed int Buf[8]` have the same field type (`int*`); the length is what the runtime reserves bytes for.
 - **A member that is `Nullable<T>` on one side only, whose unwrapped `T`'s are layout-identical.** Unwrap
@@ -2025,6 +2151,11 @@ ordinary mappings, and a hint common enough to appear on every struct mapping wo
 wholesale — taking the cases worth reading down with it. Nor does it fire for an array member under
 `ReferenceHandling = Preserve`: Preserve keeps every collection on the helper that registers it — one source
 reached twice is one target — so no rename would reach a block copy there.
+
+**Never beside an error.** The hint is given once the element pair maps. A pair that does not map gets its error
+alone: under `[AutoNest(false)]` a struct pair with no conversion is [DWARF005](#dwarf005), and an `[InlineArray]`
+pair the block copy does not take is [DWARF121](#dwarf121) — which is also why lengths that differ are not a reason
+listed above.
 
 ---
 
@@ -2250,7 +2381,10 @@ public partial class M
 `init`-only, and use `ImmutableArray<T>` or `ImmutableList<T>` rather than an interface — and then you can
 delete the attribute too, because the automatic path takes it from there.
 
-**The other five things this error says**, all with the same remedy:
+The attribute holds wherever the value comes from — the source member of that name, a `[MapProperty]` that only names
+another one, a flattened member, a mapping parameter — and whoever sets the member, a constructor included.
+
+**Every other thing this error says**, all with the same remedy:
 
 - **The member does not exist.** `[MapShare("Bagdes")]` naming no writable destination member is a typo, and
   a typo that copies silently is worse than a build break.
@@ -2260,9 +2394,12 @@ delete the attribute too, because the automatic path takes it from there.
   collection (`NullCollectionStrategy.AsEmpty`), and it reproduces that arm with a cached singleton —
   `ImmutableList<T>.Empty`, `Array.Empty<T>()`. A type exposing no such value would need an allocation to
   answer a null source, and a share whose worst case is the copy it replaced is not worth having.
-- **The member is also assigned by `[MapValue]`.** That directive supplies the value outright, so there is no
-  source reference left to share. The attribute would change nothing, and a directive that quietly changes
-  nothing is the same failure as the typo above.
+- **Nothing of the source is copied into the member.** `[MapValue]` supplies its value outright; it is put together
+  from dotted targets such as `[MapProperty("City", "Address.City")]`; no source member matches, so the constructor's
+  parameter is left to its default; or the pair's `[MapConstructor]` factory sets it. The attribute would change
+  nothing, and a directive that quietly changes nothing is the same failure as the typo above.
+- **Another directive says how the member is copied.** `[Reinterpret]` copies the bytes of an array and
+  `[MapDenseEnumKeys]` fills the slots of one, where a share copies nothing.
 - **The member also carries a `[MapProperty]` that modifies its assignment** — `Use=`, `When=`,
   `NullSubstitute=` or `StringFormat=`. A share assigns the source reference and *nothing else*, so it cannot
   also run your converter, guard the write, or format the value; the two directives cannot both apply.
@@ -2339,16 +2476,17 @@ feature's safety argument, and it is why this is an error rather than a warning.
   non-nullable.
 - **The member does not exist.** `[MapDenseEnumKeys("Cuonts")]` naming no writable destination member is a
   typo, and a typo that maps the dictionary silently is worse than a build break.
-- **The member is also assigned by `[MapValue]`.** That directive supplies the value outright, so there is no
-  source dictionary left to index.
+- **Nothing of the source is copied into the member.** `[MapValue]` supplies its value outright; no source member
+  matches, so the constructor's parameter is left to its default; or the pair's `[MapConstructor]` factory sets it.
+- **`[Reinterpret]` names the member as well.** A value is copied in one way only.
 - **The member also carries a `[MapProperty]` that modifies its assignment** — `Use=`, `When=`,
   `NullSubstitute=` or `StringFormat=`. The dense fill writes each value straight into its slot and calls
   nothing, so the two directives cannot both apply.
 - **The same member is named twice.** Two applications are two different index computations; which one you
   got would depend on the order the attributes were read in.
-- **The member was never reached by member resolution.** It exists and it is writable, but something else
-  claimed it first — a constructor parameter, an earlier directive, a flattened path — so the directive is
-  not in force and the dictionary you believe is being indexed densely is not.
+
+The directive holds wherever the dictionary comes from — the source member of that name, a `[MapProperty]` that only
+names another one, a flattened member, a mapping parameter — and whoever sets the member, a constructor included.
 
 **One thing to know that is not an error.** An inline array reached through a **property** is a struct
 *copy*, so `dst.Counts[0] = x` does not compile for a caller; through a **field** it does. The mapper does
@@ -2358,11 +2496,18 @@ afterwards.
 ---
 
 ## dwarf106
-**[Reinterpret] takes the block copy instead of a declared conversion or directive** · Info
+**A declared conversion or directive is passed over** · Info
 
-Your mapping is **correct and does exactly what you asked**. This hint reports a *conflict* you can only see by
-reading two places at once: the member carries `[Reinterpret]`, and its element pair also has something you
-wrote that the block copy will not run. Two shapes, one id:
+Your mapping is **correct**, and something you wrote for its types does not run at the place the message names. You could
+see that only by reading two places at once, so this hint says it. There are two ways to get here:
+
+- the member carries [`[Reinterpret]`](#reinterpret-takes-the-block-copy), and the block copy runs nothing;
+- the mapper has a [method that converts the collection as a whole](#a-collection-is-mapped-element-by-element), and
+  a collection is mapped element by element.
+
+### [Reinterpret] takes the block copy
+
+The member carries `[Reinterpret]`, and its element pair also has something you wrote that the block copy will not run:
 
 - **a conversion** — a declared method on the mapper, or a user-defined conversion operator between the
   element types. The message names it:
@@ -2434,14 +2579,54 @@ diagnostic is for.
 **Why it does not fire more often.** A `[Reinterpret]` member with neither a conversion nor a directive in
 sight says nothing at all. This reports the conflict, not the attribute.
 
+### A collection is mapped element by element
+
+A method that takes a whole list, array, set or dictionary and returns one is not called for a member of those types. The
+elements are mapped one by one, and the message names the method:
+
+```text
+A collection is mapped element by element, so 'MapMany', which converts 'List<Node>' to 'List<NodeDto>' as a whole, is not called for 'Next'; name it with Use in the [MapProperty] of 'Next' to call it instead
+```
+
+<!-- fence-exempt: the sample shows the shape that TRIGGERS the hint; it compiles and maps correctly, so there is no assertable behaviour to snippet -->
+```csharp
+[DwarfMapper]
+public partial class M
+{
+    public partial NodeDto Map(Node n);                                                 // DWARF106: Next is a List<Node>
+
+    public List<NodeDto> MapMany(IEnumerable<Node> all) => all.Select(Map).ToList();    // not called for it
+}
+```
+
+A method for **one value** is [used wherever its types fit](options.md#how-a-method-becomes-a-converter). This one is not,
+because `MapMany` above has the signature of a converter and is a convenience for the callers of the mapper. If `Next` went
+through it, the mapper would call itself through your code: a cycle would run until the stack ends, a null list would throw
+where it becomes an empty one, and under `ReferenceHandling = Preserve` an object reached twice would be mapped twice.
+Nothing in a signature tells such a method from one that is meant to convert.
+
+**Fix:** nothing, if the method is such a convenience. If it is meant for the member, name it there:
+`[MapProperty("Next", "Next", Use = nameof(MapMany))]`. Where the elements do not convert at all, the hint stands beside
+the error ([`DWARF005`](#dwarf005)), and naming the method is the way out of it.
+
+The message gives that advice only where it can be followed. No converter can be named for an element of another
+collection, a value of a dictionary, an arm of a `[MapDerivedType]`, an additional mapping parameter or a member of a
+`[FlattenGraph]` node, and under `Preserve` a converter that is named may not make a reference type
+([`DWARF032`](#dwarf032)).
+
+A map that you *declare* for the collection (`partial List<NodeDto> Map(List<Node> all)`, or a `[GenerateMap]` of the pair)
+says nothing: you asked for that one to be generated. And a target that only a method can make (`string` to
+`List<string>`, a `SortedSet<T>`) has no elements to map one by one, so there the method is used by its types.
+
 ---
 
 ## dwarf107
 **A converter's nullable return is stored where null is forbidden** · Warning
 
 A map or converter method you declared is typed to hand back a nullable reference — `partial ChildDto? ToDto(Child c)`
-— and DwarfMapper is writing its result somewhere that cannot hold null: a member, a collection element, a
-dictionary value, a constructor parameter, a span element or an async-stream element.
+— or a conversion operator is, `implicit operator string?(UserId id)`, and DwarfMapper is writing its result somewhere
+that cannot hold null: a member, a collection element, a dictionary key or value, a constructor parameter, a span
+element or an async-stream element. An operator is named by what it returns, `operator string?`.
 
 The generated call is **null-forgiven** (`ToDto(s.Inner)!`), because the alternative is `CS8600`/`CS8601`/
 `CS8603`/`CS8604` inside a `.g.cs` you cannot edit and cannot suppress. That trade is the whole reason this
@@ -2451,7 +2636,7 @@ at the mapping site.
 
 | You want | Use |
 |---|---|
-| the converter never to return null | declare it non-nullable (`partial ChildDto ToDto(Child c)`) |
+| the converter never to return null | declare it non-nullable (`partial ChildDto ToDto(Child c)`, `operator string(UserId id)`) |
 | null to be a legal value here | make the destination nullable (`ChildDto? Inner`, `List<ChildDto?>`, `Dictionary<string, ChildDto?>`) |
 | to accept the stored null knowingly | `dotnet_diagnostic.DWARF107.severity = none` in a `.globalconfig` |
 
@@ -2486,7 +2671,8 @@ Children; }`, is exactly the shape.
 DwarfMapper **falls back** to the plain depth-guarded body for that pair — the same code an acyclic-only
 mapper gets under the default `OnCycle = Throw`. An acyclic source still maps correctly; a genuinely cyclic
 source throws `DwarfMappingDepthException` once `MaxDepth` is exceeded, rather than terminating early by
-nulling the back-edge.
+nulling the back-edge. The fallback is for that pair alone: a cycle that also runs through a pair with a
+reference-type source and destination is still cut there.
 
 **Fix:** make the destination a reference type (a `class` or a `record class`) to get `SetNull`'s early
 termination, or leave it a value type and accept the depth-limited fallback (raise `MaxDepth` if a deep but
@@ -2677,7 +2863,7 @@ property) — and keep `Project()` for code that is not precompiled.
 A per-site statement of intent is written where there is nothing for it to accept. For
 `[MapProperty(AllowNull = true)]`: the member's source is not a nullable reference, its destination accepts null,
 or the null is already handled before it could land (a `NullSubstitute`,
-`[DwarfMapper(SkipNullSourceMembers = true)]`, a conversion). For `[MapClone]`: the method is not a same-type create
+`[DwarfMapper(SkipNullSourceMembers = true)]`, a conversion, or a share, which gives an empty collection). For `[MapClone]`: the method is not a same-type create
 map - its types differ, or it is an update-into, span, stream or projection map, none of which
 [`DWARF076`](#dwarf076) judges. For `[MapProperty(KeepDefault = true)]`: there is no `When` guard beside it, or no
 null default can be left behind - a nullable or value-type member, a member with its own non-null default, or an
@@ -2709,7 +2895,9 @@ same [`DWARF038`](#dwarf038) where one is lossy. Two kinds of pair have no such 
 
 - **nothing to convert** - the same type on both sides, or an implicit conversion (`int` to `long`). The value is
   assigned as it is, so there is no conversion to return. **Fix:** remove the declaration and assign the value.
-- **a null to handle first** - a nullable value type on either side (`Status?` to `StatusDto?`, `int?` to `int`).
+- **a null to handle first** - a nullable value type on either side (`Status?` to `StatusDto?`, `int?` to `int`), also when
+  the destination is a collection that a method of yours makes from the value (`int?` to `string[]` through
+  `string[] Digits(int n)`).
   **Fix:** declare the map between the non-nullable types and decide about null where it is called, or write the
   conversion as an ordinary (non-partial) method; the mapper calls a hand-written method of that signature wherever
   the pair appears.
@@ -2780,6 +2968,86 @@ write the map on a mapper class:
 [DwarfMapper]
 [GenerateMap<Order, OrderDto>]
 public partial class OrderMapper;                                // the same map, on a class
+```
+
+## dwarf121
+**An inline array cannot be mapped as an object** · Error
+
+An `[InlineArray(n)]` struct declares one field, and that field is its first element: the runtime repeats it `n`
+times. An object map works member by member, so it reached element 0 at most - none at all for the usual private
+`_e0` - and never the rest. Before 1.2.0-rc.1 that happened without a word wherever DwarfMapper builds an object map:
+a mapping method or `[GenerateMap]` between an inline array and another type, an update-into map, a member, a
+constructor parameter, a dictionary value, an optional (`Nullable<T>`) member, the elements of a collection that is
+not block-copied, a projection, and the `[MapTo]` registry. A plain struct mapped into an inline array filled
+element 0 alone.
+
+Not refused:
+
+- **One inline array type on both sides of a member.** It is assigned as it is, every element.
+- **A conversion the mapper declares for the pair** - a method of the mapper that takes the one type and returns the
+  other, used wherever the pair appears, or a `[MapProperty(Use = nameof(...))]` converter for a single member. An
+  operator declared on the inline array type itself is not such a method: write one that applies it.
+- **An array, a list or a span map of two inline arrays that line up** - the same length, the same element type, the
+  same layout. They are block-copied whole, which moves every element.
+
+A mapping method, `[GenerateMap]` or projection from one inline array type to itself is refused too: it would build
+the new instance member by member. The `[MapTo]` registry reads no conversion method, so there the pair belongs in a
+`[DwarfMapper]` class.
+
+**Fix:** convert it yourself, or keep one inline array type on both sides:
+
+<!-- fence-exempt: illustrates the pair DWARF121 reports and the method that maps it; a fragment, not a compilable unit -->
+```csharp
+[InlineArray(4)] public struct Samples { private int _e0; }
+[InlineArray(4)] public struct SampleDto { private int _e0; }
+
+public class Reading { public Samples Values { get; set; } }
+public class ReadingDto { public SampleDto Values { get; set; } }
+
+[DwarfMapper]
+public partial class ReadingMapper
+{
+    public partial ReadingDto Map(Reading r);   // DWARF121 at 'Values' without the method below
+
+    private static SampleDto Copy(Samples s)   // used wherever Samples -> SampleDto appears
+    {
+        var d = new SampleDto();
+        for (var i = 0; i < 4; i++) d[i] = s[i];
+        return d;
+    }
+}
+```
+
+## dwarf122
+**A method of a type that hosts its maps cannot be called by the mapper generated for it** · Error
+
+A plain class with `[GenerateMap<S, T>]` hosts its maps, and they are generated into a class of their own,
+`<Host>Mapper`. The host's methods take part in them as a mapper's own methods do: a converter named with `Use` or found
+by its types, a `When` guard, a `[MapValue]` provider, a `[MapConstructor]` factory, a `[BeforeMap]` or `[AfterMap]`
+hook, a `[ProvidesMap]` method. The generated class is another class and has no instance of the host, so it can call a
+method that is `static` and at least `internal`, and no other.
+
+A method that a map needs and cannot call is refused, and never passed over: another rule would convert the value while
+the code reads as if the method did. A method that no map needs may be anything. A host that no other file can name - a
+`file` class, or a class nested privately in another - can lend none of its methods.
+
+Before 1.2.0-rc.1 no such method could be used. The call was written with the method's bare name, and the generated file
+did not compile (`CS0103`).
+
+**Fix:** make the method `static` and at least `internal`. If it is not meant for the map and only fits its types, move
+it to another type. Or declare the map on a `[DwarfMapper]` class, which calls every method of its own.
+
+<!-- fence-exempt: the shape IS the diagnostic; a compiling sample cannot demonstrate a refusal -->
+```csharp
+public sealed class Person { public long Phone { get; set; } }
+
+[GenerateMap<Person, PersonDto>]
+public sealed class PersonDto
+{
+    public string Phone { get; set; } = "";
+
+    private static string Format(long phone) => "+" + phone;   // DWARF122 - `internal static` is enough
+}
 ```
 
 ## Runtime exceptions

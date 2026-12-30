@@ -50,24 +50,62 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
                                    }
                                    """;
 
-        private static async Task<(List<CodeAction> Actions, Document Document, string Text)> OfferAsync()
+        /// <summary>The same drift where a constructor sets the member, so no assignment shows it.</summary>
+        private const string Records = """
+                                       using DwarfMapper;
+                                       namespace Demo;
+                                       public class Command { public string Raw { get; set; } = ""; }
+                                       public class AliasCommand : Command { public string Alias { get; set; } = ""; }
+                                       public record CommandDto(string Text);
+                                       public record AliasCommandDto(string Text, string Alias) : CommandDto(Text);
+
+                                       [DwarfMapper]
+                                       [GenerateMap<Command, CommandDto>]
+                                       [MapProperty<Command, CommandDto>(nameof(Command.Raw), nameof(CommandDto.Text), Use = nameof(Clean))]
+                                       [GenerateMap<AliasCommand, AliasCommandDto>]
+                                       [RestatesBase<AliasCommand, AliasCommandDto>]
+                                       [MapProperty<AliasCommand, AliasCommandDto>(nameof(Command.Raw), nameof(CommandDto.Text))]
+                                       public partial class M
+                                       {
+                                           private static string Clean(string raw) => raw.Trim();
+                                       }
+                                       """;
+
+        /// <summary>The base pair leaves a member alone that the derived pair maps by its name.</summary>
+        private const string Ignored = """
+                                       using DwarfMapper;
+                                       namespace Demo;
+                                       public class Command { public string Text { get; set; } = ""; }
+                                       public class AliasCommand : Command { public string Alias { get; set; } = ""; }
+                                       public class CommandDto { public string Text { get; set; } = ""; }
+                                       public class AliasCommandDto : CommandDto { public string Alias { get; set; } = ""; }
+
+                                       [DwarfMapper]
+                                       [GenerateMap<Command, CommandDto>]
+                                       [MapIgnore<CommandDto>(nameof(CommandDto.Text))]
+                                       [GenerateMap<AliasCommand, AliasCommandDto>]
+                                       [RestatesBase<AliasCommand, AliasCommandDto>]
+                                       public partial class M { }
+                                       """;
+
+        private static async Task<(List<CodeAction> Actions, Document Document, string Text)> OfferAsync(string source = Src)
         {
-            var (diags, _) = GeneratorTestHarness.Run(Src);
+            var (diags, _) = GeneratorTestHarness.Run(source);
             var d = diags.First(x => x.Id == "DWARF085");
 
             using var workspace = new AdhocWorkspace();
-            var document = workspace.AddProject("FixAsm", LanguageNames.CSharp).AddDocument("M.cs", Src);
+            var document = workspace.AddProject("FixAsm", LanguageNames.CSharp).AddDocument("M.cs", source);
 
             var actions = new List<CodeAction>();
             var context = new CodeFixContext(document, d, (a, _) => actions.Add(a), CancellationToken.None);
             await new RestateBaseConfigurationCodeFixProvider().RegisterCodeFixesAsync(context).ConfigureAwait(false);
 
-            return (actions, document, Src);
+            return (actions, document, source);
         }
 
-        private static async Task<string> ApplyAsync(int index)
+        private static async Task<string> ApplyAsync(int index, string source = Src)
         {
-            var (actions, document, _) = await OfferAsync().ConfigureAwait(false);
+            var (actions, document, _) = await OfferAsync(source).ConfigureAwait(false);
             var operations = await actions[index].GetOperationsAsync(CancellationToken.None).ConfigureAwait(false);
             var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
             return (await changed.GetTextAsync().ConfigureAwait(false)).ToString();
@@ -98,6 +136,25 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
 
             GeneratorAssert.DoesNotReport(fixedText, "DWARF085");
             GeneratorAssert.CompilesClean(fixedText);
+        }
+
+        /// <summary>Drift that no assignment shows (round 37, M-06) has the same two answers, and each has to settle it.</summary>
+        [Theory]
+        [InlineData(Records, "MapProperty<AliasCommand, AliasCommandDto>(nameof(Command.Raw), nameof(CommandDto.Text), Use = nameof(Clean))")]
+        [InlineData(Ignored, "MapIgnore<AliasCommandDto>(nameof(CommandDto.Text))")]
+        public async Task Both_answers_settle_what_a_constructor_takes_and_what_the_base_ignores(string source, string restated)
+        {
+            var restatement = await ApplyAsync(0, source).ConfigureAwait(true);
+            var decision = await ApplyAsync(1, source).ConfigureAwait(true);
+
+            Assert.Contains(restated, restatement, StringComparison.Ordinal);
+            Assert.Contains("RestatesBase<AliasCommand, AliasCommandDto>(Overrides = [\"Text\"])", decision, StringComparison.Ordinal);
+            Assert.DoesNotContain(restated, decision, StringComparison.Ordinal);
+            foreach (var settled in new[] { restatement, decision })
+            {
+                GeneratorAssert.DoesNotReport(settled, "DWARF085");
+                GeneratorAssert.CompilesClean(settled);
+            }
         }
 
         [Fact]

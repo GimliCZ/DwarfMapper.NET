@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System;
+using System.Diagnostics.CodeAnalysis;
+using DwarfMapper.Generator.Core;
 
 namespace DwarfMapper.Generator.Pipeline
 {
@@ -27,9 +29,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public const string Base = Root + "_";
 
+        /// <summary>
+        ///     The method a <c>[GenerateMap]</c> pair adds to the mapper. The one generated name a consumer calls, and the one
+        ///     a method of the mapper can share.
+        /// </summary>
+        public const string PairMap = "Map";
+
         // ── Base-sharing category prefixes (IsSynthesized covers all of these) ──
         public const string ObjectMap = Base + "Obj_"; // auto-nested object mapper
-        public const string Dispatch = Base + "Disp_"; // [MapDerivedType] Preserve dispatch wrapper
         public const string Depth = Base + "Depth_"; // recursion-capable ctx-threaded companion
         public const string Numeric = Base + "Num_"; // checked numeric conversion
 
@@ -52,6 +59,8 @@ namespace DwarfMapper.Generator.Pipeline
         // The dense enum-keyed dictionary helper ([MapDenseEnumKeys]).
         public const string DenseEnum = "__DwarfDense_";
         public const string UserConv = Base + "UserConv_"; // user-defined conversion operator
+        public const string TakesNull = "_takesNull"; // ends the name of one whose operator does not forbid a null source
+        public const string OrNull = "_orNull"; // ends the name of one whose operator returns a nullable reference
         public const string EnumToStr = Base + "EnumStr_"; // enum -> string (by name)
         public const string StrToEnum = Base + "StrEnum_"; // string -> enum (by name)
 
@@ -60,6 +69,40 @@ namespace DwarfMapper.Generator.Pipeline
         public const string FlatNodeDispatch = Base + "FlatNodeDispatch_";
         public const string FlattenGraph = Base + "FlattenGraph_";
         public const string FlattenGraphArr = Base + "FlattenGraphArr_";
+
+        // Ends the name of a helper that a declared map has for itself, with the hash of that map right behind it: before the
+        // hash of a pair stands an underscore, so no type of the user's can be taken for it.
+        private const string Inside = "_inside";
+        private const int EndingLength = 15;
+
+        /// <summary>What the helpers that a declared map has for itself end their names with.</summary>
+        /// <param name="map">The signature of the map.</param>
+        public static string EndingFor(string map)
+        {
+            return Inside + StableHash.Fnv1a(map);
+        }
+
+        /// <summary>
+        ///     What the name of <paramref name="helper" /> ends with when it is one that a declared map has for itself
+        ///     (<see cref="EndingFor" />), else nothing. A helper that calls it is that map's own as well, and takes the ending
+        ///     over: the pair of types its name is made from does not tell it from the one the rest of the mapper shares.
+        /// </summary>
+        public static string EndingOf(string? helper)
+        {
+            if (!IsAnySynthesized(helper))
+            {
+                return "";
+            }
+
+            var at = helper.LastIndexOf(Inside, StringComparison.Ordinal);
+            return at > 0 && at + EndingLength == helper.Length ? helper.Substring(at) : "";
+        }
+
+        /// <summary><paramref name="helper" /> as the rest of the mapper names the one that does the same.</summary>
+        public static string? WithoutEnding(string? helper)
+        {
+            return helper?.Substring(0, helper.Length - EndingOf(helper).Length);
+        }
 
         /// <summary>
         ///     True for ANY DwarfMapper-synthesized helper (object/scalar/enum AND collection/dict) — i.e.
@@ -71,7 +114,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     (the fast-path collection copies and the dense enum helper). It answered no for those, so a diagnostic
         ///     told the reader their value "goes through '__DwarfWidenL_21d8533...'" as if that were a converter of theirs.
         /// </summary>
-        public static bool IsAnySynthesized(string? name)
+        public static bool IsAnySynthesized([NotNullWhen(true)] string? name)
         {
             return name is not null &&
                    (name.StartsWith(Root, StringComparison.Ordinal) || CopiesACollection(name) || name.StartsWith(DenseEnum, StringComparison.Ordinal));
@@ -93,6 +136,25 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     True when <paramref name="name" /> wraps a conversion operator that is declared to return a nullable reference
+        ///     (<c>implicit operator string?(UserId id)</c>), so what it hands back may be null.
+        /// </summary>
+        public static bool IsNullableUserConv(string? name)
+        {
+            return IsUserConv(name) && name.EndsWith(OrNull, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        ///     True when <paramref name="name" /> wraps a conversion operator whose parameter is a non-nullable reference
+        ///     (<c>implicit operator string(Wrapper w)</c>), so a null must not reach it unannounced. Meaningful for a
+        ///     reference source only: a value type is never null.
+        /// </summary>
+        public static bool IsUserConvForbiddingNull(string? name)
+        {
+            return IsUserConv(name) && !name.EndsWith(TakesNull, StringComparison.Ordinal) && !name.EndsWith(TakesNull + OrNull, StringComparison.Ordinal);
+        }
+
+        /// <summary>
         ///     True when <paramref name="name" /> wraps a USER-DEFINED conversion operator
         ///     (<see cref="UserConv" />) — <c>UserConversionConverter</c>'s synthesized shim around an
         ///     <c>implicit</c>/<c>explicit operator</c> the caller wrote. Round 29 T0.2 fix-round-2: a span map's
@@ -101,7 +163,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///     map separately checks for pair-scoped customization of that) or the enum arms (byte-identical
         ///     <c>CreateChecked</c>, no customization surface at all).
         /// </summary>
-        public static bool IsUserConv(string? name)
+        public static bool IsUserConv([NotNullWhen(true)] string? name)
         {
             return name is not null && name.StartsWith(UserConv, StringComparison.Ordinal);
         }

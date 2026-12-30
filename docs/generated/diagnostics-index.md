@@ -109,7 +109,7 @@ severity a project sees.
 | `DWARF103` | Info | Collection element could be a struct |
 | `DWARF104` | Error | Invalid [MapShare] target |
 | `DWARF105` | Error | Invalid [MapDenseEnumKeys] target |
-| `DWARF106` | Info | [Reinterpret] takes the block copy instead of a declared conversion or directive |
+| `DWARF106` | Info | A declared conversion or directive is passed over |
 | `DWARF107` | Warning | A converter's nullable return is stored where null is forbidden |
 | `DWARF108` | Warning | OnCycle = SetNull requires a reference-type destination |
 | `DWARF109` | Error | [AfterMap] by-ref target type does not exactly match this pair's destination |
@@ -124,6 +124,8 @@ severity a project sees.
 | `DWARF118` | Error | [FlattenGraph] node member leads back to the flatten method |
 | `DWARF119` | Error | A [MapDerivedType] dispatch has no arm for its own instantiable base type |
 | `DWARF120` | Error | [DwarfMapper] and [GenerateMap] are not read on a record |
+| `DWARF121` | Error | An inline array cannot be mapped as an object |
+| `DWARF122` | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it |
 | `DWARFR01` | Error | Invalid [MapTo] target |
 | `DWARFR02` | Error | Destination member is not mapped |
 | `DWARFR03` | Error | Conflicting sources for one destination member |
@@ -141,5 +143,6 @@ severity a project sees.
 | `DWARFR15` | Warning | A nullable source is assigned where the destination forbids null |
 | `DWARFR16` | Warning | [MapProperty] argument is not read by the [MapTo] registry |
 | `DWARFR17` | Error | [MapProperty] destination member not found |
+| `DWARFR18` | Error | Destination member is read-only |
 
-132 diagnostics.
+135 diagnostics.
