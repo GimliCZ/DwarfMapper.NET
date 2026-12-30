@@ -78,15 +78,14 @@ namespace DwarfMapper.CodeFixes
             foreach (var report in reports)
             {
                 var written = report.Properties.FirstOrDefault(p => string.Equals(p.Key, property, StringComparison.Ordinal)).Value;
-                if (written is null)
+                if (written is null || root?.FindNode(report.Location.SourceSpan) is not { } reported)
                 {
                     continue;
                 }
 
-                var reported = root?.FindNode(report.Location.SourceSpan);
                 SyntaxNode? place = Parsed(written).Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().Any()
-                    ? reported?.FirstAncestorOrSelf<TypeDeclarationSyntax>()
-                    : reported?.FirstAncestorOrSelf<MethodDeclarationSyntax>();
+                    ? reported.FirstAncestorOrSelf<TypeDeclarationSyntax>()
+                    : reported.FirstAncestorOrSelf<MethodDeclarationSyntax>();
                 if (place is not null)
                 {
                     yield return (place, written);
