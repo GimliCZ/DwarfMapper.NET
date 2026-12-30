@@ -385,6 +385,10 @@ jobs:
         env:
           CONFIG: ${{ matrix.config }}
           REROLL: ${{ matrix.reroll-bad-order }}
+          # 60 %, in hexadecimal as the runtime reads it (default 90 %). Below it the GC gives little back, and the two
+          # vstest.console processes grew to 4-7 GB each in a leg's last minutes: 0.7 of 16 GB were left with 27,372
+          # tests, and a leg with more lost its machine (2026-12-30). The resource trace below shows what it does.
+          DOTNET_GCHighMemPercent: '0x3C'
         run: |
           ( set +e
             trap 'kill "$nap" 2>/dev/null; exit 0' TERM

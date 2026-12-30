@@ -88,6 +88,26 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 "Give each `timeout-minutes`, a few times what it has been measured to take.");
         }
 
+        /// <summary>
+        ///     The two vstest.console processes behind a mutation leg grow from under 1 GB to 4-7 GB each in its last minutes, because
+        ///     the GC gives little back while less than 90 % of the machine's memory is in use. With 27,372 tests 0.7 of 16 GB were
+        ///     left, and on 2026-12-30 a leg with more lost its machine. So the GC starts to collect in full earlier there.
+        /// </summary>
+        [Fact]
+        public void A_mutation_leg_gives_memory_back_before_the_machine_is_full()
+        {
+            var steps = Workflows().SelectMany(w => w.Text.Split("\n      - ").Where(step => step.Contains("dotnet stryker ", StringComparison.Ordinal))).ToList();
+
+            Assert.NotEmpty(steps);
+            Assert.All(steps, step =>
+            {
+                // The runtime reads the number of an environment variable as a hexadecimal one: '60' would be 96 %.
+                var stated = Regex.Match(step, @"(?m)^          DOTNET_GCHighMemPercent: '0x(?<percent>[0-9A-Fa-f]{2})'$", RegexOptions.ExplicitCapture);
+                Assert.True(stated.Success, "a step that runs Stryker does not state DOTNET_GCHighMemPercent as '0x..':\n" + step);
+                Assert.InRange(int.Parse(stated.Groups["percent"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture), 40, 75);
+            });
+        }
+
         [Fact]
         public void Every_test_run_of_a_workflow_is_ended_by_its_own_hang_timeout()
         {
