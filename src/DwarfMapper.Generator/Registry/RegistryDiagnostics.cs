@@ -107,15 +107,14 @@ namespace DwarfMapper.Generator.Registry
         // The trust boundary, mirroring DWARF072 in the class model — and a separate id rather than a reuse of it,
         // because DWARF072's message names [DwarfMapper(AutoMatchMembers = false)] and there is no mapper class at
         // this front door: the instruction arrives as [assembly: DwarfMapperDefaults(AutoMatchMembers = false)] and
-        // the fixes are written on the SOURCE member, not on a mapping method.
+        // the fixes are written on the SOURCE member, not on a mapping method. {1} is what to write, and where.
         public static readonly DiagnosticDescriptor AutoMatchDisabled = new(
             "DWARFR10",
             "Member has a source match but auto-matching is disabled",
             "Destination member {0} would be wired from a same-named source member, but this assembly is " +
             "explicit-only ([assembly: DwarfMapperDefaults(AutoMatchMembers = false)]) so nothing is auto-wired " +
-            "across the trust boundary. Name the destination deliberately with [MapProperty] on the source " +
-            "member, or exclude the source member with [MapIgnore]. This is what stops an untrusted same-named " +
-            "member (e.g. IsAdmin) from silently over-posting onto a protected one.",
+            "across the trust boundary. {1} This is what stops an untrusted same-named member (e.g. IsAdmin) " +
+            "from silently over-posting onto a protected one.",
             Category,
             DiagnosticSeverity.Error,
             true);
@@ -176,7 +175,7 @@ namespace DwarfMapper.Generator.Registry
         public static readonly DiagnosticDescriptor MapPropertyUnknownTarget = new(
             "DWARFR17",
             "[MapProperty] destination member not found",
-            "[MapProperty] destination member {0} does not exist or is not writable (names match exactly, including case)",
+            "[MapProperty] destination member {0} does not exist or is not writable (names match exactly, including case){1}",
             Category,
             DiagnosticSeverity.Error,
             true);
@@ -184,7 +183,7 @@ namespace DwarfMapper.Generator.Registry
         // The registry's DWARF007. Its completeness gate walks the members it can WRITE, so a read-only one was never
         // asked about and the source value meant for it was dropped in silence (round 37, R-08). An Error, as DWARF007
         // is. Message composed at the site ("{0}") because the remedy differs: [MapIgnore] on the source member accepts
-        // the loss at a target, and the class model's pair-scoped one does for a nested type.
+        // the loss, unless that member's directives are about the map INTO its type - then the class model's does.
         public static readonly DiagnosticDescriptor ReadOnlyDestinationMember = new(
             "DWARFR18",
             "Destination member is read-only",

@@ -88,6 +88,27 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
                 "Give each `timeout-minutes`, a few times what it has been measured to take.");
         }
 
+        /// <summary>
+        ///     The two vstest.console processes behind a mutation leg grow from under 1 GB to 4-7 GB each in its last minutes, when the
+        ///     mutants with the longest lists of tests run: each list is one text of 100 million characters, and what is freed of it
+        ///     stays with the process as gaps. With 27,372 tests 0.7 of 16 GB were left, and on 2026-12-30 a leg with more lost its
+        ///     machine. So the GC closes the gaps there. To collect earlier (DOTNET_GCHighMemPercent) did not help.
+        /// </summary>
+        [Fact]
+        public void A_mutation_leg_gives_the_memory_back_that_it_has_freed()
+        {
+            var steps = Workflows().SelectMany(w => w.Text.Split("\n      - ").Where(step => step.Contains("dotnet stryker ", StringComparison.Ordinal))).ToList();
+
+            Assert.NotEmpty(steps);
+            Assert.All(steps, step =>
+            {
+                // From 0, never, to 9, whenever a tenth of the heap is gaps.
+                var stated = Regex.Match(step, @"(?m)^          DOTNET_GCConserveMemory: '(?<level>\d+)'$", RegexOptions.ExplicitCapture);
+                Assert.True(stated.Success, "a step that runs Stryker does not state DOTNET_GCConserveMemory:\n" + step);
+                Assert.Equal("9", stated.Groups["level"].Value);
+            });
+        }
+
         [Fact]
         public void Every_test_run_of_a_workflow_is_ended_by_its_own_hang_timeout()
         {

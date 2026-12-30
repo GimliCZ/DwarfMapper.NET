@@ -101,9 +101,17 @@ namespace DwarfMapper
         ///         mapping elsewhere.
         ///     </para>
         ///     <para>
-        ///         Explicit <c>[MapProperty]</c>, <c>[MapValue]</c>, <c>[Flatten]</c>, additional mapping parameters,
-        ///         and constructor parameters still resolve — they are all explicit or structurally required. Only
-        ///         the implicit by-name matching of settable members is disabled.
+        ///         It holds for <b>every object the mapper makes</b>: the one that a method maps, the objects, elements
+        ///         and dictionary values inside it, what a <c>[Flatten]</c> takes apart and a <c>[FlattenGraph]</c>
+        ///         collects, the parameters of a constructor, and queries. For an object of a pair that no method of the
+        ///         class maps, the directive stands on the mapper class and names the pair:
+        ///         <c>[MapProperty&lt;Address, AddressDto&gt;("City", "City")]</c> or
+        ///         <c>[MapIgnore&lt;AddressDto&gt;("City")]</c>. The report says which one to write.
+        ///     </para>
+        ///     <para>
+        ///         Not a match of two members, and so not asked for: an additional parameter of the mapping method, which
+        ///         is written for that one map; an object that is handed over whole because both sides have its type; and
+        ///         <c>[Reinterpret]</c>, which copies by position.
         ///     </para>
         ///     <para>
         ///         The <b>assembly-level</b> form (<c>[assembly: DwarfMapperDefaults(AutoMatchMembers = false)]</c>)

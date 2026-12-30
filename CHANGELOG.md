@@ -382,6 +382,41 @@ section must stay under 125,000 characters.
   a method that copies it.
 - **`[MapTo]` does not take a `string` for a list of its characters.** `"red"` became `["r", "e", "d"]` in a `string[]` without
   a word. It is DWARFR05 now, as the class model refuses it.
+- **The `[MapTo]` registry reads the directives on the members of a nested type.** It followed those on the type that a map
+  begins at. On a type met inside it, as a member or as the element of a list or an array, a `[MapProperty]` and a
+  `[MapIgnore]` were passed over without a word, and the members went by their own names. They hold there now as they do at
+  the type's own `[MapTo]`: one directive for every target, stacked ones by the targets that this `[MapTo]` lists. Where the
+  target is none of those, stacked directives with a `[MapIgnore]` among them are `DWARFR04` (Error), as they are on a type
+  without a `[MapTo]`. A destination member whose source is left out is `DWARFR02`, a name that the destination does not have
+  `DWARFR17`. `AllowNull = true` accepts a null there as well. On a type that hosts the map into itself
+  (`[GenerateMap<Order, OrderDto>]` on `OrderDto`) the directives speak of that map and are still not read here. Fix: remove
+  the directive where the member should go by its own name.
+- **A type that hosts its map follows the directives on the members it inherits or overrides.** With `[GenerateMap]` on a
+  DTO, `[MapProperty]` and `[MapIgnore]` were read on the members that the DTO declares itself. On a member of its base
+  class, or on one that it overrides, they were read by nothing, and nothing said so. Now they hold for each map into the
+  host, unless the host says something of the member itself. A map that cannot follow one is `DWARF089` at the host. The
+  `[MapTo]` registry read inherited members already; it now asks the member that an override overrides as well. Fix: if a
+  host relied on the old result, say on its class what holds, `[MapProperty<S, T>("Member", "Member")]` for instance.
+- **A declared map of a base type is used for what derives from it in every mode, in a query and in a flattened graph.**
+  With `partial TeamDto Map(TeamBase t)`, a member of type `Team`, which derives from `TeamBase`, went to that map by
+  default. Under `ReferenceHandling = Preserve` and `OnCycle = SetNull` it was filled by the names of its members
+  instead, and so were the elements of a list or a dictionary and the arm of a dispatch. An object inside a query and a
+  node of a `[FlattenGraph]` were in every mode. What the declared map says, a `[MapIgnore]` for one, had no effect
+  there, and nothing reported it. The same happened to a map that takes an interface of the source, to one that makes a
+  type derived from the destination's, and to a `[GenerateMap]` pair. All of them now go by that map; a node takes from it
+  what it leaves out, and nothing else. In a query, an object that more than one such map takes, with none for exactly its
+  types, is `DWARF028`; a node on which they differ is `DWARF034`. What is declared for exactly the object's types has no
+  part in the other map: a hook is reported (`DWARF123`), and so is a `[MapProperty<S, T>]` or a `[MapNullSkip<S, T>]`
+  (`DWARF056`). Fix: where such an object is to be mapped otherwise, declare a map for exactly its types, or a query.
+- **`AutoMatchMembers = false` holds for every object a mapper makes.** It was asked of the members that a mapping method maps
+  itself, and of nothing else. The objects, elements and dictionary values inside, what a `[Flatten]` takes apart and a
+  `[FlattenGraph]` collects, and the parameters of a constructor were matched by name all the same, without a report. Each
+  of them is `DWARF072` (Error) now, and `DWARFR10` for an object inside a `[MapTo]` target. For a pair that no method of the
+  class maps, the directive stands on the mapper class and names the pair:
+  `[MapProperty<Address, AddressDto>("City", "City")]`, or `[MapIgnore<AddressDto>("City")]`. The report says which one, and
+  its code fix writes it: *Fix all* with *Add [MapProperty]* gives what the mapper did before, to be read through then. The
+  elements of a span or async-stream map are asked for like any other object, so `DWARF077`, which refused the option there,
+  is retired. A mapper without the option is not affected.
 
 ### New diagnostics
 
@@ -390,6 +425,9 @@ section must stay under 125,000 characters.
   cannot call. Such code did not compile before either.
 - `DWARFR18` (Error) - a source member of a `[MapTo]` pair matches a read-only destination member, so its value would
   be lost.
+- `DWARF123` (Warning) - a `[BeforeMap]` or `[AfterMap]` method takes the type of an object that a map declared for its base
+  type or its interface takes, so it does not run for that object. It never did, and nothing said so. Fix: declare a map for
+  exactly the object's types, or let the hook take what the map takes.
 
 ### Changed
 
@@ -418,6 +456,39 @@ section must stay under 125,000 characters.
 - **A map under `ReferenceHandling = Preserve` allocates less.** What it keeps of the objects that are mapped already is a table
   of its own now, not a `Dictionary`, and takes 0.6 of the memory on average over the sizes of a graph. Right behind a power of
   two it can take more, 1.4 times as much for 17 objects. The time is the same.
+- **A mapping method for exactly the two types goes before others that could take the value.** With `Map(Team)` beside
+  `Map(TeamBase)`, or `Show(Guid)` beside `Show(object)`, a member was refused with `DWARF013` as if the two fitted equally
+  well, and under `ReferenceHandling = Preserve` there was no way out: a `Use` is `DWARF032` there. C# calls the exact one, and
+  so does the mapper now. Where none is exact, `DWARF013` says that declaring one settles it. Nothing that built before
+  changes: an `int?` still goes to the method that takes its null where one for `int` cannot.
+- **`DWARF056` also names a `[MapNullSkip<TSource, TTarget>]` that is about no pair the mapper maps.** It was the one
+  pair-scoped attribute whose loss nothing reported: with a mistyped pair, or one turned round, nulls went on to overwrite
+  what they were meant to leave alone. A warning, so a build with warnings as errors can stop on it. Fix: name the pair
+  that is mapped, or remove the attribute.
+- **A directive on a method that is written by hand is reported** (`DWARF092`). A directive is about a map that is
+  generated: a converter, a hook, or a partial method whose body you supply goes by its body alone, so a member left out
+  with `[MapIgnore]` above it was mapped as before, without a word. The same for `[MapShare]` and `[Reinterpret]` on a
+  query, which makes no copy they could be about. To move on, put the directive on the map it is meant for, or do in the
+  body what it says.
+- **A directive on a method that hands objects to another map is reported where it does not reach them (`DWARF090`).** The
+  map of a collection, a `[MapDerivedType]` dispatch, the map of a union, and an update for an object of its own types inside
+  the one it is given leave objects to the map of their pair, which does not know what stands on the method: a `[MapIgnore]`,
+  a rename or a `[MapNullSkip]` there had no effect on them, and nothing said so. Span and async-stream maps had this
+  report. It names the pair now, what becomes of the member there, and what to write instead. In the same way,
+  `[FlattenGraph]`, `[MapDenseEnumKeys]` and `[ReverseMap]` on the map of a collection or a union are `DWARF092`, and a
+  `[MapIgnore]` on a dispatch whose name no object there has is `DWARF095`. All three are warnings. Only where an arm has
+  something for the member and the object of the method's own pair has nothing, the shape that `DWARF119` advises, `DWARF090`
+  is an information. What is mapped does not change.
+- **A `[MapIgnore]` on the mapper class is reported where it does not hold (`DWARF090`).** It speaks of the pairs of types
+  that the class declares, by a mapping method, a query or a `[GenerateMap]`. An object of any other pair, one that a member, a
+  collection, an arm, a query or a flattened graph leads to, is mapped without it, and nothing said so where a declared pair
+  has the member too; where none has, `DWARF095` said that no such member exists. The report names the pair and what to
+  write: `[MapIgnore<Dst>("Member")]`, which holds for every map into a `Dst`, or a
+  `[MapProperty<Src, Dst>("Member", "Member")]` where the member is meant to be mapped. An ignore whose name nothing has is
+  `DWARF095` now in a class with a map of a collection or a dispatch as well. Both are warnings; what is mapped does not
+  change.
+- **`[MapProperty<S, D>("Member", "Member")]` costs an array of structs its fast copy no longer**, where that is what the copy
+  gives the member anyway.
 
 ### Fixed
 
@@ -697,6 +768,32 @@ section must stay under 125,000 characters.
   `DWARF063` too. An object that only the map of its base class or of an interface would take is still reported: that map
   leaves out what only the object's own type has. A class of your own that can be enumerated is such an object as well,
   unless an array or a collection of .NET's is asked for.
+- **A query over what may be null compiles without a warning.** A `Project` method over an optional object, list or array
+  (`Address?`, `List<Line>?`) wrote a null test that warned inside the generated file (`CS8600`), and one over a list of
+  optional elements (`List<Line?>`, `List<string?>`) three more (`CS8620`, `CS8603`, `CS8619`). Nobody can silence a warning
+  there, so with warnings as errors such a query did not build. The rows a query returns are the same.
+- **A directive that names a pair is about it whatever the elements of a tuple in its types are called.** An attribute cannot
+  write those names (CS8970), and `[MapIgnore<CrateDto<ValueTuple<int, int>>>("Number")]` was said to match no mapped pair
+  (`DWARF056`) where the class maps a `Crate<(int A, int B)>`: there was no way to write a directive for such a pair. The same
+  holds for the pair forms of `[MapProperty]`, `[MapValue]` and `[MapNullSkip]`.
+- **The code fixes of `DWARF001` and `DWARF072` write the directive that the report advises.** For a member of an object inside
+  another one they wrote `[MapIgnore("Member")]` on the method, which speaks of the method's own object alone, and for a pair
+  of a `[GenerateMap]` they offered nothing. They write the form that names the pair on the mapper class now, as the message
+  of `DWARF001` does too, and *Fix all* writes all of them at once.
+- **What a report about a member advises can be followed.** `DWARF001` and `DWARF072` offered a `[MapIgnore]` for a member that
+  is `required`, which is refused (`DWARF079`), and their code fixes wrote it. They offer a `[MapValue]` now, where one is
+  followed. Under `AutoMatchMembers = false` an `init`-only member of an update was to be mapped, which no update can do: it is
+  `DWARF007`, as where names match. A member of a `[MapTo]` type has to be named there, and the name was an error (`DWARFR17`)
+  for a second destination that has no such member, so no directive was right for both: that destination leaves the member
+  unread now. And a `[MapValue]` is not said to override the source's member any more (`DWARF064`), which nothing would have
+  mapped.
+- **A report says which types it means, and how far its advice reaches.** Where the two types of a pair have one name,
+  `Api.Person` and `Domain.Person`, a report called both `Person`, and the `[MapIgnore<Person>("Member")]` it advised did not
+  compile, or named the wrong one. They are written as far as it takes to tell them apart. A `[MapIgnore<T>]` or `[MapValue<T>]`
+  that is advised on the mapper class comes with the note that it holds for every map into `T`. A read-only member of an object
+  inside another one (`DWARF007`) comes with the ignore for its type, no longer with one for the method, which had no effect
+  there. And where one directive on a member of a nested `[MapTo]` type is an error for a second destination (`DWARFR17`), the
+  report says how each destination gets its own.
 
 ## [1.1.0-rc.1] - 2026-12-06
 

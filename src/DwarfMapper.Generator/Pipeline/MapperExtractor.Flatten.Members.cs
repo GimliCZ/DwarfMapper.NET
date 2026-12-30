@@ -22,6 +22,12 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="Edges">The names of those that lead to other nodes.</param>
         private sealed record FlatNode(string Helper, ITypeSymbol Source, ITypeSymbol Target, bool TakesNull, List<(string Name, ITypeSymbol Type)> Leaves, IEnumerable<string> Edges);
 
+        /// <summary>One that says what a node leaves out and what it is given.</summary>
+        /// <param name="Name">What a report calls it.</param>
+        /// <param name="Said">What it says, with what the class says where it is silent, and with what <c>IgnoreObsoleteMembers</c> leaves out.</param>
+        /// <param name="Map">The map, where it is one of the node's own pair.</param>
+        private sealed record NodeSpeaker(string Name, PairDirectives Said, IMethodSymbol? Map);
+
         /// <summary>
         ///     Writes the helper that makes one node, unless another walk has: each value that the DTO has a member for, converted, and
         ///     <see langword="null" /> for what leads to other nodes, which is what <c>[FlattenGraph]</c> gives up. A member that is
@@ -35,7 +41,8 @@ namespace DwarfMapper.Generator.Pipeline
         {
             // Asked first: the helper can be there from a walk that stands on a map of the pair, and has no other to follow.
             var members = WritableMembers(node.Target, req.Compilation, req.Policy.AllowNonPublic).ToList();
-            var leftOut = LeftOutOfTheNode(req, acc.Diagnostics, node, members);
+            var speakers = SpeakersForTheNode(req, node);
+            var leftOut = LeftOutOfTheNode(req, acc.Diagnostics, node, speakers, members);
             if (acc.Synthesized.ContainsKey(node.Helper))
             {
                 return;
@@ -47,12 +54,13 @@ namespace DwarfMapper.Generator.Pipeline
                 {
                     writable[m.Name] = m.Type;
                 }
-                else if (node.Target is INamedTypeSymbol named && IsRequiredMember(named, m.Name) && !IsMadeWithItsRequiredMembers(named, req.NestedRegistry.Place))
+                else if (InsteadOfALeaf(req, node, m.Name) is var instead and not InsteadOfAMap.AnIgnore)
                 {
-                    acc.Diagnostics.Add(IgnoredRequired(m.Name, false, req.Location));
+                    acc.Diagnostics.Add(IgnoredRequired(m.Name, instead, new DirectiveHome(node.Source, node.Target, false), req.Location));
                 }
 
             var dto = TypeNames.Identity(node.Target);
+            var given = new List<(string Member, string? Source)>();
             var sb = new StringBuilder();
             sb.Append("    private ").Append(dto).Append(' ').Append(node.Helper).Append('(').Append(TypeNames.Identity(node.Source))
                 .AppendLine(node.TakesNull ? "? n)" : " n)");
@@ -76,6 +84,12 @@ namespace DwarfMapper.Generator.Pipeline
                     continue;
                 }
 
+                if (RefusesALeafMatchedByName(req, acc.Diagnostics, node, speakers, leaf.Name))
+                {
+                    given.Add((leaf.Name, null));
+                    continue;
+                }
+
                 // Into helpers of its own: those of a leaf that is left out after all must not be registered, since Preserve could mark
                 // them recursion-capable later, with three parameters (MF-D). What there is to say of the leaf is said either way: why it
                 // cannot be converted, or what its conversion loses (round 31).
@@ -95,7 +109,7 @@ namespace DwarfMapper.Generator.Pipeline
                         out _,
                         out var leafParameter,
                         req.NestedRegistry) ||
-                    FlatLeafBlockedUnderPreserve(req, acc, node.Target, leaf, leafConv))
+                    FlatLeafBlockedUnderPreserve(req, acc, node, leaf, leafConv))
                 {
                     continue;
                 }
@@ -118,17 +132,43 @@ namespace DwarfMapper.Generator.Pipeline
                     LiftTarget(dtoMemberType),
                     needsBang);
                 sb.AppendLine(",");
+                given.Add((leaf.Name, leaf.Name));
             }
 
             foreach (var edge in node.Edges)
                 if (writable.ContainsKey(edge))
                 {
                     sb.Append("            ").Append(Identifiers.Escape(edge)).AppendLine(" = null,");
+                    given.Add((edge, null));
                 }
 
             sb.AppendLine("        };");
             sb.AppendLine("    }");
             acc.Synthesized[node.Helper] = new SynthesizedMethod(node.Helper, sb.ToString());
+            req.NestedRegistry.RecordMadeInPlace(node.Source, node.Target, given);
+        }
+
+        /// <summary>
+        ///     Those who say what a node leaves out and what it is given. A walk that stands on a map of the pair goes by that map, and any
+        ///     other by the maps of the pair, of which there can be two. A pair without one goes by those that take such an object
+        ///     (<see cref="OtherPairsTaking" />), and where there is none of these either, the class speaks alone.
+        /// </summary>
+        private static List<NodeSpeaker> SpeakersForTheNode(FlattenGraphRequest req, FlatNode node)
+        {
+            var maps = (SymbolEqualityComparer.Default.Equals(req.SourceType, node.Source) && SymbolEqualityComparer.Default.Equals(req.TargetType, node.Target) &&
+                        DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target) is { } itself
+                    ? [itself]
+                    : DeclaredMapsFor(req.Decls, node.Source, node.Target))
+                .Select(map => new NodeSpeaker(map.Name, SaidOfANode(req, map, node.Source, node.Target), map))
+                .ToList();
+            if (maps.Count == 0)
+            {
+                foreach (var (source, target) in OtherPairsTaking(req.Decls, node.Source, node.Target, false))
+                foreach (var map in DeclaredMapsFor(req.Decls, source, target).DefaultIfEmpty())
+                    maps.Add(new NodeSpeaker($"{map?.Name ?? GeneratedNames.PairMap}({TypeNames.InAMessage(source)})", SaidOfANode(req, map, source, target), null));
+            }
+
+            return maps.Count > 0 ? maps : [new NodeSpeaker(req.Decls.ClassSymbol.Name, SaidOfANode(req, null, node.Source, node.Target), null)];
         }
 
         /// <summary>
@@ -141,52 +181,84 @@ namespace DwarfMapper.Generator.Pipeline
         ///         <c>[MapValue]</c> that only a node could follow stays reported.
         ///     </para>
         ///     <para>
-        ///         A walk that stands on a map of the pair goes by that map. For any other the pair can have two, and where one gives a value
-        ///         that the other leaves out, a node cannot follow both (DWARF034). What leads to other nodes neither of them gives to a
-        ///         node, so there one ignore is enough.
+        ///         Where one of two maps gives a value that the other leaves out, a node cannot follow both (DWARF034). What leads to other
+        ///         nodes neither of them gives to a node, so there one ignore is enough.
         ///     </para>
         /// </remarks>
-        private static HashSet<string> LeftOutOfTheNode(FlattenGraphRequest req, List<DiagnosticInfo> diagnostics, FlatNode node, List<(string Name, ITypeSymbol Type)> members)
+        private static HashSet<string> LeftOutOfTheNode(
+            FlattenGraphRequest req,
+            List<DiagnosticInfo> diagnostics,
+            FlatNode node,
+            List<NodeSpeaker> speakers,
+            List<(string Name, ITypeSymbol Type)> members)
         {
             MarkIgnoresFollowed(req.Decls, node.Target);
-            var maps = (SymbolEqualityComparer.Default.Equals(req.SourceType, node.Source) && SymbolEqualityComparer.Default.Equals(req.TargetType, node.Target) &&
-                        DeclaredMapFollowed(req.Decls, req.NestedRegistry.Inside, node.Source, node.Target) is { } itself
-                    ? [itself]
-                    : DeclaredMapsFor(req.Decls, node.Source, node.Target))
-                .Select(map => (map.Name, LeavesOut: LeftOutBy(req, map, node)))
-                .ToList();
-            if (maps.Count == 0)
-            {
-                return LeftOutBy(req, null, node);
-            }
-
             var start = diagnostics.Count;
             foreach (var (name, _) in node.Leaves.Where(leaf => members.Exists(member => member.Name == leaf.Name)))
-                if (maps.Find(map => map.LeavesOut.Contains(name)).Name is { } without && maps.Find(map => !map.LeavesOut.Contains(name)).Name is { } with)
+                if (speakers.Find(map => map.Said.Ignored.Contains(name))?.Name is { } without && speakers.Find(map => !map.Said.Ignored.Contains(name))?.Name is { } with)
                 {
-                    var (source, target) = (Written(node.Source), Written(node.Target));
+                    var (source, target) = TypeNames.PairInAMessage(node.Source, node.Target);
                     diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.InvalidFlattenGraph,
                         req.Location,
-                        $"[FlattenGraph] makes a '{target}' of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
-                        $"let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<{target}>(\"{name}\")] if its nodes are to leave it out"));
+                        $"[FlattenGraph] makes {TypeNames.One(target)} of each '{source}', for which the mapper has two maps that differ: '{without}' leaves out '{name}' and '{with}' does not; " +
+                        $"let the two agree on it, or flatten the graph in a mapper of its own, with [MapIgnore<{TypeNames.PairInAnAttribute(node.Source, node.Target).Target}>(\"{name}\")] if its nodes are to leave it out"));
                 }
 
             DiagnosticInfo.DropRepeats(diagnostics, start);
-            return new HashSet<string>(maps.SelectMany(map => map.LeavesOut), IgnoreNameComparer);
-
-            static string Written(ITypeSymbol type) => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            return new HashSet<string>(speakers.SelectMany(map => map.Said.Ignored).Concat(MatchPairIgnores(req.Decls.PairIgnores, node.Target)), IgnoreNameComparer);
         }
 
-        /// <summary>The members that <paramref name="map" /> leaves out, or the class for a pair that has no map (<see langword="null" />).</summary>
-        private static HashSet<string> LeftOutBy(FlattenGraphRequest req, IMethodSymbol? map, FlatNode node)
+        /// <summary>
+        ///     Whether <c>AutoMatchMembers = false</c> keeps a node from being given its <paramref name="leaf" />, which is reported (DWARF072). A
+        ///     node writes a member from the one of the same name and does nothing else, so a directive has to say just that of it.
+        /// </summary>
+        private static bool RefusesALeafMatchedByName(FlattenGraphRequest req, List<DiagnosticInfo> diagnostics, FlatNode node, List<NodeSpeaker> speakers, string leaf)
+        {
+            // What a map says of a member hides what the class says of it, so the class is asked for itself too.
+            if (!req.Policy.ExplicitOnly ||
+                speakers.Exists(speaker => MapsAsItIs(speaker.Said, leaf)) ||
+                MapsAsItIs(WithThoseOfTheClass(req.Decls, null, node.Source, node.Target, req.Policy.AllowNonPublic), leaf))
+            {
+                return false;
+            }
+
+            // A map of the pair that says nothing of the member either is reported for it. This is the same thing, and is said in the same words.
+            var silent = speakers.Find(speaker => speaker.Map is not null && LeftBy(speaker.Said, MemberNamedIn(node.Target, req.Compilation, req.Policy.AllowNonPublic))(leaf))?.Map;
+            var instead = InsteadOfALeaf(req, node, leaf);
+            diagnostics.Add(MatchedByName(leaf,
+                leaf,
+                silent is not null && instead is InsteadOfAMap.Nothing ? InsteadOfAMap.AValue : instead,
+                new DirectiveHome(node.Source, node.Target, silent is not null),
+                silent is not null ? LocationInfo.FromFirst(silent.Locations)
+                : IsGeneratedPair(req.Decls, node.Source, node.Target) ? req.Decls.Location
+                : req.Location));
+            return true;
+        }
+
+        /// <summary>What a node can be told of its <paramref name="member" /> instead of a mapping: at most an ignore, since a <c>[MapValue]</c> is not followed there.</summary>
+        private static InsteadOfAMap InsteadOfALeaf(FlattenGraphRequest req, FlatNode node, string member)
+        {
+            return node.Target is INamedTypeSymbol named && IsRequiredMember(named, member) && !IsMadeWithItsRequiredMembers(named, req.NestedRegistry.Place) ? InsteadOfAMap.Nothing : InsteadOfAMap.AnIgnore;
+        }
+
+        /// <summary>Whether a directive maps <paramref name="member" /> from the one of the same name and asks for nothing else.</summary>
+        private static bool MapsAsItIs(PairDirectives said, string member)
+        {
+            return said.Named.Exists(map => map is { Use: null, AllowNull: false } && map.Source == member && map.Target == member) &&
+                   !said.Extras.Exists(extra => extra.Target == member) &&
+                   said.Formats?.ContainsKey(member) is not true;
+        }
+
+        /// <summary>What <paramref name="map" /> says of a pair, or the class alone where it has none (<see langword="null" />).</summary>
+        private static PairDirectives SaidOfANode(FlattenGraphRequest req, IMethodSymbol? map, ITypeSymbol source, ITypeSymbol target)
         {
             var said = WithThoseOfTheClass(req.Decls,
-                map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, node.Source, node.Target)),
-                node.Source,
-                node.Target,
+                map is null ? null : DirectivesOn(map, InheritedBy(req.Decls, map, source, target)),
+                source,
+                target,
                 req.Policy.AllowNonPublic);
-            said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(node.Target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
-            return said.Ignored;
+            said.Ignored.UnionWith(RetiredMembers(req.Policy.IgnoreObsolete, NamedOrHidden(target, req.Compilation, req.Policy.AllowNonPublic), said.Named, said.Values));
+            return said;
         }
 
         /// <summary>

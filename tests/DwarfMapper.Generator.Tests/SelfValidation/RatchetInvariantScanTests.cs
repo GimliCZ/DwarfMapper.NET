@@ -51,8 +51,13 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
         // retired on 2026-09-26".
         // Round 37 (2026-12-23): 61 -> 57 rows and 64 -> 60 mutants. Four pipeline rows of ResolveExplicitMaps are retired with
         // the expressions they adjudicated. Section "Rows retired on 2026-12-23" in the ledger.
-        private const int PinnedEntryRows = 57;
-        private const int PinnedTotalOccurrences = 60;
+        // Round 37 (2026-12-26): 57 -> 52 rows and 60 -> 55 mutants. The five pipeline rows of ApplySkipNullSourceMembers are
+        // retired with the conditions they adjudicated, which decided nothing; the ledger's retirement section has the case.
+        // Round 37 (2026-12-26): 52 -> 47 rows and 55 -> 50 mutants. Eight codefixes rows are retired and three take their place:
+        // two providers became one, and the "unreachable" early return for a document without a syntax root is reached by a test.
+        // Section "one place writes a directive" in the ledger.
+        private const int PinnedEntryRows = 47;
+        private const int PinnedTotalOccurrences = 50;
 
         // ── R3: adjudications are counted categories with proofs ──────────────────
 
@@ -113,7 +118,8 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // Round 30 (2026-09-15) retired that 'probably' row: the round-30 sweep proved the `?? classDecl`
             // fallback unreachable (an addition is only made from one of the class's own attribute lists) and
             // removed it, so the mutant cannot be generated. The 'codefixes|probably-equivalent' pin went with it.
-            ["codefixes|proven-equivalent"] = 22,
+            // Round 37 (2026-12-26), 22 -> 17: see PinnedEntryRows above.
+            ["codefixes|proven-equivalent"] = 17,
             // Round 30's pipeline kill program (2026-09-11) is the first adjudication for that leg: sixteen
             // proven rows, case analyses in Issues/ledgers/pipeline-mutation-survivors.md (same commit).
             // Three shared lemmas carry the skip-null chain and the extras guards (member-name keys never
@@ -130,7 +136,9 @@ namespace DwarfMapper.Generator.Tests.SelfValidation
             // 2026-12-23: four ResolveExplicitMaps rows are retired, 15 -> 11. Round 37 gave a constructor's argument and a
             // member one function for what a [MapProperty] says about its value, and the adjudicated expressions (two
             // lookup-and-test guards, the helper snapshot, the predicate loop's break) went with the inline copies.
-            ["pipeline|proven-equivalent"] = 11
+            // 2026-12-26: the five ApplySkipNullSourceMembers rows are retired, 11 -> 6. The proofs said that the conditions
+            // decide nothing, so round 37 removed them. One of the five had been killable since 2026-12-14.
+            ["pipeline|proven-equivalent"] = 6
         };
 
         // ── shared ────────────────────────────────────────────────────────────────

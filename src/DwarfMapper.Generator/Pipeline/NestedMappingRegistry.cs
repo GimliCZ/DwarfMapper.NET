@@ -94,7 +94,16 @@ namespace DwarfMapper.Generator.Pipeline
         // costs a fast path and never a value.
         private Func<ITypeSymbol, ITypeSymbol, bool> _elementMapIsAFieldCopy = static (_, _) => false;
 
+        private Func<ITypeSymbol, ITypeSymbol, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType), List<DiagnosticInfo>> _hooksPassedOver = static (_, _, _) => [];
+
         private readonly List<(string NodeHelper, string LeafName, string Converter, string? ConverterParamTypeFqn)> _flattenLeafCalls = new();
+
+        // The pair of each helper that copies a collection of structs as one block of memory: no map of the pair stands behind it.
+        private readonly Dictionary<string, (ITypeSymbol Source, ITypeSymbol Target)> _blockCopies = new(StringComparer.Ordinal);
+
+        private readonly List<(ITypeSymbol Source, ITypeSymbol Target)> _copied = new();
+
+        private readonly List<(ITypeSymbol Source, ITypeSymbol Target, IReadOnlyList<(string Member, string? Source)> Given)> _madeInPlace = new();
 
         // The flat-node helpers of each [FlattenGraph] walk.
         private readonly Dictionary<string, IReadOnlyList<string>> _nodeHelpersOfWalk = new(StringComparer.Ordinal);
@@ -128,6 +137,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     <see cref="SetPairCustomizationRule" /> does.
         /// </summary>
         public CodePlace Place { get; init; }
+
+        /// <summary>
+        ///     Whether a member is mapped only where something says so (<c>AutoMatchMembers = false</c>). Travels on the registry for the same
+        ///     reason.
+        /// </summary>
+        public bool IsExplicitOnly { get; init; }
 
         /// <summary>What tells the helpers of <see cref="Inside" /> from those of the mapper: the ending of their names.</summary>
         public string Ending => Inside is null ? "" : EndingFor(Inside);
@@ -265,6 +280,24 @@ namespace DwarfMapper.Generator.Pipeline
         public bool ElementMapIsAFieldCopy(ITypeSymbol src, ITypeSymbol tgt)
         {
             return _elementMapIsAFieldCopy(src, tgt);
+        }
+
+        /// <summary>
+        ///     Installs the rule that names the hooks for an object of a pair that a map of other types, which takes the object, does
+        ///     not run (DWARF123). Travels on the registry for the reason <see cref="SetPairCustomizationRule" /> does.
+        /// </summary>
+        public void SetHooksPassedOverRule(Func<ITypeSymbol, ITypeSymbol, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType), List<DiagnosticInfo>> rule)
+        {
+            _hooksPassedOver = rule;
+        }
+
+        /// <summary>
+        ///     The reports about the hooks for <paramref name="src" />→<paramref name="tgt" /> that <paramref name="map" /> does not
+        ///     run. None until <see cref="SetHooksPassedOverRule" /> installs a rule.
+        /// </summary>
+        public List<DiagnosticInfo> HooksPassedOver(ITypeSymbol src, ITypeSymbol tgt, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType) map)
+        {
+            return _hooksPassedOver(src, tgt, map);
         }
 
         /// <summary>
@@ -531,6 +564,47 @@ namespace DwarfMapper.Generator.Pipeline
         public void RecordHelperElementEdge(string helperName, string elemMethod, string? elemParamTypeFqn)
         {
             _helperElementEdges.Add((helperName, elemMethod, elemParamTypeFqn));
+        }
+
+        /// <summary>
+        ///     Records that the elements which <paramref name="helperName" /> hands over are objects, a <paramref name="target" /> for each
+        ///     <paramref name="source" />, though it calls nothing for them: it copies the block of memory they lie in. The body of a declared
+        ///     map can do so itself, and is no helper (<see langword="null" />).
+        /// </summary>
+        public void RecordBlockCopy(string? helperName, ITypeSymbol source, ITypeSymbol target)
+        {
+            _copied.Add((source, target));
+            if (helperName is not null)
+            {
+                _blockCopies[helperName] = (source, target);
+            }
+        }
+
+        /// <summary>The pairs of the structs whose memory is copied (<see cref="RecordBlockCopy" />).</summary>
+        public IReadOnlyList<(ITypeSymbol Source, ITypeSymbol Target)> Copied => _copied;
+
+        /// <summary>
+        ///     Records that a <paramref name="target" /> is made of a <paramref name="source" /> where it is needed, and by no map of the pair:
+        ///     the node of a flattened graph, and an object inside a query.
+        /// </summary>
+        /// <param name="source">The type that is read.</param>
+        /// <param name="target">The type that is made.</param>
+        /// <param name="given">
+        ///     The members that something is written to, or was to be, each with what of the source it is given; <see langword="null" /> for
+        ///     one that it gives nothing to.
+        /// </param>
+        public void RecordMadeInPlace(ITypeSymbol source, ITypeSymbol target, IReadOnlyList<(string Member, string? Source)> given)
+        {
+            _madeInPlace.Add((source, target, given));
+        }
+
+        /// <summary>The objects that no map of their pair makes (<see cref="RecordMadeInPlace" />).</summary>
+        public IReadOnlyList<(ITypeSymbol Source, ITypeSymbol Target, IReadOnlyList<(string Member, string? Source)> Given)> MadeInPlace => _madeInPlace;
+
+        /// <summary>The pair of the elements that <paramref name="helperName" /> copies as a block (<see cref="RecordBlockCopy" />), if it does.</summary>
+        public (ITypeSymbol Source, ITypeSymbol Target)? BlockCopyOf(string helperName)
+        {
+            return _blockCopies.TryGetValue(helperName, out var pair) ? pair : null;
         }
 
         // ── Name synthesis ────────────────────────────────────────────────────────

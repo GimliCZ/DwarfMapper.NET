@@ -228,6 +228,49 @@ namespace DwarfMapper.Generator.Tests
                                       """
             ];
 
+            // What may be null in a query. A map has a helper for each of these; a query writes them out, and it tested an optional
+            // object through a cast that promised there was none (CS8600), and lent optional elements to a Select of others
+            // (CS8620, CS8603, CS8619). Every query over an optional navigation warned in a file that nobody can edit.
+            foreach (var options in new[] { "", "(NullCollections = NullCollectionStrategy.AsNull)" })
+            foreach (var (how, dto) in new[]
+                     {
+                         ("members", "public class ClubDto { public TeamDto? One { get; set; } public SpotDto? Kind { get; set; } public List<TeamDto>? Listed { get; set; } public TeamDto[]? Array { get; set; } public List<TeamDto?> Some { get; set; } = new(); public TeamDto?[] Few { get; set; } = []; public List<List<TeamDto?>?>? Deep { get; set; } public List<string?> Notes { get; set; } = new(); public IEnumerable<string?>? Lazy { get; set; } public List<string> Sure { get; set; } = new(); public List<SpotDto?> Spots { get; set; } = new(); public List<Pair<string?>> Pairs { get; set; } = new(); }"),
+                         ("parameters", "public record ClubDto(TeamDto? One, SpotDto? Kind, List<TeamDto>? Listed, TeamDto[]? Array, List<TeamDto?> Some, TeamDto?[] Few, List<List<TeamDto?>?>? Deep, List<string?> Notes, IEnumerable<string?>? Lazy, List<string> Sure, List<SpotDto?> Spots, List<Pair<string?>> Pairs);")
+                     })
+                yield return
+                [
+                    "NullsInAQuery, " + how + options, $$"""
+                                                       using System.Collections.Generic;
+                                                       using System.Linq;
+                                                       using DwarfMapper;
+                                                       namespace Demo;
+                                                       public class Team { public string Name { get; set; } = ""; public string? Note { get; set; } }
+                                                       public class TeamDto { public string Name { get; set; } = ""; public string? Note { get; set; } }
+                                                       public class Kind { public int X { get; set; } }
+                                                       public struct Spot { public int X { get; set; } }
+                                                       public struct SpotDto { public int X { get; set; } }
+                                                       public class Pair<T> { public T Left { get; set; } = default!; }
+                                                       public class Club
+                                                       {
+                                                           public Team? One { get; set; }
+                                                           public Kind? Kind { get; set; }
+                                                           public List<Team>? Listed { get; set; }
+                                                           public Team[]? Array { get; set; }
+                                                           public List<Team?> Some { get; set; } = new();
+                                                           public Team?[] Few { get; set; } = [];
+                                                           public List<List<Team?>?>? Deep { get; set; }
+                                                           public List<string?> Notes { get; set; } = new();
+                                                           public List<string?>? Lazy { get; set; }
+                                                           public List<string?> Sure { get; set; } = new();
+                                                           public List<Spot?> Spots { get; set; } = new();
+                                                           public List<Pair<string?>> Pairs { get; set; } = new();
+                                                       }
+                                                       {{dto}}
+                                                       [DwarfMapper{{options}}]
+                                                       public partial class M { public partial IQueryable<ClubDto> Project(IQueryable<Club> q); }
+                                                       """
+                ];
+
             // [GenerateWrapperMap] — the payload edge, in both dominant Result<T> spellings. Round 29 task 2.6:
             // the nullable one put an unsuppressible CS8604 in the consumer's .g.cs, the non-nullable one threw at
             // run time, and neither the schemas nor this list had ever declared a wrapper at all.

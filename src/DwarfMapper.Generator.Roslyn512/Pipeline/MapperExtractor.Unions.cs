@@ -60,8 +60,7 @@ namespace DwarfMapper.Generator.Pipeline
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
-            MapperAccumulators acc,
-            ref bool classIgnoreLivenessBlinded)
+            MapperAccumulators acc)
         {
             var method = endpoint.Method;
             var sourceType = endpoint.Source;
@@ -91,11 +90,13 @@ namespace DwarfMapper.Generator.Pipeline
                 return true;
             }
 
+            ReportDirectivesOfASingleObject(method, acc.Diagnostics);
+
             var settings = PolicySettings(policy, decls, compilation, ReadMethodAutoNest(method, policy.ClassAutoNest));
             var pair = new UnionPair(src, tgt, "'" + method.Name + "'", methodLocation);
             var explicitArms = ReadDerivedTypeAttributes(method).Select(p => ((ITypeSymbol)p.Src, (ITypeSymbol)p.Tgt)).ToList();
             var arms = ResolveUnionArms(settings, pair, explicitArms, decls, acc);
-            OweSourceCoverage(arms.Select(a => a.ConverterMethod), ReadIgnoreSources(method), methodLocation, policy, acc);
+            NoteHandOver(acc, method, arms.Select(a => ((string?)a.ConverterMethod, a.ConverterParameter)), methodLocation);
             var empty = UnionEmptyArmFor(pair, DeclaresNullableRefReturn(method), acc.Diagnostics);
             var (before, after) = HooksFor(compilation, decls, sourceType, targetType, methodLocation, acc.Diagnostics);
             var withheld = TryScopeCompletenessRefusalToItsMethod(acc.Diagnostics, endpoint.DiagnosticsStart, method.Name, methodLocation);
@@ -121,8 +122,6 @@ namespace DwarfMapper.Generator.Pipeline
                 ReturnTypeSignature: DeclaredReturnSignature(method),
                 ReturnIsNullableRef: DeclaresNullableRefReturn(method),
                 UnionEmpty: empty));
-            // The arms are resolved here, out of sight of the class-site DWARF095 walk, as a derived dispatch's are.
-            classIgnoreLivenessBlinded = true;
             return true;
         }
 

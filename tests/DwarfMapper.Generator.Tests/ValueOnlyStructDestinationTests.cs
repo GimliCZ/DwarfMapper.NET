@@ -212,6 +212,20 @@ namespace DwarfMapper.Generator.Tests
             Assert.True(given == "token 5" && Refusals(diagnostics).Length == 0, "'" + Refusals(diagnostics) + "', gives " + given);
         }
 
+        /// <summary>A map of the pair builds it itself. Through a helper it would be a conversion, and lose what only a map of an object has.</summary>
+        [Theory]
+        [InlineData("[GenerateMap<Body, Token>] [MapConstructor<Body, Token>(nameof(Make))] ", "private static Token Make(Body b) => Token.Of(b.X); ")]
+        [InlineData("[GenerateMap<Body, Token>] ", "[AfterMap] private static void Fill(Body b, ref Token d) => d = Token.Of(b.X); ")]
+        [InlineData("", "public partial Token Map(Body b); [AfterMap] private static void Fill(Body b, ref Token d) => d = Token.Of(b.X); ")]
+        public void A_map_of_the_pair_that_is_given_its_value_builds_the_struct_itself(string onClass, string members)
+        {
+            var (diagnostics, generated) = GeneratorTestHarness.RunAll(Types + onClass + Mapper(members));
+
+            Assert.Empty(diagnostics.Where(d => d.Severity > DiagnosticSeverity.Info).Select(d => d.Id));
+            Assert.DoesNotContain("__DwarfMap_Obj_", generated, StringComparison.Ordinal);
+            Assert.Contains("typeof(global::System.Collections.Generic.List<global::Demo.Token>)", generated, StringComparison.Ordinal);
+        }
+
         /// <summary>
         ///     A declared METHOD of the pair does not read the factory itself. It converts the value with the pair's own map,
         ///     which does.

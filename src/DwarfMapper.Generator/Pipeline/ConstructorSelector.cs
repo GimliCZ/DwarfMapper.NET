@@ -33,6 +33,9 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         public StringComparer Convention { get; init; } = StringComparer.OrdinalIgnoreCase;
 
+        /// <summary>The method that maps the pair, or <see langword="null" /> where only the class speaks of it: a directive for a parameter is written there.</summary>
+        public IMethodSymbol? Map { get; init; }
+
         /// <summary>The members of the target a <c>[Reinterpret]</c> names, and that are not left out.</summary>
         public HashSet<string> Reinterpreted { get; private init; } = new(StringComparer.Ordinal);
 
@@ -88,6 +91,12 @@ namespace DwarfMapper.Generator.Pipeline
         public string? CopiedMember(IParameterSymbol parameter)
         {
             return SetBy(parameter, Reinterpreted.Union(Shared, StringComparer.Ordinal).Union(Dense.Keys, StringComparer.Ordinal));
+        }
+
+        /// <summary>The member that a constructor's <paramref name="parameter" /> sets, or <see langword="null" />. A directive for the parameter goes by that name.</summary>
+        public string? MemberSetBy(IParameterSymbol parameter)
+        {
+            return SetBy(parameter, Members.Keys);
         }
 
         private string? SetBy(IParameterSymbol parameter, IEnumerable<string> members)

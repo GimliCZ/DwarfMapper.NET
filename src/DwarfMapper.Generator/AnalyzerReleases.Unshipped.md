@@ -82,7 +82,7 @@ DWARF073 | DwarfMapper | Error | [MapProperty(StringFormat=)] is not applicable 
 DWARF074 | DwarfMapper | Error | [MapCollectionKey] cannot be applied here
 DWARF075 | DwarfMapper | Warning | [FlattenGraph] leaf member was not flattened
 DWARF076 | DwarfMapper | Warning | Source and target are the same type
-DWARF077 | DwarfMapper | Error | Explicit-only mapping is not enforced element-wise
+; DWARF077 — retired; superseded by DWARF072 (AutoMatchDisabled); do not reuse
 DWARF078 | DwarfMapper | Warning | No code was generated for this mapper
 DWARF079 | DwarfMapper | Error | [MapIgnore] cannot ignore a required member
 DWARF080 | DwarfMapper | Info | A [MapConstructor] factory cannot assign this member
@@ -95,9 +95,9 @@ DWARF086 | DwarfMapper | Error | Manifest attribute is emitted by the generator
 DWARF087 | DwarfMapper | Error | Duplicate [FlattenGraph] destination collection
 DWARF088 | DwarfMapper | Error | Member-placement directive written on a mapper
 DWARF089 | DwarfMapper | Warning | Directive on a co-located host member cannot be applied
-DWARF090 | DwarfMapper | Warning | Member directive is not applied element-wise
+DWARF090 | DwarfMapper | Warning | Directive does not reach an object that is mapped here
 DWARF091 | DwarfMapper | Warning | Mapping hook on a partial method with no body
-DWARF092 | DwarfMapper | Warning | Directive is not read at this mapping endpoint
+DWARF092 | DwarfMapper | Warning | Directive is not read where it stands
 DWARF093 | DwarfMapper | Warning | [GenerateWrapperMap] has no declared pair to expand
 DWARF094 | DwarfMapper | Error | [GenerateMap] duplicates an existing map method
 DWARF095 | DwarfMapper | Warning | [MapIgnore] names no destination member
@@ -128,6 +128,7 @@ DWARF119 | DwarfMapper | Error | A [MapDerivedType] dispatch has no arm for its 
 DWARF120 | DwarfMapper | Error | [DwarfMapper] and [GenerateMap] are not read on a record
 DWARF121 | DwarfMapper | Error | An inline array cannot be mapped as an object
 DWARF122 | DwarfMapper | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it
+DWARF123 | DwarfMapper | Warning | A mapping hook does not run for an object that a map of other types takes
 
 ; ── Registry front door ([MapTo]) ──────────────────────────────────────────────
 ; These ship in the same package and surface in the same IDE error list as the DWARF0xx rules, so a

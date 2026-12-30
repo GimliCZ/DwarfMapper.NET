@@ -58,8 +58,7 @@ namespace DwarfMapper.Generator.Pipeline
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
-            MapperAccumulators acc,
-            ref bool classIgnoreLivenessBlinded)
+            MapperAccumulators acc)
         {
             return false;
         }

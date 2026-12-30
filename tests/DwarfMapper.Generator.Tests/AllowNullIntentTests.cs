@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Xunit;
@@ -311,6 +312,16 @@ namespace DwarfMapper.Generator.Tests
         }
 
         // ── Stale statements ────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>However the statements are written and the members declared, the reports come in the order of the members' names.</summary>
+        [Fact]
+        public void Stale_statements_are_reported_in_the_order_of_their_members()
+        {
+            const string members = "public string Name { get; set; } = \"\"; public string Extra { get; set; } = \"\";";
+            var model = ClassModel("[MapProperty(\"Name\", \"Name\", AllowNull = true)] [MapProperty(\"Extra\", \"Extra\", AllowNull = true)]", members, members);
+
+            Assert.Equal(["Extra", "Name"], Run(model).Diagnostics.Where(x => x.Id == "DWARF116").Select(x => Message(x).Split('\'')[1]));
+        }
 
         [Theory]
         [InlineData("public string Name { get; set; } = \"\";", NameDto, "", "its source is not a nullable reference")]

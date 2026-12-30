@@ -91,37 +91,13 @@ namespace DwarfMapper.Generator.Pipeline
             MemberRequest req,
             MemberLookups lookups,
             MemberAccumulators acc){
-            if (req.Options.SkipNullSourceMembers && acc.Result.Count > 0)
+            if (req.Options.SkipNullSourceMembers)
             {
-                var srcTypeByName = new Dictionary<string, ITypeSymbol>(lookups.Comparer);
-                foreach (var (sName, sType) in ReadableMembers(req.SourceType, req.Compilation, req.Options.AllowNonPublic))
-                    srcTypeByName[sName] = sType;
-
-                var deferrableTargets = new HashSet<string>(MemberFacts.Writable(req.TargetType, req.Compilation, req.Options.AllowNonPublic)
-                    .Where(m => m.Symbol is not IPropertySymbol { SetMethod.IsInitOnly: true } &&
-                                (req.RequiredMembersAlreadySatisfied || m.Symbol is not (IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })))
-                    .Select(m => m.Name), StringComparer.Ordinal);
-
+                var sourceWhoseNullIsSkipped = SourceWhoseNullIsSkipped((req.SourceType, req.TargetType), req.Compilation, req.Options.AllowNonPublic, lookups.Comparer, req.RequiredMembersAlreadySatisfied);
                 for (var i = 0; i < acc.Result.Count; i++)
                 {
                     var m = acc.Result[i];
-                    // [MapProperty(NullSubstitute = …)] names this one member and says what a null becomes there: the
-                    // more specific statement, so it decides, as a When= or [MapValue] member does (owner ruling
-                    // 2026-12-06). Guarded, `if (a.X is not null) t.X = a.X ?? "n/a";` could never apply the substitute
-                    // and kept the destination's value without a word (NullSubstituteUnderNullSkipTests).
-                    if (string.IsNullOrEmpty(m.SourceName) ||
-                        m.SourceName.IndexOf('.') >= 0 ||
-                        m.ValueExpression is not null ||
-                        m.NullSubstituteLiteral is not null ||
-                        m.UnflattenIntermediateFqn is not null ||
-                        m.WhenPredicate is not null ||
-                        m.SkipIfSourceNull ||
-                        !deferrableTargets.Contains(m.TargetName))
-                    {
-                        continue;
-                    }
-
-                    if (IsNullCapableSourceMember(srcTypeByName, m.SourceName))
+                    if (sourceWhoseNullIsSkipped(m) is { } type)
                         // The emitter now guards this with `if (src.X is not null) dst.X = …;`, so inside that
                         // guard flow analysis already proves non-null: no CS8601, hence no '!' and no DWARF070.
                         // SkipNullSourceMembers IS the fix DWARF070 would have told them to apply.
@@ -129,12 +105,51 @@ namespace DwarfMapper.Generator.Pipeline
                         acc.Result[i] = m with
                         {
                             SkipIfSourceNull = true,
-                            SourceGuardsOnDefault = ImmutabilityProof.GuardsOnDefault(Unwrapped(srcTypeByName[m.SourceName])),
+                            SourceGuardsOnDefault = ImmutabilityProof.GuardsOnDefault(Unwrapped(type)),
                             NullRefIntoNonNullable = false
                         };
                     }
                 }
             }
+        }
+
+        /// <summary>
+        ///     Answers for a member of a map which type it reads where SkipNullSourceMembers would skip a null of it, and
+        ///     <see langword="null" /> where the option leaves the member as it is.
+        /// </summary>
+        /// <param name="pair">The types of the map.</param>
+        /// <param name="compilation">The compilation the members are looked up in.</param>
+        /// <param name="allowNonPublic">The mapper's option of that name.</param>
+        /// <param name="comparer">What the names of the source's members are compared by.</param>
+        /// <param name="requiredMembersAreSet">Whether the required members of the target have their value already, so that one can keep it.</param>
+        private static Func<MemberMap, ITypeSymbol?> SourceWhoseNullIsSkipped(
+            (ITypeSymbol Source, ITypeSymbol Target) pair,
+            Compilation compilation,
+            bool allowNonPublic,
+            StringComparer comparer,
+            bool requiredMembersAreSet)
+        {
+            var srcTypeByName = new Dictionary<string, ITypeSymbol>(comparer);
+            foreach (var (sName, sType) in ReadableMembers(pair.Source, compilation, allowNonPublic))
+                srcTypeByName[sName] = sType;
+
+            var deferrableTargets = new HashSet<string>(MemberFacts.Writable(pair.Target, compilation, allowNonPublic)
+                .Where(m => m.Symbol is not IPropertySymbol { SetMethod.IsInitOnly: true } &&
+                            (requiredMembersAreSet || m.Symbol is not (IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })))
+                .Select(m => m.Name), StringComparer.Ordinal);
+
+            // [MapProperty(NullSubstitute = …)] names this one member and says what a null becomes there: the
+            // more specific statement, so it decides, as a When= or [MapValue] member does (owner ruling
+            // 2026-12-06). Guarded, `if (a.X is not null) t.X = a.X ?? "n/a";` could never apply the substitute
+            // and kept the destination's value without a word (NullSubstituteUnderNullSkipTests).
+            // A value and a path of the source are looked up like any name, and no member of the source has theirs. Nor is a
+            // path into the target the name of one of its members.
+            return m => m.NullSubstituteLiteral is null &&
+                        m.WhenPredicate is null &&
+                        deferrableTargets.Contains(m.TargetName) &&
+                        IsNullCapableSourceMember(srcTypeByName, m.SourceName)
+                ? srcTypeByName[m.SourceName]
+                : null;
         }
 
         /// <summary>
@@ -156,7 +171,8 @@ namespace DwarfMapper.Generator.Pipeline
         ///     The source member a <c>[MapValue]</c> for <paramref name="target" /> shadows: the first member of the
         ///     group auto-match would have used — keyed the way THIS pair matches, normalized under
         ///     <c>NameConvention.Flexible</c> and by the pair's comparer otherwise — that <c>[MapIgnoreSource]</c>
-        ///     has not disowned. <see langword="null" /> when nothing would have matched or all of it is disowned.
+        ///     has not disowned. <see langword="null" /> when nothing would have matched or all of it is disowned, and
+        ///     under <c>AutoMatchMembers = false</c>, where a name matches nothing.
         /// </summary>
         /// <remarks>
         ///     Disowning is tested against the member's REAL name, never the target's spelling: source coverage
@@ -167,7 +183,7 @@ namespace DwarfMapper.Generator.Pipeline
         /// </remarks>
         private static string? ShadowedSourceMember(MemberRequest req, MemberLookups lookups, string target)
         {
-            if (!lookups.SourceGroups.TryGetValue(SourceGroupKey(lookups, target), out var group))
+            if (req.Options.ExplicitOnly || !lookups.SourceGroups.TryGetValue(SourceGroupKey(lookups, target), out var group))
             {
                 return null;
             }
@@ -631,9 +647,9 @@ namespace DwarfMapper.Generator.Pipeline
                     // double-set), so ignoring it is CS9035 exactly as for a member no constructor touches. This
                     // guard used to exempt ctor-bound members and emitted `new C(X: s.X) { … }` with X omitted and
                     // no DWARF079 — found as pipeline mutant 11484, whose "is not null" flip reported correctly.
-                    if (!req.RequiredMembersAlreadySatisfied && IsRequiredMember(req.TargetType, target.Name))
+                    if (req.Instead(target.Name) is var instead and not InsteadOfAMap.AnIgnore)
                     {
-                        acc.Diagnostics.Add(IgnoredRequired(target.Name, true, req.Location));
+                        acc.Diagnostics.Add(IgnoredRequired(target.Name, instead, req.Home, req.Location));
                     }
 
                     continue;
@@ -746,6 +762,11 @@ namespace DwarfMapper.Generator.Pipeline
                     {
                         var fm = flatMatches[0];
                         var path = fm.Root + "." + fm.Leaf;
+                        if (RefusesAMatchByName(req, acc, path, target.Name))
+                        {
+                            continue;
+                        }
+
                         if (CopiesAsDirected(req, acc, new MemberMap(target.Name, path), fm.LeafType, target.Type, null))
                         {
                             acc.ConsumedFlattenRoots.Add(fm.Root);
@@ -798,10 +819,7 @@ namespace DwarfMapper.Generator.Pipeline
                         continue;
                     }
 
-                    acc.Diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.UnmappedMember,
-                        req.Location,
-                        target.Name,
-                        MemberName: target.Name));
+                    acc.Diagnostics.Add(NothingIsMappedTo(target.Name, req.Instead(target.Name), req.Home, req.Location));
                     continue;
                 }
 
@@ -822,13 +840,8 @@ namespace DwarfMapper.Generator.Pipeline
                 // attacker-controlled same-named field (IsAdmin) cannot over-post onto a protected member. Explicit
                 // [MapProperty]/[MapValue]/[MapIgnore] have already been honoured above, and a [Reinterpret] says that this
                 // member is mapped; only the implicit by-name wire is blocked here.
-                if (req.Options.ExplicitOnly && !req.ReinterpretMembers.Contains(target.Name))
+                if (RefusesAMatchByName(req, acc, source.Name, target.Name))
                 {
-                    acc.Diagnostics.Add(new DiagnosticInfo(
-                        DiagnosticDescriptors.AutoMatchDisabled,
-                        req.Location,
-                        target.Name,
-                        MemberName: target.Name));
                     continue;
                 }
 
@@ -890,6 +903,21 @@ namespace DwarfMapper.Generator.Pipeline
                             acc.Diagnostics)));
                 }
             }
+        }
+
+        /// <summary>
+        ///     Whether <c>AutoMatchMembers = false</c> keeps <paramref name="member" /> from being mapped from <paramref name="source" />, where
+        ///     nothing but the name says so. It is reported then (DWARF072). A <c>[Reinterpret]</c> says that the member is mapped.
+        /// </summary>
+        private static bool RefusesAMatchByName(MemberRequest req, MemberAccumulators acc, string source, string member)
+        {
+            if (!req.Options.ExplicitOnly || req.ReinterpretMembers.Contains(member))
+            {
+                return false;
+            }
+
+            acc.Diagnostics.Add(MatchedByName(source, member, req.Instead(member), req.Home, req.Location));
+            return true;
         }
     }
 }

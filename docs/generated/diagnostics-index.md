@@ -81,7 +81,6 @@ severity a project sees.
 | `DWARF074` | Error | [MapCollectionKey] cannot be applied here |
 | `DWARF075` | Warning | [FlattenGraph] leaf member was not flattened |
 | `DWARF076` | Warning | Source and target are the same type |
-| `DWARF077` | Error | Explicit-only mapping is not enforced element-wise |
 | `DWARF078` | Warning | No code was generated for this mapper |
 | `DWARF079` | Error | [MapIgnore] cannot ignore a required member |
 | `DWARF080` | Info | A [MapConstructor] factory cannot assign this member |
@@ -94,9 +93,9 @@ severity a project sees.
 | `DWARF087` | Error | Duplicate [FlattenGraph] destination collection |
 | `DWARF088` | Error | Member-placement directive written on a mapper |
 | `DWARF089` | Warning | Directive on a co-located host member cannot be applied |
-| `DWARF090` | Warning | Member directive is not applied element-wise |
+| `DWARF090` | Warning | Directive does not reach an object that is mapped here |
 | `DWARF091` | Warning | Mapping hook on a partial method with no body |
-| `DWARF092` | Warning | Directive is not read at this mapping endpoint |
+| `DWARF092` | Warning | Directive is not read where it stands |
 | `DWARF093` | Warning | [GenerateWrapperMap] has no declared pair to expand |
 | `DWARF094` | Error | [GenerateMap] duplicates an existing map method |
 | `DWARF095` | Warning | [MapIgnore] names no destination member |
@@ -126,6 +125,7 @@ severity a project sees.
 | `DWARF120` | Error | [DwarfMapper] and [GenerateMap] are not read on a record |
 | `DWARF121` | Error | An inline array cannot be mapped as an object |
 | `DWARF122` | Error | A method of a type that hosts its maps cannot be called by the mapper generated for it |
+| `DWARF123` | Warning | A mapping hook does not run for an object that a map of other types takes |
 | `DWARFR01` | Error | Invalid [MapTo] target |
 | `DWARFR02` | Error | Destination member is not mapped |
 | `DWARFR03` | Error | Conflicting sources for one destination member |

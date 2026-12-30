@@ -148,6 +148,7 @@ namespace DwarfMapper
     ///     counts the member as mapped (suppressing <c>DWARF001</c>), so a <c>[GenerateMap]</c> pair whose target has a
     ///     member with no source can be completed with no <c>partial</c> method. A pair-scoped attribute that matches no
     ///     mapped pair is <c>DWARF056</c>.
+    ///     It is for every source. For the maps of one source alone, put <c>[MapValue]</c> on the <c>partial</c> method that maps it.
     ///     <para>
     ///         The same value/<see cref="Use" /> validation as the method-level twin applies: a constant that is not
     ///         attribute-legal/assignable to the destination is <c>DWARF040</c>, a <see cref="Use" /> method that is not

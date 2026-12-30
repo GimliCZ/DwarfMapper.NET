@@ -356,7 +356,7 @@ namespace DwarfMapper.Generator.Tests
         {
             // D6. A span or async-stream map takes its configuration only from directives that NAME the pair, so
             // the method form cannot reach it — the same rule DWARF090 already stated for [MapIgnore] and
-            // [MapProperty]. Refused rather than propagated, for the reason DWARF077 gives: one method's directive
+            // [MapProperty]. Refused rather than propagated, for the reason DWARF090 gives: one method's directive
             // must not silently reconfigure a mapper another route to the pair shares.
             const string spanMethod = """
 
@@ -371,7 +371,7 @@ namespace DwarfMapper.Generator.Tests
             var reported = GeneratorAssert.Reports(Types + spanMethod, "DWARF090");
             Assert.Contains(reported,
                 d => d.GetMessage(CultureInfo.InvariantCulture)
-                    .Contains("[MapNullSkip<Dto, Entity>(true)]", StringComparison.Ordinal));
+                    .Contains("Write [MapNullSkip<Dto, Entity>] on the mapper class", StringComparison.Ordinal));
 
             // And the remedy the message prescribes must actually work here, or DWARF090 would be sending the
             // caller to a form that does nothing either.
@@ -402,9 +402,9 @@ namespace DwarfMapper.Generator.Tests
         [Fact]
         public void The_element_wise_remedy_carries_the_value_that_was_written_not_the_default()
         {
-            // The assertion above uses a BARE [MapNullSkip], whose remedy renders (true) — indistinguishable from
-            // the constructor default, so it cannot tell a message that echoes the caller's value from one that
-            // always prints `true`. This is the case that can: a written `false` must come back as `false`.
+            // The assertion above uses a BARE [MapNullSkip], whose remedy is as bare, so it cannot tell a message that
+            // echoes the caller's value from one that never prints any. This is the case that can: a written `false`
+            // must come back as `false`.
             //
             // It is the hazard the arm was built around. [MapNullSkip(false)] on a class that enables skipping means
             // "replace, do not patch"; a remedy of [MapNullSkip<Dto, Entity>] or [MapNullSkip<Dto, Entity>(true)]
@@ -426,17 +426,12 @@ namespace DwarfMapper.Generator.Tests
                 reported.Select(d => d.GetMessage(CultureInfo.InvariantCulture)),
                 m => m.Contains("MapNullSkip", StringComparison.Ordinal));
 
-            Assert.Contains("[MapNullSkip(false)] on this mapping method", message, StringComparison.Ordinal);
-            Assert.Contains("[MapNullSkip<Dto, Entity>(false)]", message, StringComparison.Ordinal);
+            Assert.Contains("[MapNullSkip(false)] on 'MapSpan'", message, StringComparison.Ordinal);
+            Assert.EndsWith("Write [MapNullSkip<Dto, Entity>(false)] on the mapper class instead.", message, StringComparison.Ordinal);
             Assert.DoesNotContain("(true)", message, StringComparison.Ordinal);
 
-            // And the tail must state the endpoint the method form actually reaches. This sentence has been wrong
-            // in BOTH directions already: it shipped as "refused at projection" while the projection resolver was
-            // not fed the scoped forms and the endpoint was silent, was corrected to "silent at projection", and
-            // that correction went stale the moment the threading landed (D6/D7 closed). Projection now refuses,
-            // as DWARF028, and the pin runs both ways so neither drift can come back unnoticed.
-            Assert.Contains("refused at projection (DWARF028", message, StringComparison.Ordinal);
-            Assert.DoesNotContain("silent at projection", message, StringComparison.Ordinal);
+            // And it says nothing of any other endpoint. It used to, and had been wrong about the query in both directions.
+            Assert.DoesNotContain("projection", message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -497,6 +492,82 @@ namespace DwarfMapper.Generator.Tests
             // Up to the next method declaration, or the end of the file.
             var next = generated.IndexOf("    public ", start + 1, StringComparison.Ordinal);
             return next < 0 ? generated[start..] : generated[start..next];
+        }
+
+        // ── one about a pair that no map is for ────────────────────────────────────────────────────────────────
+
+        private const string Around = "using System; using System.Collections.Generic; using System.Linq; " + Types + """
+
+            public class DerivedDto : Dto { }
+            public class Box { public Dto? One { get; set; } public List<Dto> Many { get; set; } = new(); }
+            public class BoxDto { public Entity? One { get; set; } public List<Entity> Many { get; set; } = new(); }
+            public class DerivedBox { public DerivedDto One { get; set; } = new(); }
+            public class Graph { public List<Knot> Roots { get; set; } = new(); } public class GraphDto { public List<KnotDto> All { get; set; } = new(); }
+            public class Knot { public string? Name { get; set; } public List<Knot> Next { get; set; } = new(); } public class KnotDto { public string? Name { get; set; } }
+            public struct In { public int? X { get; set; } } public struct InDto { public int? X { get; set; } }
+            public struct Dot { public In A { get; set; } } public struct DotDto { public InDto A { get; set; } }
+            public class Line { public Dot[] Dots { get; set; } = []; } public class LineDto { public DotDto[] Dots { get; set; } = []; }
+
+            """;
+
+        /// <summary>
+        ///     It was the one directive about a pair whose loss nothing said: a mistyped pair, a pair turned round or one that a map of
+        ///     a base type takes kept writing its nulls. The other four are DWARF056 there.
+        /// </summary>
+        [Theory]
+        [InlineData("[MapNullSkip<Entity, Dto>]", "public partial void Patch(Dto src, Entity dst);", "Demo.Entity, Demo.Dto", "true")]
+        [InlineData("[MapNullSkip<Entity, Dto>(false)]", "public partial void Patch(Dto src, Entity dst);", "Demo.Entity, Demo.Dto", "false")]
+        [InlineData("[MapNullSkip<Dto, BoxDto>] [GenerateMap<Dto, Entity>]", "", "Demo.Dto, Demo.BoxDto", "true")]
+        // The object goes to the map of the base type, and that one is asked for its own pair.
+        [InlineData("[MapNullSkip<DerivedDto, Entity>] [MapIgnore<BoxDto>(\"Many\")]", "public partial BoxDto Map(DerivedBox b); public partial Entity Map(Dto d);", "Demo.DerivedDto, Demo.Entity", "true")]
+        // A method written by hand makes the object, and a collection is mapped by its elements.
+        [InlineData("[MapNullSkip<Dto, Entity>]", "public partial BoxDto Map(Box b); private static Entity Made(Dto d) => new();", "Demo.Dto, Demo.Entity", "true")]
+        [InlineData("[MapNullSkip<List<Dto>, List<Entity>>]", "public partial List<Entity> Map(List<Dto> all);", "System.Collections.Generic.List<Demo.Dto>, System.Collections.Generic.List<Demo.Entity>", "true")]
+        // A node is mapped by its names and by what is left out of it.
+        [InlineData("[MapNullSkip<Knot, KnotDto>]", "[FlattenGraph(\"Roots\", \"All\")] public partial GraphDto Map(Graph g);", "Demo.Knot, Demo.KnotDto", "true")]
+        public void One_that_no_map_follows_is_reported(string onClass, string maps, string pair, string value)
+        {
+            var source = Around + "[DwarfMapper] " + onClass + " public partial class M { " + maps + " }";
+            var report = Assert.Single(GeneratorAssert.Reports(source, "DWARF056"));
+
+            Assert.Equal($"[MapNullSkip<{pair}>({value})] matches no mapped pair; add [GenerateMap<{pair}>] (or a mapping that nests it), or fix the type arguments", report.GetMessage(CultureInfo.InvariantCulture));
+            Assert.Equal(DiagnosticSeverity.Warning, report.Severity);
+            Assert.StartsWith("MapNullSkip", source[report.Location.SourceSpan.Start..], StringComparison.Ordinal);
+        }
+
+        /// <summary>Whatever maps the pair follows it, also where a method says otherwise for itself or a block copy has no null to skip.</summary>
+        [Theory]
+        [InlineData("", "public partial Entity Map(Dto d);")]
+        [InlineData("", "public partial void Patch(Dto src, Entity dst);")]
+        [InlineData("", "[MapNullSkip(false)] public partial void Patch(Dto src, Entity dst);")]
+        [InlineData("[GenerateMap<Dto, Entity>]", "")]
+        [InlineData("", "public partial BoxDto Map(Box b);")]
+        [InlineData("[MapIgnore<BoxDto>(\"One\")]", "public partial BoxDto Map(Box b);")]
+        [InlineData("[MapIgnore<BoxDto>(\"Many\")]", "public partial void Map(Box b, BoxDto d);")]
+        [InlineData("", "public partial List<Entity> Map(List<Dto> all);")]
+        [InlineData("", "public partial Dictionary<string, Entity> Map(Dictionary<string, Dto> all);")]
+        [InlineData("", "public partial void Map(ReadOnlySpan<Dto> s, Span<Entity> d);")]
+        [InlineData("", "public partial IAsyncEnumerable<Entity> Map(IAsyncEnumerable<Dto> s);")]
+        [InlineData("", "[MapDerivedType<Dto, Entity>] public partial object Map(object o);")]
+        [InlineData("[MapNullSkip<Dot, DotDto>] [MapNullSkip<In, InDto>] [GenerateMap<Dto, Entity>]", "public partial LineDto Map(Line l);")]
+        [InlineData("[MapNullSkip<Dot, DotDto>] [MapNullSkip<In, InDto>] [GenerateMap<Dto, Entity>]", "public partial List<DotDto> Map(Dot[] l);")]
+        [InlineData("[MapNullSkip<Dot, DotDto>] [MapNullSkip<In, InDto>] [GenerateMap<Dto, Entity>]", "public partial void Map(ReadOnlySpan<Dot> s, Span<DotDto> d);")]
+        public void One_that_a_map_follows_is_not_reported(string onClass, string maps)
+        {
+            foreach (var mode in new[] { "", "ReferenceHandling = ReferenceHandlingStrategy.Preserve", "OnCycle = OnCycleStrategy.SetNull" })
+                Assert.Empty(GeneratorTestHarness.Run(Around + "[DwarfMapper(" + mode + ")] [MapNullSkip<Dto, Entity>] " + onClass + " public partial class M { " + maps + " }").Diagnostics
+                                                 .Where(d => d.Id == "DWARF056" || d.Severity == DiagnosticSeverity.Error).Select(d => mode + d));
+        }
+
+        /// <summary>A query cannot skip a null and says so (DWARF028): it knows the pair, at its root and inside.</summary>
+        [Theory]
+        [InlineData("public partial IQueryable<Entity> Project(IQueryable<Dto> q);")]
+        [InlineData("public partial IQueryable<BoxDto> Project(IQueryable<Box> q);")]
+        public void One_about_a_pair_of_a_query_is_not_reported_as_matching_none(string query)
+        {
+            foreach (var value in new[] { "true", "false" })
+                Assert.Equal(value == "true" ? ["DWARF028"] : [], GeneratorTestHarness.Run(Around + "[DwarfMapper] [MapNullSkip<Dto, Entity>(" + value + ")] public partial class M { " + query + " }").Diagnostics
+                                                                      .Select(d => d.Id).Where(id => id is "DWARF028" or "DWARF056").Distinct());
         }
     }
 }

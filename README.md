@@ -345,6 +345,8 @@ The same attributes let a DTO declare its own mapping. A class that carries `[Ge
 `[DwarfMapper]` mapper gets its mapping emitted into a separate generated `<Host>Mapper` type, so the DTO stays a plain
 (even `sealed`, non-`partial`) data class, consumed through the generated extension or `AddDwarfMappers()`. Delete the
 type and its mapping goes with it; the trade-off is that the host takes a compile-time dependency on the other type.
+A member of it can say how it is filled: `[MapProperty("Full")]` names the source member, and a bare `[MapIgnore]` leaves
+it out. Both hold on a member that the host inherits too, where the host itself says nothing of it.
 Its methods serve the mapping as a mapper's own do (converters, guards, factories, hooks), as long as `<Host>Mapper` can
 call them: they have to be `static` and at least `internal` (`DWARF122`).
 
@@ -395,6 +397,10 @@ where the type of its keys stays; one that nobody can change is handed over. A n
 `[assembly: DwarfMapperDefaults(NullCollections = NullCollectionStrategy.AsNull)]` keeps it. `[MapProperty]` and
 `[MapIgnore]` are the same attributes the mapper class uses — on a source member they take the destination-name (member)
 form.
+
+They hold on the members of a nested type too, wherever the registry meets it: a single one for every target, stacked ones
+by the targets of that type's own `[MapTo]`. An override without a directive of its own keeps those of the member it
+overrides.
 
 What stays on the `[DwarfMapper]` class model (`[MapTo]` emits a diagnostic pointing you there): `Use=` custom
 converters, a collection type only a method of yours can make (`SortedSet<T>`, `ObservableCollection<T>`, one of your
@@ -551,8 +557,9 @@ public partial class OrderMapper
   direct mapping of the same root conflicts (`DWARF046`) when it stands before the path, or assigns the source's own object,
   into which the path would write. A target path deeper than one level is also `DWARF045`, and so
   is `When`, `NullSubstitute` or `StringFormat` on a dotted target.
-- An ambiguous auto-conversion is `DWARF013`; an invalid `Use` method is `DWARF014`. If no conversion is possible at
-  all, the build still fails: `DWARF005`, no implicit conversion between the mapped members.
+- Of several methods that could convert a value the one for exactly its types goes first; two that fit equally well are
+  `DWARF013`. An invalid `Use` method is `DWARF014`. If no conversion is possible at all, the build still fails: `DWARF005`,
+  no implicit conversion between the mapped members.
 
 **Constant & computed values (`[MapValue]`).** Assign a destination member that has no source — and count it as mapped (
 suppressing `DWARF001`):
@@ -669,7 +676,8 @@ collection, a `[MapDerivedType]` method and the map of a union take none (`DWARF
 methods on the mapper run around the generated body — validate the source, or fill computed/`[MapIgnore]`d destination
 members. Hooks apply to every mapping whose types are assignable to their parameters, nested members and collection
 elements included, and run in the order the mapper declares them. A hook runs once for each object that is mapped, in
-every reference mode. Behind a `[MapDerivedType]` dispatch the map of the arm runs it, and the dispatch only for an arm
+every reference mode. An object goes to a map you declared for its base type where none is declared for its own, and that
+map runs the hooks for the base: one for the object's own type does not run there (`DWARF123`). Behind a `[MapDerivedType]` dispatch the map of the arm runs it, and the dispatch only for an arm
 that is a method of your own. Under `Preserve` an object reached again is not mapped again, so its hooks do not run
 again. A struct target is taken by `ref`, or the hook would change a copy (`DWARF023`); a `readonly` struct or an `in`
 parameter has nothing to lose and needs none. A `ref` hook can also put another object in the target's place: every
@@ -753,7 +761,8 @@ those of the class. An object inside it goes, member by member, by a query for i
 (`partial IQueryable<TInnerDto> Inner(IQueryable<TInner> q)`), then by the pair's map, then by the class. So where a map
 uses something that a query cannot, such as `Use =`, a query for the pair can name another source for that one member, and
 the rest of what the map says still holds. Two maps of one pair that say different things about it, or two queries, are
-`DWARF028`.
+`DWARF028`. A pair with neither of its own goes by the one that takes such an object, by a base type or an interface of it,
+as it does in `Map`; where more than one does, that is `DWARF028` too.
 
 The tree is built once per process, and every projection also exposes it as a static `{Method}Expression`
 (`OrderMapper.ProjectExpression`), so you can compose it into your own query:
@@ -1020,7 +1029,7 @@ is a single runnable app that asserts the core features at run time — flat/ren
 nested/collections, projection, all three cycle strategies, `[MapTo]`, `[Flatten]`/`[FlattenGraph]`, `[Reinterpret]`,
 hooks, `[ReverseMap]`, ambient registry, `[RoundTrip]` — plus adversarial "dirty paths" (null source →
 `ArgumentNullException`, narrowing overflow → `OverflowException` with no silent truncation, bad parse →
-`FormatException`, unguarded cycle → throw), with **86 runtime assertions** (a test keeps that figure equal to the
+`FormatException`, unguarded cycle → throw), with **87 runtime assertions** (a test keeps that figure equal to the
 sample). CI runs it and fails if any assertion fails or the count drops.
 
 ---
@@ -1035,8 +1044,8 @@ DwarfMapper treats mapping as an attack surface and a correctness surface at onc
   on any reflection fallback.
 - **Over-posting is a decision you can see.** Only members the generator resolved at build time are written, and an
   ambiguous match is a build error, never a silent guess. Matching by name still wires a same-named member, so where a
-  DTO carries untrusted input onto an entity, set `AutoMatchMembers = false` (each written member must then be named;
-  `DWARF072`) — see [over-posting guidance](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/SECURITY.md#over-posting--mass-assignment-guidance-consumer-responsibility).
+  DTO carries untrusted input onto an entity, set `AutoMatchMembers = false` (each written member must then be named, in
+  nested objects too; `DWARF072`) — see [over-posting guidance](https://github.com/GimliCZ/DwarfMapper.NET/blob/master/docs/SECURITY.md#over-posting--mass-assignment-guidance-consumer-responsibility).
 - **Proof-gated blit.** The bulk copy is emitted only behind a layout proof made at generation time, with no `unsafe`
   code; otherwise the generator emits ordinary assignments.
 - **Completeness diagnostics.** No silent data loss in either direction.

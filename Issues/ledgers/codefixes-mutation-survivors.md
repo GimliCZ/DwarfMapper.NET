@@ -20,6 +20,7 @@ This file carries the case analysis behind every mutant that remains. The machin
 | batch 4 — argument-less attributes | 177 | **154** | 19 | 4 | **87.01 %** |
 | round 30 — RestateBase refactor (caef954, 7f96555) | 179 | **156** | 19 | 4 | **87.15 %** |
 | round 30 — trivia fallback removed (48213d0) | 178 | **156** | 18 | 4 | **87.64 %** |
+| round 37 — one place writes a directive | 148 | **131** | 17 | 0 | **88.51 %** |
 
 Per provider at the end: `ResolveExplicitOnlyMember` 90.3 %, `RestateBaseConfiguration` 87.6 %,
 `AddMapIgnore` 87.5 %, `AddReverseMapInverse` 80.0 %.
@@ -78,12 +79,10 @@ resumed.
 an identical span. Every caller immediately walks upward with `FirstAncestorOrSelf<T>`; a tie means one
 candidate *is* the parent of the other, so both have the same ancestors above the tied pair.
 
-**The `root is null` early return.** Reached only when `GetSyntaxRootAsync` yields null, which happens for a
-document that does not support syntax trees — and a code fix is only ever registered against a diagnostic in
-a C# source document. **The guard stays in the source deliberately**, unlike the flatten `Nullable<TNode>`
-branch deleted this round: that one was dead because no *input* could reach it, whereas this is a defensive
-check on an API whose contract genuinely permits null. Deleting it would trade a dead line for a
-`NullReferenceException` if that contract is ever met.
+**The `root is null` early return — not equivalent, retired 2026-12-26.** It was filed as unreachable: `GetSyntaxRootAsync`
+yields null only for a document that does not support syntax trees, and a code fix was said to be registered against a
+diagnostic in a C# document alone. Nothing says so. A test can make a document of a language without a parser, by exporting one
+language service for it, and `DocumentWithoutSyntaxCodeFixTests` does. The two that are left in the providers are killed there.
 
 ### Boundary comparisons on indices that cannot be zero
 
@@ -139,3 +138,14 @@ So the class always has a last attribute list at that point. The fallback was re
 `AttributeLists[AttributeLists.Count - 1]`. The mutant can no longer be generated. Stryker produces none for the
 index arithmetic, and a hand-planted `Count + 1` throws in ten RestateBase tests. The leg's undetected mutants are
 now all proven.
+
+## Round 37 (2026-12-26) — one place writes a directive
+
+`DWARF001` and `DWARF072` carry the directive that they advise, complete, since a member of an object inside needs another one than
+a member of the method's own object. Their two providers held the same code twice, and hand over to `AdvisedDirective.cs` now, which
+the leg mutates in their place. Scoreable 178 → 148. The first run left 18 of them: the 17 below, and one block that nothing
+reached, which names a type of no namespace. `A_type_of_no_namespace_is_named_without_the_alias` reaches it, and the gate's floor
+goes from 87 to 88.
+
+What is left undetected are 17: the `ConfigureAwait(false)` calls (5 of them), two `getInnermostNodeForTie: true`, and the
+rows of `InverseName` and of `RestateBaseConfigurationCodeFixProvider` that stand above.

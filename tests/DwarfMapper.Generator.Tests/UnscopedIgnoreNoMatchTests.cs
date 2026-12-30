@@ -206,7 +206,7 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains(diagnostics,
                 d => d.Id == "DWARF095" &&
                      d.GetMessage(CultureInfo.InvariantCulture)
-                         .Contains("any pair this mapper maps", StringComparison.Ordinal));
+                         .Contains("any pair that this mapper declares", StringComparison.Ordinal));
         }
 
         /// <summary>
@@ -291,12 +291,11 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
-        ///     The stand-down clause: a class carrying an endpoint whose unscoped-ignore consumption the walk
-        ///     cannot see (here a top-level collection map) must not guess a class-site "names nothing" — a false
-        ///     positive would break a working suppression, which is B19's exact genre.
+        ///     Until round 37 a class with a top-level collection map was told nothing: what such a map leads to was not followed,
+        ///     so a "names nothing" would have been a guess. It is followed now (M-42).
         /// </summary>
         [Fact]
-        public void A_class_with_a_top_level_collection_map_never_gets_a_class_site_DWARF095()
+        public void A_class_with_a_top_level_collection_map_is_told_of_an_ignore_that_names_nothing()
         {
             const string src = """
                                using System.Collections.Generic;
@@ -313,18 +312,16 @@ namespace DwarfMapper.Generator.Tests
                                }
                                """;
             var (diagnostics, _) = GeneratorTestHarness.Run(src);
-            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF095");
+            Assert.Contains(diagnostics, d => d.Id == "DWARF095");
         }
 
         /// <summary>
-        ///     The boundary the liveness walk relies on, pinned so it cannot move in silence: an auto-synthesized
-        ///     NESTED pair is resolved with pair-scoped <c>[MapIgnore&lt;T&gt;]</c> only (<c>nestedIgnores</c>) —
-        ///     class-level unscoped ignores never reach it — so a class ignore naming a member that exists only on
-        ///     a nested target really is dead and is reported. If that wiring ever changes, this test goes red and
-        ///     forces the class-site judge to walk nested targets too rather than emit a false "names nothing".
+        ///     A NESTED pair that the class does not declare is mapped with pair-scoped <c>[MapIgnore&lt;T&gt;]</c> only, so a
+        ///     class ignore naming a member that exists only on a nested target excludes nothing. There is such a member, so
+        ///     what is reported is that the ignore does not reach it, and no longer that it names nothing (round 37, M-42).
         /// </summary>
         [Fact]
-        public void A_class_MapIgnore_naming_only_a_NESTED_targets_member_is_dead_and_reported()
+        public void A_class_MapIgnore_naming_only_a_NESTED_targets_member_is_DWARF090_not_DWARF095()
         {
             const string src = """
                                using DwarfMapper;
@@ -342,27 +339,25 @@ namespace DwarfMapper.Generator.Tests
                                }
                                """;
             var (diagnostics, generated) = GeneratorTestHarness.Run(src);
-            Assert.Contains(diagnostics, d => d.Id == "DWARF095");
-            // And the reason it is dead: the nested pair maps the member the class-level ignore names.
+            Assert.Contains(diagnostics, d => d.Id == "DWARF090");
+            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF095");
+            // And the reason: the nested pair maps the member the class-level ignore names.
             Assert.Contains("OnlyOnLeaf = ", generated, StringComparison.Ordinal);
         }
 
         /// <summary>
-        ///     The stand-down clause's SECOND site (the sibling of the top-level collection map above): a
-        ///     <c>[MapDerivedType]</c> dispatch resolves its arms through <c>TryResolveConversion</c>, whose
-        ///     synthesis this walk does not follow, so the class-site verdict stands down for the whole class.
-        ///     Pinned because the flag has two set-sites and a guard that reaches only one of them is round 20's
-        ///     "the guard did not propagate" defect.
+        ///     So is a class with a <c>[MapDerivedType]</c> dispatch, the sibling of the top-level collection map above: the arms
+        ///     were not followed either.
         /// </summary>
         [Fact]
-        public void A_class_with_a_MapDerivedType_dispatch_never_gets_a_class_site_DWARF095()
+        public void A_class_with_a_MapDerivedType_dispatch_is_told_of_an_ignore_that_names_nothing()
         {
             const string src = """
                                using DwarfMapper;
                                namespace Demo;
-                               public class Source { public int Id { get; set; } }
+                               public abstract class Source { public int Id { get; set; } }
                                public sealed class SourceDerived : Source { public string? Extra { get; set; } }
-                               public class Target { public int Id { get; set; } }
+                               public abstract class Target { public int Id { get; set; } }
                                public sealed class TargetDerived : Target { public string? Extra { get; set; } }
 
                                [DwarfMapper]
@@ -374,7 +369,7 @@ namespace DwarfMapper.Generator.Tests
                                }
                                """;
             var (diagnostics, _) = GeneratorTestHarness.Run(src);
-            Assert.DoesNotContain(diagnostics, d => d.Id == "DWARF095");
+            Assert.Contains(diagnostics, d => d.Id == "DWARF095");
         }
 
         // ── B21: the CaseInsensitive × ignore ruling, pinned in both directions ──────

@@ -115,6 +115,90 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(["DWARF013", "DWARF078"], GeneratorTestHarness.Run(source).Diagnostics.Where(d => d.Severity > DiagnosticSeverity.Info).Select(d => d.Id));
         }
 
+        // ── of several that take the value, the one for exactly the two types ───────────────────────────────────
+
+        private const string Teams = """
+                                     #nullable enable
+                                     using System; using System.Collections.Generic; using System.Linq; using DwarfMapper;
+                                     namespace Demo;
+                                     public interface ITeam { string Name { get; } }
+                                     public class TeamBase { public string Name { get; set; } = "n"; }
+                                     public class Team : TeamBase, ITeam { }
+                                     public class TeamDto { public string Name { get; set; } = ""; public string Mark { get; set; } = "by name"; }
+                                     public class SpecialDto : TeamDto { }
+                                     public class Club { public Team Held { get; set; } = new(); public List<Team> Listed { get; set; } = new() { new() }; public Dictionary<string, Team> ByName { get; set; } = new() { ["a"] = new() }; }
+                                     public class ClubDto { public TeamDto Held { get; set; } = null!; public List<TeamDto> Listed { get; set; } = null!; public Dictionary<string, TeamDto> ByName { get; set; } = null!; }
+                                     public record HeldDto(TeamDto Held);
+
+                                     """;
+
+        private const string WideMap = "[MapValue(\"Mark\", \"wide\")] public partial TeamDto Wide(TeamBase t); ";
+        private const string WideHand = "private static TeamDto Wide(TeamBase t) => new() { Mark = \"wide\" }; ";
+        private const string WideInterface = "[MapValue(\"Mark\", \"wide\")] public partial TeamDto WideToo(ITeam t); ";
+        private const string MadeWide = "[MapValue(\"Mark\", \"wide\")] public partial SpecialDto Special(Team t); ";
+        private const string ExactMap = "[MapValue(\"Mark\", \"exact\")] public partial TeamDto Exact(Team t); ";
+        private const string ExactHand = "private static TeamDto Exact(Team t) => new() { Mark = \"exact\" }; ";
+
+        /// <summary>
+        ///     It is the pair's own, declared or written by hand, wherever it stands in the class - and what C# would call. It was
+        ///     refused like two that fit equally well, and under <c>Preserve</c> nothing the author could write was accepted: a
+        ///     <c>Use</c> loses the identity of what it makes (DWARF032).
+        /// </summary>
+        [Theory]
+        [InlineData("a map beside that of a base class", "", WideMap + ExactMap)]
+        [InlineData("the other way round", "", ExactMap + WideMap)]
+        [InlineData("a map beside that of an interface", "", WideInterface + ExactMap)]
+        [InlineData("a map beside one that makes a derived type", "", MadeWide + ExactMap)]
+        [InlineData("a map beside all three", "", WideMap + WideInterface + ExactMap + MadeWide)]
+        [InlineData("a method beside a map", "", WideMap + ExactHand)]
+        [InlineData("a map beside a method", "", WideHand + ExactMap)]
+        [InlineData("two methods", "", WideHand + ExactHand)]
+        [InlineData("a pair of the class", "[GenerateMap<Team, TeamDto>] [MapValue<TeamDto>(\"Mark\", \"exact\")] ", WideMap)]
+        public void The_one_for_exactly_the_two_types_goes_first(string which, string onClass, string methods)
+        {
+            foreach (var mode in new[] { "", "ReferenceHandling = ReferenceHandlingStrategy.Preserve", "OnCycle = OnCycleStrategy.SetNull" })
+                Assert.Equal((which, mode, "exact exact exact exact"), (which, mode, GeneratorTestHarness.RunProbe(Teams +
+                    "[DwarfMapper(" + mode + ")] " + onClass + "public partial class M { public partial ClubDto Map(Club c); public partial HeldDto Hold(Club c); " + methods + " }\n" +
+                    "public static class Probe { public static string Run() { var d = new M().Map(new Club()); return d.Held.Mark + \" \" + d.Listed[0].Mark + \" \" + d.ByName[\"a\"].Mark + \" \" + new M().Hold(new Club()).Held.Mark; } }")));
+        }
+
+        /// <summary>A value has such a method as an object does, and an array that could be copied as a block goes by it.</summary>
+        [Fact]
+        public void The_one_for_exactly_the_two_types_goes_first_for_values_as_well()
+        {
+            Assert.Equal("G G,a 1 0 1 0", GeneratorTestHarness.RunProbe("""
+                                                                using System; using System.Collections.Generic; using DwarfMapper;
+                                                                namespace Demo;
+                                                                public interface IPoint { int X { get; } }
+                                                                public struct Point : IPoint { public int X { get; set; } public int Y { get; set; } }
+                                                                public struct PointDto { public int X { get; set; } public int Y { get; set; } }
+                                                                public class Src { public Guid Id { get; set; } public string Ids { get; set; } = "a"; public Point[] Points { get; set; } = [new() { X = 1, Y = 2 }]; public Point At { get; set; } = new() { X = 1, Y = 2 }; }
+                                                                public class Dst { public string Id { get; set; } = ""; public List<string> Ids { get; set; } = []; public PointDto[] Points { get; set; } = []; public PointDto? At { get; set; } }
+                                                                [DwarfMapper] public partial class M
+                                                                {
+                                                                    public partial Dst Map(Src s);
+                                                                    private static string Show(object o) => "O"; private static string Show(Guid g) => "G";
+                                                                    private static List<string> All(object o) => ["O"]; private static List<string> All(string s) => ["G", s];
+                                                                    private static PointDto Wide(IPoint p) => new() { X = 9, Y = 9 }; private static PointDto Exact(Point p) => new() { X = p.X };
+                                                                }
+                                                                public static class Probe { public static string Run() { var d = new M().Map(new Src()); return d.Id + " " + string.Join(",", d.Ids) + " " + d.Points[0].X + " " + d.Points[0].Y + " " + d.At!.Value.X + " " + d.At.Value.Y; } }
+                                                                """));
+        }
+
+        /// <summary>Where none is, and where two are, the report says what to do. A <c>Use</c> is no way out under <c>Preserve</c>, one for exactly the types is.</summary>
+        [Theory]
+        [InlineData(WideMap + WideInterface, "Cannot map to 'Held': more than one mapping method converts these types, none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]")]
+        [InlineData(WideHand + MadeWide, "Cannot map to 'Held': more than one mapping method converts these types, none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]")]
+        [InlineData(WideMap + ExactMap + ExactHand, "Cannot map to 'Held': more than one mapping method converts these types; disambiguate with [MapProperty(Use = ...)]")]
+        public void The_report_says_whether_one_for_exactly_the_types_would_settle_it(string methods, string expected)
+        {
+            ArgumentNullException.ThrowIfNull(methods);
+            // Two methods of one name and one parameter list are one too many for C#.
+            var source = Teams + "[DwarfMapper] public partial class M { public partial HeldDto Hold(Club c); " + methods.Replace("private static TeamDto Exact(", "private static TeamDto ExactToo(", StringComparison.Ordinal) + " }";
+
+            Assert.Equal(expected, Assert.Single(GeneratorAssert.Reports(source, "DWARF013")).GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         /// <summary>
         ///     The same refusal one arm earlier. A layout-identical struct array would block-copy, so the blit gate
         ///     asks whether the element pair belongs to a user conversion before taking it — and two candidates are

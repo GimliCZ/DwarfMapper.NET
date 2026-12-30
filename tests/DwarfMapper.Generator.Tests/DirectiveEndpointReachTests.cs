@@ -331,6 +331,30 @@ namespace DwarfMapper.Generator.Tests
             Assert.Contains("dropped", message, StringComparison.Ordinal);
         }
 
+        /// <summary>What becomes of the object is said in whole sentences, with the article that goes with each type.</summary>
+        [Fact]
+        public void A_dispatch_arm_outside_a_create_map_is_refused_in_sentences_about_its_types()
+        {
+            var message = Assert.Single(GeneratorAssert.Reports("""
+                                                                using DwarfMapper;
+                                                                namespace Demo;
+                                                                public class Animal { public int Id { get; set; } }
+                                                                public class Eagle : Animal { public int Width { get; set; } }
+                                                                public class AnimalDto { public int Id { get; set; } }
+                                                                public class EagleDto : AnimalDto { public int Width { get; set; } }
+
+                                                                [DwarfMapper]
+                                                                public partial class M
+                                                                {
+                                                                    [MapDerivedType<Eagle, EagleDto>]
+                                                                    public partial void Update(Animal s, AnimalDto d);
+                                                                }
+                                                                """, "DWARF092")).GetMessage(CultureInfo.InvariantCulture);
+
+            Assert.Contains("an 'Eagle' becomes an 'EagleDto' rather than an 'AnimalDto' — from the source's RUNTIME type", message, StringComparison.Ordinal);
+            Assert.Contains("an 'Eagle' is mapped as an 'Animal', so every member 'EagleDto' declares beyond 'AnimalDto' is dropped.", message, StringComparison.Ordinal);
+        }
+
         [Fact]
         public void The_open_form_is_refused_at_all_four_endpoints_that_are_not_a_create_map()
         {
@@ -819,10 +843,8 @@ namespace DwarfMapper.Generator.Tests
 
             var message = Assert.Single(diagnostic).GetMessage(CultureInfo.InvariantCulture);
 
-            Assert.Contains("[MapShare(\"Items\")]", message, StringComparison.Ordinal);
-            Assert.Contains("MapSpan", message, StringComparison.Ordinal);
-            Assert.Contains("does not reach", message, StringComparison.Ordinal);
-            Assert.Contains("DECLARED create map", message, StringComparison.Ordinal);
+            Assert.StartsWith("[MapShare(nameof(Dst.Items))] on 'MapSpan' does not reach a 'Src': it becomes a 'Dst' through 'Map(Src)'", message, StringComparison.Ordinal);
+            Assert.EndsWith("[MapShare] cannot name a pair: put it on 'Map(Src)' instead.", message, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -848,5 +870,33 @@ namespace DwarfMapper.Generator.Tests
                                           """, "DWARF090");
         }
 
+        /// <summary>Neither was reported on a query, the one endpoint where nothing read them and nothing said so (round 37, M-34).</summary>
+        [Theory]
+        [InlineData("[MapShare(\"Data\")]", "A query is an expression that its provider runs, and it makes each collection anew from what the provider reads, so 'Data' is not shared with the source here.")]
+        [InlineData("[Reinterpret(\"Data\")]", "A query is an expression that its provider runs, and a copy of memory cannot be part of one, so 'Data' is mapped as it is without the directive.")]
+        public void A_directive_about_a_copy_is_refused_on_a_query_and_nowhere_else_under_this_id(string directive, string why)
+        {
+            const string types = """
+                                 using System;
+                                 using System.Collections.Generic;
+                                 using System.Linq;
+                                 using DwarfMapper;
+                                 namespace Demo;
+                                 public sealed class Src { public int[] Data { get; set; } = []; }
+                                 public sealed class Dst { public int[] Data { get; set; } = []; }
+
+                                 """;
+
+            Assert.Equal($"{directive} on 'Project' is not read at the projection endpoint. {why} Declare it on a create map over the same pair — {directive} on a " +
+                         "`partial Dst <Name>(Src s)` on this mapper class — which does honour it.",
+                Assert.Single(GeneratorAssert.Reports(types + "[DwarfMapper] public partial class M { " + directive + " public partial IQueryable<Dst> Project(IQueryable<Src> q); }", "DWARF092"))
+                      .GetMessage(CultureInfo.InvariantCulture));
+
+            foreach (var elsewhere in new[]
+                     {
+                         "public partial Dst Map(Src s);", "public partial void Put(Src s, Dst d);", "public partial void MapSpan(ReadOnlySpan<Src> s, Span<Dst> d);", "public partial IAsyncEnumerable<Dst> MapStream(IAsyncEnumerable<Src> s);"
+                     })
+                GeneratorAssert.DoesNotReport(types + "[DwarfMapper] public partial class M { " + directive + " " + elsewhere + " }", "DWARF092");
+        }
     }
 }

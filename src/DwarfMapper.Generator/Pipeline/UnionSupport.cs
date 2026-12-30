@@ -58,8 +58,7 @@ namespace DwarfMapper.Generator.Pipeline
             GeneratorAttributeSyntaxContext ctx,
             MapperDeclarations decls,
             MapperPolicy policy,
-            MapperAccumulators acc,
-            ref bool classIgnoreLivenessBlinded);
+            MapperAccumulators acc);
 
         /// <summary>
         ///     Builds the helper for a nested pair of two different unions - a member, a collection element, a

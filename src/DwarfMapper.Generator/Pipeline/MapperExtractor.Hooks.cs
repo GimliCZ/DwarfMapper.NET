@@ -158,6 +158,36 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
+        ///     The hooks for an object of <paramref name="source" /> that becomes a <paramref name="target" /> which
+        ///     <paramref name="map" /> does not run (DWARF123): it takes the object as the type it is declared for.
+        /// </summary>
+        /// <remarks>
+        ///     A dispatch hands the object to the map of an arm, which runs the hooks for the arm's types. The report is about the hook
+        ///     and the two pairs and names no member, so that it is said once, however many objects the hook does not run for.
+        /// </remarks>
+        private static List<DiagnosticInfo> HooksPassedOver(
+            MapperDeclarations decls,
+            ITypeSymbol source,
+            ITypeSymbol target,
+            (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType) map)
+        {
+            var compilation = decls.Own.Compilation;
+            var arms = DispatchArms(decls.ClassSymbol, map.Name, map.ParamType).FindAll(arm => HasImplicitConversion(compilation, source, arm.Src));
+            var (from, to) = TypeNames.PairInAMessage(source, target);
+            var taken = TypeNames.InAMessage(map.ParamType);
+            return decls.BeforeHookDefs.Concat(decls.AfterHookDefs)
+                        .Where(hook => hook.AppliesTo(compilation, source, target) &&
+                                       !hook.AppliesTo(compilation, map.ParamType, map.ReturnType) &&
+                                       !arms.Exists(arm => hook.AppliesTo(compilation, arm.Src, arm.Tgt)))
+                        .Select(hook => new DiagnosticInfo(DiagnosticDescriptors.HookPassedOver,
+                            LocationInfo.FromFirst(hook.Method.Locations),
+                            $"[{(hook.Target is null ? "BeforeMap" : "AfterMap")}] method '{hook.Method.Name}({string.Join(", ", hook.Method.Parameters.Select(p => TypeNames.InAMessage(p.Type)))})' " +
+                            $"does not run where {TypeNames.One(from)} becomes {TypeNames.One(to)} inside another map: '{map.Name}({taken})' does that, and it runs the hooks for {TypeNames.One(taken)}; " +
+                            $"declare a map for exactly '{from}' to '{to}', or let the hook take {TypeNames.One(taken)}"))
+                        .ToList();
+        }
+
+        /// <summary>
         ///     The call that reaches <paramref name="hook" /> from a map of <paramref name="source" /> to
         ///     <paramref name="target" />, and no other method of its name.
         /// </summary>
@@ -250,8 +280,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, DerivedTypeArm arm)
         {
-            return maps.FirstOrDefault(map => string.Equals(map.MethodName, arm.ConverterMethod, StringComparison.Ordinal) &&
-                                              (arm.ConverterParameter is null || string.Equals(map.ParameterTypeFullName, arm.ConverterParameter.TypeFqn, StringComparison.Ordinal)) &&
+            return MapCalled(maps, arm.ConverterMethod, arm.ConverterParameter?.TypeFqn);
+        }
+
+        /// <summary>The map that a call of <paramref name="name" /> leads to, by the type it <paramref name="takes" /> where that is known.</summary>
+        private static MapMethodModel? MapCalled(IEnumerable<MapMethodModel> maps, string name, string? takes)
+        {
+            return maps.FirstOrDefault(map => string.Equals(map.MethodName, name, StringComparison.Ordinal) &&
+                                              (takes is null || string.Equals(map.ParameterTypeFullName, takes, StringComparison.Ordinal)) &&
                                               TakesItsSourceAlone(map));
         }
 

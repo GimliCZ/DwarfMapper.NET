@@ -7,9 +7,11 @@ using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
 // Covers: DiagnosticInfo.DropRepeats — a repeat among the new entries, and an entry that differs in its place alone
+// Covers: DiagnosticInfo.SayOnce — kinds that it is not asked for, and whether what is left is confined to its method
 // Two maps of one pair of types repeat what is wrong with the types in one
 // order and at one place, so no mapper reaches a repeat among the new entries themselves, or a new entry that differs
-// from an old one in nothing but its place.
+// from an old one in nothing but its place. What a mapper says twice of one member is said at the map of its pair both
+// times, so none reaches two that are confined to their method, or a repeat of a kind that is not asked for.
 namespace DwarfMapper.Generator.Tests.Coverage
 {
     public class DropRepeatedDiagnosticsUnitTests
@@ -49,6 +51,40 @@ namespace DwarfMapper.Generator.Tests.Coverage
             DiagnosticInfo.DropRepeats(entries, 2);
 
             Assert.Equal([Entry("a"), Entry("a"), Entry("b"), Entry("b")], entries);
+        }
+
+        [Fact]
+        public void The_first_of_those_that_say_the_same_is_left_where_it_stood()
+        {
+            var entries = new List<DiagnosticInfo> { Entry("a"), Entry("b"), Entry("a"), Entry("a", 2), Entry("b"), Entry("a") };
+
+            DiagnosticInfo.SayOnce(entries, DiagnosticDescriptors.AutoMatchDisabled, DiagnosticDescriptors.UnmappedMember);
+
+            Assert.Equal([Entry("a"), Entry("b"), Entry("a", 2)], entries);
+        }
+
+        [Fact]
+        public void Those_of_other_kinds_are_left_alone_whatever_they_repeat()
+        {
+            var entries = new List<DiagnosticInfo> { Entry("a"), Entry("a") };
+
+            DiagnosticInfo.SayOnce(entries, DiagnosticDescriptors.AutoMatchDisabled);
+
+            Assert.Equal([Entry("a"), Entry("a")], entries);
+        }
+
+        [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, false)]
+        public void What_is_left_is_confined_to_its_method_where_each_of_them_was(bool first, bool second, bool left)
+        {
+            var entries = new List<DiagnosticInfo> { Entry("a") with { ScopedToMethod = first }, Entry("b") with { ScopedToMethod = true }, Entry("a") with { ScopedToMethod = second } };
+
+            DiagnosticInfo.SayOnce(entries, DiagnosticDescriptors.UnmappedMember);
+
+            Assert.Equal([Entry("a") with { ScopedToMethod = left }, Entry("b") with { ScopedToMethod = true }], entries);
         }
     }
 }

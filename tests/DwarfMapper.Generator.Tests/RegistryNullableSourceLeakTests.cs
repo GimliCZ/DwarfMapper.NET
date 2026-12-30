@@ -486,8 +486,8 @@ namespace DwarfMapper.Generator.Tests
             Assert.StartsWith("Member 'Name' of nested type 'Child' is a nullable reference",
                 d.GetMessage(CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
-            // The registry reads [MapProperty] on the [MapTo] source alone, so there is none to advise here.
-            Assert.DoesNotContain("AllowNull", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            // It is followed there too (MembersOfANestedRegistryTypeTests), so it is advised as on the [MapTo] source.
+            Assert.Contains("[MapProperty(\"Name\", AllowNull = true)] on the source member accepts it", d.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             Assert.Contains("Name = s.Name!", generated, StringComparison.Ordinal);
         }
 

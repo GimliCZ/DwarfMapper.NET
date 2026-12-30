@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
 using DwarfMapper.Generator.Model;
 using Microsoft.CodeAnalysis;
@@ -513,9 +514,10 @@ namespace DwarfMapper.Generator.Pipeline
                 // Name the thing that is not being called. A declared method is named directly; an operator has
                 // no name a user could grep for, so it is described by the pair it converts between.
                 FindUserDeclaredConversion(probe, out var found, out _);
+                var (from, to) = TypeNames.PairInAMessage(srcElem, tgtElem);
                 bypassed = found is { } hit
                     ? $"the declared conversion method '{hit.Name}'"
-                    : $"the user-defined conversion operator from '{srcElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' to '{tgtElem.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
+                    : $"the user-defined conversion operator from '{from}' to '{to}'";
                 verb = "calling";
             }
             else
@@ -1139,6 +1141,7 @@ namespace DwarfMapper.Generator.Pipeline
                     BlockCopyStandsIn(req, srcElem, tgtElem))
                 {
                     converterMethod = CollectionConverter.SynthesizeBlit(synthesized, req.SrcType, srcElem, tgtElem);
+                    req.NestedRegistry.RecordBlockCopy(converterMethod, srcElem, tgtElem);
                     resolved = true;
                     return true;
                 }
@@ -1179,9 +1182,9 @@ namespace DwarfMapper.Generator.Pipeline
                     var tgtIsImmutableArray = collShape.Target == CollectionConverter.TargetKind.ImmutableArray;
                     var srcIsList = CollectionConverter.IsConcreteList(req.SrcType);
                     var srcIsImmutableArray = CollectionConverter.IsImmutableArray(req.SrcType);
-                    var elementBlits = !elemPairKeepsTheLoop &&
-                                       (BlockCopyStandsIn(req, srcElem, tgtElem) ||
-                                        BlittableProof.CanReinterpretEnums(srcElem, tgtElem, req.EnumPolicy.Strategy));
+                    var objectBlits = !elemPairKeepsTheLoop && BlockCopyStandsIn(req, srcElem, tgtElem);
+                    var elementBlits = objectBlits ||
+                                       (!elemPairKeepsTheLoop && BlittableProof.CanReinterpretEnums(srcElem, tgtElem, req.EnumPolicy.Strategy));
 
                     var srcStorage = collShape.SourceIsArray ? CollectionConverter.BlitStorage.Array
                         : srcIsList ? CollectionConverter.BlitStorage.List
@@ -1204,6 +1207,11 @@ namespace DwarfMapper.Generator.Pipeline
                             tgtElem,
                             ss,
                             ts);
+                        if (objectBlits)
+                        {
+                            req.NestedRegistry.RecordBlockCopy(converterMethod, srcElem, tgtElem);
+                        }
+
                         resolved = true;
                         return true;
                     }

@@ -432,7 +432,7 @@ namespace DwarfMapper.Generator.Tests
         [InlineData("[MapIgnore<NodeDto>(\"Nothing\")]", "", "DWARF095")]
         [InlineData("[MapProperty<Node, NodeDto>(\"Id\", \"Number\")]", "", "DWARF056")]
         [InlineData("[MapValue<NodeDto>(\"Number\", 3)]", "", "DWARF056")]
-        [InlineData("[MapIgnore(\"Number\")]", "", "DWARF095")]
+        [InlineData("[MapIgnore(\"Number\")]", "", "DWARF090")]
         [InlineData("[MapIgnore(\"Number\")]", "public partial NodeDto One(Node n);", "")]
         public void What_a_node_does_not_follow_is_reported(string onClass, string declared, string reported)
         {

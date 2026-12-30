@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using DwarfMapper.Generator.Core;
 using DwarfMapper.Generator.Diagnostics;
@@ -209,13 +210,13 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>True when a pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>.</summary>
         private static bool IsPairPropMatch(PairProp p, ITypeSymbol src, ITypeSymbol tgt)
         {
-            return SymbolEqualityComparer.Default.Equals(p.Source, src) && SymbolEqualityComparer.Default.Equals(p.Target, tgt);
+            return TypeFacts.IsNamedBy(src, p.Source) && TypeFacts.IsNamedBy(tgt, p.Target);
         }
 
         /// <summary>True when a pair-scoped <c>[MapIgnore&lt;T&gt;]</c>/<c>[MapValue&lt;T&gt;]</c> targets exactly <c>tgt</c>.</summary>
         private static bool IsPairTargetMatch(ITypeSymbol candidateTarget, ITypeSymbol tgt)
         {
-            return SymbolEqualityComparer.Default.Equals(candidateTarget, tgt);
+            return TypeFacts.IsNamedBy(tgt, candidateTarget);
         }
 
         /// <summary>
@@ -247,19 +248,27 @@ namespace DwarfMapper.Generator.Pipeline
 
         /// <summary>
         ///     True when some pair-scoped <c>[MapProperty&lt;S,T&gt;]</c> targets exactly <c>(src, tgt)</c>, by the rule of
-        ///     <see cref="MatchPairProps" />. For a caller deciding whether to REFUSE a fast path because a directive customizes
-        ///     the pair (round 29 T0.2 fix-round-2). It follows nothing, and must not say so: a directive that nothing else
-        ///     applies would vanish from the DWARF056 "matched no pair" sweep instead of being flagged.
+        ///     <see cref="MatchPairProps" />, and asks for more than a copy of the memory gives. For a caller deciding whether to
+        ///     REFUSE a fast path because a directive customizes the pair (round 29 T0.2 fix-round-2). It follows nothing, and must not say
+        ///     so: a directive that nothing else applies would vanish from the DWARF056 "matched no pair" sweep instead of being flagged.
         /// </summary>
+        /// <remarks>
+        ///     That a member is given what the copy gives it can be said to answer a report, and then nothing is to change by it. Said twice
+        ///     of one member it is refused (DWARF011), by the map that is made for the pair.
+        /// </remarks>
         private static bool AnyPairProp(List<PairProp> all, ITypeSymbol src, ITypeSymbol tgt)
         {
-            foreach (var p in all)
-                if (IsPairPropMatch(p, src, tgt))
-                {
-                    return true;
-                }
+            var named = new HashSet<string>(StringComparer.Ordinal);
+            return all.Exists(p => IsPairPropMatch(p, src, tgt) &&
+                                   (!named.Add(p.TgtMember) ||
+                                    !BlittableProof.SameBytesIgnoringNames(src, tgt) ||
+                                    !CopiedStructs(src, tgt).Take(1).Any(copied => IsDoneAnyway(p, copied.Given))));
+        }
 
-            return false;
+        /// <summary>Whether <paramref name="directive" /> says no more than that a member is given what it is <paramref name="given" /> without it.</summary>
+        private static bool IsDoneAnyway(PairProp directive, IReadOnlyList<(string Member, string? Source)> given)
+        {
+            return directive is { Use: null, When: null, HasNullSub: false, AllowNull: false, KeepDefault: false } && given.Contains((directive.TgtMember, directive.SrcMember));
         }
 
         private static HashSet<string> MatchPairIgnores(List<PairIgnore> all, ITypeSymbol tgt)
@@ -391,6 +400,22 @@ namespace DwarfMapper.Generator.Pipeline
             foreach (var v in decls.PairValues)
                 v.Consumed |= IsPairTargetMatch(v.Target, target);
             MarkIgnoresFollowed(decls, target);
+            MarkNullSkipsFollowed(decls, source, target);
+        }
+
+        /// <summary>
+        ///     Marks the <c>[MapNullSkip&lt;TSource, TTarget&gt;]</c>s about the pair as followed. One that a method answers for itself
+        ///     (<see cref="ResolveNullSkip" />) is about a pair that is mapped all the same.
+        /// </summary>
+        private static void MarkNullSkipsFollowed(MapperDeclarations decls, ITypeSymbol source, ITypeSymbol target)
+        {
+            foreach (var skip in decls.PairNullSkips)
+                skip.Consumed |= IsAboutPair(skip, source, target);
+        }
+
+        private static bool IsAboutPair(PairNullSkip skip, ITypeSymbol source, ITypeSymbol target)
+        {
+            return TypeFacts.IsNamedBy(source, skip.Source) && TypeFacts.IsNamedBy(target, skip.Target);
         }
 
         /// <summary>Marks the <c>[MapIgnore&lt;TTarget&gt;]</c>s about <paramref name="target" /> as followed.</summary>
@@ -441,8 +466,8 @@ namespace DwarfMapper.Generator.Pipeline
         }
 
         /// <summary>
-        ///     What <paramref name="upper" /> says, and what <paramref name="lower" /> says of the members that are left to it. A guard and a
-        ///     substitute go with the directive they stand in.
+        ///     What <paramref name="upper" /> says, and what <paramref name="lower" /> says of the members that are left to it. A guard, a
+        ///     substitute and a format go with the directive they stand in.
         /// </summary>
         private static PairDirectives Over(PairDirectives upper, PairDirectives lower, Func<string, bool> isLeft)
         {
@@ -450,6 +475,11 @@ namespace DwarfMapper.Generator.Pipeline
             {
                 Named = [.. upper.Named, .. lower.Named.Where(map => isLeft(map.Target))],
                 Extras = [.. upper.Extras, .. lower.Extras.Where(extra => isLeft(extra.Target))],
+                Formats = lower.Formats is null
+                    ? upper.Formats
+                    : lower.Formats.Where(format => isLeft(format.Key))
+                           .Concat(upper.Formats ?? new Dictionary<string, string>(StringComparer.Ordinal))
+                           .ToDictionary(format => format.Key, format => format.Value, StringComparer.Ordinal),
                 Ignored = new HashSet<string>(upper.Ignored.Concat(lower.Ignored.Where(isLeft)), IgnoreNameComparer),
                 Values = [.. upper.Values, .. lower.Values.Where(value => isLeft(value.Target))],
                 IgnoredSources = new HashSet<string>(upper.IgnoredSources.Concat(lower.IgnoredSources), StringComparer.Ordinal)
@@ -478,9 +508,26 @@ namespace DwarfMapper.Generator.Pipeline
         {
             var members = new Lazy<Dictionary<string, ISymbol>>(() =>
                 IgnorableMembers(target, compilation, allowNonPublic, new Dictionary<ITypeSymbol, Dictionary<string, ISymbol>>(SymbolEqualityComparer.Default)));
-            return name => members.Value.ContainsKey(name) || target is not INamedTypeSymbol { InstanceConstructors: var constructors } || !constructors.Any(ctor => ctor.Parameters.Any(p => p.Name == name))
+            return name => members.Value.ContainsKey(name) || !HasAParameterNamed(target, name)
                 ? name
                 : members.Value.Keys.FirstOrDefault(member => StringComparer.OrdinalIgnoreCase.Equals(member, name)) ?? name;
+        }
+
+        /// <summary>Whether a constructor of <paramref name="target" /> has a parameter that is spelled so.</summary>
+        private static bool HasAParameterNamed(ITypeSymbol target, string name)
+        {
+            return ConstructorParametersOf(target).Any(p => p.Name == name);
+        }
+
+        /// <summary>The parameters of <paramref name="target" />'s constructors that set <paramref name="member" />, which goes by the name.</summary>
+        private static IEnumerable<IParameterSymbol> ParametersThatSet(ITypeSymbol target, string member)
+        {
+            return ConstructorParametersOf(target).Where(p => StringComparer.OrdinalIgnoreCase.Equals(p.Name, member));
+        }
+
+        private static IEnumerable<IParameterSymbol> ConstructorParametersOf(ITypeSymbol target)
+        {
+            return target.GetMembers(WellKnownMemberNames.InstanceConstructorName).OfType<IMethodSymbol>().SelectMany(ctor => ctor.Parameters);
         }
 
         /// <summary>
@@ -510,16 +557,22 @@ namespace DwarfMapper.Generator.Pipeline
         /// <summary>What stands on a method, and the renames it has <paramref name="inherited" />.</summary>
         private static PairDirectives DirectivesOn(IMethodSymbol method, List<(string Source, string Target, string? Use, bool AllowNull)> inherited)
         {
-            return new PairDirectives(ReadExplicitMaps(method),
-                ReadMapPropertyExtras(method),
-                ReadStringFormats(method),
-                new HashSet<string>(ReadIgnores(method), IgnoreNameComparer),
-                ReadMapValues(method),
-                ReadFlattenRoots(method),
-                ReadReinterpretMembers(method),
-                ReadShareMembers(method),
-                ReadDenseEnumKeys(method),
-                new HashSet<string>(ReadIgnoreSources(method), StringComparer.Ordinal),
+            return DirectivesIn(method.GetAttributes(), inherited) with { Map = method };
+        }
+
+        /// <summary>What <paramref name="attributes" /> say of a pair, together with the renames it has <paramref name="inherited" />.</summary>
+        private static PairDirectives DirectivesIn(ImmutableArray<AttributeData> attributes, List<(string Source, string Target, string? Use, bool AllowNull)> inherited)
+        {
+            return new PairDirectives(ReadExplicitMaps(attributes),
+                ReadMapPropertyExtras(attributes),
+                ReadStringFormats(attributes),
+                new HashSet<string>(ReadIgnores(attributes), IgnoreNameComparer),
+                ReadMapValues(attributes),
+                ReadFlattenRoots(attributes),
+                ReadReinterpretMembers(attributes),
+                ReadShareMembers(attributes),
+                ReadDenseEnumKeys(attributes),
+                new HashSet<string>(ReadIgnoreSources(attributes), StringComparer.Ordinal),
                 inherited);
         }
 
@@ -584,7 +637,14 @@ namespace DwarfMapper.Generator.Pipeline
             List<string> Shared,
             List<(string Member, int Offset)> Dense,
             HashSet<string> IgnoredSources,
-            List<(string Source, string Target, string? Use, bool AllowNull)> Inherited);
+            List<(string Source, string Target, string? Use, bool AllowNull)> Inherited)
+        {
+            /// <summary>
+            ///     The method that maps the pair, on which a directive is about it without naming its types, or <see langword="null" /> where
+            ///     only the class speaks of the pair.
+            /// </summary>
+            public IMethodSymbol? Map { get; init; }
+        }
 
         // ── Pair-scoped member config: [MapProperty<S,T>] / [MapIgnore<T>] declared on the class ──────────────
         // These give a [GenerateMap] pair (or an auto-synthesized nested pair) member config without a partial
@@ -621,6 +681,15 @@ namespace DwarfMapper.Generator.Pipeline
             public bool Consumed;
             public LocationInfo? Loc;
             public required string Method;
+            public required ITypeSymbol Source;
+            public required ITypeSymbol Target;
+        }
+
+        private sealed class PairNullSkip
+        {
+            public bool Consumed;
+            public required bool Enabled;
+            public LocationInfo? Loc;
             public required ITypeSymbol Source;
             public required ITypeSymbol Target;
         }

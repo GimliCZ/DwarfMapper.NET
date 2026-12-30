@@ -29,14 +29,22 @@ the doc pipeline — the places where a silent wrong answer is worst. But "Dwarf
 
 | project | files | in a leg | lines | mutated lines | share | line coverage |
 |---|---:|---:|---:|---:|---:|---:|
-| `DwarfMapper.Generator` | 90 | 7 | 41,578 | 2,691 | **6.5 %** | 95.7 % |
+| `DwarfMapper.Generator` | 91 | 7 | 41,578 | 2,691 | **6.5 %** | 95.7 % |
 | `DwarfMapper.Generator.Roslyn512` | 2 | **0** | 591 | 0 | **0 %** | — |
 | `DwarfMapper` (runtime) | 47 | 8 | 4,363 | 1,535 | **35.2 %** | 73.9 %† |
 | `DwarfMapper.DocTooling` | 11 | 5 | 1,301 | 701 | **53.9 %** | 97.4 % |
-| `DwarfMapper.CodeFixes` | 5 | 4 | 1,371 | 723 | **52.7 %** | 96.8 % |
+| `DwarfMapper.CodeFixes` | 6 | 5 | 1,341 | 693 | **51.7 %** | 96.8 % |
 | `DwarfMapper.Testing` | 9 | 5 | 2,298 | 397 | **17.3 %** | 96.4 % |
 | `Shared` | 1 | **0** | 51 | 0 | **0 %** | — |
-| **all** | **165** | **29** | **51,553** | **6,047** | **11.7 %** | |
+| **all** | **167** | **30** | **51,523** | **6,017** | **11.7 %** | |
+
+Re-measured 2026-12-26 again (round 37 S-01): the code fixes gain `AdvisedDirective.cs` (files 5 -> 6, in a leg 4 -> 5), which writes
+the directive that `DWARF001` and `DWARF072` carry. The two providers that held that code twice shrank to what is left of them, so
+the project has 30 lines less and the leg as many. The other rows stand as below.
+
+Re-measured 2026-12-26 (files only, round 37 M-34): the generator gains `Pipeline/MapperExtractor.DirectiveReach.cs`
+(files 90 -> 91), what is said of a directive that does not reach every map one would expect it to, outside every `mutate`
+glob like the extractor partials beside it. The other columns stand as below.
 
 Re-measured 2026-12-25 (files only, round 37 V-05): the generator gains `Pipeline/CodePlace.cs` (files 89 -> 90), where
 generated code will stand and what C# finds for a call in it. It is outside every `mutate` glob, like `TypeInterfaces.cs`

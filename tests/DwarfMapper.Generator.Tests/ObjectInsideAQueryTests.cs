@@ -67,19 +67,20 @@ namespace DwarfMapper.Generator.Tests
                             "{ Number = __s.One.Number },", generated, StringComparison.Ordinal);
         }
 
-        /// <summary>A report names a member inside with the way to it. No code fix can write that name, so none is offered.</summary>
+        /// <summary>A report names a member inside with the way to it and with its type. The directive that leaves it out names the member alone.</summary>
         [Theory]
-        [InlineData(Itself, "Absent", "Absent")]
-        [InlineData(Inside, "One.Absent", null)]
-        public void A_member_without_a_source_is_named_with_the_way_to_it(string declared, string named, string? forTheFix)
+        [InlineData(Itself, "'Absent'", "MapIgnore(\"Absent\")")]
+        [InlineData(Inside, "'One.Absent' of 'ItemDto'", "MapIgnore<global::Demo.ItemDto>(\"Absent\")")]
+        public void A_member_without_a_source_is_named_with_the_way_to_it(string declared, string named, string forTheFix)
         {
             var report = Assert.Single(Reports(BoxDto + $$"""
                 public class ItemDto { public int Id { get; set; } public int Absent { get; set; } }
                 [DwarfMapper] public partial class M { {{declared}} }
                 """), d => d.Id == "DWARF001");
 
-            Assert.StartsWith($"Destination member '{named}' has no matching source member", report.GetMessage(null), StringComparison.Ordinal);
-            Assert.Equal(forTheFix, report.Properties.GetValueOrDefault(DiagnosticInfo.MemberPropertyKey));
+            Assert.StartsWith($"Destination member {named} has no matching source member", report.GetMessage(null), StringComparison.Ordinal);
+            Assert.Equal("Absent", report.Properties.GetValueOrDefault(DiagnosticInfo.MemberPropertyKey));
+            Assert.Equal("global::DwarfMapper." + forTheFix, report.Properties.GetValueOrDefault(DiagnosticInfo.LeaveOutWithPropertyKey));
         }
 
         [Fact]
@@ -95,15 +96,15 @@ namespace DwarfMapper.Generator.Tests
         }
 
         /// <summary>
-        ///     <c>AutoMatchMembers = false</c> is about the pair a method is declared for. Whatever it means for an object inside, it
-        ///     means the same in a query as in a map.
+        ///     Under <c>AutoMatchMembers = false</c> an object inside is matched by name in neither, and what the class says of its pair
+        ///     is said for both.
         /// </summary>
         [Fact]
         public void An_object_inside_is_matched_by_name_where_the_map_matches_it()
         {
-            Assert.Equal("map 5 query 5", Run(BoxDto + $$"""
+            static string Explicit(string ofThePair) => BoxDto + $$"""
                 public class ItemDto { public int Number { get; set; } }
-                [DwarfMapper(AutoMatchMembers = false)] public partial class M
+                [DwarfMapper(AutoMatchMembers = false)] {{ofThePair}} public partial class M
                 {
                     [MapProperty("One", "One")] public partial BoxDto Map(Box b);
                     [MapProperty("One", "One")] {{Inside}}
@@ -112,7 +113,11 @@ namespace DwarfMapper.Generator.Tests
                 {
                     public static string Run() => $"map {new M().Map(new Box()).One.Number} query {new M().Project(new[] { new Box() }.AsQueryable()).First().One.Number}";
                 }
-                """));
+                """;
+
+            Assert.Equal(["'Number' of 'ItemDto'", "'One.Number' of 'ItemDto'"],
+                Reports(Explicit("")).Where(d => d.Id == "DWARF072").Select(d => d.GetMessage(null).Split(" has a same-named")[0].Replace("Destination member ", "", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+            Assert.Equal("map 5 query 5", Run(Explicit("[MapProperty<Item, ItemDto>(\"Number\", \"Number\")]")));
         }
 
         /// <summary>What is wrong inside is said, and nothing more about the object it is wrong in.</summary>
@@ -228,7 +233,33 @@ namespace DwarfMapper.Generator.Tests
                 [DwarfMapper] public partial class M { public partial IQueryable<D0> Project(IQueryable<T0> q); }
                 """), d => d.Severity == DiagnosticSeverity.Error);
 
-            Assert.StartsWith("Destination member 'A.A.A.A.A.A.A.A.Absent' has no matching source member", report.GetMessage(null), StringComparison.Ordinal);
+            Assert.StartsWith("Destination member 'A.A.A.A.A.A.A.A.Absent' of 'D8' has no matching source member", report.GetMessage(null), StringComparison.Ordinal);
+        }
+
+        /// <summary>Objects are written out up to 32 inside one another, and no further.</summary>
+        [Theory]
+        [InlineData(32, "")]
+        [InlineData(33, "projection nesting depth exceeded 32; split into a runtime mapper.")]
+        public void Objects_are_written_out_up_to_a_depth(int depth, string refused)
+        {
+            var types = string.Concat(Enumerable.Range(0, depth).Select(i => $"public class T{i} {{ public T{i + 1} In {{ get; set; }} = null!; }} public class D{i} {{ public D{i + 1} In {{ get; set; }} = null!; }}\n"));
+            var errors = Reports(types + $$"""
+                public class T{{depth}} { public int Id { get; set; } } public class D{{depth}} { public int Id { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<D0> Project(IQueryable<T0> q); }
+                """).Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.GetMessage(null).Split(": ").Last());
+
+            Assert.Equal((depth, refused), (depth, string.Join("; ", errors)));
+        }
+
+        /// <summary>A struct that may be missing becomes an object that may be: the null beside it needs no type named.</summary>
+        [Fact]
+        public void An_optional_struct_becomes_an_object_or_none()
+        {
+            Assert.Contains("One = __s.One.HasValue ? new global::Demo.SpotDto { X = __s.One.Value.X } : null,", GeneratorAssert.CompilesClean(Head + """
+                public struct Spot { public int X { get; set; } } public class SpotDto { public int X { get; set; } }
+                public class Row { public Spot? One { get; set; } } public class RowDto { public SpotDto? One { get; set; } }
+                [DwarfMapper] public partial class M { public partial IQueryable<RowDto> Project(IQueryable<Row> q); }
+                """), StringComparison.Ordinal);
         }
 
         /// <summary>A type that grows as it goes comes back to nothing, and still has no end. The depth is what stops it.</summary>

@@ -10,7 +10,7 @@
 //       being exempt was an asymmetry, not a policy.
 //
 //       A METHOD-site name is judged against that method's own destination; a CLASS-site name is class-WIDE
-//       and judged against every pair the class maps, so a class ignore that is about ONE of the class's
+//       and judged against every pair the class declares, so a class ignore that is about ONE of the class's
 //       pairs is legitimately silent on the others (pinned as a legal neighbour in
 //       UnscopedIgnoreNoMatchTests). Both shapes are in this file because the two statements name different
 //       scopes and both wordings are pinned below. A Warning like DWARF056: the mapper works, the directive
@@ -18,7 +18,7 @@
 // EXPECT: DWARF095, DWARF001, DWARF097
 // EXPECT-MESSAGE DWARF095: [MapIgnore("Extar")] on 'Map' names no destination member of 'IgnDst'
 // EXPECT-MESSAGE DWARF095: excludes nothing (directive names match exactly, including case)
-// EXPECT-MESSAGE DWARF095: [MapIgnore("id")] on mapper 'ClassSiteMapper' names no destination member of any pair this mapper maps
+// EXPECT-MESSAGE DWARF095: [MapIgnore("id")] on mapper 'ClassSiteMapper' names no destination member of any pair that this mapper declares
 // EXPECT-MESSAGE DWARF001: Extra
 
 using DwarfMapper;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -15,9 +16,10 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
     ///         quotes in the human-readable message. That couples a fix to the exact wording of a display string:
     ///         rewording a message — or localising it, which <c>GetMessage(CultureInfo)</c> invites — silently breaks
     ///         the fix. No compile error, no failing test; the lightbulb just stops appearing. The member now travels in
-    ///         the diagnostic's PROPERTY bag, which is what that bag is for.
+    ///         the diagnostic's PROPERTY bag, which is what that bag is for, and so does the directive that is to be written:
+    ///         a member's name does not say what to map it from, or which pair of types the directive has to name.
     ///     </para>
-    ///     These pin the property, so the messages stay free to change.
+    ///     These pin the properties, so the messages stay free to change.
     /// </summary>
     public class DiagnosticPropertyContractTests
     {
@@ -56,9 +58,10 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         {
             var d = Assert.Single(GeneratorAssert.Reports(UnmappedDestination, "DWARF001"));
 
-            Assert.True(d.Properties.TryGetValue("Member", out var member),
-                "DWARF001 carries no 'Member' property — AddMapIgnoreCodeFixProvider would fall back to nothing " + "and silently stop offering the fix.");
-            Assert.Equal("Extra", member);
+            Assert.Equal("Extra", d.Properties.GetValueOrDefault("Member"));
+            Assert.True(d.Properties.TryGetValue("LeaveOutWith", out var directive),
+                "DWARF001 carries no 'LeaveOutWith' property — AddMapIgnoreCodeFixProvider would silently stop offering its fix.");
+            Assert.Equal("global::DwarfMapper.MapIgnore(\"Extra\")", directive);
         }
 
         [Fact]
@@ -67,9 +70,11 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
             var reported = GeneratorAssert.Reports(AutoMatchDisabled, "DWARF072");
             var d = reported[0];
 
-            Assert.True(d.Properties.TryGetValue("Member", out var member),
-                "DWARF072 carries no 'Member' property — ResolveExplicitOnlyMemberCodeFixProvider would stop " + "offering its fix.");
-            Assert.Equal("X", member);
+            Assert.Equal("X", d.Properties.GetValueOrDefault("Member"));
+            Assert.True(d.Properties.TryGetValue("MapWith", out var map) && d.Properties.TryGetValue("LeaveOutWith", out _),
+                "DWARF072 carries no 'MapWith' or no 'LeaveOutWith' property — ResolveExplicitOnlyMemberCodeFixProvider would silently stop offering that fix.");
+            Assert.Equal("global::DwarfMapper.MapProperty(\"X\", \"X\")", map);
+            Assert.Equal("global::DwarfMapper.MapIgnore(\"X\")", d.Properties["LeaveOutWith"]);
         }
 
         /// <summary>

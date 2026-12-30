@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace DwarfMapper.Generator.Core
@@ -56,6 +57,22 @@ namespace DwarfMapper.Generator.Core
         internal static bool CanBeNull(ITypeSymbol type)
         {
             return !type.IsValueType || IsNullableValueType(type);
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="named" />, a type argument of an attribute, names <paramref name="type" />. An attribute cannot write
+        ///     what the elements of a tuple are called (CS8970), so a type that differs in nothing else is meant too.
+        /// </summary>
+        internal static bool IsNamedBy(ITypeSymbol type, ITypeSymbol named)
+        {
+            return SymbolEqualityComparer.Default.Equals(type, named) || (type, named) switch
+            {
+                (IArrayTypeSymbol array, IArrayTypeSymbol other) => array.Rank == other.Rank && IsNamedBy(array.ElementType, other.ElementType),
+                (INamedTypeSymbol generic, INamedTypeSymbol other) => SymbolEqualityComparer.Default.Equals(generic.OriginalDefinition, other.OriginalDefinition) &&
+                                                                      generic.TypeArguments.Zip(other.TypeArguments, IsNamedBy).All(static same => same) &&
+                                                                      (generic.ContainingType is not { } around || IsNamedBy(around, other.ContainingType)),
+                _ => false
+            };
         }
 
         /// <summary>

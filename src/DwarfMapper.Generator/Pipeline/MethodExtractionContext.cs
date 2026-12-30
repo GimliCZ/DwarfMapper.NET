@@ -35,7 +35,7 @@ namespace DwarfMapper.Generator.Pipeline
             List<PairIgnore> PairIgnores,
             List<PairValue> PairValues,
             List<PairConstructor> PairConstructors,
-            List<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> PairNullSkips,
+            List<PairNullSkip> PairNullSkips,
             List<HookDeclaration> BeforeHookDefs,
             List<HookDeclaration> AfterHookDefs,
             // The [GenerateMap<S,T>] pairs the class DECLARES. Settled before this record is built
@@ -47,6 +47,9 @@ namespace DwarfMapper.Generator.Pipeline
         {
             /// <summary>The type that declares the maps.</summary>
             public INamedTypeSymbol ClassSymbol => Own.Declaring;
+
+            /// <summary>Where that type is named: the place of what there is to report of a pair that a <c>[GenerateMap]</c> declares.</summary>
+            public LocationInfo? Location { get; init; }
         }
 
         /// <summary>
@@ -94,8 +97,7 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<string, SynthesizedMethod> Synthesized,
             NestedMappingRegistry NestedRegistry,
             Dictionary<int, LocationInfo?> PublicMethodLocs,
-            HashSet<string> LiveClassIgnores,
-            List<(List<string> Converters, LocationInfo? Loc, List<string> IgnoreSources)> SourceCoverageOwed,
+            List<HandOver> HandOvers,
             Dictionary<ITypeSymbol, Dictionary<string, ISymbol>> IgnorableMembersMemo);
 
         /// <summary>What became of the members of a map's target, once each of them is settled.</summary>

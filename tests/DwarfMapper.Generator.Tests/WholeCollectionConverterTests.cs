@@ -474,7 +474,8 @@ namespace DwarfMapper.Generator.Tests
 
         [Theory]
         [InlineData("another member names it", "[MapProperty(\"W\", \"W\", Use = \"Conv\")] public partial B Map(A a); public static List<string> Conv(string s) => new();", "DWARF027")]
-        [InlineData("two convert it", "public partial B Map(A a); public static List<string> Conv(string s) => new(); public static List<string> Second(object s) => new();", "DWARF013")]
+        [InlineData("two convert it", "public partial B Map(A a); public static List<string> Conv(string s) => new(); public static List<string> Second(string s) => new();", "DWARF013")]
+        [InlineData("two take more than it", "public partial B Map(A a); public static List<string> Conv(IComparable s) => new(); public static List<string> Second(object s) => new();", "DWARF013")]
         [InlineData("it takes something else", "public partial B Map(A a); public static List<string> Conv(int s) => new();", "DWARF027")]
         public void A_method_that_is_not_for_it_or_not_alone_makes_none(string why, string body, string id)
         {

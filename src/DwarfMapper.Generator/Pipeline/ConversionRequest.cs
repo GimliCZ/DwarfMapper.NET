@@ -72,7 +72,10 @@ namespace DwarfMapper.Generator.Pipeline
             /// <summary>Where the pair stands.</summary>
             public PairPlace Place { get; init; }
 
-            /// <summary>The request for the pair as it is written, when this one is for what its <c>Nullable&lt;T&gt;</c> holds.</summary>
+            /// <summary>
+            ///     The request for the pair as it is written, when this one is for what its <c>Nullable&lt;T&gt;</c> holds. Where
+            ///     the source and the target are unwrapped one after the other it is still the first of them.
+            /// </summary>
             public ConversionRequest? WrittenAs { get; init; }
 
             /// <summary>
@@ -84,7 +87,7 @@ namespace DwarfMapper.Generator.Pipeline
                 get
                 {
                     var settings = Settings;
-                    return settings with { Options = settings.Options with { IsPreserve = false, IsSetNull = false }, WrittenAs = this };
+                    return settings with { Options = settings.Options with { IsPreserve = false, IsSetNull = false }, WrittenAs = WrittenAs ?? this };
                 }
             }
         }

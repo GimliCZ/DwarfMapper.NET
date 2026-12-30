@@ -39,12 +39,12 @@ namespace DwarfMapper
     ///         out of.
     ///     </para>
     ///     <para>
-    ///         <b>It does not reach the element-wise endpoints.</b> A span map or an async-stream map resolves no
-    ///         members of its own: it maps each element through a mapper synthesized per <c>(source, target)</c>
-    ///         and shared by every route to that pair, so only a directive that NAMES the pair can configure it.
+    ///         <b>It is about the object that the method maps</b>, and about none that the method hands to another map.
+    ///         The map of a collection, a span or an async stream hands on each element, a method with
+    ///         <see cref="MapDerivedTypeAttribute{TSource,TTarget}" /> each object. They go through the map of their
+    ///         pair, which is shared by every route to that pair, so only a directive that NAMES the pair can configure it.
     ///         Written on such a method this is reported as <c>DWARF090</c>, which names
-    ///         <c>[MapNullSkip&lt;TSource, TTarget&gt;]</c> as the form that does apply there — a refusal rather
-    ///         than the silence it used to be.
+    ///         <c>[MapNullSkip&lt;TSource, TTarget&gt;]</c> as the form that does apply there.
     ///     </para>
     ///     <example>
     ///         <code>
@@ -106,7 +106,8 @@ namespace DwarfMapper
     ///         It is outranked by <see cref="MapNullSkipAttribute" /> on a method, and outranks
     ///         <see cref="DwarfMapperAttribute.SkipNullSourceMembers" /> — see that type for the full precedence
     ///         chain. Declaring the same pair twice with opposite values is refused
-    ///         (<c>DWARF099</c>): two answers to one question are an error, not a precedence rule.
+    ///         (<c>DWARF099</c>): two answers to one question are an error, not a precedence rule. One that names a pair
+    ///         nothing maps is <c>DWARF056</c>.
     ///     </para>
     ///     <example>
     ///         <code>

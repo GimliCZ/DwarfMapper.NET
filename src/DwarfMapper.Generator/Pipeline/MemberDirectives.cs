@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 using System.Collections.Generic;
+using System.Linq;
 using DwarfMapper.Generator.Diagnostics;
 using Microsoft.CodeAnalysis;
 
@@ -63,23 +64,57 @@ namespace DwarfMapper.Generator.Pipeline
     internal static class MemberDirectives
     {
         /// <summary>
-        ///     A member's <c>[MapProperty]</c> / <c>[MapIgnore]</c> applications in source order. The i-th
-        ///     directive binds to the i-th declared target — a <c>[MapTo]</c> target at the registry, a
+        ///     The declaration whose directives hold for <paramref name="member" />: its own, or where an override has none, those of
+        ///     the closest member it overrides that has any. As for <c>IgnoreObsoleteMembers</c>, one declared <c>new</c> is judged by
+        ///     itself.
+        /// </summary>
+        /// <remarks>
+        ///     Which class the declaration stands in matters as much as what it says: that class may be the source of a
+        ///     <c>[MapTo]</c>, where a name is a destination's, or host maps of its own.
+        /// </remarks>
+        public static ISymbol SpeakerFor(ISymbol member)
+        {
+            for (var declared = member; declared is not null; declared = (declared as IPropertySymbol)?.OverriddenProperty)
+                if (DirectivesOn(declared).Any())
+                {
+                    return declared;
+                }
+
+            return member;
+        }
+
+        /// <summary>The <c>[MapTo]</c> applications on a type. On a member of one that has any, a directive names a destination's member.</summary>
+        public static IEnumerable<AttributeData> MapToOn(INamedTypeSymbol type)
+        {
+            return type.GetAttributes().Where(a => KnownNames.IsAttributeClass(a.AttributeClass, KnownNames.MapToFqn));
+        }
+
+        /// <summary>
+        ///     The sources of the maps that <paramref name="type" /> hosts into itself (<c>[GenerateMap&lt;S, T&gt;]</c> with itself as
+        ///     T), in the order that stacked directives on its members go by. On a member of one that has any, a directive names a
+        ///     member of these.
+        /// </summary>
+        public static List<ITypeSymbol> SourcesHostedBy(INamedTypeSymbol type)
+        {
+            return MapperExtractor.DeclaredPairs(type).Where(pair => SymbolEqualityComparer.Default.Equals(pair.Tgt, type)).Select(pair => pair.Src).ToList();
+        }
+
+        private static IEnumerable<AttributeData> DirectivesOn(ISymbol declared)
+        {
+            return declared.GetAttributes().Where(a => KnownNames.AttributeClassName(a.AttributeClass) is KnownNames.MapIgnoreFqn or KnownNames.MapPropertyFqn);
+        }
+
+        /// <summary>
+        ///     The <c>[MapProperty]</c> / <c>[MapIgnore]</c> applications that hold for a member (<see cref="SpeakerFor" />), in
+        ///     source order. The i-th directive binds to the i-th declared target — a <c>[MapTo]</c> target at the registry, a
         ///     <c>[GenerateMap]</c> pair at the co-located host — so the order is part of the meaning, not a
         ///     presentation detail.
         /// </summary>
         public static List<MemberDirective> Read(ISymbol member)
         {
             var ordered = new List<(string File, int Pos, MemberDirective Directive)>();
-            foreach (var a in member.GetAttributes())
+            foreach (var a in DirectivesOn(SpeakerFor(member)))
             {
-                var cls = KnownNames.AttributeClassName(a.AttributeClass);
-                var isIgnore = cls == KnownNames.MapIgnoreFqn;
-                if (!isIgnore && cls != KnownNames.MapPropertyFqn)
-                {
-                    continue;
-                }
-
                 var reference = a.ApplicationSyntaxReference;
                 // Span.Start alone orders attributes only within ONE file. A partial property (C# 13) can carry
                 // directives in two files, where the spans are independent offsets and the ordering — which decides
@@ -126,7 +161,7 @@ namespace DwarfMapper.Generator.Pipeline
 
                 var count = a.ConstructorArguments.Length;
                 ordered.Add((file, pos, new MemberDirective(
-                    isIgnore,
+                    KnownNames.AttributeClassName(a.AttributeClass) == KnownNames.MapIgnoreFqn,
                     count,
                     count == 1 ? a.ConstructorArguments[0].Value as string : null,
                     use,

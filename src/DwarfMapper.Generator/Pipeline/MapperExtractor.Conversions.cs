@@ -403,7 +403,12 @@ namespace DwarfMapper.Generator.Pipeline
             FindUserDeclaredConversion(req, out var found, out var ambiguous);
             if (ambiguous)
             {
-                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion, req.Location, req.TargetName));
+                diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.AmbiguousConversion,
+                    req.Location,
+                    req.TargetName,
+                    MessageArg2: found is { } first && IsForExactly(req, first.ParamType, first.ReturnType)
+                        ? "; disambiguate with [MapProperty(Use = ...)]"
+                        : ", none of them for exactly these; declare one that is, or name one with [MapProperty(Use = ...)]"));
                 return false;
             }
 
@@ -424,6 +429,11 @@ namespace DwarfMapper.Generator.Pipeline
             // type, the auto-nest arm excludes Nullable<T>, and a user operator from T? converts the unwrapped pair as
             // well, so they claim it first. On a refusal the reports stay, the refusal's reasons.
             diagnostics.RemoveRange(attemptsFrom, diagnostics.Count - attemptsFrom);
+            if (hit.IsMap)
+            {
+                diagnostics.AddRange(req.NestedRegistry.HooksPassedOver(req.SrcType, req.TgtType, (hit.Name, hit.ParamType, hit.ReturnType)).FindAll(d => !diagnostics.Contains(d)));
+            }
+
             // It converts the pair whatever else has its name. C# would call the method closest to the value, and that can be one
             // that is another member's own, one that makes something else or takes something more, or the map the call is in.
             converter = (hit.IsMap ? hit.Name : req.NestedRegistry.CallTo(hit.Name, hit.ParamType, diagnostics),
@@ -486,8 +496,7 @@ namespace DwarfMapper.Generator.Pipeline
             var instead = written.Place == PairPlace.Member && !(written.IsPreserve && written.TgtType.IsReferenceType)
                 ? $"; name it with Use in the [MapProperty] of '{written.TargetName}' to call it instead"
                 : "";
-            var from = written.SrcType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-            var to = written.TgtType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var (from, to) = TypeNames.PairInAMessage(written.SrcType, written.TgtType);
             diagnostics.Add(new DiagnosticInfo(DiagnosticDescriptors.ConversionPassedOver,
                 written.Location,
                 $"A collection is mapped element by element, so '{method}', which converts '{from}' to '{to}' as a whole, is not called for '{written.TargetName}'{instead}"));
@@ -508,13 +517,14 @@ namespace DwarfMapper.Generator.Pipeline
         /// </summary>
         /// <param name="req">the conversion request describing the source and target types and the candidates.</param>
         /// <param name="found">
-        ///     the first matching method's name and parameter type, and whether it is one of the mapper's maps, or
-        ///     <see langword="null" /> when none matched. One value rather than three <c>out</c>s, so a name never travels
-        ///     without the parameter type it was matched on.
+        ///     the matching method's name, parameter type and return type, and whether it is one of the mapper's maps, or
+        ///     <see langword="null" /> when none matched: the one for exactly the two types, whatever else matches, or the first.
+        ///     One value rather than four <c>out</c>s, so a name never travels without the types it was matched on.
         /// </param>
         /// <param name="ambiguous">
-        ///     <see langword="true" /> when more than one matched — the arm's DWARF013 refusal, reported by the
-        ///     caller that owns the decision rather than by this query.
+        ///     <see langword="true" /> when more than one matched equally well — the arm's DWARF013 refusal, reported by the
+        ///     caller that owns the decision rather than by this query. One for exactly the two types is the pair's own, and what C#
+        ///     would call: to take it is no choice that depends on the order of the methods. No other is closer than the rest.
         /// </param>
         /// <remarks>
         ///     Two sources of user candidates: <c>AutoCandidates</c> (partial mapper methods, S → D object-level
@@ -531,26 +541,50 @@ namespace DwarfMapper.Generator.Pipeline
         ///         resolves at the top of the chain and is unaffected — only auto-adoption is blocked.
         ///     </para>
         /// </remarks>
-        private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType, bool IsMap)? found, out bool ambiguous)
+        private static void FindUserDeclaredConversion(ConversionRequest req, out (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)? found, out bool ambiguous)
         {
             found = null;
             ambiguous = false;
+            var exactly = false;
+            foreach (var method in ThoseThatConvert(req))
+            {
+                var isExact = IsForExactly(req, method.ParamType, method.ReturnType);
+                if (found is null || (isExact && !exactly))
+                {
+                    (found, exactly, ambiguous) = (method, isExact, false);
+                }
+                else
+                {
+                    ambiguous |= isExact == exactly;
+                }
+            }
 
+            // One for what a Nullable<T> holds cannot take its null. Another that can is what C# would call, so it is no closer
+            // than that one, which is asked for next: for the pair as it is written (TryResolveConversion).
+            if (exactly && req.WrittenAs is { } written && IsNullableValue(written.SrcType, out _))
+                foreach (var other in ThoseThatConvert(written).Take(1))
+                    (found, ambiguous) = (other, true);
+        }
+
+        /// <summary>The maps of the mapper and the methods written by hand that convert the pair, in this order.</summary>
+        private static IEnumerable<(string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap)> ThoseThatConvert(ConversionRequest req)
+        {
             // For a type that hosts its maps these are the maps of its mapper. A name in a Use or a [MapConstructor] is that of
             // a method of the type, so it holds none of them back.
             foreach (var c in req.AutoCandidates)
                 if (Fits(req.Compilation, c, req.SrcType, req.TgtType) &&
                     (req.NestedRegistry.CallsAnotherType || !req.ReservedConverters.Contains((c.Name, TypeNames.Identity(c.ParamType)))))
                 {
-                    ambiguous |= found is not null;
-                    found ??= (c.Name, c.ParamType, true);
+                    yield return (c.Name, c.ParamType, c.ReturnType, true);
                 }
 
-            foreach (var m in WrittenByHandFor(req))
-            {
-                ambiguous |= found is not null;
-                found ??= (m.Name, m.ParamType, false);
-            }
+            foreach (var m in WrittenByHandFor(req)) yield return (m.Name, m.ParamType, m.ReturnType, false);
+        }
+
+        /// <summary>Whether a method with that parameter and that return type takes and makes exactly the two types of the pair.</summary>
+        private static bool IsForExactly(ConversionRequest req, ITypeSymbol parameter, ITypeSymbol made)
+        {
+            return SymbolEqualityComparer.Default.Equals(parameter, req.SrcType) && SymbolEqualityComparer.Default.Equals(made, req.TgtType);
         }
 
         /// <summary>
@@ -588,6 +622,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     on-stack state and looping forever on cycles. User-provided converter HELPERS (<c>AllMethods</c>,
         ///     not <c>AutoCandidates</c>) are always respected.
         ///     <para>
+        ///         Only the map of exactly the pair does, whose synthesized form follows what it says. One that takes a base
+        ///         type of the source, or makes a type derived from the target, is another pair's: a form synthesized for
+        ///         this one knew nothing of it, so what it leaves out was mapped in these two modes (round 37 M-41). It is
+        ///         called, with the shared context, through its depth companion.
+        ///     </para>
+        ///     <para>
         ///         A declared method is told from a helper by the list it was found in. By name, a
         ///         hand-written <c>InnerDto Map(Inner i)</c> beside the declared <c>partial BarDto Map(Bar b)</c> was
         ///         taken for the declared map and yielded too: its edge was mapped member by member and the user's
@@ -600,7 +640,7 @@ namespace DwarfMapper.Generator.Pipeline
         ///         cost every Preserve-mode collection of a declared struct pair its fast path for nothing.
         ///     </para>
         /// </remarks>
-        private static bool PrefersSynthesizedObjectMap(ConversionRequest req, (string Name, ITypeSymbol ParamType, bool IsMap) found)
+        private static bool PrefersSynthesizedObjectMap(ConversionRequest req, (string Name, ITypeSymbol ParamType, ITypeSymbol ReturnType, bool IsMap) found)
         {
             // Round 35 T13: a [MapDerivedType] dispatch does NOT yield. The synthesized form maps the declared
             // types' members and cannot choose the destination type from the runtime type, so a Dog held as an
@@ -612,6 +652,7 @@ namespace DwarfMapper.Generator.Pipeline
             return (req.IsPreserve || req.IsSetNull) &&
                    req.AutoNest &&
                    found.IsMap &&
+                   IsForExactly(req, found.ParamType, found.ReturnType) &&
                    req.TgtType is INamedTypeSymbol namedTgt &&
                    IsMappableObjectPair(req.Compilation, req.SrcType, namedTgt) &&
                    !req.NestedRegistry.ObjectMapSetsNothing(req.SrcType, namedTgt) &&
@@ -1105,7 +1146,7 @@ namespace DwarfMapper.Generator.Pipeline
             Dictionary<int, HostPairDirectives> hostDirectives)
         {
             foreach (var method in classSymbol.GetMembers().OfType<IMethodSymbol>().Where(m => m.Parameters.Length > 0))
-            foreach (var map in ReadExplicitMaps(method))
+            foreach (var map in ReadExplicitMaps(method.GetAttributes()))
                 if (map.Use is not null)
                 {
                     yield return (map.Use, method.Parameters[0].Type, map.Source);
@@ -1118,7 +1159,7 @@ namespace DwarfMapper.Generator.Pipeline
                 }
 
             foreach (var host in hostDirectives)
-            foreach (var map in host.Value.Explicit)
+            foreach (var map in host.Value.Own.Named.Concat(host.Value.Inherited.Named))
                 if (map.Use is not null)
                 {
                     yield return (map.Use, pairs[host.Key].Src, map.Source);

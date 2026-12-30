@@ -102,7 +102,7 @@ namespace DwarfMapper.Generator.Tests.Contracts
         ///         The dominant shape when this file was written: thirteen of the eighteen findings then recorded
         ///         had a cell at <c>SpanMap</c> or <c>AsyncStream</c>, the ELEMENT-WISE endpoints. Those two map
         ///         the element pair through an auto-synthesized mapper, and a directive attached to the mapping
-        ///         method does not reach it. Same root cause as the DWARF077 explicit-only gap, which was closed
+        ///         method does not reach it. Same root cause as the explicit-only gap, which was closed
         ///         for <c>AutoMatchMembers</c> alone. Whoever fixes it properly retires most of this file in one
         ///         change — and the two that have been closed so far both went the OTHER way, by refusing the
         ///         unreachable form as DWARF090 with the pair-scoped remedy named in the message (<c>D1</c>/<c>D2</c>,
@@ -152,12 +152,12 @@ namespace DwarfMapper.Generator.Tests.Contracts
             // member directive ([MapIgnore("X")], [MapProperty("X", "Y")]) written on a mapping method or its
             // class, which the element-wise endpoints drop because they resolve no members themselves: they map
             // the element pair through a mapper synthesized per (source, target) and shared by every route to it,
-            // so only a directive that NAMES the pair can configure it. Closed by generalizing the DWARF077
-            // explicit-only check into one gate both endpoints call, which now reports DWARF090 naming the
+            // so only a directive that NAMES the pair can configure it. Closed by one gate that both endpoints
+            // call, which now reports DWARF090 naming the
             // pair-scoped replacement text — [MapIgnore<TTarget>], [MapProperty<TSource, TTarget>] — forms
             // measured Honoured at both endpoints. Eight cells went Silent → Refused, which is where two of the
             // findings and eight of the cells below went. Propagation was considered and rejected for the reason
-            // DWARF077 already gives: one method's unscoped directive would silently re-configure a nested
+            // DWARF090 gives: one method's unscoped directive would silently re-configure a nested
             // mapping another method owns.
             //
             // D16 was here too and is FIXED, by a DIFFERENT change: it was never propagation. CollectHooks
@@ -296,6 +296,8 @@ namespace DwarfMapper.Generator.Tests.Contracts
             // UnhonouredButLoudCellCeiling's population (re-measured 14, unchanged), and a diagnostic prescribed
             // for a cell nobody measured as a divergence is how a message comes to claim an endpoint it has not
             // been run against. The message therefore names the create map and the update-into and stops there.
+            // Closed 2026-12-26 (round 37), after it was measured: a query makes no copy that [Reinterpret] or [MapShare] could be
+            // about, so both are DWARF092 there and the two cells read Refused.
 
             // D13 closed 2026-08-17 (task A9a), the third directive on the same DWARF092 gate. All four cells
             // read Refused. Its evidence held on the substance — the four silences are real, measured — and was

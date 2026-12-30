@@ -71,6 +71,12 @@ namespace DwarfMapper.Generator.Pipeline
             return attributeClass is not null && attributeClass.Name == simpleName && IsNamespace(attributeClass.ContainingNamespace, ns);
         }
 
+        /// <summary>Whether an attribute class is one of this library's own, going by its namespace; a namespace inside that one is somebody else's.</summary>
+        public static bool IsOurs(Microsoft.CodeAnalysis.INamedTypeSymbol? attributeClass)
+        {
+            return attributeClass is not null && IsNamespace(attributeClass.ContainingNamespace, Ns);
+        }
+
         // ── Attribute simple names (matched via AttributeClass.Name) ──
         public const string DwarfMapper = "DwarfMapperAttribute";
         public const string DwarfMapperOptions = "DwarfMapperOptionsAttribute";
@@ -115,6 +121,7 @@ namespace DwarfMapper.Generator.Pipeline
         public const string DwarfMapperDefaultsFqn = Ns + "." + DwarfMapperDefaults;
         public const string MapCollectionKeyFqn = Ns + "." + MapCollectionKey;
         public const string MapPropertyFqn = Ns + "." + MapProperty;
+        public const string MapToFqn = Ns + ".MapToAttribute";
         public const string MapIgnoreFqn = Ns + "." + MapIgnore;
         public const string MapIgnoreSourceFqn = Ns + "." + MapIgnoreSource;
         public const string MapValueFqn = Ns + "." + MapValue;

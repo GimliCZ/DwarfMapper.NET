@@ -160,8 +160,8 @@ namespace DwarfMapper.Generator.Tests
                 target[0].GetMessage(CultureInfo.InvariantCulture));
             Assert.Equal("DWARFR18", Assert.Single(nested).Id);
             Assert.Equal(
-                "Destination member 'Note' on 'LeafDto' is read-only; a matching source value cannot be assigned and would be lost (make it settable, or map the pair with the [DwarfMapper] class " +
-                "model, where [MapIgnore<LeafDto>(\"Note\")] states that losing it is intentional)",
+                "Destination member 'Note' on 'LeafDto' is read-only; a matching source value cannot be assigned and would be lost (make it settable, or write [MapIgnore] on 'Note' of nested " +
+                "type 'Leaf' if that is intentional)",
                 nested[0].GetMessage(CultureInfo.InvariantCulture));
             // Neither is mapped all the same, nor by a call to a map that was not written.
             Assert.Empty(ofTheTarget);

@@ -36,7 +36,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor UnmappedMember = new(
             "DWARF001",
             "Destination member is not mapped",
-            "Destination member '{0}' has no matching source member; map it or annotate the method with [MapIgnore(\"{0}\")]",
+            "Destination member {0} has no matching source member; map it or {1}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -56,7 +56,7 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor ReadOnlyDestinationMember = new(
             "DWARF007",
             "Destination member is read-only",
-            "Destination member '{0}' {1} (annotate the method with [MapIgnore(\"{0}\")] if intentional)",
+            "Destination member {0} {1}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -113,7 +113,8 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor AmbiguousConversion = new(
             "DWARF013",
             "Ambiguous conversion method",
-            "Cannot map to '{0}': more than one mapping method converts these types; disambiguate with [MapProperty(Use = ...)]",
+            // {1} is what to do, which is not the same where none of them is for exactly these types (AdoptUserDeclaredConversion).
+            "Cannot map to '{0}': more than one mapping method converts these types{1}",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -792,25 +793,8 @@ namespace DwarfMapper.Generator.Diagnostics
             true,
             helpLinkUri: HelpBase + "dwarf076");
 
-        // The explicit-only trust boundary ([DwarfMapper(AutoMatchMembers = false)]) guards the TOP-LEVEL pair of
-        // a mapping method. Span and async-stream methods do not resolve members themselves — they map the ELEMENT
-        // pair through an auto-synthesized mapper, and explicit-only deliberately does not propagate into
-        // synthesized mappers (a synthesized mapper has no [MapProperty] to satisfy it, so propagating would make
-        // nested objects unmappable). The consequence was that one class-level option guarded .Map and silently did
-        // not guard .MapSpan on the same mapper: the developer's model is "this mapper class is explicit-only", and
-        // it held at one endpoint and not the other. Refusing loudly is the only honest option — silently applying
-        // half a trust boundary is how over-posting reaches production.
-        public static readonly DiagnosticDescriptor ExplicitOnlyNotElementWise = new(
-            "DWARF077",
-            "Explicit-only mapping is not enforced element-wise",
-            "Method '{0}' maps elements through an auto-synthesized mapper, which " +
-            "[DwarfMapper(AutoMatchMembers = false)] does not guard, so the explicit-only trust boundary would " +
-            "not apply to the element members. Declare a dedicated [DwarfMapper(AutoMatchMembers = false)] " +
-            "mapper for the element pair and call it, or remove AutoMatchMembers = false from this mapper.",
-            Category,
-            DiagnosticSeverity.Error,
-            true,
-            helpLinkUri: HelpBase + "dwarf077");
+        // DWARF077 (ExplicitOnlyNotElementWise) — retired; superseded by DWARF072 (AutoMatchDisabled), which is
+        // reported for the members of every pair, the elements of a span map and of a stream included. Do not reuse.
 
         /// <summary>
         ///     Signpost emitted when a mapper class is skipped because it has blocking errors.
@@ -1029,10 +1013,10 @@ namespace DwarfMapper.Generator.Diagnostics
         public static readonly DiagnosticDescriptor AutoMatchDisabled = new(
             "DWARF072",
             "Member has a source match but auto-matching is disabled",
-            "Destination member '{0}' has a same-named source member, but this mapper is explicit-only " +
-            "([DwarfMapper(AutoMatchMembers = false)]) so nothing is auto-wired across the trust boundary. Map it " +
-            "deliberately with [MapProperty] or skip it with [MapIgnore]. This is what stops an untrusted " +
-            "same-named field (e.g. IsAdmin) from silently over-posting onto a protected member.",
+            "{0} has a same-named source member, but this mapper is explicit-only " +
+            "([DwarfMapper(AutoMatchMembers = false)]) so nothing is auto-wired across the trust boundary. {1} " +
+            "This is what stops an untrusted same-named field (e.g. IsAdmin) from silently over-posting onto a " +
+            "protected member.",
             Category,
             DiagnosticSeverity.Error,
             true,
@@ -1270,6 +1254,11 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         that does not match the declared pairs, and a host that is not the destination of any pair it
         ///         declares.
         ///     </para>
+        ///     <para>
+        ///         A directive on a member that the host inherits is asked map by map, for the class it stands in may serve
+        ///         other hosts and have maps of its own. Where one of the maps cannot follow it, that is reported at the
+        ///         host, whose word on the member is the remedy.
+        ///     </para>
         /// </remarks>
         public static readonly DiagnosticDescriptor MisplacedDirectiveOnCoLocatedHostMember = new(
             "DWARF089",
@@ -1281,65 +1270,62 @@ namespace DwarfMapper.Generator.Diagnostics
             helpLinkUri: HelpBase + "dwarf089");
 
         /// <summary>
-        ///     A member directive written on a mapping method (or its class) that the ELEMENT-WISE endpoints —
-        ///     the span map and the async-stream map — cannot apply.
+        ///     A member directive on a mapping method that does not hold for an object which the method hands to another
+        ///     map, or a <c>[MapIgnore]</c> of the class that does not hold for an object of a pair the class does not declare.
         /// </summary>
         /// <remarks>
         ///     <para>
-        ///         The generalization of <see cref="ExplicitOnlyNotElementWise" />, and the same root cause: a
-        ///         span or async-stream method resolves no members of its own. It maps the ELEMENT pair through an
-        ///         auto-synthesized mapper, and a directive written without a pair scope belongs to the DECLARING
-        ///         method rather than to that pair, so it never reaches it. <c>DWARF077</c> closed the case for the
-        ///         explicit-only trust boundary alone; the surface matrix then measured the same silence for
-        ///         <c>[MapIgnore("X")]</c> and <c>[MapProperty("X", "Y")]</c> (findings D1 and D2), where one mapper
-        ///         dropped a member on three of its overloads and copied it on the other two, saying nothing.
+        ///         A directive that names no pair is about the one object its method maps. The map of a collection, a span map
+        ///         and an async-stream map hand on each element, a <c>[MapDerivedType]</c> dispatch each object, the map of a
+        ///         union each case, and an update makes the objects of its own types that it finds inside the one it is given.
+        ///         All of these go through the map of their pair, which is shared and never sees the directive. The surface matrix
+        ///         measured the silence at the two element-wise endpoints (findings D1, D2 and D12), and round 37 for every other
+        ///         method that hands objects on (M-31, M-42b).
         ///     </para>
         ///     <para>
-        ///         Refused rather than propagated, and the reason is the one <c>DWARF077</c> already states: the
-        ///         synthesized element mapper is keyed by <c>(source, target)</c> and shared by every route that
-        ///         reaches that pair. Pushing one method's unscoped directive into it would silently re-configure
-        ///         a nested mapping some other method owns — a worse defect than the silence, and invisible from
-        ///         the declaration that caused it.
+        ///         A <c>[MapIgnore]</c> of the class is about the pairs that the class declares, wherever an object of one is met.
+        ///         For any other pair it was dropped as well, without a word where a declared pair has the member too, and where
+        ///         none has it was called an ignore that names nothing (M-42).
         ///     </para>
         ///     <para>
-        ///         <c>[Reinterpret]</c> is the one arm with NO pair-scoped twin (finding <c>D12</c>: honoured at
-        ///         the create map and the update-into, silent at both element-wise endpoints — the two whose whole
-        ///         purpose is bulk element throughput, and therefore the two where a caller reaching for a forced
-        ///         blit most expects it to apply). Its remedy is a DECLARED create map instead of a re-scoped
-        ///         attribute, and that is not a weaker answer: an element-wise map resolves its element pair
-        ///         through a declared mapping method where the class has one rather than synthesizing a fresh one,
-        ///         so the loop becomes <c>d[__i] = Map(s[__i]);</c> and the blit runs per element through it.
-        ///         MEASURED at both element-wise endpoints — the member is assigned through
-        ///         <c>__DwarfBlit_…</c> (<c>MemoryMarshal.Cast</c>) rather than a per-element numeric conversion
-        ///         helper — before the message said it.
+        ///         Refused rather than propagated, because the map of the
+        ///         pair is shared by every route that reaches it. Pushing one method's directive into it would silently
+        ///         re-configure what some other method maps — a worse defect than the silence, and invisible from the
+        ///         declaration that caused it.
         ///     </para>
         ///     <para>
-        ///         The remedy is a form that already works here, which is what makes this a refusal a caller can
-        ///         act on rather than a capability withdrawal: the PAIR-SCOPED twins
-        ///         <c>[MapIgnore&lt;TTarget&gt;("X")]</c> and <c>[MapProperty&lt;TSource, TTarget&gt;("X", "Y")]</c>
-        ///         are matched against every synthesized pair, including this element pair. Measured on the surface
-        ///         matrix, and stated exactly because the two readings differ: <c>[MapIgnore&lt;TTarget&gt;]</c> reads
-        ///         <c>Honoured</c> at both element-wise endpoints, while <c>[MapProperty&lt;TSource, TTarget&gt;]</c>
-        ///         reads <c>Refused</c> there — the bind happens and a <c>DWARF038</c> about the resulting
-        ///         <c>int → string</c> conversion rides along, and the classifier tests for an added diagnostic
-        ///         before it compares output. The conversion warning IS the evidence the rename was applied, but it
-        ///         is not the same observation as <c>Honoured</c>. The message names the exact replacement text.
+        ///         Judged when every map is built, against the maps that the objects really go through: the pair may
+        ///         have an answer of its own about the member, the member may come out the same, or no object there may have
+        ///         it. A report that says "as if nothing were said of it" has to have looked. Where no map stands behind the
+        ///         objects, since the memory of an array is copied, or a query or a flattened graph makes them itself, what is
+        ///         given to their members was noted there.
+        ///     </para>
+        ///     <para>
+        ///         An information instead of a warning where an arm maps the member from something that the object of the method's own
+        ///         pair does not have. <c>DWARF119</c> asks for an arm for the base, and sends its author to such a directive: it answers
+        ///         for a member that the base has nothing for and holds nothing back.
+        ///     </para>
+        ///     <para>
+        ///         The remedy is a form that names the pair. <c>[Reinterpret]</c>, <c>[MapShare]</c> and a
+        ///         <c>StringFormat</c> have none, and theirs is a map that is declared for the pair: every route to the pair
+        ///         goes through the declared method where the class has one, so what stands on that method holds. The message
+        ///         names the exact replacement text, with the arguments as they were written.
         ///     </para>
         ///     <para>
         ///         A <b>Warning</b>, for the reason <c>DWARF089</c> is: a blocking error
         ///         suppresses the whole class's emission, so every partial mapping method on it loses its
         ///         implementing part and the consumer meets a wall of <c>CS8795</c> with this refusal buried under
-        ///         it. The directive is dropped for this endpoint and the rest of the mapper is emitted; escalate
+        ///         it. The directive is dropped where it does not reach and the rest of the mapper is emitted; escalate
         ///         with <c>dotnet_diagnostic.DWARF090.severity = error</c> where the stricter reading is wanted.
         ///     </para>
         ///     <para>
         ///         The message is composed at report time (<c>MessageFormat</c> is the pass-through <c>{0}</c>)
-        ///         because the replacement text differs per directive and per element pair.
+        ///         because the replacement text differs per directive and per pair.
         ///     </para>
         /// </remarks>
-        public static readonly DiagnosticDescriptor DirectiveNotAppliedElementWise = new(
+        public static readonly DiagnosticDescriptor DirectiveDoesNotReach = new(
             "DWARF090",
-            "Member directive is not applied element-wise",
+            "Directive does not reach an object that is mapped here",
             "{0}",
             Category,
             DiagnosticSeverity.Warning,
@@ -1477,13 +1463,20 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         reading is wanted.
         ///     </para>
         ///     <para>
+        ///         Three more since round 37: <c>[MapShare]</c> and <c>[Reinterpret]</c> on a query, which makes no copy they
+        ///         could be about; <c>[FlattenGraph]</c>, <c>[MapDenseEnumKeys]</c> and <c>[ReverseMap]</c> on the map of a
+        ///         collection or a union, which maps no object itself; and any directive on a method that is written by hand,
+        ///         where no map is generated that could go by it. The last is reported at the directive, since the method is
+        ///         not what is wrong.
+        ///     </para>
+        ///     <para>
         ///         The message is composed at report time (<c>MessageFormat</c> is the pass-through <c>{0}</c>)
         ///         because it names the directive as written, the method, the endpoint and the pair.
         ///     </para>
         /// </remarks>
         public static readonly DiagnosticDescriptor DirectiveNotReadAtThisEndpoint = new(
             "DWARF092",
-            "Directive is not read at this mapping endpoint",
+            "Directive is not read where it stands",
             "{0}",
             Category,
             DiagnosticSeverity.Warning,
@@ -1609,13 +1602,17 @@ namespace DwarfMapper.Generator.Diagnostics
         ///         What counts as "matching" is derived from resolution's own consumers, not re-guessed here: an
         ///         ignore name is live when it names a WRITABLE destination member (excluded from mapping) or a
         ///         READ-ONLY one (suppressing the silent-loss warning) of a pair the set reaches. A METHOD-site
-        ///         name is judged against that method's own destination; a CLASS-site name is class-WIDE and
-        ///         judged against every pair the class maps — including span/async ELEMENT pairs, where a
-        ///         matching name is <c>DWARF090</c>'s to report (dropped, with the pair-scoped remedy), so the
-        ///         two ids never fire together. Where a class carries an endpoint whose unscoped-ignore
-        ///         consumption this walk cannot see (a <c>[MapDerivedType]</c> dispatch, a top-level
-        ///         collection-returning method), the class-site check stands down entirely rather than guess —
-        ///         a false "names nothing" that breaks a working suppression is B19's exact genre.
+        ///         name is judged against that method's own destination, and on a dispatch against those of its arms; a
+        ///         method that maps no object itself leaves a name nothing has to <c>DWARF090</c>. A CLASS-site name is
+        ///         class-WIDE and judged against every pair the class declares. One that only an object of another pair has is
+        ///         <c>DWARF090</c>'s to report (it does not reach that object), so the two ids never fire together for a name.
+        ///     </para>
+        ///     <para>
+        ///         The class-site check stood down for a class with a <c>[MapDerivedType]</c> dispatch or a top-level
+        ///         collection-returning method, whose pairs the walk of the time did not follow. Since round 37 (M-42) it is made
+        ///         once every map is built, and stands down only where a map was refused with an error, for what that one would
+        ///         have led to is not known. A missing or a read-only member is no such refusal: the map was worked out, and the
+        ///         wrong name can be why the member is reported.
         ///     </para>
         ///     <para>
         ///         A <b>Warning</b>, like <c>DWARF056</c>: the configuration compiles and the mapper works; what
@@ -2413,5 +2410,21 @@ namespace DwarfMapper.Generator.Diagnostics
             DiagnosticSeverity.Error,
             true,
             helpLinkUri: HelpBase + "dwarf122");
+
+        /// <summary>
+        ///     <c>DWARF123</c> (Warning) — a <c>[BeforeMap]</c> or <c>[AfterMap]</c> method takes the type of an object that goes to
+        ///     a map of its base type or its interface, and that map runs the hooks for its own types. What the hook checks, fills or
+        ///     blanks was left as it was, with nothing reported (round 37, M-41). Not reported: a hook whose object a method written
+        ///     by hand makes, which is all that method's doing. Args: {0} = the whole message, built by
+        ///     <c>MapperExtractor.HooksPassedOver</c>.
+        /// </summary>
+        public static readonly DiagnosticDescriptor HookPassedOver = new(
+            "DWARF123",
+            "A mapping hook does not run for an object that a map of other types takes",
+            "{0}",
+            Category,
+            DiagnosticSeverity.Warning,
+            true,
+            helpLinkUri: HelpBase + "dwarf123");
     }
 }

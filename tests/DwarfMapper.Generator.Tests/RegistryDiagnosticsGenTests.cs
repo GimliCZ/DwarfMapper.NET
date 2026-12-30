@@ -435,7 +435,12 @@ namespace DwarfMapper.Generator.Tests
                              [MapTo(typeof(Dto))] public class Src { public int Id { get; set; } }
                              public class Dto { public int Id { get; set; } }
                              """;
-            Assert.Contains(GeneratorTestHarness.RunMapTo(s), d => d.Id == "DWARFR10");
+            var refusal = Assert.Single(GeneratorTestHarness.RunMapTo(s));
+            Assert.Equal(("DWARFR10",
+                    "Destination member 'Id' on 'Dto' would be wired from a same-named source member, but this assembly is explicit-only ([assembly: DwarfMapperDefaults(AutoMatchMembers = false)]) so nothing is " +
+                    "auto-wired across the trust boundary. Name the destination deliberately with [MapProperty(\"Id\")] on the source member; one that has to stay unwritten goes from 'Dto', or the pair to the " +
+                    "[DwarfMapper] class model, where [MapIgnore<Dto>(\"Id\")] leaves it out. This is what stops an untrusted same-named member (e.g. IsAdmin) from silently over-posting onto a protected one."),
+                (refusal.Id, refusal.GetMessage(CultureInfo.InvariantCulture)));
         }
 
         // The other half of the boundary: a destination the caller NAMED is a decision, not a coincidence, so it

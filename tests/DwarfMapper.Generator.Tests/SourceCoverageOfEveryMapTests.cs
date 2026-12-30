@@ -125,6 +125,20 @@ namespace DwarfMapper.Generator.Tests
             Assert.Equal(["N Demo.Item at Map"], Unread(Mapper(Default, "", "[MapProperty(\"Extra\", \"N\")] public partial " + declaration + ";")));
         }
 
+        /// <summary>A member that a path leads through is read. One of the same name as what an object inside is given is not.</summary>
+        [Theory]
+        [InlineData("{0}Map({1} s)")]
+        [InlineData("void Map({1} s, {0}d)")]
+        [InlineData("IQueryable<{0}> Map(IQueryable<{1}> s)")]
+        public void What_is_read_inside_a_member_is_read_of_that_member_alone(string declaration)
+        {
+            const string types = " public class Deep { public Item One { get; set; } = new(); public int N { get; set; } } public class DeepDto { public ItemDto One { get; set; } = new(); }";
+            string Of(string directive, string made) => Mapper(Default, "", directive + " public partial " + string.Format(CultureInfo.InvariantCulture, declaration, made + " ", "Deep") + ";") + types;
+
+            Assert.Equal(["N Demo.Deep at Map"], Unread(Of("[MapProperty(\"One.N\", \"N\")]", "ItemDto")));
+            Assert.Equal(["N Demo.Deep at Map"], Unread(Of("", "DeepDto")));
+        }
+
         /// <summary>Elements that go over as they are, and values, have no members to answer for.</summary>
         [Theory]
         [InlineData("void Map(ReadOnlySpan<int> s, Span<int> d)")]

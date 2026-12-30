@@ -36,14 +36,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
                                    }
                                    """;
 
-        private const string UnmappedSrc = """
-                                           using DwarfMapper;
-                                           namespace Demo;
-                                           public class Src { public int Id { get; set; } }
-                                           public class Dst { public int Id { get; set; } public string Extra { get; set; } = ""; }
-                                           [DwarfMapper] public partial class M { public partial Dst Map(Src s); }
-                                           """;
-
         [Fact]
         public async Task DWARF052_fix_inserts_an_inverse_that_resolves_the_diagnostic()
         {
@@ -84,33 +76,6 @@ namespace DwarfMapper.Generator.Tests.CodeFixes
         {
             var ids = new AddReverseMapInverseCodeFixProvider().FixableDiagnosticIds;
             Assert.Equal("DWARF052", Assert.Single(ids));
-        }
-
-        [Fact]
-        public async Task DWARF001_fix_inserts_MapIgnore_that_resolves_the_diagnostic()
-        {
-            var (diags, _) = GeneratorTestHarness.Run(UnmappedSrc);
-            var d001 = diags.Single(d => d.Id == "DWARF001");
-
-            using var workspace = new AdhocWorkspace();
-            var document = workspace.AddProject("FixAsm", LanguageNames.CSharp).AddDocument("M.cs", UnmappedSrc);
-
-            var actions = new List<CodeAction>();
-            var context = new CodeFixContext(document, d001, (a, _) => actions.Add(a), CancellationToken.None);
-            await new AddMapIgnoreCodeFixProvider().RegisterCodeFixesAsync(context);
-
-            Assert.NotEmpty(actions);
-            var operations = await actions[0].GetOperationsAsync(CancellationToken.None);
-            var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
-            var fixedText = (await changed.GetTextAsync()).ToString();
-
-            Assert.Contains("MapIgnore", fixedText, StringComparison.Ordinal);
-            Assert.Contains("Extra", fixedText, StringComparison.Ordinal);
-
-            // The fixed source must now compile with no DWARF001 and no errors.
-            var (afterDiags, _) = GeneratorTestHarness.Run(fixedText);
-            Assert.DoesNotContain(afterDiags, d => d.Id == "DWARF001");
-            GeneratorAssert.EmitsCompilableCode(fixedText);
         }
     }
 }

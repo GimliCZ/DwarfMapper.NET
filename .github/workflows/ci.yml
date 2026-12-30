@@ -385,6 +385,12 @@ jobs:
         env:
           CONFIG: ${{ matrix.config }}
           REROLL: ${{ matrix.reroll-bad-order }}
+          # Close the gaps in the heap (0 never, the default, to 9). The mutants with the longest lists of tests run last,
+          # each list is one text of 100 million characters, and what was freed of them stayed with the two
+          # vstest.console processes: 4-7 GB each, 0.7 of 16 GB left with 27,372 tests, and a leg with more lost its
+          # machine (2026-12-30). Measured with 29,000 rows in a toy project: 5.4 GB for the two without it, 3.1 GB
+          # with it, and 5.0 GB with DOTNET_GCHighMemPercent at 60 %, which changed nothing in a real leg either.
+          DOTNET_GCConserveMemory: '9'
         run: |
           ( set +e
             trap 'kill "$nap" 2>/dev/null; exit 0' TERM

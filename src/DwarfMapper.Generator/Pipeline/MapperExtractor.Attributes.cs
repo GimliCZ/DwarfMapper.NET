@@ -13,10 +13,10 @@ namespace DwarfMapper.Generator.Pipeline
 {
     internal static partial class MapperExtractor
     {
-        private static List<string> ReadReinterpretMembers(ISymbol method)
+        private static List<string> ReadReinterpretMembers(ImmutableArray<AttributeData> attributes)
         {
             var members = new List<string>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
                 if (KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.ReinterpretFqn) && attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string m)
                 {
                     members.Add(m);
@@ -36,10 +36,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///     emits the DESTINATION member's own escaped name via <c>MemberMap.EmitTargetName</c>, never this
         ///     string.
         /// </remarks>
-        private static List<string> ReadShareMembers(ISymbol method)
+        private static List<string> ReadShareMembers(ImmutableArray<AttributeData> attributes)
         {
             var members = new List<string>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
                 if (KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapShareFqn) &&
                     attr.ConstructorArguments.Length == 1 &&
                     attr.ConstructorArguments[0].Value is string m)
@@ -68,10 +68,10 @@ namespace DwarfMapper.Generator.Pipeline
         ///         it reads <c>__kv.Key</c> and <c>__kv.Value</c> off a KeyValuePair.
         ///     </para>
         /// </remarks>
-        private static List<(string Member, int Offset)> ReadDenseEnumKeys(ISymbol method)
+        private static List<(string Member, int Offset)> ReadDenseEnumKeys(ImmutableArray<AttributeData> attributes)
         {
             var members = new List<(string, int)>();
-            foreach (var attr in method.GetAttributes())
+            foreach (var attr in attributes)
             {
                 if (!KnownNames.IsAttributeClass(attr.AttributeClass, KnownNames.MapDenseEnumKeysFqn) ||
                     attr.ConstructorArguments.Length != 1 ||
@@ -453,9 +453,9 @@ namespace DwarfMapper.Generator.Pipeline
         ///     cannot be <c>bool?</c> — which is exactly why this is a separate attribute rather than a named
         ///     property on <c>[GenerateMap]</c>.
         /// </remarks>
-        private static bool? ReadMapNullSkip(ISymbol symbol)
+        private static bool? ReadMapNullSkip(ImmutableArray<AttributeData> attributes)
         {
-            foreach (var attr in symbol.GetAttributes())
+            foreach (var attr in attributes)
             {
                 var ac = attr.AttributeClass;
                 if (ac is null || ac.Name != KnownNames.MapNullSkip || ac.TypeArguments.Length != 0 || !KnownNames.IsNamespace(ac.ContainingNamespace, KnownNames.Ns))
@@ -474,12 +474,12 @@ namespace DwarfMapper.Generator.Pipeline
         ///     Reads the pair-scoped <c>[MapNullSkip&lt;TSource, TTarget&gt;]</c> declarations on a mapper class,
         ///     keyed by the pair they configure.
         /// </summary>
-        private static List<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> ReadPairNullSkips(
+        private static List<PairNullSkip> ReadPairNullSkips(
             INamedTypeSymbol classSymbol,
             LocationInfo? location,
             List<DiagnosticInfo> diagnostics)
         {
-            var result = new List<(ITypeSymbol, ITypeSymbol, bool)>();
+            var result = new List<PairNullSkip>();
 
             foreach (var attr in classSymbol.GetAttributes())
             {
@@ -497,15 +497,14 @@ namespace DwarfMapper.Generator.Pipeline
                 // recorded and only where they DISAGREE — an identical duplicate discards nothing, so it stays
                 // accepted in silence. Reported before this entry is added, so the message can name the value
                 // it contradicts.
-                foreach (var (s, tg, already) in result)
-                    if (SymbolEqualityComparer.Default.Equals(s, ac.TypeArguments[0]) && SymbolEqualityComparer.Default.Equals(tg, ac.TypeArguments[1]) && already != enabled)
+                foreach (var earlier in result)
+                    if (IsAboutPair(earlier, ac.TypeArguments[0], ac.TypeArguments[1]) && earlier.Enabled != enabled)
                     {
-                        var src = ac.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-                        var tgt = ac.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                        var (src, tgt) = TypeNames.PairInAnAttribute(ac.TypeArguments[0], ac.TypeArguments[1]);
                         diagnostics.Add(new DiagnosticInfo(
                             DiagnosticDescriptors.ContradictingPairNullSkip,
                             location,
-                            $"Mapper '{classSymbol.Name}' declares [MapNullSkip<{src}, {tgt}>({BoolLiteral(already)})] " +
+                            $"Mapper '{classSymbol.Name}' declares [MapNullSkip<{src}, {tgt}>({BoolLiteral(earlier.Enabled)})] " +
                             $"and [MapNullSkip<{src}, {tgt}>({BoolLiteral(enabled)})] over the SAME pair. The two " +
                             "have identical scope, so only source order separates them and the second was " +
                             "silently discarded. Delete one. To vary the policy per method, use the " +
@@ -513,7 +512,13 @@ namespace DwarfMapper.Generator.Pipeline
                         break;
                     }
 
-                result.Add((ac.TypeArguments[0], ac.TypeArguments[1], enabled));
+                result.Add(new PairNullSkip
+                {
+                    Source = ac.TypeArguments[0],
+                    Target = ac.TypeArguments[1],
+                    Enabled = enabled,
+                    Loc = LocationInfo.FromReference(attr.ApplicationSyntaxReference)
+                });
             }
 
             return result;
@@ -586,13 +591,13 @@ namespace DwarfMapper.Generator.Pipeline
         /// <param name="target">The mapping's target type, for matching the pair-scoped form.</param>
         /// <param name="classDefault">The mapper/assembly <c>SkipNullSourceMembers</c> policy.</param>
         private static bool ResolveNullSkip(
-            IReadOnlyList<(ITypeSymbol Source, ITypeSymbol Target, bool Enabled)> pairNullSkips,
+            IReadOnlyList<PairNullSkip> pairNullSkips,
             ISymbol? method,
             ITypeSymbol source,
             ITypeSymbol target,
             bool classDefault)
         {
-            if (method is not null && ReadMapNullSkip(method) is { } methodScoped)
+            if (method is not null && ReadMapNullSkip(method.GetAttributes()) is { } methodScoped)
             {
                 return methodScoped;
             }
@@ -601,10 +606,10 @@ namespace DwarfMapper.Generator.Pipeline
             // twice with opposite values is refused as DWARF099 where the set is built (B24), because the two
             // declarations have identical scope and only source order separated them. Identical duplicates still
             // arrive, and first-match is the right answer for them — they say the same thing.
-            foreach (var (s, t, enabled) in pairNullSkips)
-                if (SymbolEqualityComparer.Default.Equals(s, source) && SymbolEqualityComparer.Default.Equals(t, target))
+            foreach (var skip in pairNullSkips)
+                if (IsAboutPair(skip, source, target))
                 {
-                    return enabled;
+                    return skip.Enabled;
                 }
 
             return classDefault;
