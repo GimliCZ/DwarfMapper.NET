@@ -42,6 +42,8 @@ nor the package's build settings, so state both yourself:
                     OutputItemType="Analyzer"
                     ReferenceOutputAssembly="false" />
 </ItemGroup>
+<!-- Last, after any InterceptorsNamespaces of your own. -->
+<Import Project="path/to/src/DwarfMapper/build/DwarfMapper.targets" />
 ```
 
 - **The generator as an analyzer** is the line people miss. The package carries the generator twice, built for
@@ -49,11 +51,11 @@ nor the package's build settings, so state both yourself:
   cannot choose, so reference the build that matches your SDK, and never both. The Roslyn 5.12 build does not load
   in an older compiler (CS9057); the Roslyn 5.0 build loads in both but maps no unions
   ([DWARF113](../diagnostics.md#dwarf113)).
-- **`build/DwarfMapper.props`** is the file the package imports for you. It adds `DwarfMapper.Generated` to
-  `InterceptorsNamespaces`, so a `Dwarf.Map` call can be bound to the generated mapper at compile time (the compiler
-  refuses an interceptor in a namespace not listed there), and makes `PublishAot` visible to the generator
-  (`CompilerVisibleProperty`), which [DWARF115](../diagnostics.md#dwarf115) reads. Setting the two yourself works the
-  same.
+- **`build/DwarfMapper.props`** and **`build/DwarfMapper.targets`** are the files the package imports for you. The first
+  makes `PublishAot` visible to the generator (`CompilerVisibleProperty`), which [DWARF115](../diagnostics.md#dwarf115)
+  reads. The second adds `DwarfMapper.Generated` to `InterceptorsNamespaces`, so a `Dwarf.Map` call can be bound to the
+  generated mapper at compile time (the compiler refuses an interceptor in a namespace not listed there). It comes last,
+  so a list of your own does not replace it. Setting the two yourself works the same.
 - The IDE code fixes are `src/DwarfMapper.CodeFixes`, added as an analyzer the same way if you want them.
 
 The consuming project must target **`net10.0` or later** (the package ships one `net10.0` assembly; .NET 11 is

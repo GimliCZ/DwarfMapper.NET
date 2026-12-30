@@ -30,7 +30,7 @@ which attaches the following to a GitHub Release:
 |---|---|
 | `DwarfMapper.X.Y.Z.nupkg` + `.snupkg` | **all-in-one** package (attributes + bundled generator + code fixes) — the only reference a normal consumer needs — plus symbols |
 | `DwarfMapper.Testing.X.Y.Z.nupkg` + `.snupkg` | testing toolkit + symbols — **not produced yet**: the project is `IsPackable=false` until its first publish (see step 4) |
-| `bom.xml` | CycloneDX SBOM for the whole solution (written to `artifacts/sbom/`, attached as a top-level asset) |
+| `bom.xml` | CycloneDX SBOM of the package: its name, version and dependencies, of which it has none (written to `artifacts/sbom/`, attached as a top-level asset) |
 | `SHA256SUMS` | SHA-256 fingerprint of every `.nupkg`/`.snupkg` |
 | build-provenance attestation | keyless Sigstore signature bound to the GitHub identity |
 
@@ -69,8 +69,11 @@ gh attestation verify DwarfMapper.X.Y.Z.nupkg \
 ```
 
 ### 3. SBOM
-The CycloneDX `bom.xml` enumerates every component and license. Feed it to your own
-vulnerability/compliance tooling (e.g. `cyclonedx`, Dependency-Track, `grype`).
+The CycloneDX `bom.xml` names the package, its version and everything a project gets with it: nothing else, since
+DwarfMapper has no dependencies. Feed it to your own vulnerability/compliance tooling (e.g. `cyclonedx`,
+Dependency-Track, `grype`). What the build and the tests use never reaches a user of the package; it stands, version by
+version, in the `packages.lock.json` files of the tagged commit. (The `bom.xml` of 1.1.0-rc.1 was made from the whole
+solution and lists those as well.)
 
 ## Maintainer: cutting a release
 
@@ -101,7 +104,8 @@ GitHub mints automatically (the workflow already requests `id-token: write` + `a
 **Tag and publish:**
 
 ```bash
-# 5. Tag and push — the pipeline builds, tests, packs, attests and creates the GitHub Release.
+# 5. Tag and push — the pipeline builds, tests, packs, tries the package in a consumer project, attests and creates
+#    the GitHub Release.
 git tag vX.Y.Z
 git push origin vX.Y.Z
 # 6. Publish to nuget.org: approve the `publish` job (Trusted Publishing, below) or, until that is switched on,

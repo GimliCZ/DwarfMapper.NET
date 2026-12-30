@@ -32,7 +32,7 @@ namespace DwarfMapper
     ///         <see cref="DwarfMapperRegistry.IsUpdateAmbiguous" /> reports that pair either way.
     ///     </para>
     ///     <para>
-    ///         The compile-time binding uses C# interceptors. The package's <c>build/DwarfMapper.props</c> enables
+    ///         The compile-time binding uses C# interceptors. The package's <c>build/DwarfMapper.targets</c> enables
     ///         them for the <c>DwarfMapper.Generated</c> namespace only; nothing needs to be set in the consuming
     ///         project.
     ///     </para>

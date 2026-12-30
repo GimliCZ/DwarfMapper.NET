@@ -99,6 +99,10 @@
              DwarfMapper through another package is covered the same way. -->
         <None Include="build\DwarfMapper.props" Pack="true" PackagePath="build/DwarfMapper.props"/>
         <None Include="build\DwarfMapper.props" Pack="true" PackagePath="buildTransitive/DwarfMapper.props"/>
+        <!-- Round 31 T26: lists the namespace the generator's interceptors are in. scripts/analyzer-selection-check.sh
+             builds a consumer that needs both files. -->
+        <None Include="build\DwarfMapper.targets" Pack="true" PackagePath="build/DwarfMapper.targets"/>
+        <None Include="build\DwarfMapper.targets" Pack="true" PackagePath="buildTransitive/DwarfMapper.targets"/>
     </ItemGroup>
     <ItemGroup>
         <!-- The recursion bounds, declared once. The generator is netstandard2.0 and cannot

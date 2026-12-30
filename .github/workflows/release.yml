@@ -20,9 +20,14 @@ on:
     tags: [ 'v*' ]
 permissions:
   contents: read
+env:
+  # As in ci.yml: how long vstest waits for a test host to answer, in seconds. The default 90 aborted a run there.
+  VSTEST_CONNECTION_TIMEOUT: 300
 jobs:
   release:
     runs-on: ubuntu-26.04
+    # The suite takes about 7 min here and the rest seconds. Without a limit a hang would hold the job for six hours.
+    timeout-minutes: 45
     permissions:
       contents: write      # create the GitHub Release
       id-token: write       # OIDC for keyless Sigstore signing (ties to this repo's identity)
@@ -49,12 +54,18 @@ jobs:
       # (CiToolPrerequisiteScanTests checks both). Missing here, it stopped the first tag, v1.1.0-rc.1, before the pack.
       - run: dotnet tool install --global dotnet-ilverify --version 10.0.11
       # Category!=Perf: wall-clock ratio tests run in CI's nightly perf-tests job, never on a release runner.
-      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=Perf"
+      - run: dotnet test DwarfMapper.NET.sln -c Release --no-build --filter "Category!=Perf" --blame-hang --blame-hang-timeout 5m
       - run: dotnet pack DwarfMapper.NET.sln -c Release --no-build -o artifacts -p:Version=$VERSION -p:ContinuousIntegrationBuild=true
+      # The package-consumer job of ci.yml asks this of a pack of its own. This is the pack that goes out, at the tag's
+      # version, and once it is signed and published a mistake in it can only be answered with another version.
+      - name: A consumer of the packed package loads one generator and gets what the package sets
+        run: bash scripts/analyzer-selection-check.sh artifacts roslyn5.0
 
       # ── SBOM (CycloneDX, machine-readable — CRA Annex I) ─────────────────────
       - run: dotnet tool install --global CycloneDX --version 6.2.0
-      - run: dotnet CycloneDX DwarfMapper.NET.sln -o artifacts/sbom
+      #    About the package: its name, its version and what it depends on, which is nothing. What the build and the
+      #    tests use is in the packages.lock.json files of the tagged commit.
+      - run: dotnet CycloneDX src/DwarfMapper/DwarfMapper.csproj --exclude-dev --set-name DwarfMapper --set-version "$VERSION" --set-type Library --set-nuget-purl -o artifacts/sbom
 
       # ── SHA-256 control hashes (the artifact "fingerprints") ─────────────────
       - name: Checksums
